@@ -1,4 +1,5 @@
 pub mod db;
+pub mod settings;
 pub mod topics;
 pub mod works;
 
