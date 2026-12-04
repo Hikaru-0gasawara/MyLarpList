@@ -34,8 +34,9 @@ fn from_text<T: for<'de> Deserialize<'de>>(s: String) -> rusqlite::Result<T> {
     serde_json::from_value(s.into()).map_err(|e| rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(e)))
 }
 
-fn date(s: Option<String>) -> Option<NaiveDate> {
-    s.and_then(|s| s.parse().ok())
+fn date(s: Option<String>) -> rusqlite::Result<Option<NaiveDate>> {
+    s.map(|s| s.parse().map_err(|e| rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(e))))
+        .transpose()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -169,7 +170,7 @@ pub fn get(conn: &Connection, id: i64) -> Result<Work, Error> {
                     review: r.get(9)?,
                     topics: vec![],
                     passes: vec![],
-                    added_on: date(r.get(10)?).unwrap_or_default(),
+                    added_on: date(r.get(10)?)?.unwrap_or_default(),
                 })
             },
         )
@@ -181,7 +182,7 @@ pub fn get(conn: &Connection, id: i64) -> Result<Work, Error> {
         .collect::<rusqlite::Result<_>>()?;
     work.passes = conn
         .prepare("SELECT id, started_on, finished_on FROM pass WHERE work_id = ?1 ORDER BY id")?
-        .query_map([id], |r| Ok(Pass { id: r.get(0)?, started_on: date(r.get(1)?), finished_on: date(r.get(2)?) }))?
+        .query_map([id], |r| Ok(Pass { id: r.get(0)?, started_on: date(r.get(1)?)?, finished_on: date(r.get(2)?)? }))?
         .collect::<rusqlite::Result<_>>()?;
     Ok(work)
 }
@@ -358,5 +359,29 @@ mod tests {
         w.status = Status::Finished;
         create(&mut c, &w, now()).unwrap();
         assert_eq!(count(&c, "event"), 1);
+    }
+
+    #[test]
+    fn non_ascii_topic_merges_across_works() {
+        let (_d, mut c) = setup();
+        let mut w = new_work("A");
+        w.topics = vec!["ação".into()];
+        create(&mut c, &w, now()).unwrap();
+        w.topics = vec!["Ação".into()];
+        let id = create(&mut c, &w, now()).unwrap();
+        let all: Vec<_> = all_topics(&c).unwrap().into_iter().filter(|t| t.to_lowercase() == "ação").collect();
+        assert_eq!(all, ["ação"]);
+        assert_eq!(get(&c, id).unwrap().topics, ["ação"]);
+    }
+
+    #[test]
+    fn malformed_stored_date_is_an_error() {
+        let (_d, mut c) = setup();
+        let id = create(&mut c, &new_work("A"), now()).unwrap();
+        c.execute("UPDATE work SET added_on = 'garbage'", []).unwrap();
+        assert!(get(&c, id).is_err());
+        c.execute("UPDATE work SET added_on = '2026-12-04'", []).unwrap();
+        c.execute("UPDATE pass SET finished_on = '12/04/2026'", []).unwrap();
+        assert!(get(&c, id).is_err());
     }
 }
