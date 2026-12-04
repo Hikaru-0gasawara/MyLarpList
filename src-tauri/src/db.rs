@@ -99,8 +99,8 @@ pub(crate) fn open_with(data_dir: &Path, migrations: &[&str]) -> Result<Connecti
     } else {
         if found < latest {
             // If the copy cannot be written, the update does not happen.
-            let name = format!("before-update-v{found}-{}.zip", chrono::Local::now().format("%Y-%m-%d"));
-            backup::write_zip(&conn, data_dir, &data_dir.join("backups").join(name))?;
+            let base = format!("before-update-v{found}-{}", chrono::Local::now().format("%Y-%m-%d"));
+            backup::write_zip(&conn, data_dir, &backup::unused_name(&data_dir.join("backups"), &base))?;
         }
         migrate_with(&mut conn, latest, migrations)?;
     }

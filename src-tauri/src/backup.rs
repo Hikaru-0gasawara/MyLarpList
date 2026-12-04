@@ -1,4 +1,4 @@
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 use chrono::NaiveDateTime;
@@ -88,32 +88,31 @@ fn to_sql(v: &Value) -> Option<SqlValue> {
     })
 }
 
-/// Inserts rows. A table or column the database does not have, or a value of a shape
-/// the database never writes, is `NotABackup`. A column left out gets its default.
+/// Inserts rows. A real backup holds every table that `dump` writes for its version and every
+/// column in every row: anything else, or a value of a shape the database never writes, is `NotABackup`.
 fn load(conn: &Connection, tables: &Map<String, Value>) -> Result<(), BackupError> {
-    let known = table_names(conn)?;
+    if tables.keys().ne(&table_names(conn)?) {
+        return Err(BackupError::NotABackup); // both sorted by name
+    }
     for (table, rows) in tables {
-        if !known.contains(table) {
-            return Err(BackupError::NotABackup);
-        }
         let columns: Vec<String> = conn
             .prepare("SELECT name FROM pragma_table_info(?1)")?
             .query_map([table], |r| r.get(0))?
             .collect::<rusqlite::Result<_>>()?;
         for row in rows.as_array().ok_or(BackupError::NotABackup)? {
+            let row = row.as_object().ok_or(BackupError::NotABackup)?;
+            if row.len() != columns.len() {
+                return Err(BackupError::NotABackup);
+            }
             let (mut names, mut values) = (vec![], vec![]);
-            for (col, v) in row.as_object().ok_or(BackupError::NotABackup)? {
+            for (col, v) in row {
                 if !columns.contains(col) {
                     return Err(BackupError::NotABackup);
                 }
                 names.push(quote(col));
                 values.push(to_sql(v).ok_or(BackupError::NotABackup)?);
             }
-            let sql = if names.is_empty() {
-                format!("INSERT INTO {} DEFAULT VALUES", quote(table))
-            } else {
-                format!("INSERT INTO {} ({}) VALUES ({})", quote(table), names.join(", "), vec!["?"; names.len()].join(", "))
-            };
+            let sql = format!("INSERT INTO {} ({}) VALUES ({})", quote(table), names.join(", "), vec!["?"; names.len()].join(", "));
             conn.execute(&sql, params_from_iter(values))?;
         }
     }
@@ -143,32 +142,39 @@ fn own_covers(data_dir: &Path) -> std::io::Result<Vec<(String, PathBuf)>> {
     Ok(out)
 }
 
-fn write_parts(conn: &Connection, data_dir: &Path, part: &Path) -> Result<(), BackupError> {
-    let tables = dump(conn)?;
-    let covers = own_covers(data_dir)?;
-    let mut zip = zip::ZipWriter::new(std::fs::File::create(part)?);
-    let options = SimpleFileOptions::default();
-    zip.start_file(JSON_NAME, options)?;
-    serde_json::to_writer(&mut zip, &json!({ "app": APP, "schema": db::version(conn)?, "tables": tables }))?;
-    for (name, path) in covers {
-        zip.start_file(format!("covers/{name}"), options)?;
-        std::io::copy(&mut std::fs::File::open(path)?, &mut zip)?;
-    }
-    zip.finish()?.sync_all()?;
-    Ok(())
-}
-
-/// Writes to `<dest>.part` and renames at the end, so `dest` is either the old file or a whole new one.
-pub fn write_zip(conn: &Connection, data_dir: &Path, dest: &Path) -> Result<(), BackupError> {
-    ensure_dirs(data_dir)?;
+/// Writes to `<dest>.part`, syncs, then renames, so `dest` is either the old file or a whole new one.
+/// `write` gets the file and hands it back when done. A failure removes the `.part`.
+fn write_atomic(dest: &Path, write: impl FnOnce(std::fs::File) -> Result<std::fs::File, BackupError>) -> Result<(), BackupError> {
     let mut part = dest.as_os_str().to_owned();
     part.push(".part");
     let part = PathBuf::from(part);
-    let result = write_parts(conn, data_dir, &part).and_then(|()| Ok(std::fs::rename(&part, dest)?));
+    let run = || -> Result<(), BackupError> {
+        write(std::fs::File::create(&part)?)?.sync_all()?;
+        Ok(std::fs::rename(&part, dest)?)
+    };
+    let result = run();
     if result.is_err() {
         let _ = std::fs::remove_file(&part);
     }
     result
+}
+
+pub fn write_zip(conn: &Connection, data_dir: &Path, dest: &Path) -> Result<(), BackupError> {
+    ensure_dirs(data_dir)?;
+    let tables = dump(conn)?;
+    let covers = own_covers(data_dir)?;
+    let schema = db::version(conn)?;
+    write_atomic(dest, |file| {
+        let mut zip = zip::ZipWriter::new(file);
+        let options = SimpleFileOptions::default();
+        zip.start_file(JSON_NAME, options)?;
+        serde_json::to_writer(&mut zip, &json!({ "app": APP, "schema": schema, "tables": tables }))?;
+        for (name, path) in covers {
+            zip.start_file(format!("covers/{name}"), options)?;
+            std::io::copy(&mut std::fs::File::open(path)?, &mut zip)?;
+        }
+        Ok(zip.finish()?)
+    })
 }
 
 fn is_daily_name(name: &str) -> bool {
@@ -188,10 +194,10 @@ pub fn daily(conn: &Connection, data_dir: &Path, folder: &Path, now: NaiveDateTi
     write_zip(conn, data_dir, &path)?;
     let mut dailies: Vec<String> = std::fs::read_dir(folder)?
         .filter_map(|e| e.ok()?.file_name().into_string().ok())
-        .filter(|n| is_daily_name(n))
+        .filter(|n| is_daily_name(n) && path.file_name().is_some_and(|new| new != n.as_str())) // never the one just written
         .collect();
     dailies.sort(); // the date order is the name order
-    for old in &dailies[..dailies.len().saturating_sub(KEEP_DAILY)] {
+    for old in &dailies[..dailies.len().saturating_sub(KEEP_DAILY - 1)] {
         let _ = std::fs::remove_file(folder.join(old)); // a copy that stays is harmless
     }
     Ok(Some(path))
@@ -203,12 +209,12 @@ struct Staged {
     covers: Vec<(String, Vec<u8>)>,
 }
 
-/// Reads the whole zip, covers included (reading to the end checks each checksum). Writes nothing.
-/// A zip that cannot be read to the end is not a backup.
 fn bad<E>(_: E) -> BackupError {
     BackupError::NotABackup
 }
 
+/// Reads the whole zip, covers included (reading to the end checks each checksum). Writes nothing.
+/// A zip that cannot be read to the end is not a backup.
 fn read_zip(path: &Path) -> Result<Staged, BackupError> {
     let mut archive = zip::ZipArchive::new(std::fs::File::open(path)?).map_err(bad)?;
     let mut json = vec![];
@@ -260,13 +266,12 @@ fn stage(schema: usize, tables: &Map<String, Value>) -> Result<Map<String, Value
     })
 }
 
-fn before_restore_path(data_dir: &Path, now: NaiveDateTime) -> PathBuf {
-    let base = format!("before-restore-{}", now.format("%Y-%m-%d-%H%M%S"));
-    let folder = data_dir.join("backups");
+/// `<folder>/<base>.zip`, or `<base>-2.zip`, `-3`... when taken: a copy is never overwritten.
+pub(crate) fn unused_name(folder: &Path, base: &str) -> PathBuf {
     let mut path = folder.join(format!("{base}.zip"));
     let mut n = 1;
     while path.exists() {
-        n += 1; // two restores in one second must not overwrite the first copy
+        n += 1;
         path = folder.join(format!("{base}-{n}.zip"));
     }
     path
@@ -277,12 +282,13 @@ pub fn restore(conn: &mut Connection, data_dir: &Path, zip: &Path, now: NaiveDat
     let staged = read_zip(zip)?;
     let rows = stage(staged.schema, &staged.tables)?;
     ensure_dirs(data_dir)?;
-    write_zip(conn, data_dir, &before_restore_path(data_dir, now))?;
+    let base = format!("before-restore-{}", now.format("%Y-%m-%d-%H%M%S"));
+    write_zip(conn, data_dir, &unused_name(&data_dir.join("backups"), &base))?;
     for (name, data) in &staged.covers {
-        let target = data_dir.join("covers").join(name);
-        let part = target.with_extension("part");
-        std::fs::write(&part, data)?;
-        std::fs::rename(&part, &target)?;
+        write_atomic(&data_dir.join("covers").join(name), |mut f| {
+            f.write_all(data)?;
+            Ok(f)
+        })?;
     }
     let tx = conn.transaction()?;
     tx.execute_batch("PRAGMA defer_foreign_keys = ON")?; // lasts until this transaction ends
@@ -352,6 +358,26 @@ mod tests {
                     walk(&p, base, out);
                 } else {
                     out.push(p.strip_prefix(base).unwrap().to_string_lossy().replace('\\', "/"));
+                }
+            }
+        }
+        let mut out = vec![];
+        walk(dir, dir, &mut out);
+        out.sort();
+        out
+    }
+
+    /// Every file and folder under `dir`, relative, sorted: empty folders count.
+    fn tree(dir: &Path) -> Vec<String> {
+        fn walk(dir: &Path, base: &Path, out: &mut Vec<String>) {
+            for e in std::fs::read_dir(dir).unwrap() {
+                let p = e.unwrap().path();
+                let rel = p.strip_prefix(base).unwrap().to_string_lossy().replace('\\', "/");
+                if p.is_dir() {
+                    out.push(format!("{rel}/"));
+                    walk(&p, base, out);
+                } else {
+                    out.push(rel);
                 }
             }
         }
@@ -482,6 +508,9 @@ mod tests {
         for (n, v) in [("schema_text", json!("1")), ("schema_float", json!(1.5)), ("schema_zero", json!(0)), ("schema_neg", json!(-1)), ("schema_null", json!(null))] {
             add(n, with(&|j| j["schema"] = v.clone()));
         }
+        add("empty_tables", with(&|j| j["tables"] = json!({})));
+        add("no_pass_table", with(&|j| { j["tables"].as_object_mut().unwrap().remove("pass"); }));
+        add("no_score_column", with(&|j| { j["tables"]["work"][0].as_object_mut().unwrap().remove("score"); }));
         add("no_tables", with(&|j| { j.as_object_mut().unwrap().remove("tables"); }));
         add("tables_array", with(&|j| j["tables"] = json!([])));
         add("table_x", with(&|j| j["tables"]["x"] = json!([{ "id": 1 }])));
@@ -521,15 +550,19 @@ mod tests {
         cases.push(("missing_file".into(), missing));
 
         let before_dump = dump(&conn).unwrap();
-        let before_files = files(a.path());
+        let before_files = tree(a.path());
         // the untouched good file works, so the cases above fail for their own reason
         let ok = out.path().join("ok.zip");
         make_zip(&ok, Some(&src), &[]);
         for (name, path) in &cases {
             let r = restore(&mut conn, a.path(), path, now());
-            assert!(r.is_err(), "{name} should fail");
+            if name == "missing_file" {
+                assert!(matches!(r, Err(BackupError::Io(_))), "{name}: {r:?}");
+            } else {
+                assert!(matches!(r, Err(BackupError::NotABackup)), "{name}: {r:?}");
+            }
             assert_eq!(dump(&conn).unwrap(), before_dump, "{name} changed the list");
-            assert_eq!(files(a.path()), before_files, "{name} changed the folder");
+            assert_eq!(tree(a.path()), before_files, "{name} changed the folder");
         }
         restore(&mut conn, a.path(), &ok, now()).unwrap();
     }
@@ -698,5 +731,136 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         drop(db::open_with(dir.path(), &[m1, "CREATE TABLE extra (id INTEGER)"]).unwrap());
         assert!(matches!(db::open_with(dir.path(), &[m1]), Err(db::OpenError::Newer { found: 2 })));
+    }
+
+    fn old_dailies(folder: &Path, days: impl Iterator<Item = String>) {
+        for d in days {
+            std::fs::write(folder.join(format!("mylarplist-{d}.zip")), "old").unwrap();
+        }
+    }
+
+    fn daily_count(folder: &Path) -> usize {
+        files(folder).iter().filter(|f| f.starts_with("mylarplist-2") && f.len() == "mylarplist-2026-12-04.zip".len()).count()
+    }
+
+    #[test]
+    fn daily_never_deletes_the_copy_it_just_wrote() {
+        let (a, conn) = setup();
+        // the clock is behind the newest copies
+        let behind = tempfile::tempdir().unwrap();
+        old_dailies(behind.path(), (1..=10).map(|d| format!("2026-12-{d:02}")));
+        let p = daily(&conn, a.path(), behind.path(), NaiveDate::from_ymd_opt(2020, 1, 1).unwrap().and_hms_opt(9, 0, 0).unwrap()).unwrap().unwrap();
+        assert!(p.exists());
+        assert_eq!(daily_count(behind.path()), 10);
+        // every copy is dated in the future
+        let ahead = tempfile::tempdir().unwrap();
+        old_dailies(ahead.path(), (10..=19).map(|d| format!("2030-01-{d:02}")));
+        let p = daily(&conn, a.path(), ahead.path(), now()).unwrap().unwrap();
+        assert!(p.exists());
+        assert_eq!(daily_count(ahead.path()), 10);
+    }
+
+    #[test]
+    fn old_daily_copies_stay_when_the_new_one_fails() {
+        let (a, conn) = setup();
+        let folder = tempfile::tempdir().unwrap();
+        old_dailies(folder.path(), (1..=10).map(|d| format!("2026-11-{d:02}")));
+        std::fs::write(a.path().join("backups"), "a file, not a folder").unwrap();
+        assert!(daily(&conn, a.path(), folder.path(), now()).is_err());
+        assert_eq!(daily_count(folder.path()), 10);
+    }
+
+    #[test]
+    fn decimals_survive_dump_json_and_load() {
+        let make = || {
+            let c = Connection::open_in_memory().unwrap();
+            c.execute_batch("CREATE TABLE r (id INTEGER PRIMARY KEY, x REAL)").unwrap();
+            c
+        };
+        let a = make();
+        let mut values = vec![0.1, 8.7, 1.0 / 3.0, 1.0, -0.0001234567890123];
+        values.extend((1..4000).map(|i| (i as f64).sqrt() * 1.37 / 7.0));
+        for (i, v) in values.iter().enumerate() {
+            a.execute("INSERT INTO r (id, x) VALUES (?1, ?2)", rusqlite::params![i as i64, v]).unwrap();
+        }
+        let text = serde_json::to_string(&Value::Object(dump(&a).unwrap())).unwrap();
+        let parsed: Map<String, Value> = serde_json::from_str(&text).unwrap();
+        let b = make();
+        load(&b, &parsed).unwrap();
+        let back: Vec<f64> = b.prepare("SELECT x FROM r ORDER BY id").unwrap().query_map([], |r| r.get(0)).unwrap().collect::<Result<_, _>>().unwrap();
+        let wrong = values.iter().zip(&back).filter(|(x, y)| x.to_bits() != y.to_bits()).count();
+        assert_eq!(wrong, 0, "{wrong} of {} decimals changed", values.len());
+    }
+
+    #[test]
+    fn a_failed_safety_copy_stops_the_restore() {
+        let (a, mut conn) = setup();
+        works::create(&mut conn, &new_work("Mine", works::Status::Planned, &[]), now()).unwrap();
+        conn.execute("UPDATE work SET review = x'00ff'", []).unwrap(); // the live list cannot be saved
+        let (b, other) = setup();
+        let out = tempfile::tempdir().unwrap();
+        let zip = out.path().join("t.zip");
+        make_zip(&zip, Some(&good_json(&other)), &[("covers/own-5.png", b"c")]);
+        let _ = b;
+        let before = tree(a.path());
+        assert!(matches!(restore(&mut conn, a.path(), &zip, now()), Err(BackupError::Unsupported(_))));
+        assert_eq!(titles(&conn), ["Mine"]);
+        assert_eq!(tree(a.path()).iter().filter(|f| f.contains("covers/own-")).count(), 0, "{:?} vs {before:?}", tree(a.path()));
+        assert!(!files(a.path()).iter().any(|f| f.starts_with("backups/") && f.ends_with(".zip")));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_failed_write_keeps_the_old_file() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let (a, mut conn) = setup();
+        populate(&mut conn);
+        std::fs::create_dir(a.path().join("covers")).unwrap();
+        let cover = a.path().join("covers/own-1.png");
+        std::fs::write(&cover, b"cover").unwrap();
+        let out = tempfile::tempdir().unwrap();
+        let dest = out.path().join("keep.zip");
+        std::fs::write(&dest, "previous good copy").unwrap();
+        let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(&cover).unwrap(); // cannot be opened by anyone else
+        assert!(write_zip(&conn, a.path(), &dest).is_err());
+        drop(held);
+        assert_eq!(std::fs::read(&dest).unwrap(), b"previous good copy");
+        assert_eq!(files(out.path()), ["keep.zip"]);
+    }
+
+    #[test]
+    fn restore_is_one_transaction() {
+        let (a, mut conn) = setup();
+        works::create(&mut conn, &new_work("Mine", works::Status::Planned, &[]), now()).unwrap();
+        let (b, mut other) = setup();
+        works::create(&mut other, &new_work("Theirs", works::Status::Planned, &[]), now()).unwrap();
+        let out = tempfile::tempdir().unwrap();
+        let zip = out.path().join("t.zip");
+        write_zip(&other, b.path(), &zip).unwrap();
+        conn.execute_batch("CREATE TEMP TRIGGER no_work BEFORE INSERT ON work BEGIN SELECT RAISE(ABORT, 'no'); END").unwrap();
+        let before = dump(&conn).unwrap();
+        assert!(matches!(restore(&mut conn, a.path(), &zip, now()), Err(BackupError::Sql(_))));
+        assert_eq!(dump(&conn).unwrap(), before);
+    }
+
+    #[test]
+    fn a_second_update_from_the_same_version_keeps_the_first_copy() {
+        let m1 = db::MIGRATIONS[0];
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = db::open_with(dir.path(), &[m1]).unwrap();
+        works::create(&mut conn, &new_work("Kept", works::Status::Planned, &[]), now()).unwrap();
+        drop(conn);
+        let v1 = std::fs::read(dir.path().join(db::FILE)).unwrap();
+        drop(db::open_with(dir.path(), &[m1, "CREATE TABLE extra (id INTEGER)"]).unwrap());
+        // go back to version 1 and update again the same day
+        for f in std::fs::read_dir(dir.path()).unwrap() {
+            let p = f.unwrap().path();
+            if p.file_name().unwrap().to_string_lossy().starts_with(db::FILE) {
+                std::fs::remove_file(p).unwrap();
+            }
+        }
+        std::fs::write(dir.path().join(db::FILE), v1).unwrap();
+        drop(db::open_with(dir.path(), &[m1, "CREATE TABLE extra (id INTEGER)"]).unwrap());
+        assert_eq!(files(&dir.path().join("backups")).len(), 2);
     }
 }
