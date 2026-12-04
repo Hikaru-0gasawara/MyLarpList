@@ -12,21 +12,21 @@ use crate::{db, works};
 
 #[derive(Debug, thiserror::Error)]
 pub enum BackupError {
-    #[error("the folder does not exist: {0}")]
+    #[error("The backup folder {0} does not exist.")]
     FolderMissing(PathBuf),
-    #[error("this file is not a MyLarpList backup")]
+    #[error("This file is not a MyLarpList backup.")]
     NotABackup,
-    #[error("this backup was made by a newer version of MyLarpList (data version {found})")]
+    #[error("This backup was made by a newer version of MyLarpList (data version {found}). Update MyLarpList to restore it.")]
     NewerApp { found: usize },
-    #[error("{0} holds data that a backup cannot keep")]
+    #[error("The list holds data that a backup cannot keep ({0}).")]
     Unsupported(String),
-    #[error(transparent)]
+    #[error("The backup file or its folder could not be used. Details: {0}")]
     Io(#[from] std::io::Error),
-    #[error(transparent)]
+    #[error("The backup file could not be read or written. Details: {0}")]
     Zip(#[from] zip::result::ZipError),
-    #[error(transparent)]
+    #[error("The backup contents could not be read or written. Details: {0}")]
     Json(#[from] serde_json::Error),
-    #[error(transparent)]
+    #[error("The list could not be read or saved. Details: {0}")]
     Sql(#[from] rusqlite::Error),
 }
 
@@ -298,6 +298,26 @@ pub fn restore(conn: &mut Connection, data_dir: &Path, zip: &Path, now: NaiveDat
     load(&tx, &rows)?;
     tx.commit()?;
     Ok(())
+}
+
+/// The folder chosen by the person, which must exist, or `<data>/backups`, created when it is the default.
+pub fn target_folder(chosen: Option<&Path>, data_dir: &Path) -> Result<PathBuf, BackupError> {
+    match chosen {
+        Some(folder) if folder.is_dir() => Ok(folder.to_owned()),
+        Some(folder) => Err(BackupError::FolderMissing(folder.to_owned())),
+        None => {
+            let folder = data_dir.join("backups");
+            std::fs::create_dir_all(&folder)?;
+            Ok(folder)
+        }
+    }
+}
+
+/// A copy the person asked for: `mylarplist-manual-<date>-<time>.zip` in `folder`, never over another file.
+pub fn manual(conn: &Connection, data_dir: &Path, folder: &Path, now: NaiveDateTime) -> Result<PathBuf, BackupError> {
+    let path = unused_name(folder, &format!("mylarplist-manual-{}", now.format("%Y-%m-%d-%H%M%S")));
+    write_zip(conn, data_dir, &path)?;
+    Ok(path)
 }
 
 #[cfg(test)]
@@ -862,5 +882,31 @@ mod tests {
         std::fs::write(dir.path().join(db::FILE), v1).unwrap();
         drop(db::open_with(dir.path(), &[m1, "CREATE TABLE extra (id INTEGER)"]).unwrap());
         assert_eq!(files(&dir.path().join("backups")).len(), 2);
+    }
+
+    #[test]
+    fn target_folder_default_is_created_and_chosen_must_exist() {
+        let data = tempfile::tempdir().unwrap();
+        let default = target_folder(None, data.path()).unwrap();
+        assert_eq!(default, data.path().join("backups"));
+        assert!(default.is_dir());
+        let elsewhere = tempfile::tempdir().unwrap();
+        assert_eq!(target_folder(Some(elsewhere.path()), data.path()).unwrap(), elsewhere.path());
+        let missing = elsewhere.path().join("not-here");
+        assert!(matches!(target_folder(Some(&missing), data.path()), Err(BackupError::FolderMissing(_))));
+        assert!(!missing.exists());
+    }
+
+    #[test]
+    fn manual_copy_is_named_by_time_and_never_overwrites() {
+        let (a, conn) = setup();
+        let folder = tempfile::tempdir().unwrap();
+        let first = manual(&conn, a.path(), folder.path(), at(4, 9, 5, 7)).unwrap();
+        assert_eq!(first, folder.path().join("mylarplist-manual-2026-12-04-090507.zip"));
+        let second = manual(&conn, a.path(), folder.path(), at(4, 9, 5, 7)).unwrap();
+        assert_eq!(second, folder.path().join("mylarplist-manual-2026-12-04-090507-2.zip"));
+        assert_eq!(files(folder.path()).len(), 2);
+        // a manual copy is not a daily one, so the daily cleanup never touches it
+        assert!(!is_daily_name("mylarplist-manual-2026-12-04-090507.zip"));
     }
 }

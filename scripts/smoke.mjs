@@ -1,22 +1,83 @@
-// End-to-end smoke test: runs the built program and inspects its window over the WebView2 debug port.
-// Add new checks with check(name, async (evaluate) => boolean).
+// End-to-end smoke test: runs the built program twice and inspects its window over the WebView2 debug port.
+// Run 1 is a healthy data folder, run 2 a damaged database file. Add checks to `healthy` or `damaged`:
+// check(list, name, async (evaluate, dir) => boolean).
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const PORT = 9333;
 const exe = "src-tauri/target/release/mylarplist.exe";
-const checks = [];
-const check = (name, fn) => checks.push({ name, fn });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const check = (list, name, fn) => list.push({ name, fn });
 
-check("window shows the app name", async (evaluate) =>
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+const NOT_FOUND = "That work could not be found. It may have been deleted.";
+
+// Calls a command the way the screen does and never throws: { ok } or { err }.
+const call = (evaluate, cmd, args = {}) =>
+  evaluate(`window.__TAURI_INTERNALS__.invoke(${JSON.stringify(cmd)}, ${JSON.stringify(args)}).then((ok) => ({ ok }), (err) => ({ err: String(err) }))`);
+
+// Does an <img> pointing at this file load through the asset protocol?
+const imageLoads = (evaluate, path) =>
+  evaluate(`new Promise((done) => {
+    const img = new Image();
+    img.onload = () => done(true);
+    img.onerror = () => done(false);
+    img.src = window.__TAURI_INTERNALS__.convertFileSrc(${JSON.stringify(path)}, "asset");
+  })`);
+
+const healthy = [];
+const damaged = [];
+
+check(healthy, "window shows the app name", async (evaluate) =>
   (await evaluate("document.querySelector('h1').textContent")) === "MyLarpList");
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+check(healthy, "boot reports no problem and the covers folder", async (evaluate, dir) => {
+  const { ok } = await call(evaluate, "boot");
+  return ok?.problem === null && ok?.backup_problem === null && ok?.covers_dir.toLowerCase() === join(dir, "covers").toLowerCase();
+});
 
-async function waitForTarget() {
+check(healthy, "a daily copy was written to <data>/backups", async (_evaluate, dir) =>
+  readdirSync(join(dir, "backups")).some((f) => /^mylarplist-\d{4}-\d{2}-\d{2}\.zip$/.test(f)));
+
+check(healthy, "a work can be created and listed", async (evaluate) => {
+  const made = await call(evaluate, "create_work", {
+    new: { media_type: "movie", title: "Smoke", year: null, creator: "", synopsis: "", topics: ["Horror"], status: "planned", finished_on: null },
+  });
+  const list = await call(evaluate, "list_works");
+  return made.ok?.title === "Smoke" && list.ok?.length === 1 && list.ok[0].title === "Smoke";
+});
+
+check(healthy, "a pass of another work is refused with a sentence", async (evaluate) => {
+  const r = await call(evaluate, "set_pass_dates", { id: 1, passId: 999, startedOn: null, finishedOn: null });
+  return r.err === NOT_FOUND;
+});
+
+check(healthy, "a cover inside the covers folder loads, a file outside does not", async (evaluate, dir) => {
+  const inside = await imageLoads(evaluate, join(dir, "covers", "own-1-1.png"));
+  const outside = await imageLoads(evaluate, join(dir, "outside.png"));
+  return inside === true && outside === false;
+});
+
+check(damaged, "boot names the file and how to recover", async (evaluate, dir) => {
+  const { ok } = await call(evaluate, "boot");
+  const file = join(dir, "mylarplist.db");
+  console.log(`     problem: ${ok?.problem}`);
+  return typeof ok?.problem === "string" && ok.problem.includes(file) && ok.problem.includes("restore a backup") && ok.backup_problem === null;
+});
+
+check(damaged, "other commands answer with the same text", async (evaluate) => {
+  const { ok } = await call(evaluate, "boot");
+  const r = await call(evaluate, "list_works");
+  return r.err === ok.problem;
+});
+
+async function waitForTarget(child) {
   for (let i = 0; i < 60; i++) {
+    if (child.exitCode !== null) {
+      throw new Error("the program exited right after starting; another MyLarpList may already be running (close it) or its single-instance lock is still held");
+    }
     try {
       const list = await (await fetch(`http://127.0.0.1:${PORT}/json`)).json();
       const page = list.find((p) => p.type === "page" && p.webSocketDebuggerUrl);
@@ -24,7 +85,7 @@ async function waitForTarget() {
     } catch {}
     await sleep(250);
   }
-  throw new Error("program did not open the debug port within 15 s");
+  throw new Error(`the program did not open the debug port ${PORT} within 15 s`);
 }
 
 async function connect(url) {
@@ -44,28 +105,66 @@ async function connect(url) {
   return { evaluate, close: () => ws.close() };
 }
 
-const dir = mkdtempSync(join(tmpdir(), "mylarplist-smoke-"));
-const child = spawn(exe, [], {
-  env: { ...process.env, MYLARPLIST_DATA_DIR: dir, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}` },
-  stdio: "ignore",
-});
-let failed = false;
-try {
-  const page = await connect(await waitForTarget());
-  for (let i = 0; i < 60 && !(await page.evaluate("!!document.querySelector('#app > *')")); i++) await sleep(250);
-  for (const { name, fn } of checks) {
-    const ok = await fn(page.evaluate).catch((e) => { console.error(e.message); return false; });
-    console.log(`${ok ? "ok  " : "FAIL"} ${name}`);
-    failed ||= !ok;
+// Starts the program on `dir`, runs the checks, stops the program. Returns true when everything passed.
+async function run(label, dir, checks) {
+  console.log(`-- ${label}`);
+  if (await fetch(`http://127.0.0.1:${PORT}/json`).then(() => true, () => false)) {
+    console.error(`FAIL port ${PORT} is already in use (another MyLarpList or a browser with a debug port); close it and try again`);
+    return false;
   }
-  page.close();
-} catch (e) {
-  console.error(e.message);
-  failed = true;
-} finally {
-  child.kill();
-  await sleep(500);
-  try { rmSync(dir, { recursive: true, force: true }); } catch {}
+  if (!existsSync(exe)) {
+    console.error(`FAIL ${exe} does not exist; build it first with: npx tauri build --no-bundle`);
+    return false;
+  }
+  const child = spawn(exe, [], {
+    env: { ...process.env, MYLARPLIST_DATA_DIR: dir, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}` },
+    stdio: "ignore",
+  });
+  const exited = new Promise((r) => child.once("exit", r));
+  let spawnError = null;
+  child.once("error", (e) => { spawnError = e; });
+  let failed = false;
+  try {
+    await sleep(100);
+    if (spawnError) throw new Error(`could not start ${exe}: ${spawnError.message}`);
+    const page = await connect(await waitForTarget(child));
+    for (let i = 0; i < 60 && !(await page.evaluate("!!document.querySelector('#app > *')")); i++) await sleep(250);
+    for (const { name, fn } of checks) {
+      const ok = await fn(page.evaluate, dir).catch((e) => { console.error(e.message); return false; });
+      console.log(`${ok ? "ok  " : "FAIL"} ${name}`);
+      failed ||= !ok;
+    }
+    page.close();
+  } catch (e) {
+    console.error(e.message);
+    failed = true;
+  } finally {
+    if (child.exitCode === null) child.kill();
+    await Promise.race([exited, sleep(5000)]); // the next run needs the debug port and the instance lock free
+    await sleep(300);
+  }
+  return !failed;
 }
-if (!failed) console.log("smoke: ok");
-process.exit(failed ? 1 : 0);
+
+const tmp = [];
+const folder = () => { const d = mkdtempSync(join(tmpdir(), "mylarplist-smoke-")); tmp.push(d); return d; };
+let ok = true;
+try {
+  const good = folder();
+  mkdirSync(join(good, "covers"));
+  writeFileSync(join(good, "covers", "own-1-1.png"), PNG);
+  writeFileSync(join(good, "outside.png"), PNG);
+  ok = (await run("healthy data folder", good, healthy)) && ok;
+
+  const bad = folder();
+  const garbage = Buffer.from("this is text, not a database");
+  writeFileSync(join(bad, "mylarplist.db"), garbage);
+  ok = (await run("damaged database file", bad, damaged)) && ok;
+  const untouched = readFileSync(join(bad, "mylarplist.db")).equals(garbage) && readdirSync(bad).join() === "mylarplist.db";
+  console.log(`${untouched ? "ok  " : "FAIL"} the damaged file is byte for byte the same and nothing was added next to it`);
+  ok = untouched && ok;
+} finally {
+  for (const d of tmp) try { rmSync(d, { recursive: true, force: true }); } catch {}
+}
+if (ok) console.log("smoke: ok");
+process.exit(ok ? 0 : 1);

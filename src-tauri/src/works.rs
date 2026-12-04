@@ -100,17 +100,17 @@ pub struct WorkCard {
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("the title is empty")]
+    #[error("The title cannot be empty.")]
     EmptyTitle,
-    #[error("the year must be between 1 and 9999")]
+    #[error("The year must be between 1 and 9999.")]
     BadYear,
-    #[error("work not found")]
+    #[error("That work could not be found. It may have been deleted.")]
     NotFound,
-    #[error("the end date is before the start date")]
+    #[error("The end date is before the start date.")]
     DatesReversed,
-    #[error("the score must be between 0 and 100")]
+    #[error("The score must be between 0 and 100.")]
     BadScore,
-    #[error(transparent)]
+    #[error("The list could not be read or saved. Details: {0}")]
     Sql(#[from] rusqlite::Error),
 }
 
@@ -277,13 +277,14 @@ pub fn set_status(conn: &mut Connection, id: i64, status: Status, now: NaiveDate
     Ok(())
 }
 
-pub fn set_pass_dates(conn: &mut Connection, pass_id: i64, started_on: Option<NaiveDate>, finished_on: Option<NaiveDate>, now: NaiveDateTime) -> Result<(), Error> {
+pub fn set_pass_dates(conn: &mut Connection, work_id: i64, pass_id: i64, started_on: Option<NaiveDate>, finished_on: Option<NaiveDate>, now: NaiveDateTime) -> Result<(), Error> {
     if started_on.zip(finished_on).is_some_and(|(s, f)| f < s) {
         return Err(Error::DatesReversed);
     }
     let tx = conn.transaction()?;
-    let (work_id, old): (i64, Option<String>) = tx
-        .query_row("SELECT work_id, finished_on FROM pass WHERE id = ?1", [pass_id], |r| Ok((r.get(0)?, r.get(1)?)))
+    // A pass of another work is as good as missing.
+    let old: Option<String> = tx
+        .query_row("SELECT finished_on FROM pass WHERE id = ?1 AND work_id = ?2", [pass_id, work_id], |r| r.get(0))
         .optional()?
         .ok_or(Error::NotFound)?;
     let finished = finished_on.map(|d| d.to_string());
@@ -332,6 +333,16 @@ pub fn set_review(conn: &mut Connection, id: i64, review: &str, now: NaiveDateTi
     touch(&tx, id, now)?;
     tx.commit()?;
     Ok(())
+}
+
+/// Sets or clears the cover name and returns the old one, so the caller can delete that file.
+pub fn set_cover(conn: &mut Connection, id: i64, cover: Option<&str>, now: NaiveDateTime) -> Result<Option<String>, Error> {
+    let tx = conn.transaction()?;
+    let old: Option<String> = tx.query_row("SELECT cover FROM work WHERE id = ?1", [id], |r| r.get(0)).optional()?.ok_or(Error::NotFound)?;
+    tx.execute("UPDATE work SET cover = ?2 WHERE id = ?1", params![id, cover])?;
+    touch(&tx, id, now)?;
+    tx.commit()?;
+    Ok(old)
 }
 
 pub fn all_topics(conn: &Connection) -> Result<Vec<String>, Error> {
@@ -510,7 +521,7 @@ mod tests {
         assert_eq!(w.status, Status::InProgress);
         assert_eq!(w.passes[0].started_on, Some(d(2026, 12, 4)));
         let pid = w.passes[0].id;
-        set_pass_dates(&mut c, pid, Some(d(2026, 11, 1)), None, now()).unwrap();
+        set_pass_dates(&mut c, id, pid, Some(d(2026, 11, 1)), None, now()).unwrap();
         set_status(&mut c, id, Status::Planned, now()).unwrap();
         set_status(&mut c, id, Status::InProgress, day(5)).unwrap();
         assert_eq!(get(&c, id).unwrap().passes[0].started_on, Some(d(2026, 11, 1)));
@@ -524,7 +535,7 @@ mod tests {
         let w = get(&c, id).unwrap();
         assert_eq!(w.passes[0].finished_on, Some(d(2026, 12, 4)));
         let pid = w.passes[0].id;
-        set_pass_dates(&mut c, pid, None, Some(d(2026, 10, 1)), now()).unwrap();
+        set_pass_dates(&mut c, id, pid, None, Some(d(2026, 10, 1)), now()).unwrap();
         set_status(&mut c, id, Status::InProgress, now()).unwrap();
         set_status(&mut c, id, Status::Finished, day(5)).unwrap();
         assert_eq!(get(&c, id).unwrap().passes[0].finished_on, Some(d(2026, 10, 1)));
@@ -539,9 +550,9 @@ mod tests {
         set_status(&mut c, id, Status::Finished, late).unwrap();
         let pid = get(&c, id).unwrap().passes[0].id;
         assert_eq!(finished_time(&c, pid).as_deref(), Some("22:40"));
-        set_pass_dates(&mut c, pid, None, Some(d(2026, 12, 4)), now()).unwrap();
+        set_pass_dates(&mut c, id, pid, None, Some(d(2026, 12, 4)), now()).unwrap();
         assert_eq!(finished_time(&c, pid).as_deref(), Some("22:40"));
-        set_pass_dates(&mut c, pid, None, Some(d(2026, 12, 3)), now()).unwrap();
+        set_pass_dates(&mut c, id, pid, None, Some(d(2026, 12, 3)), now()).unwrap();
         assert_eq!(finished_time(&c, pid), None);
     }
 
@@ -581,13 +592,13 @@ mod tests {
         let (_d, mut c) = setup();
         let id = create(&mut c, &new_work("A"), now()).unwrap();
         let pid = get(&c, id).unwrap().passes[0].id;
-        let r = set_pass_dates(&mut c, pid, Some(d(2026, 5, 2)), Some(d(2026, 5, 1)), day(9));
+        let r = set_pass_dates(&mut c, id, pid, Some(d(2026, 5, 2)), Some(d(2026, 5, 1)), day(9));
         assert!(matches!(r, Err(Error::DatesReversed)));
         let w = get(&c, id).unwrap();
         assert_eq!((w.passes[0].started_on, w.passes[0].finished_on), (None, None));
         let at: String = c.query_row("SELECT changed_at FROM work", [], |r| r.get(0)).unwrap();
         assert_eq!(at, "2026-12-04 10:30:00");
-        set_pass_dates(&mut c, pid, Some(d(2026, 5, 1)), Some(d(2026, 5, 1)), day(9)).unwrap();
+        set_pass_dates(&mut c, id, pid, Some(d(2026, 5, 1)), Some(d(2026, 5, 1)), day(9)).unwrap();
         let at: String = c.query_row("SELECT changed_at FROM work", [], |r| r.get(0)).unwrap();
         assert_eq!(at, "2026-12-09 10:30:00");
     }
@@ -722,7 +733,7 @@ mod tests {
     fn unknown_ids_are_not_found() {
         let (_d, mut c) = setup();
         assert!(matches!(set_status(&mut c, 9, Status::Dropped, now()), Err(Error::NotFound)));
-        assert!(matches!(set_pass_dates(&mut c, 9, None, None, now()), Err(Error::NotFound)));
+        assert!(matches!(set_pass_dates(&mut c, 9, 9, None, None, now()), Err(Error::NotFound)));
         assert!(matches!(start_again(&mut c, 9, now()), Err(Error::NotFound)));
         assert!(matches!(set_score(&mut c, 9, Some(5), now()), Err(Error::NotFound)));
         assert!(matches!(set_review(&mut c, 9, "x", now()), Err(Error::NotFound)));
@@ -748,7 +759,7 @@ mod tests {
         let (_d, mut c) = setup();
         let id = create(&mut c, &new_work("A"), now()).unwrap();
         let pid = get(&c, id).unwrap().passes[0].id;
-        set_pass_dates(&mut c, pid, Some(d(2026, 12, 20)), None, now()).unwrap();
+        set_pass_dates(&mut c, id, pid, Some(d(2026, 12, 20)), None, now()).unwrap();
         set_status(&mut c, id, Status::Finished, now()).unwrap();
         let w = get(&c, id).unwrap();
         assert_eq!(w.status, Status::Finished);
@@ -768,7 +779,7 @@ mod tests {
         assert_eq!((p[0].finished_on, p[1].finished_on), (Some(d(2026, 12, 4)), Some(d(2026, 12, 9))));
         assert_eq!(finished_time(&c, p[0].id).as_deref(), Some("10:30"));
         assert_eq!(finished_time(&c, p[1].id).as_deref(), Some("08:15"));
-        set_pass_dates(&mut c, p[0].id, Some(d(2026, 11, 1)), Some(d(2026, 11, 2)), day(10)).unwrap();
+        set_pass_dates(&mut c, id, p[0].id, Some(d(2026, 11, 1)), Some(d(2026, 11, 2)), day(10)).unwrap();
         assert_eq!(get(&c, id).unwrap().passes[1], p[1]);
         assert_eq!(finished_time(&c, p[1].id).as_deref(), Some("08:15"));
     }
@@ -790,22 +801,47 @@ mod tests {
         let (a_pass, b_pass) = (get(&c, a).unwrap().passes[1].id, get(&c, b).unwrap().passes[0].id);
         assert_eq!((a, b, a_pass, b_pass), (1, 2, 2, 3)); // pass id 2 equals work id 2 on purpose
         let before = snapshot(&c, b);
-        set_pass_dates(&mut c, a_pass, None, None, day(6)).unwrap();
+        set_pass_dates(&mut c, a, a_pass, None, None, day(6)).unwrap();
         set_status(&mut c, a, Status::Planned, day(6)).unwrap();
         set_status(&mut c, a, Status::InProgress, day(7)).unwrap();
         set_status(&mut c, a, Status::Finished, day(8)).unwrap();
-        set_pass_dates(&mut c, a_pass, Some(d(2026, 12, 7)), Some(d(2026, 12, 9)), day(9)).unwrap();
+        set_pass_dates(&mut c, a, a_pass, Some(d(2026, 12, 7)), Some(d(2026, 12, 9)), day(9)).unwrap();
         set_score(&mut c, a, Some(50), day(10)).unwrap();
         assert_eq!(snapshot(&c, b), before);
         let w = get(&c, a).unwrap();
         assert_eq!((w.passes[1].started_on, w.passes[1].finished_on, w.score), (Some(d(2026, 12, 7)), Some(d(2026, 12, 9)), Some(50)));
         assert_eq!(changed_at(&c, a), "2026-12-10 10:30:00");
         // each rule alone reaches A's newest pass and not B's
-        set_pass_dates(&mut c, a_pass, None, None, day(11)).unwrap();
+        set_pass_dates(&mut c, a, a_pass, None, None, day(11)).unwrap();
         set_status(&mut c, a, Status::InProgress, day(12)).unwrap();
         assert_eq!(get(&c, a).unwrap().passes[1].started_on, Some(d(2026, 12, 12)));
         set_status(&mut c, a, Status::Finished, day(13)).unwrap();
         assert_eq!(get(&c, a).unwrap().passes[1].finished_on, Some(d(2026, 12, 13)));
         assert_eq!(snapshot(&c, b), before);
+    }
+
+    #[test]
+    fn a_pass_of_another_work_changes_nothing() {
+        let (_d, mut c) = setup();
+        let a = create(&mut c, &new_work("A"), now()).unwrap();
+        let b = create(&mut c, &new_work("B"), now()).unwrap();
+        let b_pass = get(&c, b).unwrap().passes[0].id;
+        let before = snapshot(&c, b);
+        let r = set_pass_dates(&mut c, a, b_pass, Some(d(2026, 1, 1)), None, day(9));
+        assert!(matches!(r, Err(Error::NotFound)));
+        assert_eq!(snapshot(&c, b), before);
+        assert_eq!(changed_at(&c, a), "2026-12-04 10:30:00");
+    }
+
+    #[test]
+    fn cover_is_set_and_the_old_name_comes_back() {
+        let (_d, mut c) = setup();
+        let id = create(&mut c, &new_work("A"), now()).unwrap();
+        assert_eq!(set_cover(&mut c, id, Some("own-1-1.png"), day(5)).unwrap(), None);
+        assert_eq!(get(&c, id).unwrap().cover.as_deref(), Some("own-1-1.png"));
+        assert_eq!(changed_at(&c, id), "2026-12-05 10:30:00");
+        assert_eq!(set_cover(&mut c, id, None, day(6)).unwrap().as_deref(), Some("own-1-1.png"));
+        assert_eq!(get(&c, id).unwrap().cover, None);
+        assert!(matches!(set_cover(&mut c, 9, Some("own-1-2.png"), now()), Err(Error::NotFound)));
     }
 }

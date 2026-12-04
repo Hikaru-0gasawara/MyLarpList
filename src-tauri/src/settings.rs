@@ -41,15 +41,15 @@ pub struct Settings {
 
 #[derive(Debug, thiserror::Error)]
 pub enum SettingsError {
-    #[error("the tier minimums must go down from the cinema cut, with Six Seven at 67 and Pure Dumpster Juice at 0")]
+    #[error("The tier minimums must go down from the cinema cut, with Six Seven at 67 and Pure Dumpster Juice at 0.")]
     TierOrder,
-    #[error("a tier name must be 1 to 40 characters")]
+    #[error("A tier name must be 1 to 40 characters.")]
     TierName,
-    #[error("a tier color must be # and six hex digits")]
+    #[error("A tier color must be # followed by six hex digits.")]
     TierColor,
-    #[error("the tiers must keep their keys and order")]
+    #[error("The tiers must keep their keys and order.")]
     TierKeys,
-    #[error(transparent)]
+    #[error("The list could not be read or saved. Details: {0}")]
     Sql(#[from] rusqlite::Error),
 }
 

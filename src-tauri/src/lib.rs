@@ -1,11 +1,93 @@
 pub mod backup;
+pub mod commands;
+pub mod covers;
 pub mod db;
 pub mod settings;
 pub mod topics;
 pub mod works;
 
+use std::ffi::OsString;
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+use chrono::Local;
+use tauri::Manager;
+
+use commands::{open_problem, AppState};
+
+/// An empty variable counts as not set.
+fn data_dir_from(env: Option<OsString>, fallback: PathBuf) -> PathBuf {
+    env.filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or(fallback)
+}
+
 pub fn run() {
     tauri::Builder::default()
+        // Must come first: a second launch only brings the first window forward.
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        }))
+        .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            let data_dir = data_dir_from(std::env::var_os("MYLARPLIST_DATA_DIR"), app.path().app_data_dir()?);
+            let mut backup_problem = None;
+            let conn = match db::open(&data_dir) {
+                Ok(conn) => {
+                    let covers = data_dir.join("covers");
+                    std::fs::create_dir_all(&covers)?;
+                    app.asset_protocol_scope().allow_directory(std::path::absolute(&covers)?, false)?;
+                    let copy = settings::load(&conn).map_err(|e| e.to_string()).and_then(|s| {
+                        let folder = backup::target_folder(s.backup_folder.as_deref(), &data_dir).map_err(|e| e.to_string())?;
+                        backup::daily(&conn, &data_dir, &folder, Local::now().naive_local()).map_err(|e| e.to_string())
+                    });
+                    // A failed copy never stops the list from opening.
+                    backup_problem = copy.err();
+                    Ok(conn)
+                }
+                Err(e) => Err(open_problem(&e, &data_dir)),
+            };
+            app.manage(AppState { data_dir, conn: Mutex::new(conn), backup_problem });
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::boot,
+            commands::list_works,
+            commands::get_work,
+            commands::create_work,
+            commands::edit_work,
+            commands::delete_work,
+            commands::set_status,
+            commands::set_pass_dates,
+            commands::start_again,
+            commands::set_score,
+            commands::set_review,
+            commands::pick_cover,
+            commands::remove_cover,
+            commands::list_topics,
+            commands::get_settings,
+            commands::save_settings,
+            commands::reset_tiers,
+            commands::pick_backup_folder,
+            commands::backup_now,
+            commands::export_list,
+            commands::restore_list,
+        ])
         .run(tauri::generate_context!())
         .expect("error while running MyLarpList");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_empty_data_dir_variable_counts_as_not_set() {
+        let fallback = PathBuf::from("C:/app-data");
+        assert_eq!(data_dir_from(None, fallback.clone()), fallback);
+        assert_eq!(data_dir_from(Some("".into()), fallback.clone()), fallback);
+        assert_eq!(data_dir_from(Some("D:/tmp".into()), fallback), PathBuf::from("D:/tmp"));
+    }
 }

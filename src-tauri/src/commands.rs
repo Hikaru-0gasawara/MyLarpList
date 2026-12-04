@@ -1,0 +1,442 @@
+use std::fmt::Display;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+use chrono::NaiveDate;
+use rusqlite::Connection;
+use serde::Serialize;
+use tauri::{AppHandle, Manager, State};
+use tauri_plugin_dialog::DialogExt;
+
+use crate::settings::{self, Settings};
+use crate::works::{self, NewWork, Status, Work, WorkCard, WorkEdit};
+use crate::{backup, covers, db};
+
+/// The connection, or the sentence that says why the list could not be opened.
+pub struct AppState {
+    pub data_dir: PathBuf,
+    pub conn: Mutex<Result<Connection, String>>,
+    pub backup_problem: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct Boot {
+    problem: Option<String>,
+    backup_problem: Option<String>,
+    covers_dir: String,
+}
+
+fn text(e: impl Display) -> String {
+    e.to_string()
+}
+
+fn now() -> chrono::NaiveDateTime {
+    chrono::Local::now().naive_local()
+}
+
+/// A panic in one command must not lock the person out of the list for good.
+fn with<T>(state: &AppState, f: impl FnOnce(&mut Connection) -> Result<T, String>) -> Result<T, String> {
+    let mut guard = state.conn.lock().unwrap_or_else(|e| e.into_inner());
+    match &mut *guard {
+        Ok(conn) => f(conn),
+        Err(problem) => Err(problem.clone()),
+    }
+}
+
+/// Answers every change with the work as it is now.
+fn changed(conn: &Connection, id: i64, result: Result<(), works::Error>) -> Result<Work, String> {
+    result.and_then(|()| works::get(conn, id)).map_err(text)
+}
+
+/// The sentence for the screen when the list file cannot be opened. Nothing in the folder is touched.
+pub fn open_problem(err: &db::OpenError, data_dir: &Path) -> String {
+    let file = data_dir.join(db::FILE);
+    let way_out = match err {
+        db::OpenError::Newer { .. } => "Update MyLarpList to open it, and leave the file where it is.".to_owned(),
+        _ => format!(
+            "To recover, move that file to another folder, open MyLarpList again and restore a backup. Automatic copies are in the backup folder you chose or, by default, in {}.",
+            data_dir.join("backups").display()
+        ),
+    };
+    // A raw library message inside the sentence may end without a period.
+    let said = err.to_string();
+    let said = if said.ends_with('.') { said } else { format!("{said}.") };
+    format!("{said} The file is {}. {way_out}", file.display())
+}
+
+/// Only `pick_backup_folder` changes the folder, so whatever the screen sends is ignored.
+pub fn save_keeping_folder(conn: &Connection, mut sent: Settings) -> Result<Settings, String> {
+    sent.backup_folder = settings::load(conn).map_err(text)?.backup_folder;
+    settings::save(conn, &sent).map_err(text)?;
+    settings::load(conn).map_err(text)
+}
+
+/// Imports the file, sets it, then deletes the old one. A failure leaves no new file behind.
+pub fn set_cover_from_file(conn: &mut Connection, data_dir: &Path, id: i64, source: &Path, now: chrono::NaiveDateTime) -> Result<Work, String> {
+    let name = covers::import(data_dir, id, source, now).map_err(text)?;
+    match works::set_cover(conn, id, Some(&name), now) {
+        Ok(old) => {
+            if let Some(old) = old {
+                covers::remove(data_dir, &old);
+            }
+            works::get(conn, id).map_err(text)
+        }
+        Err(e) => {
+            covers::remove(data_dir, &name);
+            Err(text(e))
+        }
+    }
+}
+
+pub fn remove_cover_of(conn: &mut Connection, data_dir: &Path, id: i64, now: chrono::NaiveDateTime) -> Result<Work, String> {
+    if let Some(old) = works::set_cover(conn, id, None, now).map_err(text)? {
+        covers::remove(data_dir, &old);
+    }
+    works::get(conn, id).map_err(text)
+}
+
+/// The cover file goes after the row, so a failed delete never loses a picture.
+pub fn delete_work_and_cover(conn: &mut Connection, data_dir: &Path, id: i64) -> Result<(), String> {
+    // A row that cannot be read as a whole must still be deletable.
+    let cover = works::get(conn, id).ok().and_then(|w| w.cover);
+    works::delete(conn, id).map_err(text)?;
+    if let Some(cover) = cover {
+        covers::remove(data_dir, &cover);
+    }
+    Ok(())
+}
+
+fn picked(path: Option<tauri_plugin_dialog::FilePath>) -> Result<Option<PathBuf>, String> {
+    path.map(|p| p.into_path().map_err(|_| "The chosen location could not be used.".to_owned())).transpose()
+}
+
+#[tauri::command]
+pub async fn boot(state: State<'_, AppState>) -> Result<Boot, String> {
+    let problem = state.conn.lock().unwrap_or_else(|e| e.into_inner()).as_ref().err().cloned();
+    let covers_dir = std::path::absolute(state.data_dir.join("covers")).unwrap_or_else(|_| state.data_dir.join("covers"));
+    Ok(Boot { problem, backup_problem: state.backup_problem.clone(), covers_dir: covers_dir.display().to_string() })
+}
+
+#[tauri::command]
+pub async fn list_works(state: State<'_, AppState>) -> Result<Vec<WorkCard>, String> {
+    with(&state, |c| works::list(c).map_err(text))
+}
+
+#[tauri::command]
+pub async fn get_work(state: State<'_, AppState>, id: i64) -> Result<Work, String> {
+    with(&state, |c| works::get(c, id).map_err(text))
+}
+
+#[tauri::command]
+pub async fn create_work(state: State<'_, AppState>, new: NewWork) -> Result<Work, String> {
+    with(&state, |c| {
+        let id = works::create(c, &new, now()).map_err(text)?;
+        works::get(c, id).map_err(text)
+    })
+}
+
+#[tauri::command]
+pub async fn edit_work(state: State<'_, AppState>, id: i64, edit: WorkEdit) -> Result<Work, String> {
+    with(&state, |c| {
+        let r = works::edit(c, id, &edit, now());
+        changed(c, id, r)
+    })
+}
+
+#[tauri::command]
+pub async fn delete_work(state: State<'_, AppState>, id: i64) -> Result<(), String> {
+    with(&state, |c| delete_work_and_cover(c, &state.data_dir, id))
+}
+
+#[tauri::command]
+pub async fn set_status(state: State<'_, AppState>, id: i64, status: Status) -> Result<Work, String> {
+    with(&state, |c| {
+        let r = works::set_status(c, id, status, now());
+        changed(c, id, r)
+    })
+}
+
+#[tauri::command]
+pub async fn set_pass_dates(state: State<'_, AppState>, id: i64, pass_id: i64, started_on: Option<NaiveDate>, finished_on: Option<NaiveDate>) -> Result<Work, String> {
+    with(&state, |c| {
+        let r = works::set_pass_dates(c, id, pass_id, started_on, finished_on, now());
+        changed(c, id, r)
+    })
+}
+
+#[tauri::command]
+pub async fn start_again(state: State<'_, AppState>, id: i64) -> Result<Work, String> {
+    with(&state, |c| {
+        let r = works::start_again(c, id, now());
+        changed(c, id, r)
+    })
+}
+
+#[tauri::command]
+pub async fn set_score(state: State<'_, AppState>, id: i64, score: Option<u8>) -> Result<Work, String> {
+    with(&state, |c| {
+        let r = works::set_score(c, id, score, now());
+        changed(c, id, r)
+    })
+}
+
+#[tauri::command]
+pub async fn set_review(state: State<'_, AppState>, id: i64, review: String) -> Result<Work, String> {
+    with(&state, |c| {
+        let r = works::set_review(c, id, &review, now());
+        changed(c, id, r)
+    })
+}
+
+#[tauri::command]
+pub async fn pick_cover(app: AppHandle, state: State<'_, AppState>, id: i64) -> Result<Option<Work>, String> {
+    // The lock is taken only after the dialog closes.
+    let mut dialog = app.dialog().file().add_filter("Images", &["png", "jpg", "jpeg", "webp"]);
+    if let Some(window) = app.get_webview_window("main") {
+        dialog = dialog.set_parent(&window);
+    }
+    let Some(source) = picked(dialog.blocking_pick_file())? else { return Ok(None) };
+    with(&state, |c| set_cover_from_file(c, &state.data_dir, id, &source, now())).map(Some)
+}
+
+#[tauri::command]
+pub async fn remove_cover(state: State<'_, AppState>, id: i64) -> Result<Work, String> {
+    with(&state, |c| remove_cover_of(c, &state.data_dir, id, now()))
+}
+
+#[tauri::command]
+pub async fn list_topics(state: State<'_, AppState>) -> Result<Vec<String>, String> {
+    with(&state, |c| works::all_topics(c).map_err(text))
+}
+
+#[tauri::command]
+pub async fn get_settings(state: State<'_, AppState>) -> Result<Settings, String> {
+    with(&state, |c| settings::load(c).map_err(text))
+}
+
+#[tauri::command]
+pub async fn save_settings(state: State<'_, AppState>, settings: Settings) -> Result<Settings, String> {
+    with(&state, |c| save_keeping_folder(c, settings))
+}
+
+#[tauri::command]
+pub async fn reset_tiers(state: State<'_, AppState>) -> Result<Settings, String> {
+    with(&state, |c| {
+        let mut current = settings::load(c).map_err(text)?;
+        current.tiers = Settings::default().tiers;
+        settings::save(c, &current).map_err(text)?;
+        Ok(current)
+    })
+}
+
+#[tauri::command]
+pub async fn pick_backup_folder(app: AppHandle, state: State<'_, AppState>) -> Result<Option<Settings>, String> {
+    let mut dialog = app.dialog().file();
+    if let Some(window) = app.get_webview_window("main") {
+        dialog = dialog.set_parent(&window);
+    }
+    let Some(folder) = picked(dialog.blocking_pick_folder())? else { return Ok(None) };
+    with(&state, |c| {
+        let mut current = settings::load(c).map_err(text)?;
+        current.backup_folder = Some(folder);
+        settings::save(c, &current).map_err(text)?;
+        Ok(Some(current))
+    })
+}
+
+#[tauri::command]
+pub async fn backup_now(state: State<'_, AppState>) -> Result<String, String> {
+    with(&state, |c| {
+        let chosen = settings::load(c).map_err(text)?.backup_folder;
+        let folder = backup::target_folder(chosen.as_deref(), &state.data_dir).map_err(text)?;
+        let path = backup::manual(c, &state.data_dir, &folder, now()).map_err(text)?;
+        Ok(path.display().to_string())
+    })
+}
+
+#[tauri::command]
+pub async fn export_list(app: AppHandle, state: State<'_, AppState>) -> Result<Option<String>, String> {
+    let mut dialog = app
+        .dialog()
+        .file()
+        .add_filter("Zip file", &["zip"])
+        .set_file_name(format!("mylarplist-export-{}.zip", now().date()));
+    if let Some(window) = app.get_webview_window("main") {
+        dialog = dialog.set_parent(&window);
+    }
+    let Some(dest) = picked(dialog.blocking_save_file())? else { return Ok(None) };
+    with(&state, |c| backup::write_zip(c, &state.data_dir, &dest).map_err(text))?;
+    Ok(Some(dest.display().to_string()))
+}
+
+#[tauri::command]
+pub async fn restore_list(app: AppHandle, state: State<'_, AppState>) -> Result<bool, String> {
+    let mut dialog = app.dialog().file().add_filter("Zip file", &["zip"]);
+    if let Some(window) = app.get_webview_window("main") {
+        dialog = dialog.set_parent(&window);
+    }
+    let Some(zip) = picked(dialog.blocking_pick_file())? else { return Ok(false) };
+    with(&state, |c| backup::restore(c, &state.data_dir, &zip, now()).map_err(text))?;
+    Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::settings::ScoreFormat;
+
+    fn at() -> chrono::NaiveDateTime {
+        NaiveDate::from_ymd_opt(2026, 12, 4).unwrap().and_hms_opt(10, 30, 0).unwrap()
+    }
+
+    fn setup() -> (tempfile::TempDir, Connection) {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = db::open(dir.path()).unwrap();
+        (dir, conn)
+    }
+
+    fn new_work(title: &str) -> NewWork {
+        NewWork { media_type: works::MediaType::Movie, title: title.into(), year: None, creator: String::new(), synopsis: String::new(), topics: vec![], status: Status::Planned, finished_on: None }
+    }
+
+    fn png(dir: &Path, name: &str) -> PathBuf {
+        let p = dir.join(name);
+        std::fs::write(&p, b"\x89PNG\r\n\x1a\nbytes").unwrap();
+        p
+    }
+
+    fn cover_files(data: &Path) -> Vec<String> {
+        match std::fs::read_dir(data.join("covers")) {
+            Ok(r) => r.map(|e| e.unwrap().file_name().into_string().unwrap()).collect(),
+            Err(_) => vec![],
+        }
+    }
+
+    #[test]
+    fn save_ignores_the_folder_sent() {
+        let (_d, conn) = setup();
+        let mut stored = Settings::default();
+        stored.backup_folder = Some("C:/chosen".into());
+        settings::save(&conn, &stored).unwrap();
+        let sent = Settings { score_format: ScoreFormat::Letters, backup_folder: Some("C:/elsewhere".into()), ..Settings::default() };
+        let saved = save_keeping_folder(&conn, sent.clone()).unwrap();
+        assert_eq!(saved.score_format, ScoreFormat::Letters);
+        assert_eq!(saved.backup_folder, Some("C:/chosen".into()));
+        assert_eq!(settings::load(&conn).unwrap(), saved);
+        // and a folder cannot be invented from nothing either
+        let (_d2, fresh) = setup();
+        assert_eq!(save_keeping_folder(&fresh, sent).unwrap().backup_folder, None);
+    }
+
+    #[test]
+    fn a_refused_save_says_why_in_a_sentence() {
+        let (_d, conn) = setup();
+        let mut bad = Settings::default();
+        bad.tiers[0].color = "red".into();
+        let e = save_keeping_folder(&conn, bad).unwrap_err();
+        assert_eq!(e, "A tier color must be # followed by six hex digits.");
+    }
+
+    #[test]
+    fn picking_a_cover_replaces_and_deletes_the_old_file() {
+        let (d, mut conn) = setup();
+        let src = tempfile::tempdir().unwrap();
+        let id = works::create(&mut conn, &new_work("A"), at()).unwrap();
+        let first = set_cover_from_file(&mut conn, d.path(), id, &png(src.path(), "a.png"), at()).unwrap();
+        let first_name = first.cover.clone().unwrap();
+        assert_eq!(cover_files(d.path()), [first_name.clone()]);
+        let later = at() + chrono::Duration::seconds(5);
+        let second = set_cover_from_file(&mut conn, d.path(), id, &png(src.path(), "b.png"), later).unwrap();
+        let second_name = second.cover.unwrap();
+        assert_ne!(first_name, second_name);
+        assert_eq!(cover_files(d.path()), [second_name]);
+    }
+
+    #[test]
+    fn a_missing_work_leaves_no_file_behind() {
+        let (d, mut conn) = setup();
+        let src = tempfile::tempdir().unwrap();
+        let e = set_cover_from_file(&mut conn, d.path(), 99, &png(src.path(), "a.png"), at()).unwrap_err();
+        assert_eq!(e, "That work could not be found. It may have been deleted.");
+        assert!(cover_files(d.path()).is_empty());
+    }
+
+    #[test]
+    fn a_bad_file_changes_nothing() {
+        let (d, mut conn) = setup();
+        let src = tempfile::tempdir().unwrap();
+        let id = works::create(&mut conn, &new_work("A"), at()).unwrap();
+        let good = set_cover_from_file(&mut conn, d.path(), id, &png(src.path(), "a.png"), at()).unwrap();
+        let fake = src.path().join("fake.png");
+        std::fs::write(&fake, b"MZ not an image").unwrap();
+        assert!(set_cover_from_file(&mut conn, d.path(), id, &fake, at()).is_err());
+        assert_eq!(works::get(&conn, id).unwrap().cover, good.cover);
+        assert_eq!(cover_files(d.path()).len(), 1);
+    }
+
+    #[test]
+    fn removing_and_deleting_take_the_cover_file_along() {
+        let (d, mut conn) = setup();
+        let src = tempfile::tempdir().unwrap();
+        let id = works::create(&mut conn, &new_work("A"), at()).unwrap();
+        set_cover_from_file(&mut conn, d.path(), id, &png(src.path(), "a.png"), at()).unwrap();
+        assert_eq!(remove_cover_of(&mut conn, d.path(), id, at()).unwrap().cover, None);
+        assert!(cover_files(d.path()).is_empty());
+        let later = at() + chrono::Duration::seconds(5);
+        set_cover_from_file(&mut conn, d.path(), id, &png(src.path(), "b.png"), later).unwrap();
+        delete_work_and_cover(&mut conn, d.path(), id).unwrap();
+        assert!(cover_files(d.path()).is_empty());
+        assert!(works::get(&conn, id).is_err());
+        assert!(delete_work_and_cover(&mut conn, d.path(), id).is_err());
+    }
+
+    #[test]
+    fn a_restored_cover_name_that_is_not_ours_is_never_deleted() {
+        let (d, mut conn) = setup();
+        let id = works::create(&mut conn, &new_work("A"), at()).unwrap();
+        std::fs::write(d.path().join("precious.txt"), b"keep").unwrap();
+        works::set_cover(&mut conn, id, Some("../precious.txt"), at()).unwrap();
+        remove_cover_of(&mut conn, d.path(), id, at()).unwrap();
+        works::set_cover(&mut conn, id, Some("../precious.txt"), at()).unwrap();
+        delete_work_and_cover(&mut conn, d.path(), id).unwrap();
+        assert!(d.path().join("precious.txt").exists());
+    }
+
+    #[test]
+    fn the_open_problem_names_the_file_and_the_way_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(db::FILE);
+        std::fs::write(&path, b"not a database").unwrap();
+        let err = db::open(dir.path()).unwrap_err();
+        let said = open_problem(&err, dir.path());
+        assert!(said.contains(&path.display().to_string()), "{said}");
+        assert!(said.contains("move that file to another folder"), "{said}");
+        assert!(said.contains(&dir.path().join("backups").display().to_string()), "{said}");
+        assert!(said.starts_with("The list file is damaged."), "{said}");
+        assert!(said.contains(". The file is "), "{said}");
+        assert_eq!(std::fs::read(&path).unwrap(), b"not a database");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_newer_file_says_to_update() {
+        let said = open_problem(&db::OpenError::Newer { found: 9 }, Path::new("C:/data"));
+        assert!(said.contains("Update MyLarpList"), "{said}");
+        assert!(!said.contains("move that file"), "{said}");
+    }
+
+    #[test]
+    fn a_poisoned_lock_still_works() {
+        let (_d, conn) = setup();
+        let state = AppState { data_dir: PathBuf::new(), conn: Mutex::new(Ok(conn)), backup_problem: None };
+        let _ = std::thread::scope(|s| s.spawn(|| with(&state, |_| -> Result<(), String> { panic!("boom") })).join());
+        assert!(state.conn.is_poisoned());
+        assert_eq!(with(&state, |c| works::list(c).map_err(text)).unwrap().len(), 0);
+    }
+
+    #[test]
+    fn a_failed_open_answers_every_command_with_the_same_text() {
+        let state = AppState { data_dir: PathBuf::new(), conn: Mutex::new(Err("Nope.".into())), backup_problem: None };
+        assert_eq!(with(&state, |c| works::list(c).map_err(text)).unwrap_err(), "Nope.");
+    }
+}

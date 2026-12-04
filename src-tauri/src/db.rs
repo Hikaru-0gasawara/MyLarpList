@@ -12,15 +12,15 @@ pub const LATEST: usize = MIGRATIONS.len();
 
 #[derive(Debug, thiserror::Error)]
 pub enum OpenError {
-    #[error("the database file is damaged: {0}")]
+    #[error("The list file is damaged. Details: {0}")]
     Damaged(String),
-    #[error("the database file comes from a newer version ({found})")]
+    #[error("The list file was saved by a newer version of MyLarpList (data version {found}). Update MyLarpList to open it.")]
     Newer { found: usize },
-    #[error("could not save a copy before updating, so nothing was changed: {0}")]
+    #[error("A copy could not be saved before updating the list, so nothing was changed. Details: {0}")]
     Backup(#[from] BackupError),
-    #[error(transparent)]
+    #[error("The list file or its folder could not be used. Details: {0}")]
     Io(#[from] std::io::Error),
-    #[error(transparent)]
+    #[error("The list could not be opened. Details: {0}")]
     Sql(rusqlite::Error),
 }
 
