@@ -239,6 +239,100 @@ pub fn delete(conn: &mut Connection, id: i64) -> Result<(), Error> {
     Ok(())
 }
 
+// Every rule below touches changed_at; a missing work is NotFound.
+fn touch(tx: &rusqlite::Transaction, id: i64, now: NaiveDateTime) -> Result<(), Error> {
+    let n = tx.execute("UPDATE work SET changed_at = ?2 WHERE id = ?1", params![id, now.format(STAMP).to_string()])?;
+    if n == 0 {
+        return Err(Error::NotFound);
+    }
+    Ok(())
+}
+
+pub fn set_status(conn: &mut Connection, id: i64, status: Status, now: NaiveDateTime) -> Result<(), Error> {
+    let today = now.date().to_string();
+    let tx = conn.transaction()?;
+    let old: String = tx.query_row("SELECT status FROM work WHERE id = ?1", [id], |r| r.get(0)).optional()?.ok_or(Error::NotFound)?;
+    if old == to_text(&status) {
+        return Ok(());
+    }
+    tx.execute("UPDATE work SET status = ?2 WHERE id = ?1", params![id, to_text(&status)])?;
+    touch(&tx, id, now)?;
+    let newest = "(SELECT max(id) FROM pass WHERE work_id = ?1)";
+    match status {
+        Status::InProgress => {
+            tx.execute(&format!("UPDATE pass SET started_on = coalesce(started_on, ?2) WHERE id = {newest}"), params![id, today])?;
+        }
+        Status::Finished => {
+            tx.execute(
+                &format!("UPDATE pass SET finished_on = ?2, finished_time = ?3 WHERE id = {newest} AND finished_on IS NULL"),
+                params![id, today, now.format("%H:%M").to_string()],
+            )?;
+        }
+        Status::Dropped | Status::Planned => {
+            tx.execute("INSERT OR IGNORE INTO event (work_id, kind, on_date) VALUES (?1, ?2, ?3)", params![id, to_text(&status), today])?;
+        }
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+pub fn set_pass_dates(conn: &mut Connection, pass_id: i64, started_on: Option<NaiveDate>, finished_on: Option<NaiveDate>, now: NaiveDateTime) -> Result<(), Error> {
+    if started_on.zip(finished_on).is_some_and(|(s, f)| f < s) {
+        return Err(Error::DatesReversed);
+    }
+    let tx = conn.transaction()?;
+    let (work_id, old): (i64, Option<String>) = tx
+        .query_row("SELECT work_id, finished_on FROM pass WHERE id = ?1", [pass_id], |r| Ok((r.get(0)?, r.get(1)?)))
+        .optional()?
+        .ok_or(Error::NotFound)?;
+    let finished = finished_on.map(|d| d.to_string());
+    // The time belongs to the day the person pressed Finished; another day makes it meaningless.
+    tx.execute(
+        "UPDATE pass SET started_on = ?2, finished_on = ?3, finished_time = CASE WHEN ?4 THEN finished_time END WHERE id = ?1",
+        params![pass_id, started_on.map(|d| d.to_string()), finished, old == finished],
+    )?;
+    touch(&tx, work_id, now)?;
+    tx.commit()?;
+    Ok(())
+}
+
+pub fn start_again(conn: &mut Connection, id: i64, now: NaiveDateTime) -> Result<(), Error> {
+    let tx = conn.transaction()?;
+    tx.execute("UPDATE work SET status = 'in_progress' WHERE id = ?1", [id])?;
+    touch(&tx, id, now)?;
+    tx.execute("INSERT INTO pass (work_id, started_on) VALUES (?1, ?2)", params![id, now.date().to_string()])?;
+    tx.commit()?;
+    Ok(())
+}
+
+pub fn set_score(conn: &mut Connection, id: i64, score: Option<u8>, now: NaiveDateTime) -> Result<(), Error> {
+    if score.is_some_and(|s| s > 100) {
+        return Err(Error::BadScore);
+    }
+    let today = now.date().to_string();
+    let tx = conn.transaction()?;
+    tx.execute("UPDATE work SET score = ?2 WHERE id = ?1", params![id, score])?;
+    touch(&tx, id, now)?;
+    match score {
+        Some(s) => tx.execute(
+            "INSERT INTO event (work_id, kind, on_date, score) VALUES (?1, 'scored', ?2, ?3)
+             ON CONFLICT (work_id, kind, on_date) DO UPDATE SET score = excluded.score",
+            params![id, today, s],
+        )?,
+        None => tx.execute("DELETE FROM event WHERE work_id = ?1 AND kind = 'scored' AND on_date = ?2", params![id, today])?,
+    };
+    tx.commit()?;
+    Ok(())
+}
+
+pub fn set_review(conn: &mut Connection, id: i64, review: &str, now: NaiveDateTime) -> Result<(), Error> {
+    let tx = conn.transaction()?;
+    tx.execute("UPDATE work SET review = ?2 WHERE id = ?1", params![id, review])?;
+    touch(&tx, id, now)?;
+    tx.commit()?;
+    Ok(())
+}
+
 pub fn all_topics(conn: &Connection) -> Result<Vec<String>, Error> {
     Ok(conn
         .prepare("SELECT name FROM topic ORDER BY name COLLATE NOCASE")?
@@ -383,5 +477,249 @@ mod tests {
         c.execute("UPDATE work SET added_on = '2026-12-04'", []).unwrap();
         c.execute("UPDATE pass SET finished_on = '12/04/2026'", []).unwrap();
         assert!(get(&c, id).is_err());
+    }
+
+    fn day(d: u32) -> NaiveDateTime {
+        NaiveDate::from_ymd_opt(2026, 12, d).unwrap().and_hms_opt(10, 30, 0).unwrap()
+    }
+
+    fn d(y: i32, m: u32, dd: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(y, m, dd).unwrap()
+    }
+
+    fn events(c: &Connection, id: i64, kind: &str) -> Vec<(String, Option<i64>)> {
+        c.prepare("SELECT on_date, score FROM event WHERE work_id = ?1 AND kind = ?2 ORDER BY on_date").unwrap()
+            .query_map(params![id, kind], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect()
+    }
+
+    fn finished_time(c: &Connection, pass_id: i64) -> Option<String> {
+        c.query_row("SELECT finished_time FROM pass WHERE id = ?1", [pass_id], |r| r.get(0)).unwrap()
+    }
+
+    #[test]
+    fn starting_sets_today() {
+        let (_d, mut c) = setup();
+        let id = create(&mut c, &new_work("A"), now()).unwrap();
+        set_status(&mut c, id, Status::InProgress, now()).unwrap();
+        let w = get(&c, id).unwrap();
+        assert_eq!(w.status, Status::InProgress);
+        assert_eq!(w.passes[0].started_on, Some(d(2026, 12, 4)));
+        let pid = w.passes[0].id;
+        set_pass_dates(&mut c, pid, Some(d(2026, 11, 1)), None, now()).unwrap();
+        set_status(&mut c, id, Status::Planned, now()).unwrap();
+        set_status(&mut c, id, Status::InProgress, day(5)).unwrap();
+        assert_eq!(get(&c, id).unwrap().passes[0].started_on, Some(d(2026, 11, 1)));
+    }
+
+    #[test]
+    fn finishing_sets_today() {
+        let (_d, mut c) = setup();
+        let id = create(&mut c, &new_work("A"), now()).unwrap();
+        set_status(&mut c, id, Status::Finished, now()).unwrap();
+        let w = get(&c, id).unwrap();
+        assert_eq!(w.passes[0].finished_on, Some(d(2026, 12, 4)));
+        let pid = w.passes[0].id;
+        set_pass_dates(&mut c, pid, None, Some(d(2026, 10, 1)), now()).unwrap();
+        set_status(&mut c, id, Status::InProgress, now()).unwrap();
+        set_status(&mut c, id, Status::Finished, day(5)).unwrap();
+        assert_eq!(get(&c, id).unwrap().passes[0].finished_on, Some(d(2026, 10, 1)));
+    }
+
+    #[test]
+    fn finishing_now_keeps_the_time() {
+        let (_d, mut c) = setup();
+        let id = create(&mut c, &new_work("A"), now()).unwrap();
+        set_status(&mut c, id, Status::InProgress, now()).unwrap();
+        let late = d(2026, 12, 4).and_hms_opt(22, 40, 0).unwrap();
+        set_status(&mut c, id, Status::Finished, late).unwrap();
+        let pid = get(&c, id).unwrap().passes[0].id;
+        assert_eq!(finished_time(&c, pid).as_deref(), Some("22:40"));
+        set_pass_dates(&mut c, pid, None, Some(d(2026, 12, 4)), now()).unwrap();
+        assert_eq!(finished_time(&c, pid).as_deref(), Some("22:40"));
+        set_pass_dates(&mut c, pid, None, Some(d(2026, 12, 3)), now()).unwrap();
+        assert_eq!(finished_time(&c, pid), None);
+    }
+
+    #[test]
+    fn finished_with_a_date_keeps_date_and_blank_time() {
+        let (_d, mut c) = setup();
+        let mut w = new_work("A");
+        w.status = Status::Finished;
+        w.finished_on = Some(d(2026, 1, 1));
+        let id = create(&mut c, &w, now()).unwrap();
+        let pid = get(&c, id).unwrap().passes[0].id;
+        assert_eq!(finished_time(&c, pid), None);
+        set_status(&mut c, id, Status::Dropped, now()).unwrap();
+        set_status(&mut c, id, Status::Finished, now()).unwrap();
+        assert_eq!(get(&c, id).unwrap().passes[0].finished_on, Some(d(2026, 1, 1)));
+        assert_eq!(finished_time(&c, pid), None);
+    }
+
+    #[test]
+    fn leaving_finished_keeps_dates() {
+        let (_d, mut c) = setup();
+        let id = create(&mut c, &new_work("A"), now()).unwrap();
+        set_status(&mut c, id, Status::InProgress, now()).unwrap();
+        set_status(&mut c, id, Status::Finished, day(6)).unwrap();
+        set_score(&mut c, id, Some(80), now()).unwrap();
+        set_review(&mut c, id, "good", now()).unwrap();
+        let before = get(&c, id).unwrap();
+        set_status(&mut c, id, Status::Dropped, day(7)).unwrap();
+        let after = get(&c, id).unwrap();
+        assert_eq!(after.status, Status::Dropped);
+        assert_eq!(after.passes, before.passes);
+        assert_eq!((after.score, after.review), (Some(80), "good".to_string()));
+    }
+
+    #[test]
+    fn reversed_dates_are_refused() {
+        let (_d, mut c) = setup();
+        let id = create(&mut c, &new_work("A"), now()).unwrap();
+        let pid = get(&c, id).unwrap().passes[0].id;
+        let r = set_pass_dates(&mut c, pid, Some(d(2026, 5, 2)), Some(d(2026, 5, 1)), day(9));
+        assert!(matches!(r, Err(Error::DatesReversed)));
+        let w = get(&c, id).unwrap();
+        assert_eq!((w.passes[0].started_on, w.passes[0].finished_on), (None, None));
+        let at: String = c.query_row("SELECT changed_at FROM work", [], |r| r.get(0)).unwrap();
+        assert_eq!(at, "2026-12-04 10:30:00");
+        set_pass_dates(&mut c, pid, Some(d(2026, 5, 1)), Some(d(2026, 5, 1)), day(9)).unwrap();
+        let at: String = c.query_row("SELECT changed_at FROM work", [], |r| r.get(0)).unwrap();
+        assert_eq!(at, "2026-12-09 10:30:00");
+    }
+
+    #[test]
+    fn again_opens_a_new_pass() {
+        let (_d, mut c) = setup();
+        let id = create(&mut c, &new_work("A"), now()).unwrap();
+        set_status(&mut c, id, Status::Finished, now()).unwrap();
+        set_score(&mut c, id, Some(70), now()).unwrap();
+        set_review(&mut c, id, "r", now()).unwrap();
+        start_again(&mut c, id, day(8)).unwrap();
+        let w = get(&c, id).unwrap();
+        assert_eq!(w.status, Status::InProgress);
+        assert_eq!(w.passes.len(), 2);
+        assert_eq!((w.passes[1].started_on, w.passes[1].finished_on), (Some(d(2026, 12, 8)), None));
+        assert_eq!(w.passes[0].finished_on, Some(d(2026, 12, 4)));
+        assert_eq!((w.score, w.review.as_str()), (Some(70), "r"));
+        // dates now refer to the newest pass
+        set_status(&mut c, id, Status::Finished, day(9)).unwrap();
+        let w = get(&c, id).unwrap();
+        assert_eq!(w.passes[0].finished_on, Some(d(2026, 12, 4)));
+        assert_eq!(w.passes[1].finished_on, Some(d(2026, 12, 9)));
+    }
+
+    #[test]
+    fn score_limits() {
+        let (_d, mut c) = setup();
+        let id = create(&mut c, &new_work("A"), now()).unwrap();
+        for s in [0, 100] {
+            set_score(&mut c, id, Some(s), now()).unwrap();
+            assert_eq!(get(&c, id).unwrap().score, Some(s));
+        }
+        assert!(matches!(set_score(&mut c, id, Some(101), now()), Err(Error::BadScore)));
+        assert_eq!(get(&c, id).unwrap().score, Some(100));
+        set_score(&mut c, id, None, now()).unwrap();
+        assert_eq!(get(&c, id).unwrap().score, None);
+    }
+
+    #[test]
+    fn score_does_not_need_finished() {
+        let (_d, mut c) = setup();
+        let id = create(&mut c, &new_work("A"), now()).unwrap();
+        set_score(&mut c, id, Some(90), now()).unwrap();
+        let w = get(&c, id).unwrap();
+        assert_eq!((w.status, w.score), (Status::Planned, Some(90)));
+    }
+
+    #[test]
+    fn same_day_score_is_one_event() {
+        let (_d, mut c) = setup();
+        let id = create(&mut c, &new_work("A"), now()).unwrap();
+        set_score(&mut c, id, Some(80), now()).unwrap();
+        set_score(&mut c, id, Some(90), now()).unwrap();
+        assert_eq!(events(&c, id, "scored"), [("2026-12-04".to_string(), Some(90))]);
+        set_score(&mut c, id, Some(95), day(5)).unwrap();
+        assert_eq!(events(&c, id, "scored").len(), 2);
+    }
+
+    #[test]
+    fn removing_score_same_day_removes_event() {
+        let (_d, mut c) = setup();
+        let id = create(&mut c, &new_work("A"), now()).unwrap();
+        set_score(&mut c, id, Some(80), now()).unwrap();
+        set_score(&mut c, id, None, now()).unwrap();
+        assert!(events(&c, id, "scored").is_empty());
+        set_score(&mut c, id, Some(80), now()).unwrap();
+        set_score(&mut c, id, None, day(5)).unwrap();
+        assert_eq!(events(&c, id, "scored").len(), 1);
+    }
+
+    #[test]
+    fn dropping_records_event() {
+        let (_d, mut c) = setup();
+        let id = create(&mut c, &new_work("A"), now()).unwrap();
+        set_status(&mut c, id, Status::Dropped, now()).unwrap();
+        set_status(&mut c, id, Status::InProgress, now()).unwrap();
+        set_status(&mut c, id, Status::Dropped, now()).unwrap();
+        assert_eq!(events(&c, id, "dropped").len(), 1);
+    }
+
+    #[test]
+    fn back_to_planned_records_one_event_per_day() {
+        let (_d, mut c) = setup();
+        let id = create(&mut c, &new_work("A"), now()).unwrap();
+        set_status(&mut c, id, Status::InProgress, now()).unwrap();
+        set_status(&mut c, id, Status::Planned, now()).unwrap();
+        assert_eq!(events(&c, id, "planned").len(), 1);
+        set_status(&mut c, id, Status::InProgress, day(5)).unwrap();
+        set_status(&mut c, id, Status::Planned, day(5)).unwrap();
+        assert_eq!(events(&c, id, "planned").len(), 2);
+    }
+
+    #[test]
+    fn same_status_changes_nothing() {
+        let (_d, mut c) = setup();
+        let id = create(&mut c, &new_work("A"), now()).unwrap();
+        set_status(&mut c, id, Status::Finished, now()).unwrap();
+        let before = get(&c, id).unwrap();
+        set_status(&mut c, id, Status::Finished, day(9)).unwrap();
+        assert_eq!(get(&c, id).unwrap().passes, before.passes);
+        let mut w = new_work("B");
+        w.status = Status::Finished;
+        let b = create(&mut c, &w, now()).unwrap();
+        set_status(&mut c, b, Status::Finished, now()).unwrap();
+        assert_eq!(get(&c, b).unwrap().passes[0].finished_on, None);
+    }
+
+    #[test]
+    fn review_keeps_line_breaks() {
+        let (_d, mut c) = setup();
+        let id = create(&mut c, &new_work("A"), now()).unwrap();
+        set_review(&mut c, id, "a\n\nb <i>", now()).unwrap();
+        assert_eq!(get(&c, id).unwrap().review, "a\n\nb <i>");
+    }
+
+    #[test]
+    fn changes_touch_changed_at() {
+        let (_d, mut c) = setup();
+        let id = create(&mut c, &new_work("A"), now()).unwrap();
+        set_review(&mut c, id, "x", day(6)).unwrap();
+        assert_eq!(list(&c).unwrap()[0].changed_at, "2026-12-06 10:30:00");
+        set_score(&mut c, id, Some(1), day(7)).unwrap();
+        assert_eq!(list(&c).unwrap()[0].changed_at, "2026-12-07 10:30:00");
+        set_status(&mut c, id, Status::Dropped, day(8)).unwrap();
+        assert_eq!(list(&c).unwrap()[0].changed_at, "2026-12-08 10:30:00");
+    }
+
+    #[test]
+    fn unknown_ids_are_not_found() {
+        let (_d, mut c) = setup();
+        assert!(matches!(set_status(&mut c, 9, Status::Dropped, now()), Err(Error::NotFound)));
+        assert!(matches!(set_pass_dates(&mut c, 9, None, None, now()), Err(Error::NotFound)));
+        assert!(matches!(start_again(&mut c, 9, now()), Err(Error::NotFound)));
+        assert!(matches!(set_score(&mut c, 9, Some(5), now()), Err(Error::NotFound)));
+        assert!(matches!(set_review(&mut c, 9, "x", now()), Err(Error::NotFound)));
+        assert_eq!(count(&c, "event"), 0);
+        assert_eq!(count(&c, "pass"), 0);
     }
 }
