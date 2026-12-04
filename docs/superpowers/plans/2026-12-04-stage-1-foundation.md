@@ -97,7 +97,7 @@ Comandos, sempre da raiz do repositório:
   - Vitest: ambiente `jsdom` e o plugin `svelteTesting()` de `@testing-library/svelte/vite`.
   - `npm run check` roda `svelte-check --fail-on-warnings`. Assim, avisos de acessibilidade do Svelte reprovam.
   - Crates: `tauri` 2.13 com `protocol-asset`; `tauri-plugin-dialog` 2.9; `tauri-plugin-single-instance` 2.5; `rusqlite` 0.43 com `bundled`; `chrono` 0.4 com `serde`; `serde`; `serde_json`; `thiserror` 2; `zip` 9 só com `deflate`. De teste: `tempfile` 3. De build: `tauri-build` 2.8.
-  - `tauri.conf.json`: `productName` "MyLarpList", `version` "0.1.0", `identifier` "dev.mylarplist.desktop", porta 1420, janela 1280×800 (mínimo 480×500), a CSP acima, `assetProtocol.enable: true` com `scope: []` (a pasta é liberada em tempo de execução na Task 6), `bundle.targets: ["nsis"]`.
+  - `tauri.conf.json`: `productName` "MyLarpList", `version` "0.1.0", `identifier` "dev.mylarplist.desktop", porta 1420, janela 1280×800 (mínimo 480×500), a CSP acima com `dangerousDisableAssetCspModification: ["style-src"]` (sem isso, o Tauri troca o `'unsafe-inline'` por um código e os estilos das faixas somem no programa pronto), `assetProtocol.enable: true` com `scope: []` (a pasta é liberada em tempo de execução na Task 6), `bundle.targets: ["nsis"]`.
   - `capabilities/default.json`: só `core:default`.
   - `.gitignore`: some `node_modules/`, `dist/`, `src-tauri/target/`, `src-tauri/gen/`.
 - [ ] **Step 2: ícone.** Desenhe `icon.svg` (512×512): um bilhete com picote e canhoto em `#a9efff`, fundo `#15171c`. Rode `npx tauri icon src-tauri/icons/icon.svg`. Esperado: `icon.ico` criado. Apague as pastas `android` e `ios` geradas.
@@ -495,8 +495,8 @@ expect(['#a9efff', '#e3bf3f', '#1d7a45', '#48450f'].map(inkOn)).toEqual(['#15171
 // abrir uma obra pelo resultado limpa a busca; Back volta ao resultado com o texto
 ```
 
-- [ ] **Step 4: `TopBar`, `SideMenu`, `Icon` e `App.svelte`.** Chama `boot`. Com `problem`, mostra só `Problem.svelte`: a frase, o caminho do arquivo e "Your list was not changed.". Com `backup_problem`, mostra um aviso no topo, que pode ser dispensado. Barra do topo do protótipo, em todas as telas: campo de busca centralizado com o tipo dentro e o botão Add à direita. Menu lateral com ícone e nome: Everything e os cinco tipos com contagem, Settings. `Icon` copia os traços de `IC` no protótipo. Tema por `data-theme`; `system` segue `prefers-color-scheme`. `Alt+←` e o botão Back voltam mantendo filtros e rolagem.
-- [ ] **Step 5: `Search.svelte`.** "In your list" com os cartões. Sem resultado: `Nothing in your list matches “<texto>”.` Embaixo, o botão "Add by hand", que a Task 9 liga ao formulário.
+- [ ] **Step 4: `TopBar`, `SideMenu`, `Icon` e `App.svelte`.** Chama `boot`. Com `problem`, mostra só `Problem.svelte`: a frase, o caminho do arquivo e "Your list was not changed.". Com `backup_problem`, mostra um aviso no topo, que pode ser dispensado. Barra do topo do protótipo, em todas as telas: campo de busca centralizado com o tipo dentro. Menu lateral com ícone e nome: Everything e os cinco tipos com contagem. A entrada Settings chega na Task 10, com a tela. Enquanto a página da obra não existe, a rota `work` mostra só o título em um `h1` e o botão Back. Como o `h1` da Task 1 sai, troque a primeira verificação do smoke por `document.title`. `Icon` copia os traços de `IC` no protótipo. Tema por `data-theme`; `system` segue `prefers-color-scheme`. `Alt+←` e o botão Back voltam mantendo filtros e rolagem.
+- [ ] **Step 5: `Search.svelte`.** "In your list" com os cartões. Sem resultado: `Nothing in your list matches “<texto>”.` O botão "Add by hand" e o botão Add da barra entram na Task 9, junto com o formulário.
 - [ ] **Step 6: `Library.svelte`** conforme o protótipo: abas por situação com contagem, até 14 temas mais comuns, ordem, e os três modos. Cartão: capa, título, tipo, ano, até 3 temas e a nota. Sem capa, ou se a imagem falhar, `Cover` desenha o título. Lista vazia: "Your list is empty." e o botão "Add the first one". Filtro sem resultado: "Nothing here with these filters." e "Clear filters". Sem obra nenhuma, "Add the first one" leva à busca com o campo em foco. Use `content-visibility: auto` nos cartões e `loading="lazy"` nas capas.
 - [ ] **Step 7: conferir no programa.** Amplie o smoke: com 3 obras criadas pelo comando, a biblioteca mostra 3 cartões; digitar "pokemon" no topo mostra 1, e Esc volta aos 3. Rode `npm run check && npx vitest run && npx tauri build --no-bundle && node scripts/smoke.mjs`.
 - [ ] **Step 8: commit** `feat: library, menu and search bar`.
@@ -507,7 +507,7 @@ expect(['#a9efff', '#e3bf3f', '#1d7a45', '#48450f'].map(inkOn)).toEqual(['#15171
 
 **Files:**
 - Create: `src/lib/parts/WorkForm.svelte`, `src/screens/WorkPage.svelte`, `src/lib/parts/TopicPicker.svelte`, `src/lib/parts/TopicPicker.test.ts`, `src/lib/autosave.ts`, `src/lib/autosave.test.ts`
-- Modify: `src/App.svelte`, `src/screens/Search.svelte`, `src/lib/strings.ts`
+- Modify: `src/App.svelte`, `src/screens/Search.svelte`, `src/lib/parts/TopBar.svelte`, `src/lib/strings.ts`
 
 **Interfaces:**
 - Consumes: `api.ts`, `state.svelte.ts`, `ScoreInput`, `Stub`, `Cover`.
@@ -526,7 +526,7 @@ expect(['#a9efff', '#e3bf3f', '#1d7a45', '#48450f'].map(inkOn)).toEqual(['#15171
 ```
 
 - [ ] **Step 2: rodar e ver falhar; implementar; ver passar.**
-- [ ] **Step 3: `WorkForm.svelte`**, o formulário manual, mostrado em `Search.svelte` por "Add by hand", pelo botão Add ou quando a busca não acha nada. O título e o tipo já vêm da busca. Campos: Type, Title, Year, "Author, director or creator", Topics, Synopsis, Status. Com Finished aparece "When did you finish it?" com "I don't remember" (padrão), "Today" e "Another date". Se já existe obra com o mesmo tipo e título (sem diferenciar maiúscula e acento), mostra "You already have this one." e um botão Open, sem impedir. Salvar abre a página da obra.
+- [ ] **Step 3: `WorkForm.svelte`**, o formulário manual, mostrado em `Search.svelte` por "Add by hand", quando a busca não acha nada, ou pelo botão Add, que entra agora à direita da barra do topo. O título e o tipo já vêm da busca. Campos: Type, Title, Year, "Author, director or creator", Topics, Synopsis, Status. Com Finished aparece "When did you finish it?" com "I don't remember" (padrão), "Today" e "Another date". Se já existe obra com o mesmo tipo e título (sem diferenciar maiúscula e acento), mostra "You already have this one." e um botão Open, sem impedir. Salvar abre a página da obra.
 - [ ] **Step 4: `WorkPage.svelte`** conforme o protótipo, sem o que depende das próximas etapas (notas externas, comparação, elenco, grade, relacionadas):
   - no alto, a capa desfocada como fundo (`.back` do protótipo); sem capa, fundo liso
   - capa com "Choose cover" e "Remove cover"; título; tipo, ano e criador; temas que levam à biblioteca filtrada; sinopse; botão Edit, que abre os mesmos campos do formulário
@@ -543,7 +543,7 @@ expect(['#a9efff', '#e3bf3f', '#1d7a45', '#48450f'].map(inkOn)).toEqual(['#15171
 
 **Files:**
 - Create: `src/screens/Settings.svelte`, `src/screens/Settings.test.ts`
-- Modify: `src/App.svelte`, `src/lib/strings.ts`
+- Modify: `src/App.svelte`, `src/lib/state.svelte.ts`, `src/lib/parts/SideMenu.svelte` (entrada Settings no fim do menu), `src/lib/strings.ts`
 
 **Interfaces:**
 - Consumes: `getSettings`, `saveSettings`, `resetTiers`, `pickBackupFolder`, `backupNow`, `exportList`, `restoreList`, `tierRange`.
