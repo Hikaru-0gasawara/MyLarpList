@@ -236,6 +236,11 @@ mod tests {
         let mut s = Settings::default();
         tier(&mut s, "juice").min = 1;
         assert!(matches!(check_tiers(&s.tiers), Err(SettingsError::TierOrder)));
+        // the order stays strict here, so only the fixed 0 can refuse it
+        let mut s = Settings::default();
+        tier(&mut s, "garbage").min = 5;
+        tier(&mut s, "juice").min = 3;
+        assert!(matches!(check_tiers(&s.tiers), Err(SettingsError::TierOrder)));
     }
 
     #[test]
@@ -248,6 +253,10 @@ mod tests {
         // 40 accented letters are 80 bytes but 40 characters
         let mut s = Settings::default();
         tier(&mut s, "good").name = "é".repeat(40);
+        assert!(check_tiers(&s.tiers).is_ok());
+        // the name is trimmed before it is counted
+        let mut s = Settings::default();
+        tier(&mut s, "good").name = format!("  {}  ", "x".repeat(40));
         assert!(check_tiers(&s.tiers).is_ok());
         for color in ["red", "#12", "#12345g", "#123456;", "#1234567", "123456"] {
             let mut s = Settings::default();
