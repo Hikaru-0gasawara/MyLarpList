@@ -1,0 +1,362 @@
+use std::collections::HashMap;
+
+use chrono::{NaiveDate, NaiveDateTime};
+use rusqlite::{params, Connection, OptionalExtension, Row};
+use serde::{Deserialize, Serialize};
+
+use crate::topics;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MediaType {
+    Movie,
+    Series,
+    Anime,
+    Manga,
+    Book,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Status {
+    Planned,
+    InProgress,
+    Finished,
+    Dropped,
+}
+
+// The column values are the serde names, so the database and the screen share one spelling.
+fn to_text<T: Serialize>(v: &T) -> String {
+    serde_json::to_value(v).unwrap().as_str().unwrap().to_owned()
+}
+
+fn from_text<T: for<'de> Deserialize<'de>>(s: String) -> rusqlite::Result<T> {
+    serde_json::from_value(s.into()).map_err(|e| rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(e)))
+}
+
+fn date(s: Option<String>) -> Option<NaiveDate> {
+    s.and_then(|s| s.parse().ok())
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NewWork {
+    pub media_type: MediaType,
+    pub title: String,
+    pub year: Option<i32>,
+    pub creator: String,
+    pub synopsis: String,
+    pub topics: Vec<String>,
+    pub status: Status,
+    pub finished_on: Option<NaiveDate>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WorkEdit {
+    pub title: String,
+    pub year: Option<i32>,
+    pub creator: String,
+    pub synopsis: String,
+    pub topics: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Pass {
+    pub id: i64,
+    pub started_on: Option<NaiveDate>,
+    pub finished_on: Option<NaiveDate>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Work {
+    pub id: i64,
+    pub media_type: MediaType,
+    pub title: String,
+    pub year: Option<i32>,
+    pub creator: String,
+    pub synopsis: String,
+    pub cover: Option<String>,
+    pub status: Status,
+    pub score: Option<u8>,
+    pub review: String,
+    pub topics: Vec<String>,
+    pub passes: Vec<Pass>,
+    pub added_on: NaiveDate,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WorkCard {
+    pub id: i64,
+    pub media_type: MediaType,
+    pub title: String,
+    pub year: Option<i32>,
+    pub creator: String,
+    pub cover: Option<String>,
+    pub status: Status,
+    pub score: Option<u8>,
+    pub topics: Vec<String>,
+    pub changed_at: String,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("the title is empty")]
+    EmptyTitle,
+    #[error("the year must be between 1 and 9999")]
+    BadYear,
+    #[error("work not found")]
+    NotFound,
+    #[error("the end date is before the start date")]
+    DatesReversed,
+    #[error("the score must be between 0 and 100")]
+    BadScore,
+    #[error(transparent)]
+    Sql(#[from] rusqlite::Error),
+}
+
+const STAMP: &str = "%Y-%m-%d %H:%M:%S";
+
+fn check(title: &str, year: Option<i32>) -> Result<String, Error> {
+    let title = title.trim();
+    if title.is_empty() {
+        return Err(Error::EmptyTitle);
+    }
+    if year.is_some_and(|y| !(1..=9999).contains(&y)) {
+        return Err(Error::BadYear);
+    }
+    Ok(title.to_owned())
+}
+
+pub fn create(conn: &mut Connection, new: &NewWork, now: NaiveDateTime) -> Result<i64, Error> {
+    let title = check(&new.title, new.year)?;
+    let today = now.date().to_string();
+    let tx = conn.transaction()?;
+    tx.execute(
+        "INSERT INTO work (media_type, title, year, creator, synopsis, status, added_on, changed_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![to_text(&new.media_type), title, new.year, new.creator, new.synopsis, to_text(&new.status), today, now.format(STAMP).to_string()],
+    )?;
+    let id = tx.last_insert_rowid();
+    let finished_on = (new.status == Status::Finished).then_some(new.finished_on).flatten();
+    tx.execute(
+        "INSERT INTO pass (work_id, finished_on) VALUES (?1, ?2)",
+        params![id, finished_on.map(|d| d.to_string())],
+    )?;
+    if new.status == Status::Planned {
+        tx.execute("INSERT INTO event (work_id, kind, on_date) VALUES (?1, 'planned', ?2)", params![id, today])?;
+    }
+    topics::set_for_work(&tx, id, &new.topics)?;
+    tx.commit()?;
+    Ok(id)
+}
+
+pub fn get(conn: &Connection, id: i64) -> Result<Work, Error> {
+    let mut work = conn
+        .query_row(
+            "SELECT id, media_type, title, year, creator, synopsis, cover, status, score, review, added_on
+             FROM work WHERE id = ?1",
+            [id],
+            |r: &Row| {
+                Ok(Work {
+                    id: r.get(0)?,
+                    media_type: from_text(r.get(1)?)?,
+                    title: r.get(2)?,
+                    year: r.get(3)?,
+                    creator: r.get(4)?,
+                    synopsis: r.get(5)?,
+                    cover: r.get(6)?,
+                    status: from_text(r.get(7)?)?,
+                    score: r.get(8)?,
+                    review: r.get(9)?,
+                    topics: vec![],
+                    passes: vec![],
+                    added_on: date(r.get(10)?).unwrap_or_default(),
+                })
+            },
+        )
+        .optional()?
+        .ok_or(Error::NotFound)?;
+    work.topics = conn
+        .prepare("SELECT t.name FROM work_topic w JOIN topic t ON t.id = w.topic_id WHERE w.work_id = ?1 ORDER BY w.position")?
+        .query_map([id], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    work.passes = conn
+        .prepare("SELECT id, started_on, finished_on FROM pass WHERE work_id = ?1 ORDER BY id")?
+        .query_map([id], |r| Ok(Pass { id: r.get(0)?, started_on: date(r.get(1)?), finished_on: date(r.get(2)?) }))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(work)
+}
+
+pub fn list(conn: &Connection) -> Result<Vec<WorkCard>, Error> {
+    let mut topics: HashMap<i64, Vec<String>> = HashMap::new();
+    let mut stmt = conn.prepare("SELECT w.work_id, t.name FROM work_topic w JOIN topic t ON t.id = w.topic_id ORDER BY w.work_id, w.position")?;
+    for row in stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))? {
+        let (id, name) = row?;
+        topics.entry(id).or_default().push(name);
+    }
+    let cards = conn
+        .prepare("SELECT id, media_type, title, year, creator, cover, status, score, changed_at FROM work ORDER BY changed_at DESC, id DESC")?
+        .query_map([], |r| {
+            let id = r.get(0)?;
+            Ok(WorkCard {
+                id,
+                media_type: from_text(r.get(1)?)?,
+                title: r.get(2)?,
+                year: r.get(3)?,
+                creator: r.get(4)?,
+                cover: r.get(5)?,
+                status: from_text(r.get(6)?)?,
+                score: r.get(7)?,
+                topics: topics.remove(&id).unwrap_or_default(),
+                changed_at: r.get(8)?,
+            })
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(cards)
+}
+
+pub fn edit(conn: &mut Connection, id: i64, edit: &WorkEdit, now: NaiveDateTime) -> Result<(), Error> {
+    let title = check(&edit.title, edit.year)?;
+    let tx = conn.transaction()?;
+    let changed = tx.execute(
+        "UPDATE work SET title = ?2, year = ?3, creator = ?4, synopsis = ?5, changed_at = ?6 WHERE id = ?1",
+        params![id, title, edit.year, edit.creator, edit.synopsis, now.format(STAMP).to_string()],
+    )?;
+    if changed == 0 {
+        return Err(Error::NotFound);
+    }
+    topics::set_for_work(&tx, id, &edit.topics)?;
+    tx.commit()?;
+    Ok(())
+}
+
+pub fn delete(conn: &mut Connection, id: i64) -> Result<(), Error> {
+    let tx = conn.transaction()?;
+    if tx.execute("DELETE FROM work WHERE id = ?1", [id])? == 0 {
+        return Err(Error::NotFound);
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+pub fn all_topics(conn: &Connection) -> Result<Vec<String>, Error> {
+    Ok(conn
+        .prepare("SELECT name FROM topic ORDER BY name COLLATE NOCASE")?
+        .query_map([], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn now() -> NaiveDateTime {
+        NaiveDate::from_ymd_opt(2026, 12, 4).unwrap().and_hms_opt(10, 30, 0).unwrap()
+    }
+
+    fn new_work(title: &str) -> NewWork {
+        NewWork { media_type: MediaType::Movie, title: title.into(), year: None, creator: String::new(), synopsis: String::new(), topics: vec![], status: Status::Planned, finished_on: None }
+    }
+
+    fn setup() -> (tempfile::TempDir, Connection) {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = crate::db::open(dir.path()).unwrap();
+        (dir, conn)
+    }
+
+    fn count(conn: &Connection, table: &str) -> i64 {
+        conn.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0)).unwrap()
+    }
+
+    #[test]
+    fn keeps_text_exactly() {
+        let (_d, mut c) = setup();
+        let title = "O'Brien <b>\"進撃\" 🎬";
+        let id = create(&mut c, &new_work(title), now()).unwrap();
+        assert_eq!(get(&c, id).unwrap().title, title);
+        assert_eq!(list(&c).unwrap()[0].title, title);
+    }
+
+    #[test]
+    fn trims_title_and_rejects_empty() {
+        let (_d, mut c) = setup();
+        let id = create(&mut c, &new_work("  Dune "), now()).unwrap();
+        assert_eq!(get(&c, id).unwrap().title, "Dune");
+        assert!(matches!(create(&mut c, &new_work("   "), now()), Err(Error::EmptyTitle)));
+    }
+
+    #[test]
+    fn year_is_optional_and_checked() {
+        let (_d, mut c) = setup();
+        let mut w = new_work("A");
+        assert!(create(&mut c, &w, now()).is_ok());
+        for y in [0, 10000] {
+            w.year = Some(y);
+            assert!(matches!(create(&mut c, &w, now()), Err(Error::BadYear)));
+        }
+    }
+
+    #[test]
+    fn topics_keep_order_and_merge_case() {
+        let (_d, mut c) = setup();
+        let mut w = new_work("A");
+        w.topics = ["Grief", "horror", "Horror", "  ", "ação", "Ação"].map(String::from).to_vec();
+        let id = create(&mut c, &w, now()).unwrap();
+        assert_eq!(get(&c, id).unwrap().topics, ["Grief", "Horror", "ação"]);
+    }
+
+    #[test]
+    fn new_topic_is_created() {
+        let (_d, mut c) = setup();
+        let mut w = new_work("A");
+        w.topics = vec!["Moral decay".into()];
+        create(&mut c, &w, now()).unwrap();
+        assert!(all_topics(&c).unwrap().contains(&"Moral decay".to_string()));
+    }
+
+    #[test]
+    fn finished_without_date_stays_blank() {
+        let (_d, mut c) = setup();
+        let mut w = new_work("A");
+        w.status = Status::Finished;
+        let id = create(&mut c, &w, now()).unwrap();
+        let passes = get(&c, id).unwrap().passes;
+        assert_eq!(passes.len(), 1);
+        assert_eq!(passes[0].finished_on, None);
+    }
+
+    #[test]
+    fn delete_removes_everything() {
+        let (_d, mut c) = setup();
+        let mut w = new_work("A");
+        w.topics = vec!["Grief".into()];
+        let a = create(&mut c, &w, now()).unwrap();
+        let b = create(&mut c, &new_work("B"), now()).unwrap();
+        delete(&mut c, a).unwrap();
+        assert_eq!(count(&c, "work"), 1);
+        assert_eq!(count(&c, "pass"), 1);
+        assert_eq!(count(&c, "event"), 1);
+        assert_eq!(count(&c, "work_topic"), 0);
+        assert!(get(&c, b).is_ok());
+    }
+
+    #[test]
+    fn missing_work_is_not_found() {
+        let (_d, mut c) = setup();
+        let e = WorkEdit { title: "A".into(), year: None, creator: String::new(), synopsis: String::new(), topics: vec![] };
+        assert!(matches!(get(&c, 999), Err(Error::NotFound)));
+        assert!(matches!(edit(&mut c, 999, &e, now()), Err(Error::NotFound)));
+        assert!(matches!(delete(&mut c, 999), Err(Error::NotFound)));
+    }
+
+    #[test]
+    fn planned_work_records_event() {
+        let (_d, mut c) = setup();
+        let id = create(&mut c, &new_work("A"), now()).unwrap();
+        let on: String = c.query_row("SELECT on_date FROM event WHERE work_id = ?1 AND kind = 'planned'", [id], |r| r.get(0)).unwrap();
+        assert_eq!(on, "2026-12-04");
+        let mut w = new_work("B");
+        w.status = Status::Finished;
+        create(&mut c, &w, now()).unwrap();
+        assert_eq!(count(&c, "event"), 1);
+    }
+}
