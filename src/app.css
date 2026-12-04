@@ -1,0 +1,27 @@
+:root{
+  --side:#101216;--bg:#15171c;--panel:#1d2027;--raise:#292d36;--line:#2f343e;--ink:#eff1f5;--dim:#a3a9b6;
+  --accent:#9aa0ff;--on-accent:#12142b;--shade:0 1px 2px #0006,0 10px 28px -14px #000c;--veil:#1d2027d9;
+  --font:'Segoe UI Variable Text','Segoe UI',system-ui,sans-serif;
+  --num:Bahnschrift,'Segoe UI Variable Display','Segoe UI',sans-serif;
+  --fs:14px;--cover:148px;--r:12px;color-scheme:dark;
+}
+[data-theme=light]{color-scheme:light;--side:#fbfbfd;--bg:#f2f3f7;--panel:#fff;--raise:#e7e9f0;--line:#d8dbe4;--ink:#16181e;--dim:#565d6c;--accent:#4a4fd0;--on-accent:#fff;--shade:0 1px 2px #1a1d2b14,0 10px 24px -16px #1a1d2b59;--veil:#ffffffdb}
+*{box-sizing:border-box;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:var(--fs)/1.45 var(--font)}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+h1,h2,h3,p{margin:0}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+main{padding:26px 30px}
+h1{font:600 30px/1.12 var(--num);letter-spacing:-.01em}
+
+.btn{display:inline-flex;gap:7px;align-items:center;justify-content:center;border:1px solid var(--line);background:var(--panel);border-radius:calc(var(--r)*.7);padding:7px 13px;white-space:nowrap;transition:background .12s}
+.btn:hover{background:var(--raise)}
+.btn.main:hover{background:color-mix(in srgb,var(--accent) 86%,var(--ink))}
+.btn.main{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
+.btn.plus{font:600 16px/1 var(--num);padding:12px 14px;background:color-mix(in srgb,var(--accent) 20%,var(--panel));border-color:color-mix(in srgb,var(--accent) 45%,transparent)}
+.btn.plus:hover{background:var(--accent);color:var(--on-accent)}
+select,.field{border:1px solid var(--line);background:var(--panel);border-radius:calc(var(--r)*.75);padding:6px 10px}
+.field[aria-invalid=true]{border-color:#d8412f;outline-color:#d8412f}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
