@@ -257,19 +257,20 @@ pub fn set_status(conn: &mut Connection, id: i64, status: Status, now: NaiveDate
     }
     tx.execute("UPDATE work SET status = ?2 WHERE id = ?1", params![id, to_text(&status)])?;
     touch(&tx, id, now)?;
+    // A date the person chose wins: an automatic one is skipped if it would put the dates in reverse.
     let newest = "(SELECT max(id) FROM pass WHERE work_id = ?1)";
     match status {
         Status::InProgress => {
-            tx.execute(&format!("UPDATE pass SET started_on = coalesce(started_on, ?2) WHERE id = {newest}"), params![id, today])?;
+            tx.execute(&format!("UPDATE pass SET started_on = coalesce(started_on, ?2) WHERE id = {newest} AND (finished_on IS NULL OR finished_on >= ?2)"), params![id, today])?;
         }
         Status::Finished => {
             tx.execute(
-                &format!("UPDATE pass SET finished_on = ?2, finished_time = ?3 WHERE id = {newest} AND finished_on IS NULL"),
+                &format!("UPDATE pass SET finished_on = ?2, finished_time = ?3 WHERE id = {newest} AND finished_on IS NULL AND (started_on IS NULL OR started_on <= ?2)"),
                 params![id, today, now.format("%H:%M").to_string()],
             )?;
         }
         Status::Dropped | Status::Planned => {
-            tx.execute("INSERT OR IGNORE INTO event (work_id, kind, on_date) VALUES (?1, ?2, ?3)", params![id, to_text(&status), today])?;
+            tx.execute("INSERT INTO event (work_id, kind, on_date) VALUES (?1, ?2, ?3) ON CONFLICT (work_id, kind, on_date) DO NOTHING", params![id, to_text(&status), today])?;
         }
     }
     tx.commit()?;
@@ -492,6 +493,10 @@ mod tests {
             .query_map(params![id, kind], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect()
     }
 
+    fn changed_at(c: &Connection, id: i64) -> String {
+        c.query_row("SELECT changed_at FROM work WHERE id = ?1", [id], |r| r.get(0)).unwrap()
+    }
+
     fn finished_time(c: &Connection, pass_id: i64) -> Option<String> {
         c.query_row("SELECT finished_time FROM pass WHERE id = ?1", [pass_id], |r| r.get(0)).unwrap()
     }
@@ -601,6 +606,7 @@ mod tests {
         assert_eq!((w.passes[1].started_on, w.passes[1].finished_on), (Some(d(2026, 12, 8)), None));
         assert_eq!(w.passes[0].finished_on, Some(d(2026, 12, 4)));
         assert_eq!((w.score, w.review.as_str()), (Some(70), "r"));
+        assert_eq!(changed_at(&c, id), "2026-12-08 10:30:00");
         // dates now refer to the newest pass
         set_status(&mut c, id, Status::Finished, day(9)).unwrap();
         let w = get(&c, id).unwrap();
@@ -684,6 +690,7 @@ mod tests {
         let before = get(&c, id).unwrap();
         set_status(&mut c, id, Status::Finished, day(9)).unwrap();
         assert_eq!(get(&c, id).unwrap().passes, before.passes);
+        assert_eq!(changed_at(&c, id), "2026-12-04 10:30:00");
         let mut w = new_work("B");
         w.status = Status::Finished;
         let b = create(&mut c, &w, now()).unwrap();
@@ -721,5 +728,84 @@ mod tests {
         assert!(matches!(set_review(&mut c, 9, "x", now()), Err(Error::NotFound)));
         assert_eq!(count(&c, "event"), 0);
         assert_eq!(count(&c, "pass"), 0);
+    }
+
+    #[test]
+    fn starting_never_contradicts_a_chosen_finish() {
+        let (_d, mut c) = setup();
+        let mut w = new_work("A");
+        w.status = Status::Finished;
+        w.finished_on = Some(d(2024, 1, 1));
+        let id = create(&mut c, &w, now()).unwrap();
+        set_status(&mut c, id, Status::InProgress, now()).unwrap();
+        let w = get(&c, id).unwrap();
+        assert_eq!(w.status, Status::InProgress);
+        assert_eq!((w.passes[0].started_on, w.passes[0].finished_on), (None, Some(d(2024, 1, 1))));
+    }
+
+    #[test]
+    fn finishing_never_contradicts_a_chosen_start() {
+        let (_d, mut c) = setup();
+        let id = create(&mut c, &new_work("A"), now()).unwrap();
+        let pid = get(&c, id).unwrap().passes[0].id;
+        set_pass_dates(&mut c, pid, Some(d(2026, 12, 20)), None, now()).unwrap();
+        set_status(&mut c, id, Status::Finished, now()).unwrap();
+        let w = get(&c, id).unwrap();
+        assert_eq!(w.status, Status::Finished);
+        assert_eq!((w.passes[0].started_on, w.passes[0].finished_on), (Some(d(2026, 12, 20)), None));
+        assert_eq!(finished_time(&c, pid), None);
+    }
+
+    #[test]
+    fn older_pass_is_left_alone() {
+        let (_d, mut c) = setup();
+        let id = create(&mut c, &new_work("A"), now()).unwrap();
+        set_status(&mut c, id, Status::Finished, now()).unwrap();
+        start_again(&mut c, id, day(8)).unwrap();
+        let late = d(2026, 12, 9).and_hms_opt(8, 15, 0).unwrap();
+        set_status(&mut c, id, Status::Finished, late).unwrap();
+        let p = get(&c, id).unwrap().passes;
+        assert_eq!((p[0].finished_on, p[1].finished_on), (Some(d(2026, 12, 4)), Some(d(2026, 12, 9))));
+        assert_eq!(finished_time(&c, p[0].id).as_deref(), Some("10:30"));
+        assert_eq!(finished_time(&c, p[1].id).as_deref(), Some("08:15"));
+        set_pass_dates(&mut c, p[0].id, Some(d(2026, 11, 1)), Some(d(2026, 11, 2)), day(10)).unwrap();
+        assert_eq!(get(&c, id).unwrap().passes[1], p[1]);
+        assert_eq!(finished_time(&c, p[1].id).as_deref(), Some("08:15"));
+    }
+
+    // Everything one work owns, so a stray write to another work shows.
+    fn snapshot(c: &Connection, id: i64) -> String {
+        let ev: Vec<_> = ["planned", "dropped", "scored"].iter().map(|k| events(c, id, k)).collect();
+        let w = get(c, id).unwrap();
+        let times: Vec<_> = w.passes.iter().map(|p| finished_time(c, p.id)).collect();
+        format!("{}|{}|{:?}|{:?}", serde_json::to_string(&w).unwrap(), changed_at(c, id), ev, times)
+    }
+
+    #[test]
+    fn only_the_right_work_changes() {
+        let (_d, mut c) = setup();
+        let a = create(&mut c, &new_work("A"), now()).unwrap();
+        start_again(&mut c, a, day(5)).unwrap(); // pass 2 belongs to A
+        let b = create(&mut c, &new_work("B"), now()).unwrap(); // pass 3 is the newest of the table
+        let (a_pass, b_pass) = (get(&c, a).unwrap().passes[1].id, get(&c, b).unwrap().passes[0].id);
+        assert_eq!((a, b, a_pass, b_pass), (1, 2, 2, 3)); // pass id 2 equals work id 2 on purpose
+        let before = snapshot(&c, b);
+        set_pass_dates(&mut c, a_pass, None, None, day(6)).unwrap();
+        set_status(&mut c, a, Status::Planned, day(6)).unwrap();
+        set_status(&mut c, a, Status::InProgress, day(7)).unwrap();
+        set_status(&mut c, a, Status::Finished, day(8)).unwrap();
+        set_pass_dates(&mut c, a_pass, Some(d(2026, 12, 7)), Some(d(2026, 12, 9)), day(9)).unwrap();
+        set_score(&mut c, a, Some(50), day(10)).unwrap();
+        assert_eq!(snapshot(&c, b), before);
+        let w = get(&c, a).unwrap();
+        assert_eq!((w.passes[1].started_on, w.passes[1].finished_on, w.score), (Some(d(2026, 12, 7)), Some(d(2026, 12, 9)), Some(50)));
+        assert_eq!(changed_at(&c, a), "2026-12-10 10:30:00");
+        // each rule alone reaches A's newest pass and not B's
+        set_pass_dates(&mut c, a_pass, None, None, day(11)).unwrap();
+        set_status(&mut c, a, Status::InProgress, day(12)).unwrap();
+        assert_eq!(get(&c, a).unwrap().passes[1].started_on, Some(d(2026, 12, 12)));
+        set_status(&mut c, a, Status::Finished, day(13)).unwrap();
+        assert_eq!(get(&c, a).unwrap().passes[1].finished_on, Some(d(2026, 12, 13)));
+        assert_eq!(snapshot(&c, b), before);
     }
 }
