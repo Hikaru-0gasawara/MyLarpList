@@ -2,11 +2,12 @@ use std::path::Path;
 
 use rusqlite::{Connection, ErrorCode, OpenFlags, Transaction};
 
+use crate::backup::{self, BackupError};
 use crate::topics::STARTER;
 
 pub const FILE: &str = "mylarplist.db";
 
-const MIGRATIONS: &[&str] = &[include_str!("../migrations/001.sql")];
+pub(crate) const MIGRATIONS: &[&str] = &[include_str!("../migrations/001.sql")];
 pub const LATEST: usize = MIGRATIONS.len();
 
 #[derive(Debug, thiserror::Error)]
@@ -15,6 +16,8 @@ pub enum OpenError {
     Damaged(String),
     #[error("the database file comes from a newer version ({found})")]
     Newer { found: usize },
+    #[error("could not save a copy before updating, so nothing was changed: {0}")]
+    Backup(#[from] BackupError),
     #[error(transparent)]
     Io(#[from] std::io::Error),
     #[error(transparent)]
@@ -36,9 +39,9 @@ pub fn version(conn: &Connection) -> rusqlite::Result<usize> {
     conn.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0)).map(|v| v as usize)
 }
 
-fn apply(tx: &Transaction, from: usize, to: usize) -> rusqlite::Result<()> {
-    for v in from..to.min(LATEST) {
-        tx.execute_batch(MIGRATIONS[v])?;
+fn apply(tx: &Transaction, from: usize, to: usize, migrations: &[&str]) -> rusqlite::Result<()> {
+    for v in from..to.min(migrations.len()) {
+        tx.execute_batch(migrations[v])?;
         tx.pragma_update(None, "user_version", (v + 1) as i64)?;
     }
     Ok(())
@@ -46,9 +49,13 @@ fn apply(tx: &Transaction, from: usize, to: usize) -> rusqlite::Result<()> {
 
 /// Does not insert the starter topics: restoring a backup uses this.
 pub fn migrate(conn: &mut Connection, to: usize) -> rusqlite::Result<()> {
-    for v in version(conn)?..to.min(LATEST) {
+    migrate_with(conn, to, MIGRATIONS)
+}
+
+fn migrate_with(conn: &mut Connection, to: usize, migrations: &[&str]) -> rusqlite::Result<()> {
+    for v in version(conn)?..to.min(migrations.len()) {
         let tx = conn.transaction()?;
-        apply(&tx, v, v + 1)?;
+        apply(&tx, v, v + 1, migrations)?;
         tx.commit()?;
     }
     Ok(())
@@ -56,10 +63,10 @@ pub fn migrate(conn: &mut Connection, to: usize) -> rusqlite::Result<()> {
 
 /// Looks at an existing file without any chance of writing to it.
 /// A read-only connection never checkpoints a -wal into the main file.
-fn inspect(path: &Path) -> Result<usize, OpenError> {
+fn inspect(path: &Path, latest: usize) -> Result<usize, OpenError> {
     let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     let found = version(&conn)?;
-    if found > LATEST {
+    if found > latest {
         return Err(OpenError::Newer { found });
     }
     let report: String = conn.query_row("PRAGMA quick_check", [], |r| r.get(0))?;
@@ -70,22 +77,32 @@ fn inspect(path: &Path) -> Result<usize, OpenError> {
 }
 
 pub fn open(data_dir: &Path) -> Result<Connection, OpenError> {
+    open_with(data_dir, MIGRATIONS)
+}
+
+pub(crate) fn open_with(data_dir: &Path, migrations: &[&str]) -> Result<Connection, OpenError> {
+    let latest = migrations.len();
     std::fs::create_dir_all(data_dir)?;
     let path = data_dir.join(FILE);
-    let found = if path.exists() { inspect(&path)? } else { 0 };
+    let found = if path.exists() { inspect(&path, latest)? } else { 0 };
     let mut conn = Connection::open(&path)?;
     conn.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
     conn.pragma_update(None, "foreign_keys", true)?;
     if found == 0 {
         // One transaction, so a crash cannot leave a new file without its starter topics.
         let tx = conn.transaction()?;
-        apply(&tx, 0, LATEST)?;
+        apply(&tx, 0, latest, migrations)?;
         for name in STARTER {
             tx.execute("INSERT INTO topic (name) VALUES (?1)", [name])?;
         }
         tx.commit()?;
     } else {
-        migrate(&mut conn, LATEST)?;
+        if found < latest {
+            // If the copy cannot be written, the update does not happen.
+            let name = format!("before-update-v{found}-{}.zip", chrono::Local::now().format("%Y-%m-%d"));
+            backup::write_zip(&conn, data_dir, &data_dir.join("backups").join(name))?;
+        }
+        migrate_with(&mut conn, latest, migrations)?;
     }
     Ok(conn)
 }
