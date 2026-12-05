@@ -4,7 +4,7 @@
   import Icon from "./lib/parts/Icon.svelte";
   import SideMenu from "./lib/parts/SideMenu.svelte";
   import TopBar from "./lib/parts/TopBar.svelte";
-  import { app, back, saveAll, start, type Route } from "./lib/state.svelte";
+  import { app, back, PAGE, saveAll, start, type Route } from "./lib/state.svelte";
   import { t } from "./lib/strings";
   import Library from "./screens/Library.svelte";
   import Problem from "./screens/Problem.svelte";
@@ -36,19 +36,11 @@
     document.documentElement.dataset.theme = theme === "dark" || theme === "light" ? theme : light.current ? "light" : "dark";
   });
 
-  // A card out of sight only has an estimated height, so a long list would come back to another place.
-  // Drawn once, every card remembers its real height.
-  function measureCards(main: HTMLElement) {
-    main.classList.add("measuring");
-    requestAnimationFrame(() => requestAnimationFrame(() => main.classList.remove("measuring")));
-  }
-
   // After each navigation, and after each change in the text of the search, put scroll and focus where they belong.
   $effect(() => {
     const { route } = app;
     app.search.text;
     if (!main) return;
-    if (app.scroll) measureCards(main);
     main.scrollTop = app.scroll;
     if (route === last) return;
     const opened = last.screen === "work" ? main.querySelector<HTMLElement>(`[data-work="${last.id}"]`) : null;
@@ -64,6 +56,13 @@
     const timer = setTimeout(() => (app.toast = null), NOTICE_MS);
     return () => clearTimeout(timer);
   });
+
+  // The next page of a long list comes while there is still a screen of it left to see, by scroll or by Tab.
+  function onScroll(main: HTMLElement) {
+    app.scroll = main.scrollTop;
+    const cut = main.querySelectorAll("[data-work]").length === app.limit;
+    if (cut && main.scrollHeight - main.scrollTop - main.clientHeight < main.clientHeight) app.limit += PAGE;
+  }
 
   function onKey(e: KeyboardEvent) {
     if (!e.altKey || e.ctrlKey || e.shiftKey || e.key !== "ArrowLeft") return;
@@ -96,7 +95,7 @@
           {@render dismiss(() => (app.backupProblem = null))}
         </div>
       {/if}
-      <main tabindex="-1" bind:this={main} onscroll={(e) => (app.scroll = e.currentTarget.scrollTop)}>
+      <main tabindex="-1" bind:this={main} onscroll={(e) => onScroll(e.currentTarget)}>
         {#if app.route.screen === "work"}
           {#key app.route.id}<WorkPage id={app.route.id} />{/key}
         {:else}
@@ -134,7 +133,6 @@
   .app{display:grid;grid-template-columns:216px minmax(0,1fr);height:100%}
   .col{display:flex;flex-direction:column;min-width:0;min-height:0}
   main{position:relative;flex:1;min-height:0;overflow:auto;scrollbar-gutter:stable;padding:26px 30px 70px;outline:0}
-  main:global(.measuring) :global(.poster){content-visibility:visible}
   .banner,.toast{display:flex;align-items:center;gap:12px;overflow-wrap:anywhere}
   .banner p,.toast p{flex:1;min-width:0}
   .banner{padding:9px 20px 9px 30px;border-bottom:1px solid var(--line);background:color-mix(in srgb,var(--accent) 12%,var(--bg))}

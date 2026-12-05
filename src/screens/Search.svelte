@@ -27,7 +27,7 @@
   <h2>{t.search.inList} <span class="n">{found.length}</span></h2>
   {#if found.length}
     <div class="posters">
-      {#each found as work (work.id)}<Poster {work} />{/each}
+      {#each found.slice(0, app.limit) as work (work.id)}<Poster {work} />{/each}
     </div>
   {:else}
     <p class="dim">{t.search.none(text)}</p>

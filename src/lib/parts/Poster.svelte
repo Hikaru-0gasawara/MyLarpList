@@ -32,11 +32,9 @@
 </button>
 
 <style>
-  /* Skipped cards keep the size they had; the clip margin is for the lift, the shadow and the glow. */
-  .poster{border:0;background:transparent;padding:0;text-align:left;display:block;min-width:0;width:100%;border-radius:var(--r);content-visibility:auto;contain-intrinsic-size:auto 148px auto 300px;overflow-clip-margin:12px}
+  .poster{border:0;background:transparent;padding:0;text-align:left;display:block;min-width:0;width:100%;border-radius:var(--r)}
   .poster:focus-visible{outline-offset:4px}
   .poster.wall:focus-visible{outline-offset:1px}
-  .poster.wall{contain-intrinsic-size:auto 139px auto 209px}
   .art{position:relative;display:block;aspect-ratio:2/3;border-radius:var(--r);overflow:hidden;background:var(--raise);box-shadow:var(--shade);transition:transform .16s ease-out}
   .poster:hover .art{transform:translateY(-3px)}
   .art::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1px #ffffff1f;pointer-events:none}

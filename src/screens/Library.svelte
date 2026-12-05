@@ -4,7 +4,7 @@
   import Icon from "../lib/parts/Icon.svelte";
   import Plate from "../lib/parts/Plate.svelte";
   import Poster from "../lib/parts/Poster.svelte";
-  import { app, go, openAdd } from "../lib/state.svelte";
+  import { app, go, openAdd, PAGE } from "../lib/state.svelte";
   import { t } from "../lib/strings";
   import { tierOf } from "../lib/tier";
 
@@ -18,14 +18,13 @@
   const VIEWS = Object.entries(t.library.views) as [Filters["view"], string][];
   const columns = t.library.columns;
 
-  function toggle(topic: string) {
-    app.filters.topics = f.topics.includes(topic) ? f.topics.filter((x) => x !== topic) : [...f.topics, topic];
+  // Other filters are another list, drawn again from its first page.
+  function filter(change: Partial<Filters>) {
+    app.filters = { ...f, ...change };
+    app.limit = PAGE;
   }
 
-  function clear() {
-    app.filters.status = "all";
-    app.filters.topics = [];
-  }
+  const toggle = (topic: string) => filter({ topics: f.topics.includes(topic) ? f.topics.filter((x) => x !== topic) : [...f.topics, topic] });
 </script>
 
 <h1>{t.types[f.type].many}</h1>
@@ -40,18 +39,18 @@
   <div class="tools">
     <div class="seg" role="group" aria-label={t.library.status}>
       {#each ["all", ...STATUSES] as const as status (status)}
-        <button aria-pressed={f.status === status} onclick={() => (app.filters.status = status)}>
+        <button aria-pressed={f.status === status} onclick={() => filter({ status })}>
           {status === "all" ? t.status.all : statusName(status, f.type)} <i>{counts[status]}</i>
         </button>
       {/each}
     </div>
     <div class="right">
-      <select bind:value={app.filters.sort} aria-label={t.library.sort}>
+      <select bind:value={() => f.sort, (sort) => filter({ sort })} aria-label={t.library.sort}>
         {#each SORTS as [sort, name] (sort)}<option value={sort}>{name}</option>{/each}
       </select>
       <div class="seg" role="group" aria-label={t.library.view}>
         {#each VIEWS as [view, name] (view)}
-          <button aria-pressed={f.view === view} onclick={() => (app.filters.view = view)}>{name}</button>
+          <button aria-pressed={f.view === view} onclick={() => filter({ view })}>{name}</button>
         {/each}
       </div>
     </div>
@@ -68,7 +67,7 @@
     <div class="empty">
       <Icon name="search" />
       <p>{t.library.noMatch}</p>
-      <button class="btn" onclick={clear}>{t.library.clear}</button>
+      <button class="btn" onclick={() => filter({ status: "all", topics: [] })}>{t.library.clear}</button>
     </div>
   {:else if f.view === "table"}
     <div class="sheet">
@@ -85,7 +84,7 @@
           </tr>
         </thead>
         <tbody>
-          {#each works as w (w.id)}
+          {#each works.slice(0, app.limit) as w (w.id)}
             <tr>
               <td><span class="thumb"><Cover work={w} thumb /></span></td>
               <th scope="row"><button data-work={w.id} onclick={() => go({ screen: "work", id: w.id })}>{w.title}</button></th>
@@ -101,7 +100,7 @@
     </div>
   {:else}
     <div class={f.view === "wall" ? "wall" : "posters"}>
-      {#each works as work (work.id)}<Poster {work} wall={f.view === "wall"} />{/each}
+      {#each works.slice(0, app.limit) as work (work.id)}<Poster {work} wall={f.view === "wall"} />{/each}
     </div>
   {/if}
 {/if}

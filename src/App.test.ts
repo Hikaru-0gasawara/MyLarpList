@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/svelte"
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import App from "./App.svelte";
 import * as api from "./lib/api";
-import { app, fail, notify } from "./lib/state.svelte";
+import { app, fail, notify, PAGE } from "./lib/state.svelte";
 import { t } from "./lib/strings";
 import { DEFAULTS } from "./lib/test-settings";
 import { card, HEREDITARY, work, WORKS } from "./lib/test-works";
@@ -173,6 +173,64 @@ test("Back and Alt+Left return to the same filters, scroll and card", async () =
   expect(await fireEvent.keyDown(document.body, { key: "ArrowLeft", altKey: true })).toBe(false);
   expect(cards()).toEqual(["Hereditary", "The Shining"]);
   expect(await fireEvent.keyDown(document.body, { key: "ArrowLeft" })).toBe(true);
+});
+
+const many = (n: number) => Array.from({ length: n }, (_, i) => card(`Work ${i}`, { id: 1000 + i, topics: ["Horror"] }));
+/** jsdom lays nothing out: the screen is 600 px high and the list 10000 px long. */
+const scrollTo = (top: number) => {
+  Object.defineProperties(main(), { clientHeight: { value: 600, configurable: true }, scrollHeight: { value: 10000, configurable: true } });
+  main().scrollTop = top;
+  return fireEvent.scroll(main());
+};
+
+test("a long list draws a page of works, and the next page while there is still a screen of it left", async () => {
+  vi.mocked(api.listWorks).mockResolvedValue(many(PAGE + 50));
+  await open();
+  expect(cards()).toHaveLength(PAGE);
+  await scrollTo(8000);
+  expect(cards()).toHaveLength(PAGE);
+  await scrollTo(8900);
+  expect(cards()).toHaveLength(PAGE + 50);
+  await scrollTo(9400);
+  expect(app.limit).toBe(2 * PAGE); // everything is drawn: no more pages
+});
+
+test("Back returns to a work of a later page, at the same scroll and with the focus on it", async () => {
+  vi.mocked(api.listWorks).mockResolvedValue(many(PAGE + 50));
+  await open();
+  await scrollTo(8900);
+  const late = button(/^Work 230,/);
+  late.focus();
+  await fireEvent.click(late);
+  await heading("Dune");
+  expect(cards()).toHaveLength(0);
+  await press(t.back);
+  expect(main().scrollTop).toBe(8900);
+  expect(document.activeElement).toBe(button(/^Work 230,/));
+});
+
+test("another filter or another type draws its list from the first page again, and so does the table", async () => {
+  vi.mocked(api.listWorks).mockResolvedValue(many(PAGE + 50));
+  await open();
+  await scrollTo(8900);
+  await press("Horror");
+  expect(cards()).toHaveLength(PAGE);
+  await scrollTo(8900);
+  await press(/^Movies/);
+  expect(cards()).toHaveLength(PAGE);
+  await press(t.library.views.table);
+  expect(cards()).toHaveLength(PAGE);
+});
+
+test("a search draws a page of what it finds, and another text starts again from the first page", async () => {
+  vi.mocked(api.listWorks).mockResolvedValue(many(PAGE + 50));
+  await open();
+  await search("work");
+  expect(cards()).toHaveLength(PAGE);
+  await scrollTo(8900);
+  expect(cards()).toHaveLength(PAGE + 50);
+  await search("wor");
+  expect(cards()).toHaveLength(PAGE);
 });
 
 test("the search shows what is in the list, or says that nothing is", async () => {

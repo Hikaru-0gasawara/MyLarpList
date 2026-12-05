@@ -11,6 +11,9 @@ export const blankAdd = (): AddFields => ({ year: "", creator: "", synopsis: "",
 type Search = { text: string; type: MediaType | "all"; adding: boolean; form: AddFields };
 type Toast = { kind: "error" | "notice"; text: string };
 
+/** How many works a list draws at first, and how many more each time the person nears its end. Hundreds cost tens of ms. */
+export const PAGE = 200;
+
 class App {
   /** False until `start()` ends, so nothing is drawn before there is something true to show. */
   ready = $state(false);
@@ -28,11 +31,13 @@ class App {
   said = $state.raw("");
   /** How far the screen is scrolled. App.svelte writes it as the person scrolls and reads it after each navigation. */
   scroll = 0;
+  /** How many works the library and the search draw. App.svelte adds a page as the person nears the end. */
+  limit = $state(PAGE);
 }
 export const app = new App();
 
 // Every place the person left, oldest first. The order and the view of the library are preferences, not places.
-let past: { route: Route; filters: Pick<Filters, "type" | "status" | "topics">; search: Search; scroll: number }[] = [];
+let past: { route: Route; filters: Pick<Filters, "type" | "status" | "topics">; search: Search; scroll: number; limit: number }[] = [];
 
 /** Reviews typed and not stored yet, by work: one that could not be saved is still there when the person comes back. */
 export const drafts = new Map<number, string>();
@@ -83,7 +88,7 @@ export async function refreshWorks() {
 
 export function go(route: Route) {
   const { type, status, topics } = $state.snapshot(app.filters);
-  past.push({ route: app.route, filters: { type, status, topics }, search: $state.snapshot(app.search), scroll: app.scroll });
+  past.push({ route: app.route, filters: { type, status, topics }, search: $state.snapshot(app.search), scroll: app.scroll, limit: app.limit });
   open(route);
 }
 
@@ -93,6 +98,7 @@ function open(route: Route) {
   app.search.adding = false;
   app.search.form = blankAdd();
   app.scroll = 0;
+  app.limit = PAGE;
 }
 
 export function back() {
@@ -106,6 +112,7 @@ export function back() {
   // Outside a result, the type is whatever the person last chose in the field.
   if (place.route.screen === "search") app.search.type = place.search.type;
   app.scroll = place.scroll;
+  app.limit = place.limit; // the works above that scroll are drawn again, so it lands on the same place
 }
 
 /** Opens the library on a type, without status or topics. Order and view stay as they are. */
@@ -146,6 +153,7 @@ export function setSearch(text: string) {
   if (text.trim()) {
     if (!searching) go({ screen: "search" });
     app.scroll = 0; // another text is another result
+    app.limit = PAGE;
   } else if (searching && !app.search.adding && app.search.text.trim()) {
     back();
   }
