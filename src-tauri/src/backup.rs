@@ -478,6 +478,22 @@ mod tests {
     }
 
     #[test]
+    fn covers_compressed_by_older_copies_are_restored() {
+        let (a, mut conn) = setup();
+        let cover: Vec<u8> = (0..=255u8).cycle().take(5000).collect();
+        let zip = a.path().join("old.zip");
+        let mut z = zip::ZipWriter::new(std::fs::File::create(&zip).unwrap());
+        z.start_file(JSON_NAME, SimpleFileOptions::default()).unwrap();
+        z.write_all(&serde_json::to_vec(&good_json(&conn)).unwrap()).unwrap();
+        // Copies made before covers were stored as they are have them deflated, like the list.
+        z.start_file("covers/own-1.png", SimpleFileOptions::default()).unwrap();
+        z.write_all(&cover).unwrap();
+        z.finish().unwrap();
+        restore(&mut conn, a.path(), &zip, now()).unwrap();
+        assert_eq!(std::fs::read(a.path().join("covers/own-1.png")).unwrap(), cover);
+    }
+
+    #[test]
     fn restore_replaces_and_saves_first() {
         let (a, mut conn_a) = setup();
         works::create(&mut conn_a, &new_work("Only A", works::Status::Planned, &[]), now()).unwrap();

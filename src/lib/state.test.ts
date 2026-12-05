@@ -1,7 +1,7 @@
 import { beforeEach, expect, test, vi } from "vitest";
 import * as api from "./api";
 import { noFilters } from "./library";
-import { app, back, blankAdd, changeSettings, dropWork, go, inOrder, openAdd, openAdded, openTopic, openType, refreshWorks, setSearch, settled, start } from "./state.svelte";
+import { app, back, blankAdd, changeSettings, dropWork, go, inOrder, openAdd, openAdded, openTopic, openType, PAGE, refreshWorks, setSearch, settled, start } from "./state.svelte";
 import { DEFAULTS } from "./test-settings";
 import { DUNE, HEREDITARY, SHINING, WORKS } from "./test-works";
 import type { Settings } from "./types";
@@ -28,6 +28,12 @@ test("the topics of the starting filters are never shared", async () => {
   app.filters.topics.push("Horror");
   await start();
   expect(app.filters).toEqual({ type: "all", status: "all", topics: [], sort: "recent", view: "covers" });
+});
+
+test("a new start, such as a restore, draws the list from its first page", async () => {
+  app.limit = 3 * PAGE;
+  await start();
+  expect(app.limit).toBe(PAGE);
 });
 
 test("Back restores type, status and topics, and keeps the order and the view of now", () => {

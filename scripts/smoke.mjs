@@ -116,6 +116,23 @@ check(healthy, "a work opens from a filtered library, and Alt+Left returns to th
   return until(evaluate, `${shown}.length === 2 && document.querySelector(".chip[aria-pressed=true]").textContent === "Horror"`);
 });
 
+// Tab stops twice in a date field, on the date and then on its calendar button. Only a real window has that button.
+check(healthy, "a date field keeps its focus ring while its calendar button has the focus", async (evaluate, _dir, send) => {
+  await call(evaluate, "create_work", {
+    new: { media_type: "book", title: "Dated", year: null, creator: "", synopsis: "", topics: [], status: "finished", finished_on: "2026-11-21" },
+  });
+  await evaluate("location.reload()");
+  if (!(await until(evaluate, `${shown}.some((t) => t.includes("Dated")) && performance.getEntriesByType("paint").length > 0`))) return false;
+  await evaluate(`[...document.querySelectorAll("[data-work]")].find((e) => e.textContent.includes("Dated")).click()`);
+  if (!(await until(evaluate, heading("Dated")))) return false;
+  await evaluate("document.querySelector('input[type=date]').focus()");
+  await press(send, "Tab", 9);
+  return until(evaluate, `(() => {
+    const e = document.activeElement, s = getComputedStyle(e);
+    return e === document.querySelector("input[type=date]") && s.outlineStyle === "solid" && s.outlineWidth === "2px";
+  })()`);
+});
+
 // A real click in the middle of the first element that matches and whose text starts with `text`.
 const click = async (evaluate, send, selector, text = "") => {
   const at = await evaluate(`(() => {
@@ -340,16 +357,18 @@ check(big, "erasing it, back to every work", async (evaluate, _dir, send) =>
 check(big, "the table", async (evaluate, _dir, send) =>
   (await timed(evaluate, "click", () => click(evaluate, send, ".seg button", "Table"))) && until(evaluate, "!!document.querySelector('table')"));
 
-check(big, "Back to a list scrolled 3000 px down, to the same place and card", async (evaluate, _dir, send) => {
+check(big, "Back to a work of the second page, to the same place and card", async (evaluate, _dir, send) => {
   await click(evaluate, send, ".seg button", "Covers");
-  await evaluate("document.querySelector('main').scrollTop = 3000");
-  await sleep(300);
+  // To the end of the first page (200 works, PAGE in state.svelte.ts), which brings the second.
+  await evaluate("(() => { const main = document.querySelector('main'); main.scrollTop = main.scrollHeight; })()");
+  if (!(await until(evaluate, "document.querySelectorAll('[data-work]').length > 250"))) return false;
   const [id, scroll] = await evaluate(`(() => {
-    const main = document.querySelector("main");
-    const card = [...main.querySelectorAll("[data-work]")].find((e) => e.getBoundingClientRect().top > main.getBoundingClientRect().top + 100);
+    const card = document.querySelectorAll("[data-work]")[250];
     card.scrollIntoView({ block: "center" });
-    return [card.dataset.work, main.scrollTop];
+    return [card.dataset.work, document.querySelector("main").scrollTop];
   })()`);
+  console.log(`     scrolled ${scroll} px`);
+  await sleep(300);
   await click(evaluate, send, `[data-work="${id}"]`);
   if (!(await until(evaluate, "!document.querySelector('[data-work]')"))) return false;
   return (await timed(evaluate, "keydown", () => press(send, "ArrowLeft", 37, ALT))) &&
@@ -452,11 +471,15 @@ let ok = true;
 try {
   if (process.argv.includes("--big")) {
     const dir = folder();
-    ok = (await run("an empty list, to make the file", dir, [])) && ok;
-    fill(dir);
-    rmSync(join(dir, "backups"), { recursive: true }); // so that the next opening is the first of the day, and makes the daily copy
-    ok = (await run(`${BIG} works, first opening of the day`, dir, big)) && ok;
-    ok = (await run(`${BIG} works, opened again the same day`, dir, big.slice(0, 1))) && ok;
+    if (!(await run("an empty list, to make the file", dir, []))) {
+      console.log("FAIL the program did not make its list, so there is nothing to measure");
+      ok = false;
+    } else {
+      fill(dir);
+      rmSync(join(dir, "backups"), { recursive: true }); // so that the next opening is the first of the day, and makes the daily copy
+      ok = (await run(`${BIG} works, first opening of the day`, dir, big)) && ok;
+      ok = (await run(`${BIG} works, opened again the same day`, dir, big.slice(0, 1))) && ok;
+    }
   } else {
     const good = folder();
     mkdirSync(join(good, "covers"));

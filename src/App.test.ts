@@ -209,17 +209,50 @@ test("Back returns to a work of a later page, at the same scroll and with the fo
   expect(document.activeElement).toBe(button(/^Work 230,/));
 });
 
-test("another filter or another type draws its list from the first page again, and so does the table", async () => {
+test("another filter, type, order or view draws its list from the first page again", async () => {
   vi.mocked(api.listWorks).mockResolvedValue(many(PAGE + 50));
   await open();
-  await scrollTo(8900);
+  const deeper = async () => {
+    await scrollTo(8900);
+    expect(cards()).toHaveLength(PAGE + 50);
+  };
+  await deeper();
   await press("Horror");
   expect(cards()).toHaveLength(PAGE);
-  await scrollTo(8900);
+  await deeper();
   await press(/^Movies/);
   expect(cards()).toHaveLength(PAGE);
+  await deeper();
   await press(t.library.views.table);
   expect(cards()).toHaveLength(PAGE);
+  await deeper();
+  await fireEvent.change(screen.getByLabelText(t.library.sort), { target: { value: "title" } });
+  expect(cards()).toHaveLength(PAGE);
+});
+
+test("Clear filters draws the list from its first page", async () => {
+  vi.mocked(api.listWorks).mockResolvedValue(many(PAGE + 50));
+  await open();
+  await press("Horror");
+  await scrollTo(8900);
+  expect(cards()).toHaveLength(PAGE + 50);
+  await press(/^Work 230,/);
+  await heading("Dune");
+  app.works = many(PAGE + 50).map((w) => ({ ...w, topics: [] })); // meanwhile the topic left every work
+  await press(t.back);
+  expect(screen.getByText(t.library.noMatch)).toBeTruthy();
+  await press(t.library.clear);
+  expect(cards()).toHaveLength(PAGE);
+});
+
+test("the last work drawn brings the next page when it gets the focus already in view", async () => {
+  vi.mocked(api.listWorks).mockResolvedValue(many(PAGE + 50));
+  await open();
+  // Nothing scrolls: the end of what is drawn is less than a screen below.
+  Object.defineProperties(main(), { clientHeight: { value: 600, configurable: true }, scrollHeight: { value: 1000, configurable: true } });
+  button(/^Work 199,/).focus();
+  await act();
+  expect(cards()).toHaveLength(PAGE + 50);
 });
 
 test("a search draws a page of what it finds, and another text starts again from the first page", async () => {

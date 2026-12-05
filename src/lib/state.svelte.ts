@@ -75,6 +75,7 @@ export async function start() {
   app.search = { text: "", type: "all", adding: false, form: blankAdd() };
   app.toast = null;
   app.scroll = 0;
+  app.limit = PAGE;
   app.ready = true;
 }
 

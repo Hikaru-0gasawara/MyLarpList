@@ -17,18 +17,22 @@ With 5000 Works of 3 Topics each, 300 of them with a 200 kB cover, measured by `
 
 | | Before | After | Target |
 |---|---|---|---|
-| First card, first start of the day (makes the daily copy) | 2336–2386 ms | 1393–1621 ms | 2 s |
-| First card, a later start the same day | 609–629 ms | 415–429 ms | 2 s |
+| First card, first start of the day (makes the daily copy) | 2336–2349 ms | 1377–1432 ms | 2 s |
+| First card, a later start the same day | 609–623 ms | 415–428 ms | 2 s |
 | A Topic filter on | 45–47 ms | 28 ms | 100 ms |
-| The same Topic off | 156–180 ms | 22 ms | 100 ms |
-| The first letter of a search | 264–299 ms | 33–34 ms | 100 ms |
-| Erasing it | 231–238 ms | 27–29 ms | 100 ms |
-| Switching to the table | 770–821 ms | 33 ms | 100 ms |
-| Back to a list scrolled 3000 px down | 995–1044 ms | 23–24 ms | 100 ms |
+| The same Topic off | 156–178 ms | 21 ms | 100 ms |
+| The first letter of a search | 268–299 ms | 33–34 ms | 100 ms |
+| Erasing it | 231–238 ms | 27–28 ms | 100 ms |
+| Switching to the table | 770–821 ms | 32–33 ms | 100 ms |
+| Back to a Work on the second page of the list, scrolled about 13 000 px | 1006–1046 ms | 40–41 ms | 100 ms |
+
+Back was measured again on the old build for its row, because the first runs of that check failed before timing it.
+
+The first start of each day includes making the daily copy: about 1 s of it with 300 covers of your own.
 
 What changed: a long list draws 200 Works and adds the next 200 as you scroll or Tab near its end, and backups store covers without compressing them.
 
-**Connections:** with that list open on a Work's page, Settings and the covers, `mylarplist.exe` and its six `msedgewebview2.exe` processes had no network connection at all (`Get-NetTCPConnection` and `Get-NetUDPEndpoint`, read every 0.3 s). The only one was `127.0.0.1:9333`, the debug port that the smoke test turns on.
+**Connections:** with that list open on a Work's page, Settings and the covers, `mylarplist.exe` and its six `msedgewebview2.exe` processes had no connection other than the smoke test's own `127.0.0.1:9333` debug port (`Get-NetTCPConnection` and `Get-NetUDPEndpoint`, read every 0.3 s). Without that port they had none.
 
 **Installer:** `MyLarpList_0.1.0_x64-setup.exe`, 3.15 MiB (the program inside it is 12.6 MiB). It is not signed.
 

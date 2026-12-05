@@ -58,6 +58,7 @@
   });
 
   // The next page of a long list comes while there is still a screen of it left to see, by scroll or by Tab.
+  // Focus too: a card already in view gets it without any scroll, and Tab from the last one would leave the list.
   function onScroll(main: HTMLElement) {
     app.scroll = main.scrollTop;
     const cut = main.querySelectorAll("[data-work]").length === app.limit;
@@ -95,7 +96,7 @@
           {@render dismiss(() => (app.backupProblem = null))}
         </div>
       {/if}
-      <main tabindex="-1" bind:this={main} onscroll={(e) => onScroll(e.currentTarget)}>
+      <main tabindex="-1" bind:this={main} onscroll={(e) => onScroll(e.currentTarget)} onfocusin={(e) => onScroll(e.currentTarget)}>
         {#if app.route.screen === "work"}
           {#key app.route.id}<WorkPage id={app.route.id} />{/key}
         {:else}
