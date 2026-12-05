@@ -1,11 +1,15 @@
 // End-to-end smoke test: runs the built program on a few data folders and inspects its window over the WebView2 debug port.
 // Some runs share a data folder, so that what was saved is read by another process. To add a check to one of the lists:
-// check(list, name, async (evaluate, dir, send, child) => boolean). `send` calls a method of the debug protocol, for real
-// keys and clicks; `child` is the running program.
+// check(list, name, async (evaluate, dir, send, child, started) => boolean). `send` calls a method of the debug protocol, for
+// real keys and clicks; `child` is the running program, started at `started` (Date.now()).
+// With --big it runs only the measurements of a long list.
 import { spawn, spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { crc32 } from "node:zlib";
 
 const PORT = 9333;
 const exe = "src-tauri/target/release/mylarplist.exe";
@@ -260,6 +264,105 @@ check(blocked, "a file named covers does not stop the list from opening", async 
   return ok?.problem === null && typeof ok?.backup_problem === "string" && made.ok?.title === "Still works";
 });
 
+// --big: how long the program takes with 5000 works of 3 topics each, 300 of them with a cover of 200 kB.
+const BIG = 5000;
+const WORDS = ["Salt", "Glass", "Harbor", "Winter", "Moth", "Orbit", "Ember", "River", "Ghost", "Garden", "Iron", "Night", "Paper", "Static", "Tide", "Copper"];
+const TOPICS = ["Horror", "Drama", "Comedy", "Sci-fi", "Crime", "Fantasy", "Mystery", "Family", "War", "Romance"];
+const chunk = (type, data) => {
+  const body = Buffer.concat([Buffer.from(type), data]);
+  const out = Buffer.alloc(body.length + 8);
+  out.writeUInt32BE(data.length);
+  body.copy(out, 4);
+  out.writeUInt32BE(crc32(body), body.length + 4);
+  return out;
+};
+// A real image with 200 kB of noise in a chunk that viewers skip: covers are photos, and photos do not shrink in a zip.
+const PHOTO = Buffer.concat([PNG.subarray(0, -12), chunk("noIs", randomBytes(200_000)), PNG.subarray(-12)]);
+
+function fill(dir) {
+  const db = new DatabaseSync(join(dir, "mylarplist.db"));
+  const topics = TOPICS.map((name) => {
+    db.prepare("INSERT OR IGNORE INTO topic (name) VALUES (?)").run(name);
+    return db.prepare("SELECT id FROM topic WHERE name = ?").get(name).id;
+  });
+  const work = db.prepare("INSERT INTO work (media_type, title, year, creator, cover, status, score, added_on, changed_at) VALUES (?, ?, ?, ?, ?, ?, ?, '2026-01-01', '2026-01-01T10:00:00')");
+  const pass = db.prepare("INSERT INTO pass (work_id) VALUES (?)");
+  const link = db.prepare("INSERT INTO work_topic (work_id, topic_id, position) VALUES (?, ?, ?)");
+  db.exec("BEGIN");
+  for (let i = 0; i < BIG; i++) {
+    const cover = i < 300 ? `own-${i + 1}-1.png` : null;
+    if (cover) writeFileSync(join(dir, "covers", cover), PHOTO);
+    const title = `${WORDS[i % 16]} ${WORDS[(i * 7 + 3) % 16]} ${i}`;
+    const { lastInsertRowid: id } = work.run(["movie", "series", "anime", "manga", "book"][i % 5], title, 1900 + (i % 126), `Creator ${i % 400}`, cover, ["planned", "in_progress", "finished", "dropped"][i % 4], i % 3 ? i % 101 : null);
+    pass.run(id);
+    for (let k = 0; k < 3; k++) link.run(id, topics[(i + k * 3) % 10], k);
+  }
+  db.exec("COMMIT");
+  db.close();
+}
+
+// Milliseconds from the next real event of this type, sent by `act`, to the frame painted after it. Within 100 passes.
+async function timed(evaluate, type, act) {
+  await evaluate(`void (window.__frame = new Promise((done) => addEventListener(${JSON.stringify(type)}, (e) => requestAnimationFrame(() => setTimeout(() => done(Math.round(performance.now() - e.timeStamp)))), { capture: true, once: true })))`);
+  await act();
+  const ms = await evaluate("window.__frame");
+  console.log(`     ${ms} ms`);
+  return ms <= 100;
+}
+const letter = async (send, key, code) => {
+  await send("Input.dispatchKeyEvent", { type: "keyDown", key, text: key, windowsVirtualKeyCode: code });
+  await send("Input.dispatchKeyEvent", { type: "keyUp", key, windowsVirtualKeyCode: code });
+};
+const chip = `document.querySelector(".chip[aria-pressed=true]")?.textContent`;
+const big = [];
+
+check(big, "the first card is painted within 2 s of starting the program", async (evaluate, _dir, _send, _child, started) => {
+  await until(evaluate, "!!document.querySelector('[data-work]') && performance.getEntriesByType('paint').some((e) => e.name === 'first-contentful-paint')");
+  const painted = await evaluate("performance.timeOrigin + performance.getEntriesByType('paint').find((e) => e.name === 'first-contentful-paint').startTime");
+  console.log(`     ${Math.round(painted - started)} ms`);
+  return painted - started <= 2000;
+});
+
+check(big, "a topic filter", async (evaluate, _dir, send) =>
+  (await timed(evaluate, "click", () => click(evaluate, send, ".chip", "Horror"))) && until(evaluate, `${chip} === "Horror"`));
+
+check(big, "the same topic off, back to every work", async (evaluate, _dir, send) =>
+  (await timed(evaluate, "click", () => click(evaluate, send, ".chip", "Horror"))) && until(evaluate, `${chip} === undefined`));
+
+check(big, "the first letter in the search, which every work matches", async (evaluate, _dir, send) => {
+  await press(send, "k", 75, CTRL);
+  return (await timed(evaluate, "keydown", () => letter(send, "a", 65))) && until(evaluate, `document.querySelector("h2 .n")?.textContent === "${BIG}"`);
+});
+
+check(big, "erasing it, back to every work", async (evaluate, _dir, send) =>
+  (await timed(evaluate, "keydown", () => press(send, "Backspace", 8))) && until(evaluate, heading("Everything")));
+
+check(big, "the table", async (evaluate, _dir, send) =>
+  (await timed(evaluate, "click", () => click(evaluate, send, ".seg button", "Table"))) && until(evaluate, "!!document.querySelector('table')"));
+
+check(big, "Back to a list scrolled 3000 px down, to the same place and card", async (evaluate, _dir, send) => {
+  await click(evaluate, send, ".seg button", "Covers");
+  await evaluate("document.querySelector('main').scrollTop = 3000");
+  await sleep(300);
+  const [id, scroll] = await evaluate(`(() => {
+    const main = document.querySelector("main");
+    const card = [...main.querySelectorAll("[data-work]")].find((e) => e.getBoundingClientRect().top > main.getBoundingClientRect().top + 100);
+    card.scrollIntoView({ block: "center" });
+    return [card.dataset.work, main.scrollTop];
+  })()`);
+  await click(evaluate, send, `[data-work="${id}"]`);
+  if (!(await until(evaluate, "!document.querySelector('[data-work]')"))) return false;
+  return (await timed(evaluate, "keydown", () => press(send, "ArrowLeft", 37, ALT))) &&
+    until(evaluate, `document.querySelector('main').scrollTop === ${scroll} && document.activeElement.dataset.work === "${id}"`);
+});
+
+check(big, "Tab from the last work drawn goes on to the next one", async (evaluate, _dir, send) => {
+  const drawn = await evaluate("(() => { const all = document.querySelectorAll('[data-work]'); all[all.length - 1].focus(); return all.length; })()");
+  await sleep(300);
+  await press(send, "Tab", 9);
+  return drawn < BIG && until(evaluate, `[...document.querySelectorAll("[data-work]")].indexOf(document.activeElement) === ${drawn}`);
+});
+
 async function waitForTarget(child, failed) {
   for (let i = 0; i < 60; i++) {
     if (failed()) throw new Error(`could not start ${exe}: ${failed().message}`);
@@ -313,6 +416,7 @@ async function run(label, dir, checks) {
     console.error(`FAIL ${exe} does not exist; build it first with: npx tauri build --no-bundle`);
     return false;
   }
+  const started = Date.now();
   const child = spawn(exe, [], {
     env: { ...process.env, MYLARPLIST_DATA_DIR: dir, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}` },
     stdio: "ignore",
@@ -326,7 +430,7 @@ async function run(label, dir, checks) {
     // Until the page has painted once, WebView2 drops the clicks and keys sent to it, even with the screen already in the DOM.
     for (let i = 0; i < 150 && !(await page.evaluate("!!document.querySelector('#app > *') && performance.getEntriesByType('paint').length > 0")); i++) await sleep(100);
     for (const { name, fn } of checks) {
-      const ok = await fn(page.evaluate, dir, page.send, child).catch((e) => { console.error(e.message); return false; });
+      const ok = await fn(page.evaluate, dir, page.send, child, started).catch((e) => { console.error(e.message); return false; });
       console.log(`${ok ? "ok  " : "FAIL"} ${name}`);
       failed ||= !ok;
     }
@@ -346,28 +450,37 @@ const tmp = [];
 const folder = () => { const d = mkdtempSync(join(tmpdir(), "mylarplist-smoke-")); tmp.push(d); return d; };
 let ok = true;
 try {
-  const good = folder();
-  mkdirSync(join(good, "covers"));
-  writeFileSync(join(good, "covers", "own-1-1.png"), PNG);
-  writeFileSync(join(good, "outside.png"), PNG);
-  ok = (await run("healthy data folder", good, healthy)) && ok;
+  if (process.argv.includes("--big")) {
+    const dir = folder();
+    ok = (await run("an empty list, to make the file", dir, [])) && ok;
+    fill(dir);
+    rmSync(join(dir, "backups"), { recursive: true }); // so that the next opening is the first of the day, and makes the daily copy
+    ok = (await run(`${BIG} works, first opening of the day`, dir, big)) && ok;
+    ok = (await run(`${BIG} works, opened again the same day`, dir, big.slice(0, 1))) && ok;
+  } else {
+    const good = folder();
+    mkdirSync(join(good, "covers"));
+    writeFileSync(join(good, "covers", "own-1-1.png"), PNG);
+    writeFileSync(join(good, "outside.png"), PNG);
+    ok = (await run("healthy data folder", good, healthy)) && ok;
 
-  const mine = folder();
-  ok = (await run("adding a work, then killed", mine, adding)) && ok;
-  ok = (await run("the same folder, then closed", mine, killed)) && ok;
-  ok = (await run("the same folder again", mine, closed)) && ok;
+    const mine = folder();
+    ok = (await run("adding a work, then killed", mine, adding)) && ok;
+    ok = (await run("the same folder, then closed", mine, killed)) && ok;
+    ok = (await run("the same folder again", mine, closed)) && ok;
 
-  const bad = folder();
-  const garbage = Buffer.from("this is text, not a database");
-  writeFileSync(join(bad, "mylarplist.db"), garbage);
-  ok = (await run("damaged database file", bad, damaged)) && ok;
-  const untouched = readFileSync(join(bad, "mylarplist.db")).equals(garbage) && readdirSync(bad).join() === "mylarplist.db";
-  console.log(`${untouched ? "ok  " : "FAIL"} the damaged file is byte for byte the same and nothing was added next to it`);
-  ok = untouched && ok;
+    const bad = folder();
+    const garbage = Buffer.from("this is text, not a database");
+    writeFileSync(join(bad, "mylarplist.db"), garbage);
+    ok = (await run("damaged database file", bad, damaged)) && ok;
+    const untouched = readFileSync(join(bad, "mylarplist.db")).equals(garbage) && readdirSync(bad).join() === "mylarplist.db";
+    console.log(`${untouched ? "ok  " : "FAIL"} the damaged file is byte for byte the same and nothing was added next to it`);
+    ok = untouched && ok;
 
-  const odd = folder();
-  writeFileSync(join(odd, "covers"), "a file where the folder should be");
-  ok = (await run("a file named covers in the data folder", odd, blocked)) && ok;
+    const odd = folder();
+    writeFileSync(join(odd, "covers"), "a file where the folder should be");
+    ok = (await run("a file named covers in the data folder", odd, blocked)) && ok;
+  }
 } finally {
   for (const d of tmp) try { rmSync(d, { recursive: true, force: true }); } catch {}
 }
