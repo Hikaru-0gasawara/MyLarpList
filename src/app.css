@@ -58,3 +58,5 @@ select,.field{border:1px solid var(--line);background:var(--panel);border-radius
 .plate.l{width:88px;height:72px;font-size:33px;border-radius:calc(var(--r)*.75)}
 .plate.none{border:1px dashed var(--line)}
 .t-cinema{background-image:radial-gradient(120% 90% at 50% 0,#fff 0,#a9efff 45%,#54c4e6 100%)}
+
+.browser-only{display:grid;place-items:center;min-height:100vh;padding:24px;text-align:center;color:var(--dim)}

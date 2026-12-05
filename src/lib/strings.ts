@@ -3,6 +3,7 @@ export const t = {
   appName: "MyLarpList",
   back: "Back",
   dismiss: "Dismiss",
+  browserOnly: "MyLarpList runs in its own window, not in a browser. Open the app to see your list.",
   types: {
     movie: { one: "Movie", many: "Movies" },
     series: { one: "Series", many: "Series" },
