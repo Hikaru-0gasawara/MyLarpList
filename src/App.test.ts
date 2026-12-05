@@ -517,3 +517,35 @@ test("a save refused while the window closes keeps it open once, with the senten
   await shut(second);
   expect(second.preventDefault).not.toHaveBeenCalled();
 });
+
+test("two clicks on X while a refused review is on its way keep the window open", async () => {
+  vi.mocked(api.setReview).mockReset().mockImplementation(() => new Promise((_, no) => setTimeout(() => no(SQL), 50)));
+  await open();
+  await press(/^Hereditary/);
+  await heading("Hereditary");
+  await fireEvent.input(screen.getByLabelText(t.work.review), { target: { value: "Last words" } });
+  const first = { preventDefault: vi.fn() };
+  const second = { preventDefault: vi.fn() };
+  const one = shut(first);
+  await new Promise((r) => setTimeout(r, 20));
+  await Promise.all([one, shut(second)]);
+  expect(first.preventDefault).toHaveBeenCalled();
+  expect(second.preventDefault).toHaveBeenCalled();
+});
+
+test("after a close that saved everything, a refusal warns again", async () => {
+  vi.mocked(api.setReview).mockReset().mockRejectedValueOnce(SQL).mockImplementationOnce(async (id, review) => work({ id, review })).mockRejectedValueOnce(SQL);
+  await open();
+  await press(/^Hereditary/);
+  await heading("Hereditary");
+  const review = screen.getByLabelText(t.work.review);
+  await fireEvent.input(review, { target: { value: "One" } });
+  const first = { preventDefault: vi.fn() };
+  await shut(first);
+  expect(first.preventDefault).toHaveBeenCalled();
+  await shut(); // the review is stored this time: nothing refused
+  await fireEvent.input(review, { target: { value: "Two" } });
+  const third = { preventDefault: vi.fn() };
+  await shut(third);
+  expect(third.preventDefault).toHaveBeenCalled();
+});

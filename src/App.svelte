@@ -19,14 +19,14 @@
 
   start();
 
-  let warned = false; // the window stayed open once to show a refusal
+  let warned = false; // the last close was refused, and the sentence is on screen
 
   api.onClose(async (event) => {
+    const insists = warned; // read now: a second click while this one waits has not seen the sentence yet
     (document.activeElement as HTMLElement | null)?.blur(); // the field in use saves as if the person had left it
     const refused = await Promise.race([saveAll(), new Promise<false>((end) => setTimeout(end, CLOSE_MS, false))]);
-    if (!refused || warned) return;
-    warned = true;
-    event.preventDefault(); // the sentence is on screen now; closing again closes anyway
+    warned = refused;
+    if (refused && !insists) event.preventDefault(); // the sentence is on screen now; closing again closes anyway
   });
 
   $effect(() => {
