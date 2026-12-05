@@ -11,6 +11,12 @@ export function tierOf(v: number | null, s: Settings): Tier | null {
   return s.tiers.find((x) => x.key !== JOKE && v >= x.min) ?? null;
 }
 
+/** How a score is read out loud: "9.2, Awesome". */
+export function scoreText(v: number | null, s: Settings): string {
+  const tier = tierOf(v, s);
+  return tier ? `${formatScore(v, s.score_format)}, ${tier.name}` : t.score.none;
+}
+
 /** Lowest to highest in the chosen format, or one value when both ends read the same. */
 export function tierRange(key: string, s: Settings): string {
   const i = s.tiers.findIndex((x) => x.key === key);

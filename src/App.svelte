@@ -1,7 +1,137 @@
 <script lang="ts">
+  import { MediaQuery } from "svelte/reactivity";
+  import Icon from "./lib/parts/Icon.svelte";
+  import SideMenu from "./lib/parts/SideMenu.svelte";
+  import TopBar from "./lib/parts/TopBar.svelte";
+  import { app, back, start, type Route } from "./lib/state.svelte";
   import { t } from "./lib/strings";
+  import Library from "./screens/Library.svelte";
+  import Problem from "./screens/Problem.svelte";
+  import Search from "./screens/Search.svelte";
+
+  const NOTICE_MS = 6000;
+  const light = new MediaQuery("prefers-color-scheme: light");
+  let main = $state<HTMLElement>();
+  let last: Route = app.route;
+
+  start();
+
+  $effect(() => {
+    if (!app.ready) return;
+    const { theme } = app.settings; // missing when the list could not be opened
+    document.documentElement.dataset.theme = theme === "dark" || theme === "light" ? theme : light.current ? "light" : "dark";
+  });
+
+  // A card out of sight only has an estimated height, so a long list would come back to another place.
+  // Drawn once, every card remembers its real height.
+  function measureCards(main: HTMLElement) {
+    main.classList.add("measuring");
+    requestAnimationFrame(() => requestAnimationFrame(() => main.classList.remove("measuring")));
+  }
+
+  // After each navigation, and after each change in the text of the search, put scroll and focus where they belong.
+  $effect(() => {
+    const { route } = app;
+    app.search.text;
+    if (!main) return;
+    if (app.scroll) measureCards(main);
+    main.scrollTop = app.scroll;
+    if (route === last) return;
+    const opened = last.screen === "work" ? main.querySelector<HTMLElement>(`[data-work="${last.id}"]`) : null;
+    last = route;
+    // When the control that was used went away with its screen, the keyboard would start over from the top.
+    if (document.activeElement !== document.body && document.activeElement !== main) return;
+    const field = route.screen === "search" ? document.getElementById("search-field") : null;
+    (opened ?? field ?? main).focus({ preventScroll: true });
+  });
+
+  $effect(() => {
+    if (app.toast?.kind !== "notice") return;
+    const timer = setTimeout(() => (app.toast = null), NOTICE_MS);
+    return () => clearTimeout(timer);
+  });
+
+  function onKey(e: KeyboardEvent) {
+    if (!e.altKey || e.ctrlKey || e.shiftKey || e.key !== "ArrowLeft") return;
+    e.preventDefault(); // WebView2 has a history of its own
+    back();
+  }
 </script>
 
-<main>
-  <h1>{t.appName}</h1>
-</main>
+<svelte:window onkeydown={onKey} />
+
+{#snippet dismiss(action: () => void)}
+  <button class="x" aria-label={t.dismiss} title={t.dismiss} onclick={action}><Icon name="close" /></button>
+{/snippet}
+
+{#if !app.ready}
+  <!-- Nothing: an empty list must not flash before the real one. -->
+{:else if app.problem}
+  <Problem text={app.problem} />
+{:else}
+  <div class="app">
+    <SideMenu />
+    <div class="col">
+      <TopBar />
+      {#if app.backupProblem}
+        <div class="banner" role="status">
+          <Icon name="warning" />
+          <p><b>{t.backupProblem}</b> {app.backupProblem}</p>
+          {@render dismiss(() => (app.backupProblem = null))}
+        </div>
+      {/if}
+      <main tabindex="-1" bind:this={main} onscroll={(e) => (app.scroll = e.currentTarget.scrollTop)}>
+        <div class="wrap">
+          {#if app.route.screen === "library"}
+            <Library />
+          {:else if app.route.screen === "search"}
+            <Search />
+          {:else if app.route.screen === "work"}
+            {@const { id } = app.route}
+            <button class="btn" onclick={back}><Icon name="back" />{t.back}</button>
+            <h1 class="title">{app.works.find((w) => w.id === id)?.title}</h1>
+          {/if}
+        </div>
+      </main>
+    </div>
+  </div>
+  <!-- Both regions are always there: a screen reader only announces what changes inside one it already knows. -->
+  <div class="toasts">
+    <div role="status">
+      {#if app.toast?.kind === "notice"}<div class="toast"><p>{app.toast.text}</p></div>{/if}
+    </div>
+    <div role="alert">
+      {#if app.toast?.kind === "error"}
+        <div class="toast">
+          <Icon name="warning" />
+          <p>{app.toast.text}</p>
+          {@render dismiss(() => (app.toast = null))}
+        </div>
+      {/if}
+    </div>
+  </div>
+{/if}
+
+<style>
+  .app{display:grid;grid-template-columns:216px minmax(0,1fr);height:100%}
+  .col{display:flex;flex-direction:column;min-width:0;min-height:0}
+  main{position:relative;flex:1;min-height:0;overflow:auto;scrollbar-gutter:stable;padding:26px 30px 70px;outline:0}
+  main:global(.measuring) :global(.poster){content-visibility:visible}
+  .title{margin-top:18px;overflow-wrap:anywhere}
+  .banner,.toast{display:flex;align-items:center;gap:12px;overflow-wrap:anywhere}
+  .banner p,.toast p{flex:1;min-width:0}
+  .banner{padding:9px 20px 9px 30px;border-bottom:1px solid var(--line);background:color-mix(in srgb,var(--accent) 12%,var(--bg))}
+  .banner>:global(.ic){color:var(--accent)}
+  .x{display:grid;border:0;background:none;padding:6px;border-radius:calc(var(--r)*.6);color:var(--dim)}
+  .x:hover{background:var(--raise);color:var(--ink)}
+  .toasts{position:fixed;inset:auto 14px 20px;display:grid;justify-items:center;pointer-events:none;z-index:9}
+  .toast{pointer-events:auto;max-width:560px;min-height:44px;padding:8px 10px 8px 16px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);box-shadow:var(--shade)}
+  [role=status] .toast{padding-right:16px}
+  [role=alert] .toast{border-color:#d8412f}
+  [role=alert] .toast>:global(.ic){color:#e5604f}
+  @media (max-width:720px){
+    .app{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+    main{padding:16px 14px 50px}
+    .banner{padding:8px 8px 8px 14px}
+  }
+</style>

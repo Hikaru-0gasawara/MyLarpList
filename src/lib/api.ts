@@ -1,0 +1,39 @@
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import type { Boot, NewWork, Settings, Status, Work, WorkCard, WorkEdit } from "./types";
+
+let coversDir = "";
+
+export async function boot(): Promise<Boot> {
+  const b = await invoke<Boot>("boot");
+  coversDir = b.covers_dir;
+  return b;
+}
+
+/** The address of a cover file. It only works after `boot()`, which says where the covers are. */
+export const coverUrl = (name: string) => convertFileSrc(`${coversDir}\\${name}`);
+
+export const listWorks = () => invoke<WorkCard[]>("list_works");
+export const getWork = (id: number) => invoke<Work>("get_work", { id });
+export const createWork = (new_: NewWork) => invoke<Work>("create_work", { new: new_ });
+export const editWork = (id: number, edit: WorkEdit) => invoke<Work>("edit_work", { id, edit });
+export const deleteWork = (id: number) => invoke<void>("delete_work", { id });
+export const setStatus = (id: number, status: Status) => invoke<Work>("set_status", { id, status });
+export const setPassDates = (id: number, passId: number, startedOn: string | null, finishedOn: string | null) =>
+  invoke<Work>("set_pass_dates", { id, passId, startedOn, finishedOn });
+export const startAgain = (id: number) => invoke<Work>("start_again", { id });
+export const setScore = (id: number, score: number | null) => invoke<Work>("set_score", { id, score });
+export const setReview = (id: number, review: string) => invoke<Work>("set_review", { id, review });
+
+// The ones that open a window of the system answer null (or false) when the person gives up.
+export const pickCover = (id: number) => invoke<Work | null>("pick_cover", { id });
+export const removeCover = (id: number) => invoke<Work>("remove_cover", { id });
+
+export const listTopics = () => invoke<string[]>("list_topics");
+export const getSettings = () => invoke<Settings>("get_settings");
+export const saveSettings = (settings: Settings) => invoke<Settings>("save_settings", { settings });
+export const resetTiers = () => invoke<Settings>("reset_tiers");
+
+export const pickBackupFolder = () => invoke<Settings | null>("pick_backup_folder");
+export const backupNow = () => invoke<string>("backup_now");
+export const exportList = () => invoke<string | null>("export_list");
+export const restoreList = () => invoke<boolean>("restore_list");

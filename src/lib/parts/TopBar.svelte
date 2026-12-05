@@ -1,0 +1,68 @@
+<script lang="ts">
+  import { TYPES } from "../library";
+  import { app, setSearch } from "../state.svelte";
+  import { t } from "../strings";
+  import Icon from "./Icon.svelte";
+
+  let field: HTMLInputElement;
+
+  function onWindowKey(e: KeyboardEvent) {
+    // AltGr arrives as Ctrl+Alt, and is how some keyboards type a letter.
+    if (!e.ctrlKey || e.altKey || e.shiftKey || e.key.toLowerCase() !== "k") return;
+    e.preventDefault();
+    field.focus();
+    field.select();
+  }
+
+  function onKey(e: KeyboardEvent) {
+    if (e.key !== "Escape" || !app.search.text) return;
+    e.preventDefault();
+    setSearch("");
+  }
+</script>
+
+<svelte:window onkeydown={onWindowKey} />
+
+<header>
+  <search class="find">
+    <Icon name="search" />
+    <input
+      id="search-field"
+      type="search"
+      bind:this={field}
+      bind:value={() => app.search.text, setSearch}
+      placeholder={t.search.label}
+      aria-label={t.search.label}
+      aria-keyshortcuts="Control+K"
+      autocomplete="off"
+      spellcheck="false"
+      onkeydown={onKey} />
+    <kbd aria-hidden="true">{t.search.keys}</kbd>
+    <select bind:value={app.search.type} aria-label={t.search.type}>
+      <option value="all">{t.types.all.one}</option>
+      {#each TYPES as type (type)}
+        <option value={type}>{t.types[type].many}</option>
+      {/each}
+    </select>
+  </search>
+</header>
+
+<style>
+  /* The field stays in the middle; the third column is where the Add button goes. */
+  header{display:grid;grid-template-columns:1fr minmax(0,620px) 1fr;gap:16px;align-items:center;min-height:64px;padding:10px 26px;border-bottom:1px solid var(--line);background:var(--side)}
+  .find{grid-column:2;display:flex;align-items:center;gap:10px;background:var(--panel);border:1px solid var(--line);border-radius:calc(var(--r)*.9);padding:0 6px 0 14px;height:42px;transition:border-color .12s,box-shadow .12s}
+  .find:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 22%,transparent)}
+  .find :global(.ic){color:var(--dim)}
+  input{flex:1;min-width:0;border:0;background:none;outline:0;font-size:1.04em;height:100%}
+  input::placeholder{color:var(--dim)}
+  input::-webkit-search-cancel-button{display:none}
+  kbd{font:12px/1 var(--font);color:var(--dim);border:1px solid var(--line);border-radius:5px;padding:4px 6px;white-space:nowrap}
+  select{border:0;background:transparent;color:var(--dim);padding:6px 4px 6px 10px;border-left:1px solid var(--line);border-radius:0}
+  select:hover{color:var(--ink)}
+  option{background:var(--panel);color:var(--ink)}
+  @media (max-width:720px){
+    header{display:flex;padding:8px 14px;gap:10px;min-height:58px}
+    .find{flex:1;min-width:0}
+    kbd{display:none}
+  }
+</style>

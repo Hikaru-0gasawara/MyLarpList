@@ -1,0 +1,132 @@
+<script lang="ts">
+  import { filterWorks, STATUSES, statusCounts, statusName, topicChoices, workTopics, type Filters } from "../lib/library";
+  import Cover from "../lib/parts/Cover.svelte";
+  import Icon from "../lib/parts/Icon.svelte";
+  import Plate from "../lib/parts/Plate.svelte";
+  import Poster from "../lib/parts/Poster.svelte";
+  import { app, go } from "../lib/state.svelte";
+  import { t } from "../lib/strings";
+  import { tierOf } from "../lib/tier";
+
+  const f = $derived(app.filters);
+  const works = $derived(filterWorks(app.works, f));
+  const counts = $derived(statusCounts(app.works, f));
+  const topics = $derived(topicChoices(app.works, f));
+  const anyOfType = $derived(app.works.some((w) => f.type === "all" || w.media_type === f.type));
+
+  const SORTS = Object.entries(t.library.sorts) as [Filters["sort"], string][];
+  const VIEWS = Object.entries(t.library.views) as [Filters["view"], string][];
+  const columns = t.library.columns;
+
+  function toggle(topic: string) {
+    app.filters.topics = f.topics.includes(topic) ? f.topics.filter((x) => x !== topic) : [...f.topics, topic];
+  }
+
+  function clear() {
+    app.filters.status = "all";
+    app.filters.topics = [];
+  }
+</script>
+
+<h1>{t.types[f.type].many}</h1>
+
+{#if !anyOfType}
+  <div class="empty">
+    <Icon name={f.type} />
+    <p>{f.type === "all" ? t.library.empty : t.library.emptyType(t.types[f.type].many)}</p>
+    <button class="btn main" onclick={() => go({ screen: "search" })}>{t.library.addFirst}</button>
+  </div>
+{:else}
+  <div class="tools">
+    <div class="seg" role="group" aria-label={t.library.status}>
+      {#each ["all", ...STATUSES] as const as status (status)}
+        <button aria-pressed={f.status === status} onclick={() => (app.filters.status = status)}>
+          {status === "all" ? t.status.all : statusName(status, f.type)} <i>{counts[status]}</i>
+        </button>
+      {/each}
+    </div>
+    <div class="right">
+      <select bind:value={app.filters.sort} aria-label={t.library.sort}>
+        {#each SORTS as [sort, name] (sort)}<option value={sort}>{name}</option>{/each}
+      </select>
+      <div class="seg" role="group" aria-label={t.library.view}>
+        {#each VIEWS as [view, name] (view)}
+          <button aria-pressed={f.view === view} onclick={() => (app.filters.view = view)}>{name}</button>
+        {/each}
+      </div>
+    </div>
+  </div>
+  {#if topics.length}
+    <div class="chips" role="group" aria-label={t.library.topics}>
+      {#each topics as topic (topic)}
+        <button class="chip" aria-pressed={f.topics.includes(topic)} onclick={() => toggle(topic)}>{topic}</button>
+      {/each}
+    </div>
+  {/if}
+
+  {#if !works.length}
+    <div class="empty">
+      <Icon name="search" />
+      <p>{t.library.noMatch}</p>
+      <button class="btn" onclick={clear}>{t.library.clear}</button>
+    </div>
+  {:else if f.view === "table"}
+    <div class="sheet">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col"><span class="sr">{columns.cover}</span></th>
+            <th scope="col">{columns.title}</th>
+            <th scope="col">{columns.type}</th>
+            <th scope="col" class="year">{columns.year}</th>
+            <th scope="col" class="topics">{columns.topics}</th>
+            <th scope="col">{columns.status}</th>
+            <th scope="col">{columns.score}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {#each works as w (w.id)}
+            <tr>
+              <td><span class="thumb"><Cover work={w} thumb /></span></td>
+              <th scope="row"><button data-work={w.id} onclick={() => go({ screen: "work", id: w.id })}>{w.title}</button></th>
+              <td>{t.types[w.media_type].one}</td>
+              <td class="year">{w.year}</td>
+              <td class="topics">{workTopics(w)}</td>
+              <td>{statusName(w.status, w.media_type)}</td>
+              <td><Plate score={w.score} settings={app.settings} /><span class="sr">{tierOf(w.score, app.settings)?.name ?? t.score.none}</span></td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    </div>
+  {:else}
+    <div class={f.view === "wall" ? "wall" : "posters"}>
+      {#each works as work (work.id)}<Poster {work} wall={f.view === "wall"} />{/each}
+    </div>
+  {/if}
+{/if}
+
+<style>
+  h1{margin-bottom:16px}
+  .tools,.right{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px}
+  .tools{margin-bottom:16px}
+  .right{margin-left:auto}
+  .chips{margin-bottom:18px}
+
+  .sheet{container-type:inline-size}
+  table{width:100%;border-collapse:collapse}
+  th,td{padding:6px 10px;border-bottom:1px solid var(--line);text-align:left}
+  thead th{font-weight:600;color:var(--dim);font-size:.86em}
+  tbody tr{position:relative}
+  tbody tr:hover{background:var(--panel)}
+  td:first-child{width:48px}
+  .thumb{display:block;width:28px;height:40px;border-radius:3px;overflow:hidden}
+  /* The button reaches over the whole row, so the row can be clicked anywhere. */
+  th button{border:0;background:none;padding:0;text-align:left;font-weight:700;overflow-wrap:anywhere}
+  th button::after{content:"";position:absolute;inset:0}
+  tr:hover th button{text-decoration:underline}
+  .year{font-variant-numeric:tabular-nums}
+  td.topics{color:var(--dim)}
+  @container (max-width:760px){.topics{display:none}}
+  @container (max-width:560px){.year{display:none}}
+</style>

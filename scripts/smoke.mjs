@@ -1,6 +1,6 @@
 // End-to-end smoke test: runs the built program twice and inspects its window over the WebView2 debug port.
 // Run 1 is a healthy data folder, run 2 a damaged database file. Add checks to `healthy` or `damaged`:
-// check(list, name, async (evaluate, dir) => boolean).
+// check(list, name, async (evaluate, dir, send) => boolean). `send` calls a method of the debug protocol, for real keys.
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -31,8 +31,11 @@ const healthy = [];
 const damaged = [];
 const blocked = [];
 
-check(healthy, "window shows the app name", async (evaluate) =>
-  (await evaluate("document.querySelector('h1').textContent")) === "MyLarpList");
+check(healthy, "the window has the app name", async (evaluate) =>
+  (await evaluate("document.title")) === "MyLarpList");
+
+check(healthy, "an empty list says so", async (evaluate) =>
+  (await evaluate("document.querySelector('main').textContent")).includes("Your list is empty."));
 
 check(healthy, "boot reports no problem and the covers folder", async (evaluate, dir) => {
   const { ok } = await call(evaluate, "boot");
@@ -61,6 +64,52 @@ check(healthy, "a cover inside the covers folder loads, a file outside does not"
   return inside === true && outside === false;
 });
 
+// The works on screen, as text.
+const shown = "[...document.querySelectorAll('[data-work]')].map((e) => e.textContent.trim())";
+// Waits until the screen shows what is expected.
+const until = async (evaluate, js) => {
+  for (let i = 0; i < 20; i++) {
+    if (await evaluate(js).catch(() => false)) return true; // the page may be reloading
+    await sleep(100);
+  }
+  console.log(`     never true: ${js}`);
+  console.log(`     on screen: ${JSON.stringify(await evaluate(shown))}`);
+  return false;
+};
+// A real key, so that the program and WebView2 both see it.
+const press = async (send, key, code, modifiers = 0) => {
+  await send("Input.dispatchKeyEvent", { type: "rawKeyDown", key, windowsVirtualKeyCode: code, modifiers });
+  await send("Input.dispatchKeyEvent", { type: "keyUp", key, windowsVirtualKeyCode: code, modifiers });
+};
+const ALT = 1, CTRL = 2;
+
+check(healthy, "the library shows 3 works, the search shows 1 of them and Esc brings the 3 back", async (evaluate, _dir, send) => {
+  for (const [media_type, title, topics] of [["anime", "Pokémon", ["Adventure"]], ["book", "The Shining", ["Horror"]]]) {
+    await call(evaluate, "create_work", { new: { media_type, title, year: 1997, creator: "", synopsis: "", topics, status: "planned", finished_on: null } });
+  }
+  await evaluate("location.reload()");
+  if (!(await until(evaluate, `${shown}.length === 3`))) return false;
+  await press(send, "k", 75, CTRL);
+  await send("Input.insertText", { text: "pokemon" });
+  if (!(await until(evaluate, `${shown}.length === 1 && ${shown}[0].includes("Pokémon")`))) return false;
+  await press(send, "Escape", 27);
+  return until(evaluate, `${shown}.length === 3 && document.querySelector("h1").textContent === "Everything"`);
+});
+
+check(healthy, "a work opens from a filtered library, and Alt+Left returns to the same filter", async (evaluate, _dir, send) => {
+  await evaluate("[...document.querySelectorAll('.chip')].find((e) => e.textContent === 'Horror').click()");
+  if (!(await until(evaluate, `${shown}.length === 2`))) return false;
+  await evaluate("document.querySelector('[data-work]').click()");
+  if (!(await until(evaluate, "document.querySelector('h1').textContent === 'The Shining'"))) return false;
+  await press(send, "ArrowLeft", 37, ALT);
+  return until(evaluate, `${shown}.length === 2 && document.querySelector(".chip[aria-pressed=true]").textContent === "Horror"`);
+});
+
+check(damaged, "the window shows the problem and nothing else", async (evaluate, dir) => {
+  const text = await evaluate("document.body.innerText");
+  return text.includes(join(dir, "mylarplist.db")) && text.includes("Your list was not changed.") && !(await evaluate("!!document.querySelector('nav, input')"));
+});
+
 check(damaged, "boot names the file and how to recover", async (evaluate, dir) => {
   const { ok } = await call(evaluate, "boot");
   const file = join(dir, "mylarplist.db");
@@ -73,6 +122,9 @@ check(damaged, "other commands answer with the same text", async (evaluate) => {
   const r = await call(evaluate, "list_works");
   return r.err === ok.problem;
 });
+
+check(blocked, "the window says that today's copy was not made", async (evaluate) =>
+  (await evaluate("document.body.innerText")).includes("Today's backup copy was not made."));
 
 check(blocked, "a file named covers does not stop the list from opening", async (evaluate) => {
   const { ok } = await call(evaluate, "boot");
@@ -107,12 +159,13 @@ async function connect(url) {
     const m = JSON.parse(e.data);
     pending.get(m.id)?.(m);
   };
-  const evaluate = (js) => new Promise((res, rej) => {
+  const send = (method, params = {}) => new Promise((res, rej) => {
     const n = ++id;
-    pending.set(n, (m) => (m.error || m.result.exceptionDetails ? rej(new Error(JSON.stringify(m.error ?? m.result.exceptionDetails))) : res(m.result.result.value)));
-    ws.send(JSON.stringify({ id: n, method: "Runtime.evaluate", params: { expression: js, returnByValue: true, awaitPromise: true } }));
+    pending.set(n, (m) => (m.error || m.result.exceptionDetails ? rej(new Error(JSON.stringify(m.error ?? m.result.exceptionDetails))) : res(m.result)));
+    ws.send(JSON.stringify({ id: n, method, params }));
   });
-  return { evaluate, close: () => ws.close() };
+  const evaluate = async (js) => (await send("Runtime.evaluate", { expression: js, returnByValue: true, awaitPromise: true })).result.value;
+  return { send, evaluate, close: () => ws.close() };
 }
 
 // Starts the program on `dir`, runs the checks, stops the program. Returns true when everything passed.
@@ -140,7 +193,7 @@ async function run(label, dir, checks) {
     const page = await connect(await waitForTarget(child));
     for (let i = 0; i < 60 && !(await page.evaluate("!!document.querySelector('#app > *')")); i++) await sleep(250);
     for (const { name, fn } of checks) {
-      const ok = await fn(page.evaluate, dir).catch((e) => { console.error(e.message); return false; });
+      const ok = await fn(page.evaluate, dir, page.send).catch((e) => { console.error(e.message); return false; });
       console.log(`${ok ? "ok  " : "FAIL"} ${name}`);
       failed ||= !ok;
     }

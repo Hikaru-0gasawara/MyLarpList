@@ -1,0 +1,97 @@
+import { expect, test } from "vitest";
+import { filterWorks, NO_FILTERS, searchWorks, statusCounts, statusName, topicChoices, topTopics, type Filters } from "./library";
+import { card as work, DUNE as dune, WORKS as works } from "./test-works";
+import type { WorkCard } from "./types";
+
+const titles = (list: WorkCard[]) => list.map((w) => w.title);
+const search = (text: string, type: Filters["type"] = "all", list = works) => titles(searchWorks(list, text, type));
+const filter = (f: Partial<Filters>, list = works) => titles(filterWorks(list, { ...NO_FILTERS, ...f }));
+
+test("search looks at title, creator and topics, and ignores case and accents", () => {
+  expect(search("pokemon")).toEqual(["Pokémon"]);
+  expect(search("POKÉMON")).toEqual(["Pokémon"]);
+  expect(search("HORROR")).toEqual(["Hereditary", "The Shining"]);
+  expect(search("aster")).toEqual(["Hereditary"]);
+  expect(search("  dune ")).toEqual(["Dune"]);
+  expect(search("horror", "book")).toEqual(["The Shining"]);
+});
+
+test("a search with nothing to look for finds nothing", () => {
+  expect(search("")).toEqual([]);
+  expect(search("  ")).toEqual([]);
+  expect(search("\u0301")).toEqual([]); // an accent on its own is empty once accents are ignored
+});
+
+test("text in another script only finds what really has it", () => {
+  expect(search("进")).toEqual([]);
+  expect(search("巨人", "all", [...works, work("進撃の巨人")])).toEqual(["進撃の巨人"]);
+  // ば and は are different letters, not the same letter with an accent
+  expect(search("ば", "all", [work("はな"), work("ばら")])).toEqual(["ばら"]);
+});
+
+test("a search does not match across the title and the creator", () => {
+  expect(search("dune frank")).toEqual([]);
+});
+
+test("titles that start with the text come first, the rest keeps its order", () => {
+  const list = [work("The Dune Book"), work("Sand", { topics: ["Dune"] }), dune, work("DUNE: Part Two")];
+  expect(search("dune", "all", list)).toEqual(["Dune", "DUNE: Part Two", "The Dune Book", "Sand"]);
+});
+
+test("a work needs every chosen topic", () => {
+  expect(filter({ topics: ["Horror"] })).toEqual(["Hereditary", "The Shining"]);
+  expect(filter({ topics: ["Horror", "Grief"] })).toEqual(["Hereditary"]);
+});
+
+test("type and status filter together", () => {
+  expect(filter({ type: "book", status: "planned" })).toEqual(["Dune"]);
+  expect(filter({ type: "movie", status: "planned" })).toEqual([]);
+});
+
+test("most recent is the order that Rust sends, and the given list is never reordered", () => {
+  expect(filter({})).toEqual(titles(works));
+  filter({ sort: "title" });
+  expect(titles(works)).toEqual(["Pokémon", "Hereditary", "The Shining", "Dune"]);
+});
+
+test("highest score first, then those without a score; zero is a score", () => {
+  expect(filter({ sort: "score" }).slice(0, 2)).toEqual(["Hereditary", "The Shining"]);
+  expect(filter({ sort: "score" }, [work("None"), work("Zero", { score: 0 })])).toEqual(["Zero", "None"]);
+});
+
+test("titles sort without minding case, accents or the size of a number", () => {
+  const list = [work("zebra"), work("Édipo"), work("eden"), work("Vol. 10"), work("Vol. 2"), work("Apple")];
+  expect(filter({ sort: "title" }, list)).toEqual(["Apple", "eden", "Édipo", "Vol. 2", "Vol. 10", "zebra"]);
+});
+
+test("newest year first, works without a year last", () => {
+  expect(filter({ sort: "year" }, [work("None"), work("Also none"), ...works])).toEqual(["Hereditary", "Pokémon", "The Shining", "Dune", "None", "Also none"]);
+});
+
+test("the most common topics come first, ties in alphabetical order", () => {
+  expect(topTopics(works, 2)).toEqual(["Horror", "Adventure"]);
+  expect(topTopics(works, 14)).toEqual(["Horror", "Adventure", "Grief", "Sci-fi"]);
+});
+
+test("topic choices follow type and status, and a chosen one never disappears", () => {
+  const f = { ...NO_FILTERS, type: "book" as const };
+  expect(topicChoices(works, f)).toEqual(["Horror", "Sci-fi"]);
+  expect(topicChoices(works, { ...f, topics: ["Sci-fi"] })).toEqual(["Horror", "Sci-fi"]); // choosing does not move it
+  expect(topicChoices(works, { ...f, status: "planned", topics: ["Horror"] })).toEqual(["Horror", "Sci-fi"]);
+  const many = work("Many", { topics: Array.from({ length: 20 }, (_, i) => `T${i + 10}`) });
+  expect(topicChoices([many], NO_FILTERS)).toHaveLength(14);
+  expect(topicChoices([many], { ...NO_FILTERS, topics: ["T29"] })).toEqual(["T29", ...Array.from({ length: 14 }, (_, i) => `T${i + 10}`)]);
+});
+
+test("the count of each status respects type and chosen topics, not the chosen status", () => {
+  expect(statusCounts(works, NO_FILTERS)).toEqual({ all: 4, planned: 1, in_progress: 0, finished: 3, dropped: 0 });
+  expect(statusCounts(works, { ...NO_FILTERS, type: "book", status: "planned", topics: ["Horror"] })).toEqual({ all: 1, planned: 0, in_progress: 0, finished: 1, dropped: 0 });
+});
+
+test("in progress reads as the type does it", () => {
+  expect(statusName("in_progress", "manga")).toBe("Reading");
+  expect(statusName("in_progress", "book")).toBe("Reading");
+  expect(statusName("in_progress", "anime")).toBe("Watching");
+  expect(statusName("in_progress", "all")).toBe("In progress");
+  expect(statusName("planned", "book")).toBe("Planned");
+});

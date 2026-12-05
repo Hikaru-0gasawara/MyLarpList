@@ -11,7 +11,7 @@
   },
   "app": {
     "windows": [
-      { "label": "main", "title": "MyLarpList", "width": 1280, "height": 800, "minWidth": 480, "minHeight": 500 }
+      { "label": "main", "title": "MyLarpList", "width": 1280, "height": 800, "minWidth": 480, "minHeight": 500, "backgroundColor": "#15171c" }
     ],
     "security": {
       "csp": "default-src 'self'; img-src 'self' asset: http://asset.localhost data:; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost",
