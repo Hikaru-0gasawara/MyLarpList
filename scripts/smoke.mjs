@@ -210,6 +210,26 @@ check(closed, "Letters shows A- on the card of Hereditary, and 0 to 10 shows 9.2
   return ok[0].score === 92;
 });
 
+// The dialogs are the browser's own: only the real window shows where the focus goes. Nothing is deleted or restored: each one is left.
+check(closed, "each dialog opens on Cancel and gives the focus back to its button, with Enter and with Esc", async (evaluate, _dir, send) => {
+  const focusOn = (text) => `document.activeElement?.textContent.trim() === ${JSON.stringify(text)}`;
+  const ask = async (opener, leave) => {
+    await evaluate(`[...document.querySelectorAll("main button")].find((e) => !e.closest("dialog") && e.textContent.trim() === ${JSON.stringify(opener)}).focus()`);
+    await enter(send);
+    if (!(await until(evaluate, `!!document.activeElement?.closest("dialog[open]") && ${focusOn("Cancel")}`))) return false;
+    await leave();
+    return until(evaluate, `!document.querySelector("dialog[open]") && ${focusOn(opener)}`);
+  };
+  await click(evaluate, send, "nav button", "Settings");
+  if (!(await until(evaluate, heading("Settings")))) return false;
+  if (!(await ask("Reset tiers", () => enter(send))) || !(await ask("Restore", () => press(send, "Escape", 27)))) return false;
+  await click(evaluate, send, "nav button", "Everything");
+  if (!(await until(evaluate, `${shown}.length === 1`))) return false;
+  await click(evaluate, send, "[data-work]");
+  if (!(await until(evaluate, heading("Hereditary")))) return false;
+  return (await ask("Delete from list", () => enter(send))) && (await ask("Delete from list", () => press(send, "Escape", 27)));
+});
+
 check(damaged, "the window shows the problem and nothing else", async (evaluate, dir) => {
   const text = await evaluate("document.body.innerText");
   return text.includes(join(dir, "mylarplist.db")) && text.includes("Your list was not changed.") && !(await evaluate("!!document.querySelector('nav, input')"));

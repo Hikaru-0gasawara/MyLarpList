@@ -138,7 +138,6 @@ export const t = {
     tiers: "Tiers",
     color: "Color",
     name: "Name",
-    cut: "Lowest score",
     from: "From",
     range: "Scores",
     joke: (name: string) => `Joke tier: ${name}`,

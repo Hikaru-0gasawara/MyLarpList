@@ -3,7 +3,7 @@
   import * as api from "../lib/api";
   import Confirm from "../lib/parts/Confirm.svelte";
   import { formatScore, parseTyped } from "../lib/score";
-  import { app, changeSettings, fail, inOrder, notify, sentence, start } from "../lib/state.svelte";
+  import { app, changeSettings, fail, inOrder, notify, saveAll, sentence, start } from "../lib/state.svelte";
   import { t } from "../lib/strings";
   import { glows, inkOn, tierRange } from "../lib/tier";
   import type { ScoreFormat, Settings, Theme, Tier } from "../lib/types";
@@ -59,8 +59,13 @@
   async function leave(key: string, part: Part) {
     const id = `${key}.${part}`;
     const text = edits[id];
-    if (!errors[id]) await commit(key, part); // a text already refused is not sent again
-    if (edits[id] === text) delete edits[id]; // the stored value comes back, unless the person typed again meanwhile
+    const seen = errors[id]; // a text already refused is not sent again
+    if (!seen) await commit(key, part);
+    if (edits[id] !== text) return; // the person typed again meanwhile
+    // The stored value comes back, and the sentence goes with the text it was about.
+    if (errors[id] && !seen) fail(errors[id]); // refused just now: the field no longer shows why
+    delete edits[id];
+    delete errors[id];
   }
 
   function onKey(e: KeyboardEvent, key: string, part: Part) {
@@ -85,7 +90,6 @@
     try {
       await inOrder(async () => {
         app.settings = await api.resetTiers();
-        errors = {}; // they were about tiers that are gone
       });
     } catch (e) {
       fail(e);
@@ -122,9 +126,13 @@
   function restore() {
     restoreSure?.close();
     void run(restoreButton, async () => {
-      if (!(await inOrder(() => api.restoreList()))) return;
-      await start(); // works, settings, history and drafts all belonged to the old list
-      notify(t.settings.restored); // after: start() clears what was said
+      await saveAll(); // the copy made before restoring has the reviews a refused save left behind; refused again, they go anyway
+      const restored = await inOrder(async () => {
+        if (!(await api.restoreList())) return false;
+        await start(); // in the line: a change clicked meanwhile is made on the restored list, not on the old one
+        return true;
+      });
+      if (restored) notify(t.settings.restored); // after: start() clears what was said
     });
   }
 </script>
@@ -136,7 +144,7 @@
     value={edits[id] ?? stored(tier, part)}
     autocomplete="off"
     inputmode={part === "min" ? "decimal" : undefined}
-    aria-label={part === "name" ? t.settings.name : t.settings.cut}
+    aria-label={part === "name" ? t.settings.name : t.settings.from}
     aria-invalid={errors[id] ? "true" : undefined}
     aria-describedby="{uid}-{tier.key}-{part}"
     oninput={(e) => {

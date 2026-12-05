@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/svelte";
 import { beforeEach, expect, test, vi } from "vitest";
 import * as api from "../lib/api";
-import { app, go, start } from "../lib/state.svelte";
+import { app, drafts, go, start } from "../lib/state.svelte";
 import { t } from "../lib/strings";
 import { DEFAULTS } from "../lib/test-settings";
 import { DUNE, WORKS } from "../lib/test-works";
@@ -70,14 +70,14 @@ test("the screen shows what is stored", async () => {
   expect(button(t.settings.formats.ten).getAttribute("aria-pressed")).toBe("true");
   expect(tiers()).toEqual(DEFAULTS.tiers.map((x) => x.name));
   expect(field("Peak Fiction", t.settings.name).value).toBe("Peak Fiction");
-  expect(field("Peak Fiction", t.settings.cut).value).toBe("9.7");
+  expect(field("Peak Fiction", t.settings.from).value).toBe("9.7");
   expect(field("Peak Fiction", t.settings.color).value).toBe("#2273b5");
   expect(row("Peak Fiction").getByText("9.7 to 9.9")).toBeTruthy();
-  expect(field("Absolute Cinema", t.settings.cut).value).toBe("10");
+  expect(field("Absolute Cinema", t.settings.from).value).toBe("10");
   // These two cuts are fixed: shown, never a field.
   for (const [tier, cut] of [["Six Seven", "6.7"], ["Pure Dumpster Juice", "0"]]) {
-    expect(row(tier).queryByLabelText(t.settings.cut)).toBeNull();
-    expect(row(tier).getAllByText(cut).length).toBeGreaterThan(0);
+    expect(row(tier).queryByLabelText(t.settings.from)).toBeNull();
+    expect(row(tier).getByText(cut, { selector: ".cut" })).toBeTruthy();
   }
   expect(joke().checked).toBe(true);
   expect(screen.getByText("C:\\data\\backups")).toBeTruthy();
@@ -98,7 +98,7 @@ test("Letters is saved at once, and the tiers show their ranges in letters", asy
   await vi.waitFor(() => expect(row("Peak Fiction").getByText("A+")).toBeTruthy());
   expect(button(t.settings.formats.letters).getAttribute("aria-pressed")).toBe("true");
   // A letter covers several scores: the cut is still written from 0 to 10.
-  expect(field("Peak Fiction", t.settings.cut).value).toBe("9.7");
+  expect(field("Peak Fiction", t.settings.from).value).toBe("9.7");
 });
 
 test("the theme is saved at once, and a refused one leaves the stored one with the sentence", async () => {
@@ -137,11 +137,23 @@ test("erasing a tier name shows the sentence of Rust, and the stored name comes 
   await fireEvent.blur(name);
   await settle();
   expect(name.value).toBe("Peak Fiction");
-  expect(said(name)).toBe(NAME);
+  // What the sentence was about is gone, and what is shown is right.
+  expect(said(name)).toBe("");
+  expect(name.getAttribute("aria-invalid")).toBeNull();
+  expect(app.toast).toBeNull(); // it was already said next to the field
   expect(sent()).toHaveLength(1); // refused as it is: not sent again
   expect(app.settings.tiers[1].name).toBe("Peak Fiction");
-  await type(name, "Peak");
+});
+
+test("a name refused as the field is left comes back stored, and the sentence is said all the same", async () => {
+  open();
+  const name = field("Peak Fiction", t.settings.name);
+  await type(name, "");
+  await fireEvent.blur(name);
+  await vi.waitFor(() => expect(app.toast).toEqual({ kind: "error", text: NAME }));
+  expect(name.value).toBe("Peak Fiction");
   expect(said(name)).toBe("");
+  expect(name.getAttribute("aria-invalid")).toBeNull();
 });
 
 test("a name is saved on Enter, only once when the field is left, and Esc gives the stored one back", async () => {
@@ -179,7 +191,7 @@ test("what is typed again while a name is on its way stays in the field", async 
 test("a cut is typed in the chosen format", async () => {
   use({ score_format: "hundred" });
   open();
-  const cut = field("Peak Fiction", t.settings.cut);
+  const cut = field("Peak Fiction", t.settings.from);
   expect(cut.value).toBe("97");
   expect(row("Peak Fiction").getByText("97 to 99")).toBeTruthy();
   await type(cut, "95");
@@ -188,10 +200,20 @@ test("a cut is typed in the chosen format", async () => {
   expect(sent()[0].tiers[1].min).toBe(95);
 });
 
+test("a cut is typed in percent when the format is Percentage", async () => {
+  use({ score_format: "percent" });
+  open();
+  const cut = field("Peak Fiction", t.settings.from);
+  expect(cut.value).toBe("97%");
+  await type(cut, "95%");
+  await enter(cut);
+  await vi.waitFor(() => expect(stored.tiers[1].min).toBe(95));
+});
+
 test("with stars the cut is typed from 0 to 10, and the range is in stars", async () => {
   use({ score_format: "stars" });
   open();
-  const cut = field("Great", t.settings.cut);
+  const cut = field("Great", t.settings.from);
   expect(cut.value).toBe("8.0");
   expect(row("Great").getByText("4★ to 4.5★")).toBeTruthy();
   await type(cut, "8,5");
@@ -201,7 +223,7 @@ test("with stars the cut is typed from 0 to 10, and the range is in stars", asyn
 
 test("a cut that is not a score is refused at once, and one that overlaps is refused by Rust", async () => {
   open();
-  const cut = field("Great", t.settings.cut);
+  const cut = field("Great", t.settings.from);
   await type(cut, "eight");
   await enter(cut);
   expect(said(cut)).toBe(t.score.invalidTen);
@@ -212,6 +234,8 @@ test("a cut that is not a score is refused at once, and one that overlaps is ref
   await fireEvent.blur(cut);
   await settle();
   expect(cut.value).toBe("8.0");
+  expect(said(cut)).toBe("");
+  expect(cut.getAttribute("aria-invalid")).toBeNull();
   expect(sent()).toHaveLength(1);
 });
 
@@ -238,14 +262,9 @@ test("a refused color goes back to the stored one, with the sentence", async () 
   expect(color.value).toBe("#e3bf3f");
 });
 
-test("Reset tiers asks first, then gives back the original tiers and clears what was said", async () => {
+test("Reset tiers asks first, then gives back the original tiers", async () => {
   use({ tiers: renamed("peak", "Mine") });
   open();
-  const name = field("Great", t.settings.name);
-  await type(name, "");
-  await fireEvent.blur(name);
-  await vi.waitFor(() => expect(said(name)).toBe(NAME));
-
   await press(t.settings.reset);
   const dialog = within(screen.getByRole("dialog"));
   expect(dialog.getByRole("heading").textContent).toBe(t.settings.resetTitle);
@@ -259,7 +278,6 @@ test("Reset tiers asks first, then gives back the original tiers and clears what
   await fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: t.settings.reset }));
   await vi.waitFor(() => expect(tiers()).toContain("Peak Fiction"));
   expect(screen.queryByRole("dialog")).toBeNull();
-  expect(said(field("Great", t.settings.name))).toBe("");
 });
 
 // Backup
@@ -318,6 +336,66 @@ test("a change sent before Restore is answered before the file is asked for", as
   expect(api.restoreList).not.toHaveBeenCalled();
   answer.resolve(save(sent()[0]));
   await vi.waitFor(() => expect(api.restoreList).toHaveBeenCalled());
+});
+
+test("a change clicked while the list is restored is made on the restored list", async () => {
+  const held = deferred<void>();
+  // The file has stars and its own name for Peak Fiction. Rust replaces everything with it when the restore ends.
+  const file: Settings = { ...structuredClone(DEFAULTS), score_format: "stars", tiers: renamed("peak", "Restored") };
+  vi.mocked(api.restoreList).mockImplementationOnce(async () => {
+    await held.promise;
+    stored = structuredClone(file);
+    return true;
+  });
+  open();
+  await restore();
+  await settle();
+  await press(t.settings.themes.dark);
+  held.resolve();
+  await vi.waitFor(() => expect(stored.theme).toBe("dark"));
+  expect(stored.score_format).toBe("stars");
+  expect(stored.tiers[1].name).toBe("Restored");
+  expect(app.settings).toEqual(stored);
+});
+
+test("a review a refused save left behind is sent again before the list is replaced, and a refusal does not stop the restore", async () => {
+  drafts.set(DUNE.id, "Slow, then great.");
+  vi.mocked(api.setReview).mockRejectedValueOnce(SQL);
+  vi.mocked(api.restoreList).mockResolvedValue(false);
+  open();
+  await restore();
+  await vi.waitFor(() => expect(api.restoreList).toHaveBeenCalled());
+  expect(api.setReview).toHaveBeenCalledWith(DUNE.id, "Slow, then great.");
+  expect(vi.mocked(api.setReview).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(api.restoreList).mock.invocationCallOrder[0]);
+});
+
+test("after giving up a restore the focus is back on Restore", async () => {
+  const picked = deferred<boolean>();
+  vi.mocked(api.restoreList).mockReturnValueOnce(picked.promise);
+  open();
+  const restoreButton = button(t.settings.restore) as HTMLButtonElement;
+  restoreButton.focus();
+  await restore();
+  await settle();
+  expect(restoreButton.disabled).toBe(true);
+  restoreButton.blur(); // what the browser does to a button that is turned off
+  picked.resolve(false);
+  await vi.waitFor(() => expect(restoreButton.disabled).toBe(false));
+  await settle();
+  expect(document.activeElement).toBe(restoreButton);
+});
+
+test("a change sent before Change folder is answered before the window of the system opens", async () => {
+  const answer = deferred<Settings>();
+  vi.mocked(api.saveSettings).mockReturnValueOnce(answer.promise);
+  vi.mocked(api.pickBackupFolder).mockResolvedValue(null);
+  open();
+  await press(t.settings.themes.dark);
+  await press(t.settings.changeFolder);
+  await settle();
+  expect(api.pickBackupFolder).not.toHaveBeenCalled();
+  answer.resolve(save(sent()[0]));
+  await vi.waitFor(() => expect(api.pickBackupFolder).toHaveBeenCalled());
 });
 
 test("while the window of the system is open its button is off, and then the focus comes back to it", async () => {
