@@ -29,6 +29,7 @@ const imageLoads = (evaluate, path) =>
 
 const healthy = [];
 const damaged = [];
+const blocked = [];
 
 check(healthy, "window shows the app name", async (evaluate) =>
   (await evaluate("document.querySelector('h1').textContent")) === "MyLarpList");
@@ -71,6 +72,15 @@ check(damaged, "other commands answer with the same text", async (evaluate) => {
   const { ok } = await call(evaluate, "boot");
   const r = await call(evaluate, "list_works");
   return r.err === ok.problem;
+});
+
+check(blocked, "a file named covers does not stop the list from opening", async (evaluate) => {
+  const { ok } = await call(evaluate, "boot");
+  const made = await call(evaluate, "create_work", {
+    new: { media_type: "book", title: "Still works", year: null, creator: "", synopsis: "", topics: [], status: "planned", finished_on: null },
+  });
+  console.log(`     backup_problem: ${ok?.backup_problem}`);
+  return ok?.problem === null && typeof ok?.backup_problem === "string" && made.ok?.title === "Still works";
 });
 
 async function waitForTarget(child) {
@@ -163,6 +173,10 @@ try {
   const untouched = readFileSync(join(bad, "mylarplist.db")).equals(garbage) && readdirSync(bad).join() === "mylarplist.db";
   console.log(`${untouched ? "ok  " : "FAIL"} the damaged file is byte for byte the same and nothing was added next to it`);
   ok = untouched && ok;
+
+  const odd = folder();
+  writeFileSync(join(odd, "covers"), "a file where the folder should be");
+  ok = (await run("a file named covers in the data folder", odd, blocked)) && ok;
 } finally {
   for (const d of tmp) try { rmSync(d, { recursive: true, force: true }); } catch {}
 }

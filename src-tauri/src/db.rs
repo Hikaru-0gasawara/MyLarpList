@@ -12,15 +12,15 @@ pub const LATEST: usize = MIGRATIONS.len();
 
 #[derive(Debug, thiserror::Error)]
 pub enum OpenError {
-    #[error("The list file is damaged. Details: {0}")]
+    #[error("The list file is damaged. Details: {0}.")]
     Damaged(String),
     #[error("The list file was saved by a newer version of MyLarpList (data version {found}). Update MyLarpList to open it.")]
     Newer { found: usize },
-    #[error("A copy could not be saved before updating the list, so nothing was changed. Details: {0}")]
+    #[error("A copy could not be saved before updating the list, so nothing was changed. {0}")]
     Backup(#[from] BackupError),
-    #[error("The list file or its folder could not be used. Details: {0}")]
+    #[error("The list file or its folder could not be used. Details: {0}.")]
     Io(#[from] std::io::Error),
-    #[error("The list could not be opened. Details: {0}")]
+    #[error("The list could not be opened. Details: {0}.")]
     Sql(rusqlite::Error),
 }
 
@@ -196,5 +196,29 @@ mod tests {
         let copy = open(dir.path()).unwrap();
         let n: i64 = copy.query_row("SELECT count(*) FROM topic WHERE name = 'Last write'", [], |r| r.get(0)).unwrap();
         assert_eq!(n, 1);
+    }
+
+    fn whole_sentence(e: &dyn std::error::Error) {
+        let t = e.to_string();
+        assert!(t.chars().next().unwrap().is_uppercase(), "{t}");
+        assert!(t.ends_with('.') && !t.ends_with(".."), "{t}");
+    }
+
+    #[test]
+    fn error_texts_are_whole_sentences() {
+        let errors = [
+            OpenError::Damaged("file is not a database".into()),
+            OpenError::Newer { found: 9 },
+            OpenError::Backup(BackupError::NotABackup),
+            OpenError::Io(std::io::Error::other("disk full")),
+            OpenError::Sql(rusqlite::Error::QueryReturnedNoRows),
+        ];
+        for e in &errors {
+            whole_sentence(e);
+        }
+        // the inner sentence is kept whole, with its reason and no doubled period
+        let t = OpenError::Backup(BackupError::FolderMissing("C:/x".into())).to_string();
+        assert!(t.ends_with("The backup folder C:/x does not exist. Choose another folder."), "{t}");
+        assert!(!t.contains(".."), "{t}");
     }
 }

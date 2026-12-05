@@ -58,10 +58,7 @@ pub fn open_problem(err: &db::OpenError, data_dir: &Path) -> String {
             data_dir.join("backups").display()
         ),
     };
-    // A raw library message inside the sentence may end without a period.
-    let said = err.to_string();
-    let said = if said.ends_with('.') { said } else { format!("{said}.") };
-    format!("{said} The file is {}. {way_out}", file.display())
+    format!("{err} The file is {}. {way_out}", file.display())
 }
 
 /// Only `pick_backup_folder` changes the folder, so whatever the screen sends is ignored.

@@ -37,8 +37,9 @@ pub fn run() {
             let conn = match db::open(&data_dir) {
                 Ok(conn) => {
                     let covers = data_dir.join("covers");
-                    std::fs::create_dir_all(&covers)?;
-                    app.asset_protocol_scope().allow_directory(std::path::absolute(&covers)?, false)?;
+                    // Without the folder covers just do not show; importing one explains itself.
+                    let _ = std::fs::create_dir_all(&covers);
+                    let _ = app.asset_protocol_scope().allow_directory(std::path::absolute(&covers).unwrap_or(covers), false);
                     let copy = settings::load(&conn).map_err(|e| e.to_string()).and_then(|s| {
                         let folder = backup::target_folder(s.backup_folder.as_deref(), &data_dir).map_err(|e| e.to_string())?;
                         backup::daily(&conn, &data_dir, &folder, Local::now().naive_local()).map_err(|e| e.to_string())

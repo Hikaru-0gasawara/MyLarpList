@@ -49,7 +49,7 @@ pub enum SettingsError {
     TierColor,
     #[error("The tiers must keep their keys and order.")]
     TierKeys,
-    #[error("The list could not be read or saved. Details: {0}")]
+    #[error("The list could not be read or saved. Details: {0}.")]
     Sql(#[from] rusqlite::Error),
 }
 
@@ -279,5 +279,18 @@ mod tests {
         let mut s = Settings::default();
         s.tiers.swap(2, 3);
         assert!(matches!(check_tiers(&s.tiers), Err(SettingsError::TierKeys)));
+    }
+
+    fn whole_sentence(e: &dyn std::error::Error) {
+        let t = e.to_string();
+        assert!(t.chars().next().unwrap().is_uppercase(), "{t}");
+        assert!(t.ends_with('.') && !t.ends_with(".."), "{t}");
+    }
+
+    #[test]
+    fn error_texts_are_whole_sentences() {
+        for e in [SettingsError::TierOrder, SettingsError::TierName, SettingsError::TierColor, SettingsError::TierKeys, SettingsError::Sql(rusqlite::Error::QueryReturnedNoRows)] {
+            whole_sentence(&e);
+        }
     }
 }

@@ -12,21 +12,21 @@ use crate::{db, works};
 
 #[derive(Debug, thiserror::Error)]
 pub enum BackupError {
-    #[error("The backup folder {0} does not exist.")]
+    #[error("The backup folder {0} does not exist. Choose another folder.")]
     FolderMissing(PathBuf),
-    #[error("This file is not a MyLarpList backup.")]
+    #[error("This file is not a MyLarpList backup. Choose another file.")]
     NotABackup,
     #[error("This backup was made by a newer version of MyLarpList (data version {found}). Update MyLarpList to restore it.")]
     NewerApp { found: usize },
     #[error("The list holds data that a backup cannot keep ({0}).")]
     Unsupported(String),
-    #[error("The backup file or its folder could not be used. Details: {0}")]
+    #[error("The backup file or its folder could not be used. Details: {0}.")]
     Io(#[from] std::io::Error),
-    #[error("The backup file could not be read or written. Details: {0}")]
+    #[error("The backup file could not be read or written. Details: {0}.")]
     Zip(#[from] zip::result::ZipError),
-    #[error("The backup contents could not be read or written. Details: {0}")]
+    #[error("The backup contents could not be read or written. Details: {0}.")]
     Json(#[from] serde_json::Error),
-    #[error("The list could not be read or saved. Details: {0}")]
+    #[error("The list could not be read or saved. Details: {0}.")]
     Sql(#[from] rusqlite::Error),
 }
 
@@ -908,5 +908,28 @@ mod tests {
         assert_eq!(files(folder.path()).len(), 2);
         // a manual copy is not a daily one, so the daily cleanup never touches it
         assert!(!is_daily_name("mylarplist-manual-2026-12-04-090507.zip"));
+    }
+
+    fn whole_sentence(e: &dyn std::error::Error) {
+        let t = e.to_string();
+        assert!(t.chars().next().unwrap().is_uppercase(), "{t}");
+        assert!(t.ends_with('.') && !t.ends_with(".."), "{t}");
+    }
+
+    #[test]
+    fn error_texts_are_whole_sentences() {
+        let errors = [
+            BackupError::FolderMissing("C:/x".into()),
+            BackupError::NotABackup,
+            BackupError::NewerApp { found: 9 },
+            BackupError::Unsupported("work.cover".into()),
+            BackupError::Io(std::io::Error::other("disk full")),
+            BackupError::Zip(zip::result::ZipError::FileNotFound),
+            BackupError::Json(serde_json::from_str::<Value>("{").unwrap_err()),
+            BackupError::Sql(rusqlite::Error::QueryReturnedNoRows),
+        ];
+        for e in &errors {
+            whole_sentence(e);
+        }
     }
 }

@@ -9,11 +9,11 @@ const MAX_BYTES: u64 = 10 * 1024 * 1024;
 
 #[derive(Debug, thiserror::Error)]
 pub enum CoverError {
-    #[error("That file is not a PNG, JPEG or WebP image.")]
+    #[error("That file is not a PNG, JPEG or WebP image. Choose another file.")]
     NotAnImage,
-    #[error("That image is larger than 10 MB.")]
+    #[error("That image is larger than 10 MB. Choose a smaller one.")]
     TooBig,
-    #[error("The cover could not be read or saved. Details: {0}")]
+    #[error("The cover could not be read or saved. Details: {0}.")]
     Io(#[from] std::io::Error),
 }
 
@@ -163,5 +163,18 @@ mod tests {
         assert!(data.path().join("mylarplist.db").exists());
         assert!(data.path().join("covers").join("keep.png").exists());
         assert!(!data.path().join("covers").join("own-1-2.png").exists());
+    }
+
+    fn whole_sentence(e: &dyn std::error::Error) {
+        let t = e.to_string();
+        assert!(t.chars().next().unwrap().is_uppercase(), "{t}");
+        assert!(t.ends_with('.') && !t.ends_with(".."), "{t}");
+    }
+
+    #[test]
+    fn error_texts_are_whole_sentences() {
+        for e in [CoverError::NotAnImage, CoverError::TooBig, CoverError::Io(std::io::Error::other("disk full"))] {
+            whole_sentence(&e);
+        }
     }
 }

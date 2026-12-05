@@ -110,7 +110,7 @@ pub enum Error {
     DatesReversed,
     #[error("The score must be between 0 and 100.")]
     BadScore,
-    #[error("The list could not be read or saved. Details: {0}")]
+    #[error("The list could not be read or saved. Details: {0}.")]
     Sql(#[from] rusqlite::Error),
 }
 
@@ -843,5 +843,18 @@ mod tests {
         assert_eq!(set_cover(&mut c, id, None, day(6)).unwrap().as_deref(), Some("own-1-1.png"));
         assert_eq!(get(&c, id).unwrap().cover, None);
         assert!(matches!(set_cover(&mut c, 9, Some("own-1-2.png"), now()), Err(Error::NotFound)));
+    }
+
+    fn whole_sentence(e: &dyn std::error::Error) {
+        let t = e.to_string();
+        assert!(t.chars().next().unwrap().is_uppercase(), "{t}");
+        assert!(t.ends_with('.') && !t.ends_with(".."), "{t}");
+    }
+
+    #[test]
+    fn error_texts_are_whole_sentences() {
+        for e in [Error::EmptyTitle, Error::BadYear, Error::NotFound, Error::DatesReversed, Error::BadScore, Error::Sql(rusqlite::Error::QueryReturnedNoRows)] {
+            whole_sentence(&e);
+        }
     }
 }
