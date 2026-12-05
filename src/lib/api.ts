@@ -39,5 +39,5 @@ export const backupNow = () => invoke<string>("backup_now");
 export const exportList = () => invoke<string | null>("export_list");
 export const restoreList = () => invoke<boolean>("restore_list");
 
-/** Runs `end` when the person closes the window, which only goes away after it ends. */
-export const onClose = (end: () => Promise<void>) => getCurrentWindow().onCloseRequested(end);
+/** Runs `end` when the person closes the window, which goes away after it ends, unless it called `preventDefault`. */
+export const onClose = (end: (event: { preventDefault(): void }) => Promise<void>) => getCurrentWindow().onCloseRequested(end);

@@ -50,6 +50,10 @@ const main = () => screen.getByRole("main");
 const heading = async (name: string) => vi.waitFor(() => expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(name));
 const search = (value: string) => fireEvent.input(field(), { target: { value } });
 const title = () => screen.queryByLabelText(t.form.title) as HTMLInputElement | null;
+const SQL = "The list could not be read or saved. Details: x.";
+/** What Tauri does when the person closes the window: the window closes unless `preventDefault` is called. */
+const shut = (event = { preventDefault: vi.fn() }) => vi.mocked(api.onClose).mock.lastCall![0](event);
+const reviews = () => vi.mocked(api.setReview).mock.calls.map(([, text]) => text);
 
 test("nothing is drawn until everything was read", async () => {
   let answer!: (works: typeof WORKS) => void;
@@ -235,6 +239,36 @@ test("a work that is stored after the person left the form does not pull them ba
   await heading("Books");
 });
 
+test("a work refused after the person left the form is not lost in silence", async () => {
+  let refuse!: (e: unknown) => void;
+  vi.mocked(api.createWork).mockReturnValue(new Promise((_, r) => (refuse = r)));
+  await open();
+  await search("Zama");
+  await press(t.form.save);
+  await press(/^Books/);
+  refuse(SQL);
+  await vi.waitFor(() => expect(app.toast).toEqual({ kind: "error", text: SQL }));
+  await heading("Books");
+});
+
+test("Open on the work already in the list, then Back, finds the form as the person left it", async () => {
+  await open();
+  await search("hereditary");
+  await press(t.add.byHand);
+  const fill = (text: string, value: string) => fireEvent.input(screen.getByLabelText(text), { target: { value } });
+  await fill(t.form.year, "2017");
+  await fill(t.form.creator, "Ari Aster");
+  await fill(t.form.synopsis, "A family.");
+  await fireEvent.change(document.querySelector("form select:not(:first-of-type)")!, { target: { value: "dropped" } });
+  await press(t.form.open);
+  await heading("Hereditary");
+  await press(t.back);
+  await vi.waitFor(() => expect(title()?.value).toBe("hereditary"));
+  const value = (text: string) => (screen.getByLabelText(text) as HTMLInputElement).value;
+  expect([value(t.form.year), value(t.form.creator), value(t.form.synopsis)]).toEqual(["2017", "Ari Aster", "A family."]);
+  expect(document.querySelector<HTMLSelectElement>("form select:not(:first-of-type)")!.value).toBe("dropped");
+});
+
 test("how many were found is read out loud, in a region that was there before the search", async () => {
   await open();
   const region = document.querySelector(".sr[role=status]")!;
@@ -371,12 +405,11 @@ test("closing the window waits for the review to be saved", async () => {
   let end!: (w: Work) => void;
   vi.mocked(api.setReview).mockReset().mockReturnValue(new Promise((r) => (end = r)));
   await open();
-  const close = vi.mocked(api.onClose).mock.lastCall![0];
   await press(/^Hereditary/);
   await heading("Hereditary");
   await fireEvent.input(screen.getByLabelText(t.work.review), { target: { value: "Last words" } });
   const closed = vi.fn();
-  void close().then(closed);
+  void shut().then(closed);
   await vi.waitFor(() => expect(vi.mocked(api.setReview).mock.calls).toEqual([[HEREDITARY.id, "Last words"]]));
   await new Promise((r) => setTimeout(r, 50));
   expect(closed).not.toHaveBeenCalled();
@@ -392,7 +425,7 @@ test("closing the window also saves the field that is being used", async () => {
   const score = screen.getByLabelText(t.score.typeLabel);
   score.focus();
   await fireEvent.input(score, { target: { value: "4.5" } });
-  await vi.mocked(api.onClose).mock.lastCall![0]();
+  await shut();
   expect(vi.mocked(api.setScore).mock.calls).toEqual([[HEREDITARY.id, 45]]);
 });
 
@@ -405,10 +438,82 @@ test("the window closes after 2 seconds even when a save never ends", async () =
   await fireEvent.input(screen.getByLabelText(t.work.review), { target: { value: "Last words" } });
   vi.useFakeTimers();
   const closed = vi.fn();
-  void vi.mocked(api.onClose).mock.lastCall![0]().then(closed);
+  void shut().then(closed);
   await vi.advanceTimersByTimeAsync(1900);
   expect(closed).not.toHaveBeenCalled();
   await vi.advanceTimersByTimeAsync(100);
   expect(closed).toHaveBeenCalled();
   end(work({ id: HEREDITARY.id }));
+});
+
+test("closing the window waits for the answer to a change, not only for sending it", async () => {
+  let end!: (w: Work) => void;
+  vi.mocked(api.setStatus).mockReset().mockReturnValue(new Promise((r) => (end = r)));
+  await open();
+  await press(/^Hereditary/);
+  await heading("Hereditary");
+  await fireEvent.change(screen.getByLabelText(t.work.status), { target: { value: "dropped" } });
+  const closed = vi.fn();
+  void shut().then(closed);
+  await new Promise((r) => setTimeout(r, 50));
+  expect(closed).not.toHaveBeenCalled();
+  end(work({ id: HEREDITARY.id, status: "dropped" }));
+  await vi.waitFor(() => expect(closed).toHaveBeenCalled());
+});
+
+test("a review still on its way when the person left the page is saved before the window closes", async () => {
+  let one!: (w: Work) => void;
+  let two!: (w: Work) => void;
+  vi.mocked(api.setReview)
+    .mockReset()
+    .mockImplementation(async (id, review) => work({ id, review }))
+    .mockReturnValueOnce(new Promise((r) => (one = r)))
+    .mockReturnValueOnce(new Promise((r) => (two = r)));
+  await open();
+  await press(/^Hereditary/);
+  await heading("Hereditary");
+  const review = screen.getByLabelText(t.work.review);
+  await fireEvent.input(review, { target: { value: "one" } });
+  await fireEvent.blur(review);
+  await fireEvent.input(review, { target: { value: "one two" } });
+  await press(/^Books/);
+  const closed = vi.fn();
+  void shut().then(closed);
+  one(work({ id: HEREDITARY.id }));
+  await new Promise((r) => setTimeout(r, 50));
+  expect(reviews()).toContain("one two");
+  expect(closed).not.toHaveBeenCalled();
+  two(work({ id: HEREDITARY.id }));
+  await vi.waitFor(() => expect(closed).toHaveBeenCalled());
+});
+
+test("a review that could not be saved even on leaving the page is tried again when the window closes", async () => {
+  vi.mocked(api.setReview).mockReset().mockImplementation(async (id, review) => work({ id, review })).mockRejectedValueOnce(SQL).mockRejectedValueOnce(SQL);
+  await open();
+  await press(/^Hereditary/);
+  await heading("Hereditary");
+  const review = screen.getByLabelText(t.work.review);
+  await fireEvent.input(review, { target: { value: "Precious" } });
+  await fireEvent.blur(review);
+  await press(/^Books/);
+  await vi.waitFor(() => expect(reviews()).toEqual(["Precious", "Precious"]));
+  const event = { preventDefault: vi.fn() };
+  await shut(event);
+  expect(reviews()).toEqual(["Precious", "Precious", "Precious"]);
+  expect(event.preventDefault).not.toHaveBeenCalled();
+});
+
+test("a save refused while the window closes keeps it open once, with the sentence", async () => {
+  vi.mocked(api.setReview).mockReset().mockRejectedValue(SQL);
+  await open();
+  await press(/^Hereditary/);
+  await heading("Hereditary");
+  await fireEvent.input(screen.getByLabelText(t.work.review), { target: { value: "Last words" } });
+  const first = { preventDefault: vi.fn() };
+  await shut(first);
+  expect(first.preventDefault).toHaveBeenCalled();
+  expect(app.toast).toEqual({ kind: "error", text: SQL });
+  const second = { preventDefault: vi.fn() };
+  await shut(second);
+  expect(second.preventDefault).not.toHaveBeenCalled();
 });

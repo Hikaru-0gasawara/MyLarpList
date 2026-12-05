@@ -37,10 +37,14 @@
   const typedValue = (text: string) => parseTyped(text, format as "ten" | "hundred" | "percent");
 
   // A change from outside wins over a trial, unless the person is typing or it only answers a save from here.
+  // Only a real change: the same score in a new answer must not drop the bar from under the mouse.
+  const stored = $derived(score);
   $effect.pre(() => {
-    score;
+    stored;
     untrack(() => {
-      if (typed === undefined && started === settled) trial = undefined;
+      if (trial === undefined || typed !== undefined || started !== settled) return;
+      trial = undefined;
+      onlive?.(kept);
     });
   });
 

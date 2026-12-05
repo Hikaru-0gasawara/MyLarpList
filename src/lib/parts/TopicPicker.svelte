@@ -96,10 +96,10 @@
     }
   }
 
+  // Leaving adds nothing: only Enter or a click does. What was typed stays in the field.
   function onLeave(e: FocusEvent & { currentTarget: HTMLElement }) {
     // Still the active element: the person went to another window, and may go on typing later.
     if (document.activeElement === field || e.currentTarget.contains(e.relatedTarget as Node | null)) return;
-    commit();
     open = false;
   }
 </script>

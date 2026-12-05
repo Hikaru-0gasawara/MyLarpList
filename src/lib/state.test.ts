@@ -1,7 +1,7 @@
 import { beforeEach, expect, test, vi } from "vitest";
 import * as api from "./api";
 import { noFilters } from "./library";
-import { app, back, dropWork, go, inOrder, openAdd, openAdded, openTopic, openType, refreshWorks, setSearch, settled, start } from "./state.svelte";
+import { app, back, blankAdd, dropWork, go, inOrder, openAdd, openAdded, openTopic, openType, refreshWorks, setSearch, settled, start } from "./state.svelte";
 import { DEFAULTS } from "./test-settings";
 import { DUNE, HEREDITARY, SHINING, WORKS } from "./test-works";
 
@@ -110,7 +110,7 @@ test("a topic opens the library with only that topic, of every type and status",
 test("Add opens the empty search with the form, and erasing there does not close it", () => {
   openAdd();
   expect(app.route.screen).toBe("search");
-  expect(app.search).toEqual({ text: "", type: "all", adding: true });
+  expect(app.search).toMatchObject({ text: "", type: "all", adding: true });
   setSearch("dune");
   setSearch("");
   expect(app.route.screen).toBe("search");
@@ -124,19 +124,22 @@ test("Add opens the empty search with the form, and erasing there does not close
 test("Add from a result keeps the text, and adds nothing to the history", () => {
   setSearch("dune");
   openAdd();
-  expect(app.search).toEqual({ text: "dune", type: "all", adding: true });
+  expect(app.search).toMatchObject({ text: "dune", type: "all", adding: true });
   back();
   expect(app.route.screen).toBe("library");
   back();
   expect(app.route.screen).toBe("library");
 });
 
-test("Back to the search brings the form back, if it was open", () => {
+test("Back to the search brings the form back as it was, if it was open", () => {
   openAdd();
+  Object.assign(app.search.form, { title: "Dune 2", year: "2024", topics: ["War"], status: "finished", when: "today" });
   go(work(DUNE.id));
   expect(app.search.adding).toBe(false);
+  expect(app.search.form).toEqual(blankAdd());
   back();
   expect(app.search.adding).toBe(true);
+  expect(app.search.form).toEqual({ ...blankAdd(), title: "Dune 2", year: "2024", topics: ["War"], status: "finished", when: "today" });
 });
 
 test("from the page of a work just added, Back goes to where the person was before the search", () => {

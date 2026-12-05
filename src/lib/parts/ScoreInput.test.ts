@@ -179,6 +179,13 @@ test("a bar dragged away and back still follows a change from outside", async ()
   expect(bar().value).toBe("5.5");
 });
 
+test("a change from outside that ends a trial tells the new score", async () => {
+  const { view, onlive } = setup(90);
+  await fireEvent.input(bar(), { target: { value: "5" } });
+  await view.rerender({ score: 55 });
+  expect(onlive).toHaveBeenLastCalledWith(55);
+});
+
 test("leaving the bar ends the trial", async () => {
   const { onlive } = setup(90);
   await fireEvent.input(bar(), { target: { value: "5" } });

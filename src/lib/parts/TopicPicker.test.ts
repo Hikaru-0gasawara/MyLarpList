@@ -139,16 +139,18 @@ test("Backspace in the empty field removes the last one, but not while it is hel
   expect(now()).toEqual(["Horror"]);
 });
 
-test("what was typed enters when the person goes to another field, and stays text when they go to another window", async () => {
-  const { now, onchange } = setup();
+test("leaving the field adds nothing, not even the suggestion that is marked, and what was typed stays", async () => {
+  const { onchange } = setup();
   const next = document.body.appendChild(document.createElement("button"));
   field().focus();
   await type("war");
+  expect(options().length).toBeGreaterThan(0);
   await fireEvent.focusOut(field()); // another window: the field is still the active element
-  expect(onchange).not.toHaveBeenCalled();
+  expect(options().length).toBeGreaterThan(0);
   next.focus();
-  await vi.waitFor(() => expect(now()).toEqual(["War"]));
-  expect(options()).toEqual([]);
+  await vi.waitFor(() => expect(options()).toEqual([]));
+  expect(onchange).not.toHaveBeenCalled();
+  expect(field().value).toBe("war");
   next.remove();
 });
 

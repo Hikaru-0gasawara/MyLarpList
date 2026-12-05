@@ -1,11 +1,14 @@
 import { tick } from "svelte";
 import * as api from "./api";
 import { noFilters, type Filters } from "./library";
-import type { MediaType, Settings, WorkCard } from "./types";
+import type { MediaType, Settings, Status, WorkCard } from "./types";
 
 export type Route = { screen: "library" } | { screen: "work"; id: number } | { screen: "search" } | { screen: "settings" };
-// `adding`: the form to add a work stays open, whatever the search finds.
-type Search = { text: string; type: MediaType | "all"; adding: boolean };
+/** What the person wrote in the form to add a work. Without `title` or `type` the form follows the search. */
+export type AddFields = { title?: string; type?: MediaType; year: string; creator: string; synopsis: string; topics: string[]; status: Status; when: "unknown" | "today" | "another"; date: string };
+export const blankAdd = (): AddFields => ({ year: "", creator: "", synopsis: "", topics: [], status: "planned", when: "unknown", date: "" });
+// `adding`: the form to add a work stays open, whatever the search finds. `form`: kept here, so that Back finds it.
+type Search = { text: string; type: MediaType | "all"; adding: boolean; form: AddFields };
 type Toast = { kind: "error" | "notice"; text: string };
 
 class App {
@@ -19,7 +22,7 @@ class App {
   settings = $state.raw({} as Settings);
   route = $state.raw<Route>({ screen: "library" });
   filters = $state(noFilters());
-  search = $state<Search>({ text: "", type: "all", adding: false });
+  search = $state<Search>({ text: "", type: "all", adding: false, form: blankAdd() });
   toast = $state.raw<Toast | null>(null);
   /** Read out loud by a screen reader, never drawn. The region is always there, in App.svelte. */
   said = $state.raw("");
@@ -33,8 +36,6 @@ let past: { route: Route; filters: Pick<Filters, "type" | "status" | "topics">; 
 
 /** Reviews typed and not stored yet, by work: one that could not be saved is still there when the person comes back. */
 export const drafts = new Map<number, string>();
-/** What the open page still has to save. App.svelte runs these before the window closes. */
-export const unsaved = new Set<() => Promise<void>>();
 
 /** What to tell the person. Rust answers with whole sentences. */
 export const sentence = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -66,7 +67,7 @@ export async function start() {
   drafts.clear();
   app.route = { screen: "library" };
   app.filters = noFilters();
-  app.search = { text: "", type: "all", adding: false };
+  app.search = { text: "", type: "all", adding: false, form: blankAdd() };
   app.toast = null;
   app.scroll = 0;
   app.ready = true;
@@ -90,6 +91,7 @@ function open(route: Route) {
   app.route = route;
   app.search.text = "";
   app.search.adding = false;
+  app.search.form = blankAdd();
   app.scroll = 0;
 }
 
@@ -100,6 +102,7 @@ export function back() {
   app.filters = { ...app.filters, ...place.filters };
   app.search.text = place.search.text;
   app.search.adding = place.search.adding;
+  app.search.form = place.search.form;
   // Outside a result, the type is whatever the person last chose in the field.
   if (place.route.screen === "search") app.search.type = place.search.type;
   app.scroll = place.scroll;
@@ -164,13 +167,29 @@ export const say = (text: string) => {
 };
 
 let line: Promise<unknown> = Promise.resolve();
+let refused = 0; // changes refused so far
 
 /** Sends a change only after the one before it was answered: Rust runs two at once in any order. */
 export function inOrder<T>(send: () => Promise<T>): Promise<T> {
   const answer = line.then(send);
-  line = answer.catch(() => {});
+  line = answer.catch(() => void refused++);
   return answer;
 }
 
 /** Ends when everything sent with `inOrder` was answered. */
 export const settled = () => line;
+
+/** Sends every review not stored yet and waits for every answer. True when something was refused meanwhile. */
+export async function saveAll() {
+  const before = refused;
+  for (const id of drafts.keys()) {
+    inOrder(async () => {
+      const text = drafts.get(id);
+      if (text === undefined) return; // stored, or its work deleted, while it waited
+      await api.setReview(id, text);
+      if (drafts.get(id) === text) drafts.delete(id);
+    }).catch(fail);
+  }
+  await settled();
+  return refused > before;
+}

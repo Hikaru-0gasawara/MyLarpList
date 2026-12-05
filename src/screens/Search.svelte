@@ -41,7 +41,7 @@
   <!-- Once the person is in the form, the search no longer closes it. -->
   <section class="panel" aria-label={t.add.byHand} onfocusin={() => (app.search.adding = true)}>
     <h2>{t.add.byHand}</h2>
-    <WorkForm title={app.search.text} type={app.search.type} onsave={add} />
+    <WorkForm title={app.search.text} type={app.search.type} fields={app.search.form} onsave={add} />
   </section>
 {:else}
   <button class="btn" onclick={openAdd}>{t.add.byHand}</button>

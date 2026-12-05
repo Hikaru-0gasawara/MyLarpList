@@ -3,17 +3,18 @@
   import * as api from "../api";
   import { FIRST_DAY, isPastDay, today } from "../dates";
   import { sameText, STATUSES, statusName, TYPES, workMeta } from "../library";
-  import { app, fail, go, sentence } from "../state.svelte";
+  import { app, fail, go, sentence, type AddFields } from "../state.svelte";
   import { t } from "../strings";
-  import type { MediaType, NewWork, Status, Work } from "../types";
+  import type { MediaType, NewWork, Work } from "../types";
   import TopicPicker from "./TopicPicker.svelte";
 
-  // With `work` it edits that work. Without it, it adds one: `title` and `type` come from the search,
+  // With `work` it edits that work. Without it, it adds one into `fields`: `title` and `type` come from the search,
   // and are followed until the person changes them here.
-  let { work, title = "", type = "all", onsave, oncancel }: {
+  let { work, title = "", type = "all", fields, onsave, oncancel }: {
     work?: Work;
     title?: string;
     type?: MediaType | "all";
+    fields?: AddFields;
     onsave: (fields: NewWork) => Promise<unknown>;
     oncancel?: () => void;
   } = $props();
@@ -22,35 +23,29 @@
 
   const uid = $props.id();
   const start = untrack(() => work);
-  let form: HTMLFormElement;
-  let refusal: HTMLElement;
-  let ownTitle = $state(start?.title);
-  let ownType = $state(start?.media_type);
-  let year = $state(`${start?.year ?? ""}`);
-  let creator = $state(start?.creator ?? "");
-  let synopsis = $state(start?.synopsis ?? "");
-  let topics = $state.raw(start?.topics ?? []);
-  let status = $state<Status>("planned");
-  let when = $state<"unknown" | "today" | "another">("unknown");
-  let date = $state("");
+  let form: HTMLFormElement | null;
+  let refusal: HTMLElement | null;
+  // An edit ends with the page, as Cancel would end it.
+  const edited = $state<AddFields>({ title: start?.title, type: start?.media_type, year: `${start?.year ?? ""}`, creator: start?.creator ?? "", synopsis: start?.synopsis ?? "", topics: start?.topics ?? [], status: "planned", when: "unknown", date: "" });
+  const f = untrack(() => fields) ?? edited;
   let all = $state.raw<string[]>([]);
   let error = $state.raw<{ text: string; field?: Field } | null>(null);
   let saving = false;
 
-  const titleNow = $derived(ownTitle ?? title.trim());
-  const typeNow = $derived(ownType ?? (type === "all" ? "movie" : type));
+  const titleNow = $derived(f.title ?? title.trim());
+  const typeNow = $derived(f.type ?? (type === "all" ? "movie" : type));
   const twins = $derived(work ? [] : app.works.filter((w) => w.media_type === typeNow && sameText(w.title, titleNow)));
-  const twin = $derived(twins.find((w) => `${w.year}` === year.trim()) ?? twins[0]);
+  const twin = $derived(twins.find((w) => `${w.year}` === f.year.trim()) ?? twins[0]);
 
   api.listTopics().then((topics) => (all = topics), fail);
 
-  const written = () => JSON.stringify([ownTitle, year, creator, synopsis, topics]);
+  const written = () => JSON.stringify([f.title, f.year, f.creator, f.synopsis, f.topics]);
   const before = written();
 
   function problem(): typeof error {
     if (!titleNow.trim()) return { text: t.form.noTitle, field: "title" };
-    if (year.trim() && !(/^\d{1,4}$/.test(year.trim()) && +year > 0)) return { text: t.form.badYear, field: "year" };
-    if (status === "finished" && when === "another" && !isPastDay(date)) return { text: t.badDate, field: "date" };
+    if (f.year.trim() && !(/^\d{1,4}$/.test(f.year.trim()) && +f.year > 0)) return { text: t.form.badYear, field: "year" };
+    if (f.status === "finished" && f.when === "another" && !isPastDay(f.date)) return { text: t.badDate, field: "date" };
     return null;
   }
 
@@ -58,15 +53,17 @@
     e.preventDefault();
     if (saving) return;
     error = problem();
-    if (error) return form.querySelector<HTMLElement>(`#${uid}-${error.field}`)?.focus();
+    if (error) return form?.querySelector<HTMLElement>(`#${uid}-${error.field}`)?.focus();
+    const { year, creator, synopsis, topics, status, when, date } = f;
     const finished_on = status !== "finished" || when === "unknown" ? null : when === "today" ? today() : date;
     saving = true;
     try {
-      await onsave({ media_type: typeNow, title: titleNow, year: year.trim() ? +year : null, creator: creator.trim(), synopsis: synopsis.trim(), topics, status, finished_on });
+      await onsave({ media_type: typeNow, title: titleNow, year: year.trim() ? +year : null, creator: creator.trim(), synopsis: synopsis.trim(), topics: [...topics], status, finished_on });
     } catch (e) {
+      if (!form?.isConnected) return fail(e); // the person left the form, and would never see it there
       error = { text: sentence(e) };
       await tick();
-      refusal.scrollIntoView?.({ block: "nearest" }); // Enter in the title may have been pressed far from it
+      refusal?.scrollIntoView?.({ block: "nearest" }); // Enter in the title may have been pressed far from it
     } finally {
       saving = false;
     }
@@ -91,14 +88,14 @@
 <form novalidate bind:this={form} onsubmit={submit} oninput={() => (error = null)} onkeydown={onKey}>
   {#if !work}
     <label for="{uid}-type">{t.form.type}</label>
-    <select id="{uid}-type" bind:value={() => typeNow, (v) => (ownType = v)}>
+    <select id="{uid}-type" bind:value={() => typeNow, (v) => (f.type = v)}>
       {#each TYPES as type (type)}<option value={type}>{t.types[type].one}</option>{/each}
     </select>
   {/if}
 
   <label for="{uid}-title">{t.form.title}</label>
   <div class="stack">
-    <input class="field" id="{uid}-title" name="title" bind:value={() => titleNow, (v) => (ownTitle = v)} autocomplete="off" {...wrong("title")} />
+    <input class="field" id="{uid}-title" name="title" bind:value={() => titleNow, (v) => (f.title = v)} autocomplete="off" {...wrong("title")} />
     {@render refused("title")}
     <!-- Always there: a screen reader only announces what changes inside a region it already knows. -->
     <div role="status">
@@ -113,34 +110,34 @@
 
   <label for="{uid}-year">{t.form.year}</label>
   <div class="stack">
-    <input class="field year" id="{uid}-year" bind:value={year} inputmode="numeric" autocomplete="off" {...wrong("year")} />
+    <input class="field year" id="{uid}-year" bind:value={f.year} inputmode="numeric" autocomplete="off" {...wrong("year")} />
     {@render refused("year")}
   </div>
 
   <label for="{uid}-creator">{t.form.creator}</label>
-  <input class="field" id="{uid}-creator" bind:value={creator} autocomplete="off" />
+  <input class="field" id="{uid}-creator" bind:value={f.creator} autocomplete="off" />
 
   <label for="{uid}-topics">{t.topics.label}</label>
-  <TopicPicker id="{uid}-topics" {topics} {all} onchange={(next) => (topics = next)} />
+  <TopicPicker id="{uid}-topics" topics={f.topics} {all} onchange={(next) => (f.topics = next)} />
 
   <label for="{uid}-synopsis">{t.form.synopsis}</label>
-  <textarea class="field" id="{uid}-synopsis" bind:value={synopsis}></textarea>
+  <textarea class="field" id="{uid}-synopsis" bind:value={f.synopsis}></textarea>
 
   {#if !work}
     <label for="{uid}-status">{t.form.status}</label>
-    <select id="{uid}-status" bind:value={status}>
+    <select id="{uid}-status" bind:value={f.status}>
       {#each STATUSES as s (s)}<option value={s}>{statusName(s, typeNow)}</option>{/each}
     </select>
-    {#if status === "finished"}
+    {#if f.status === "finished"}
       <fieldset>
         <legend>{t.form.when}</legend>
         <div class="when">
           {#each ["unknown", "today", "another"] as const as option (option)}
-            <label><input type="radio" name="{uid}-when" value={option} bind:group={when} />{t.form[option]}</label>
+            <label><input type="radio" name="{uid}-when" value={option} bind:group={f.when} />{t.form[option]}</label>
           {/each}
         </div>
-        {#if when === "another"}
-          <input class="field date" type="date" id="{uid}-date" aria-label={t.form.date} min={FIRST_DAY} max={today()} bind:value={date} {...wrong("date")} />
+        {#if f.when === "another"}
+          <input class="field date" type="date" id="{uid}-date" aria-label={t.form.date} min={FIRST_DAY} max={today()} bind:value={f.date} {...wrong("date")} />
           {@render refused("date")}
         {/if}
       </fieldset>

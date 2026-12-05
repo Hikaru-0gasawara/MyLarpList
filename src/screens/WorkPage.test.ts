@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/svelte";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import * as api from "../lib/api";
-import { app, drafts, go, start, unsaved } from "../lib/state.svelte";
+import { app, drafts, go, saveAll, start } from "../lib/state.svelte";
 import { t } from "../lib/strings";
 import { DEFAULTS } from "../lib/test-settings";
 import { card, work } from "../lib/test-works";
@@ -14,9 +14,9 @@ const ID = 7;
 const SQL = "The list could not be read or saved. Details: x.";
 const REVERSED = "The end date is before the start date.";
 
-// A small Rust: it keeps the work and answers every change with the whole of it.
+// A small Rust: it keeps the work and answers every change with the whole of it, made anew each time.
 let stored: Work;
-const put = (over: Partial<Work>) => (stored = { ...stored, ...over });
+const put = (over: Partial<Work>) => (stored = structuredClone({ ...stored, ...over }));
 
 beforeEach(async () => {
   stored = work({
@@ -93,6 +93,21 @@ test("a topic opens the library with only it", async () => {
   expect(app.filters).toMatchObject({ type: "all", status: "all", topics: ["Grief"] });
 });
 
+test("the page waits for what was sent before it, so it never shows the work as it was", async () => {
+  const slow = deferred<void>();
+  vi.mocked(api.setScore).mockImplementationOnce(async (_, score) => {
+    await slow.promise;
+    return put({ score });
+  });
+  const view = await open();
+  await fireEvent.change(label(t.score.label), { target: { value: "5" } });
+  view.unmount();
+  render(WorkPage, { id: ID });
+  slow.resolve();
+  await vi.waitFor(() => expect(screen.getByRole("heading", { level: 1 })).toBeTruthy());
+  expect(stub()).toBe("5.0 Bad");
+});
+
 test("a work that does not exist goes back by itself and says why", async () => {
   vi.mocked(api.getWork).mockRejectedValue("That work could not be found. It may have been deleted.");
   render(WorkPage, { id: ID });
@@ -164,6 +179,25 @@ test("the stub follows the bar, and the score is saved when it is released", asy
   expect(stub()).toBe("6.7 Six Seven");
 });
 
+test("an answer that arrives while the bar is held keeps the score being tried", async () => {
+  const slow = deferred<void>();
+  vi.mocked(api.setReview).mockImplementationOnce(async (_, review) => {
+    await slow.promise;
+    return put({ review });
+  });
+  await open();
+  await write("Nice film.");
+  await fireEvent.blur(review());
+  await fireEvent.input(label(t.score.label), { target: { value: "3" } });
+  slow.resolve();
+  await settle();
+  await fireEvent.change(label(t.score.label)); // the bar as it is now, as when the mouse is released
+  await settle();
+  expect(vi.mocked(api.setScore).mock.calls).toEqual([[ID, 30]]);
+  expect(stored.score).toBe(30);
+  expect(stub()).toBe("3.0 Garbage");
+});
+
 test("a refused score leaves the stub with the stored one", async () => {
   vi.mocked(api.setScore).mockRejectedValue(SQL);
   await open();
@@ -217,7 +251,6 @@ test("leaving the page saves the review in the work it belongs to", async () => 
   view.unmount();
   await settle();
   expect(vi.mocked(api.setReview).mock.calls).toEqual([[ID, "For seven"]]);
-  expect(unsaved.size).toBe(0);
   expect(drafts.size).toBe(0);
 });
 
@@ -258,6 +291,16 @@ test("a review that could not be saved says so until it is, keeps the text, and 
   await settle();
   expect(texts()).toEqual(["One", "One!"]);
   expect(error().textContent).toBe("");
+  expect(note()).toBe(t.work.saved);
+});
+
+test("a review already sent by the closing window still says it was saved", async () => {
+  await open();
+  await write("Last words");
+  await saveAll();
+  await fireEvent.blur(review());
+  await settle();
+  expect(texts()).toEqual(["Last words", "Last words"]);
   expect(note()).toBe(t.work.saved);
 });
 
@@ -365,6 +408,45 @@ test("an end before the start is refused next to the fields, and the stored date
   await fireEvent.blur(label(t.work.started));
   await settle();
   expect(dateError()).toBe("");
+});
+
+test("an answer does not replace a date being typed, nor touch the field that has the focus", async () => {
+  await open();
+  await day(t.work.started, "2025-05-05");
+  await fireEvent.change(label(t.score.label), { target: { value: "5" } });
+  await settle();
+  expect(label(t.work.started).value).toBe("2025-05-05");
+  // A date half typed into an empty field tells nothing, and is still in the field after an answer.
+  label(t.work.finished).focus();
+  label(t.work.finished).value = "2025-06-06";
+  await fireEvent.change(label(t.score.label), { target: { value: "6" } });
+  await settle();
+  expect(label(t.work.finished).value).toBe("2025-06-06");
+});
+
+test("a date refused after Enter comes back to the stored one, even with the focus still in it", async () => {
+  await open();
+  label(t.work.finished).focus();
+  await typed(t.work.finished, "2026-11-01");
+  await fireEvent.keyDown(label(t.work.finished), { key: "Enter" });
+  await vi.waitFor(() => expect(dateError()).toBe(REVERSED));
+  expect(label(t.work.finished).value).toBe("2026-11-21");
+});
+
+test("a date sent while another is on its way is put together with the answer to that one", async () => {
+  const slow = deferred<void>();
+  vi.mocked(api.setPassDates).mockImplementationOnce(async (_, pass, started_on, finished_on) => {
+    await slow.promise;
+    return put({ passes: stored.passes.map((p) => (p.id === pass ? { ...p, started_on, finished_on } : p)) });
+  });
+  await open();
+  await typed(t.work.started, "2026-11-01");
+  await fireEvent.blur(label(t.work.started));
+  await typed(t.work.finished, "2026-11-30");
+  await fireEvent.blur(label(t.work.finished));
+  slow.resolve();
+  await settle();
+  expect(dates()).toEqual([[ID, 1, "2026-11-01", "2026-11-21"], [ID, 1, "2026-11-01", "2026-11-30"]]);
 });
 
 test("two dates changed in a row do not undo each other", async () => {
@@ -498,6 +580,52 @@ test("after deleting, the person is back where they were, and nothing else is se
   expect(texts()).toEqual([]);
 });
 
+test("the review of a deleted work never goes to the next work with the same number", async () => {
+  const view = await open();
+  await write("About the old one");
+  await press(t.work.remove);
+  await press(t.work.removeYes);
+  await vi.waitFor(() => expect(app.route.screen).toBe("library"));
+  view.unmount();
+  await settle();
+  stored = work({ id: ID, title: "Another one", review: "" });
+  go({ screen: "work", id: ID });
+  await open();
+  await settle();
+  expect(review().value).toBe("");
+  expect(texts()).toEqual([]);
+});
+
+test("after a delete that was refused, the review is saved again", async () => {
+  vi.mocked(api.deleteWork).mockRejectedValueOnce(SQL);
+  await open();
+  await press(t.work.remove);
+  await press(t.work.removeYes);
+  await vi.waitFor(() => expect(app.toast?.text).toBe(SQL));
+  await write("Still here");
+  await fireEvent.blur(review());
+  await settle();
+  expect(texts()).toEqual(["Still here"]);
+  expect(note()).toBe(t.work.saved);
+});
+
+test("a review left during a delete that was later refused is saved when the window closes", async () => {
+  const refusal = deferred<void>();
+  vi.mocked(api.deleteWork).mockReturnValueOnce(refusal.promise.then(() => Promise.reject(SQL)));
+  const view = await open();
+  await write("Keep me");
+  await press(t.work.remove);
+  await press(t.work.removeYes);
+  await fireEvent.blur(review());
+  refusal.resolve();
+  await vi.waitFor(() => expect(app.toast?.text).toBe(SQL));
+  view.unmount();
+  await settle();
+  await saveAll();
+  expect(texts()).toContain("Keep me");
+  expect(stored.review).toBe("Keep me");
+});
+
 test("a work that could not be deleted stays", async () => {
   vi.mocked(api.deleteWork).mockRejectedValue(SQL);
   await open();
@@ -522,6 +650,20 @@ test("a cover can be chosen, with the button off while the window of the system 
   await vi.waitFor(() => expect(document.querySelector<HTMLImageElement>(".art img")?.src).toBe("asset://own-7-1.png"));
   expect(choose.disabled).toBe(false);
   expect(button(t.work.removeCover)).toBeTruthy();
+});
+
+test("a cover chosen while the status changed does not bring the old status back", async () => {
+  const dialog = deferred<Work | null>();
+  vi.mocked(api.pickCover).mockReturnValueOnce(dialog.promise);
+  await open();
+  await press(t.work.chooseCover);
+  const old = { ...stored, cover: "own-7-1.png" };
+  await fireEvent.change(label(t.work.status), { target: { value: "dropped" } });
+  await settle();
+  put({ cover: "own-7-1.png" });
+  dialog.resolve(old);
+  await vi.waitFor(() => expect(document.querySelector<HTMLImageElement>(".art img")?.src).toBe("asset://own-7-1.png"));
+  expect(label(t.work.status).value).toBe("dropped");
 });
 
 test("giving up the choice changes nothing, and a file that does not work says why", async () => {

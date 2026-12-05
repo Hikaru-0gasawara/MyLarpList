@@ -9,7 +9,7 @@
   import ScoreInput from "../lib/parts/ScoreInput.svelte";
   import Stub from "../lib/parts/Stub.svelte";
   import WorkForm from "../lib/parts/WorkForm.svelte";
-  import { app, back, drafts, dropWork, fail, inOrder, notify, openTopic, refreshWorks, sentence, unsaved } from "../lib/state.svelte";
+  import { app, back, drafts, dropWork, fail, inOrder, notify, openTopic, refreshWorks, sentence } from "../lib/state.svelte";
   import { t } from "../lib/strings";
   import type { NewWork, Pass, Status, Work } from "../lib/types";
 
@@ -75,7 +75,7 @@
       throw e;
     }
     reviewError = "";
-    if (drafts.get(id) !== text) return; // the person went on typing
+    if (drafts.has(id) && drafts.get(id) !== text) return; // the person went on typing (no draft: the closing window saved it)
     drafts.delete(id);
     note = t.work.saved;
   });
@@ -86,13 +86,10 @@
     saver.input(review);
   }
 
-  $effect(() => {
-    unsaved.add(saver.flush);
-    return () => {
-      unsaved.delete(saver.flush);
-      left = true;
-      void saver.flush();
-    };
+  // What is still unsaved when the window closes, App.svelte sends from `drafts`.
+  $effect(() => () => {
+    left = true;
+    void saver.flush();
   });
 
   async function setStatus(status: Status) {

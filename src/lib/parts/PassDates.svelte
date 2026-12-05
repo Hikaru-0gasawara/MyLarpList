@@ -21,9 +21,10 @@
   const shown = (which: Which) => (which in waiting ? waiting[which] : pass[which]) ?? "";
 
   // The field keeps its own text while the person changes it. The rest of the time it shows the stored date.
+  // Not while it has the focus, or its calendar is open: a date half typed into an empty field tells nothing.
   const follow = (which: Which) => (field: HTMLInputElement) => {
     const day = shown(which);
-    if (!changed[which]) field.value = day;
+    if (!changed[which] && document.activeElement !== field) field.value = day;
   };
 
   async function save(which: Which, field: HTMLInputElement) {
@@ -44,6 +45,7 @@
       error = { which, text: sentence(e) };
     }
     if (waiting === mine) waiting = {};
+    if (!changed[which]) field.value = shown(which); // with the focus still in it, `follow` leaves it alone
   }
 
   // Clicking the menu leaves the field and, a moment later, the page: the person had no time to read why the date was refused.

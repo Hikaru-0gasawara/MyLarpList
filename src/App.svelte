@@ -4,7 +4,7 @@
   import Icon from "./lib/parts/Icon.svelte";
   import SideMenu from "./lib/parts/SideMenu.svelte";
   import TopBar from "./lib/parts/TopBar.svelte";
-  import { app, back, settled, start, unsaved, type Route } from "./lib/state.svelte";
+  import { app, back, saveAll, start, type Route } from "./lib/state.svelte";
   import { t } from "./lib/strings";
   import Library from "./screens/Library.svelte";
   import Problem from "./screens/Problem.svelte";
@@ -12,17 +12,21 @@
   import WorkPage from "./screens/WorkPage.svelte";
 
   const NOTICE_MS = 6000;
-  const CLOSE_MS = 2000; // whatever happens to a save, the window closes after this
+  const CLOSE_MS = 2000; // a save that never answers keeps the window open no longer than this
   const light = new MediaQuery("prefers-color-scheme: light");
   let main = $state<HTMLElement>();
   let last: Route = app.route;
 
   start();
 
-  api.onClose(async () => {
+  let warned = false; // the window stayed open once to show a refusal
+
+  api.onClose(async (event) => {
     (document.activeElement as HTMLElement | null)?.blur(); // the field in use saves as if the person had left it
-    const saved = Promise.all([...unsaved].map((flush) => flush())).then(settled);
-    await Promise.race([saved, new Promise((end) => setTimeout(end, CLOSE_MS))]);
+    const refused = await Promise.race([saveAll(), new Promise<false>((end) => setTimeout(end, CLOSE_MS, false))]);
+    if (!refused || warned) return;
+    warned = true;
+    event.preventDefault(); // the sentence is on screen now; closing again closes anyway
   });
 
   $effect(() => {
