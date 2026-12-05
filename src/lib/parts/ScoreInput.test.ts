@@ -5,8 +5,9 @@ import { DEFAULTS } from "../test-settings";
 import type { ScoreFormat } from "../types";
 import ScoreInput from "./ScoreInput.svelte";
 
-function setup(score: number | null, format: ScoreFormat = "ten") {
-  const onsave = vi.fn();
+const never = () => new Promise<void>(() => {});
+
+function setup(score: number | null, format: ScoreFormat = "ten", onsave = vi.fn()) {
   const onlive = vi.fn();
   const view = render(ScoreInput, { score, settings: { ...DEFAULTS, score_format: format }, onlive, onsave });
   return { onsave, onlive, view };
@@ -100,7 +101,7 @@ test("the input follows a score changed from outside", async () => {
 });
 
 test("letters save the value of the letter", async () => {
-  const { onsave } = setup(90, "letters");
+  const { onsave } = setup(90, "letters", vi.fn(never));
   await fireEvent.click(screen.getByRole("button", { name: "B+" }));
   expect(onsave.mock.calls).toEqual([[88]]);
   expect(screen.getByRole("button", { name: "B+" }).getAttribute("aria-pressed")).toBe("true");
@@ -108,7 +109,7 @@ test("letters save the value of the letter", async () => {
 });
 
 test("stars save in half stars, and the chosen one is pressed", async () => {
-  const { onsave } = setup(90, "stars");
+  const { onsave } = setup(90, "stars", vi.fn(never));
   expect(screen.getByRole("button", { name: "4.5 stars" }).getAttribute("aria-pressed")).toBe("true");
   await fireEvent.click(screen.getByRole("button", { name: "0 stars" }));
   await fireEvent.click(screen.getByRole("button", { name: "4.5 stars" }));
@@ -118,9 +119,119 @@ test("stars save in half stars, and the chosen one is pressed", async () => {
 test("a percentage field shows the sign and accepts whole numbers", async () => {
   const { onsave } = setup(94, "percent");
   expect(field().value).toBe("94");
+  expect(screen.getByText(t.score.percentSign)).toBeTruthy();
   await fireEvent.input(field(), { target: { value: "9.4" } });
   expect(screen.getByRole("status").textContent).toBe(t.score.invalidHundred);
   await fireEvent.input(field(), { target: { value: "80%" } });
   await fireEvent.keyDown(field(), { key: "Enter" });
   expect(onsave.mock.calls).toEqual([[80]]);
+});
+
+const deferred = () => {
+  let resolve!: () => void;
+  const promise = new Promise<void>((r) => (resolve = r));
+  return { promise, resolve };
+};
+
+test("a refused save shows the stored score again and can be tried again", async () => {
+  const onsave = vi.fn().mockRejectedValue(new Error("refused"));
+  setup(90, "ten", onsave);
+  await fireEvent.input(field(), { target: { value: "6.7" } });
+  await fireEvent.keyDown(field(), { key: "Enter" });
+  await vi.waitFor(() => expect(field().value).toBe("9.0"));
+  await fireEvent.input(field(), { target: { value: "6.7" } });
+  await fireEvent.keyDown(field(), { key: "Enter" });
+  expect(onsave.mock.calls).toEqual([[67], [67]]);
+});
+
+test("the new value stays on screen while the save is pending, and a late first save does not clear a second", async () => {
+  const first = deferred();
+  const second = deferred();
+  const onsave = vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+  setup(90, "ten", onsave);
+  await fireEvent.change(bar(), { target: { value: "6.7" } });
+  expect(field().value).toBe("6.7");
+  expect(screen.getByText("Six Seven")).toBeTruthy();
+  await fireEvent.change(bar(), { target: { value: "5" } });
+  first.resolve();
+  await first.promise;
+  expect(field().value).toBe("5.0");
+  second.resolve();
+  await vi.waitFor(() => expect(field().value).toBe("9.0"));
+});
+
+test("a score that goes 90, 67, 90 from outside shows 9.0 at the end", async () => {
+  const { view } = setup(90);
+  await fireEvent.input(field(), { target: { value: "6.7" } });
+  await fireEvent.keyDown(field(), { key: "Enter" });
+  await view.rerender({ score: 67 });
+  await view.rerender({ score: 90 });
+  expect(field().value).toBe("9.0");
+  expect(screen.getByText("Awesome")).toBeTruthy();
+});
+
+test("a bar dragged away and back still follows a change from outside", async () => {
+  const { view } = setup(90);
+  await fireEvent.input(bar(), { target: { value: "5" } });
+  await fireEvent.input(bar(), { target: { value: "9" } });
+  await view.rerender({ score: 55 });
+  expect(field().value).toBe("5.5");
+  expect(bar().value).toBe("5.5");
+});
+
+test("leaving the bar ends the trial", async () => {
+  const { onlive } = setup(90);
+  await fireEvent.input(bar(), { target: { value: "5" } });
+  await fireEvent.blur(bar());
+  expect(field().value).toBe("9.0");
+  expect(onlive).toHaveBeenLastCalledWith(90);
+});
+
+test("a change from outside in the middle of typing keeps the typed text until Enter", async () => {
+  const { view, onsave } = setup(90);
+  await fireEvent.input(field(), { target: { value: "8" } });
+  await view.rerender({ score: 55 });
+  expect(field().value).toBe("8");
+  await fireEvent.keyDown(field(), { key: "Enter" });
+  expect(onsave.mock.calls).toEqual([[80]]);
+});
+
+test("with no score, moving the bar previews and saves", async () => {
+  const { onsave, onlive } = setup(null);
+  await fireEvent.input(bar(), { target: { value: "3" } });
+  expect(onlive).toHaveBeenCalledWith(30);
+  expect(field().value).toBe("3.0");
+  await fireEvent.change(bar(), { target: { value: "3" } });
+  expect(onsave.mock.calls).toEqual([[30]]);
+});
+
+test("the number field follows the bar and typed text is dropped by it", async () => {
+  setup(90);
+  await fireEvent.input(field(), { target: { value: "8" } });
+  await fireEvent.input(bar(), { target: { value: "6.2" } });
+  expect(field().value).toBe("6.2");
+  expect(screen.getByRole("status").textContent).toBe("");
+});
+
+test("typing something invalid sends the stored score to onlive and keeps the text", async () => {
+  const { onlive } = setup(90);
+  await fireEvent.input(field(), { target: { value: "1" } });
+  expect(onlive).toHaveBeenLastCalledWith(10);
+  await fireEvent.input(field(), { target: { value: "11" } });
+  expect(onlive).toHaveBeenLastCalledWith(90);
+  expect(field().value).toBe("11");
+  expect(screen.getByRole("status").textContent).toBe(t.score.invalidTen);
+  await fireEvent.input(field(), { target: { value: "" } });
+  expect(field().value).toBe("");
+  expect(screen.getByRole("status").textContent).toBe("");
+});
+
+test("Esc stops here when it undoes something and passes through when it does not", async () => {
+  setup(90);
+  expect(await fireEvent.keyDown(field(), { key: "Escape" })).toBe(true);
+  await fireEvent.input(field(), { target: { value: "5" } });
+  expect(await fireEvent.keyDown(field(), { key: "Escape" })).toBe(false);
+  await fireEvent.input(bar(), { target: { value: "5" } });
+  expect(await fireEvent.keyDown(bar(), { key: "Escape" })).toBe(false);
+  expect(field().value).toBe("9.0");
 });
