@@ -167,10 +167,12 @@ pub fn write_zip(conn: &Connection, data_dir: &Path, dest: &Path) -> Result<(), 
     write_atomic(dest, |file| {
         let mut zip = zip::ZipWriter::new(file);
         let options = SimpleFileOptions::default();
+        // Photos do not shrink: compressing them would only slow down the copy made at the first start of each day.
+        let stored = options.compression_method(zip::CompressionMethod::Stored);
         zip.start_file(JSON_NAME, options)?;
         serde_json::to_writer(&mut zip, &json!({ "app": APP, "schema": schema, "tables": tables }))?;
         for (name, path) in covers {
-            zip.start_file(format!("covers/{name}"), options)?;
+            zip.start_file(format!("covers/{name}"), stored)?;
             std::io::copy(&mut std::fs::File::open(path)?, &mut zip)?;
         }
         Ok(zip.finish()?)
@@ -460,6 +462,19 @@ mod tests {
         for c in works::list(&other).unwrap() {
             works::get(&other, c.id).unwrap();
         }
+    }
+
+    #[test]
+    fn covers_are_stored_as_they_are_and_the_list_is_compressed() {
+        let (a, mut conn) = setup();
+        populate(&mut conn);
+        std::fs::create_dir(a.path().join("covers")).unwrap();
+        std::fs::write(a.path().join("covers/own-1.png"), [0u8; 5000]).unwrap();
+        let zip = a.path().join("x.zip");
+        write_zip(&conn, a.path(), &zip).unwrap();
+        let mut archive = zip::ZipArchive::new(std::fs::File::open(&zip).unwrap()).unwrap();
+        assert_eq!(archive.by_name("covers/own-1.png").unwrap().compression(), zip::CompressionMethod::Stored);
+        assert_eq!(archive.by_name(JSON_NAME).unwrap().compression(), zip::CompressionMethod::Deflated);
     }
 
     #[test]
