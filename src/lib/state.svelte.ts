@@ -62,7 +62,8 @@ export async function start() {
   try {
     const { problem, backup_problem } = await api.boot();
     app.problem = problem;
-    app.backupProblem = backup_problem;
+    // The copy of this launch: after a restore, a warning the person dismissed stays dismissed.
+    if (!app.ready) app.backupProblem = backup_problem;
     if (!problem) [, app.settings] = await Promise.all([readWorks(), api.getSettings()]);
   } catch (error) {
     // Without the works the library would say that the list is empty, which is not true.

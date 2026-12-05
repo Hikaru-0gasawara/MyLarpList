@@ -4,7 +4,7 @@
   import Icon from "./lib/parts/Icon.svelte";
   import SideMenu from "./lib/parts/SideMenu.svelte";
   import TopBar from "./lib/parts/TopBar.svelte";
-  import { app, back, PAGE, saveAll, start, type Route } from "./lib/state.svelte";
+  import { app, back, drafts, fail, PAGE, saveAll, start, type Route } from "./lib/state.svelte";
   import { t } from "./lib/strings";
   import Library from "./screens/Library.svelte";
   import Problem from "./screens/Problem.svelte";
@@ -25,9 +25,13 @@
   api.onClose(async (event) => {
     const insists = warned; // read now: a second click while this one waits has not seen the sentence yet
     (document.activeElement as HTMLElement | null)?.blur(); // the field in use saves as if the person had left it
-    const refused = await Promise.race([saveAll(), new Promise<false>((end) => setTimeout(end, CLOSE_MS, false))]);
+    const answer = await Promise.race([saveAll(), new Promise<null>((end) => setTimeout(end, CLOSE_MS, null))]);
+    const refused = answer ?? drafts.size > 0; // a review still waiting would be lost in silence
     warned = refused;
-    if (refused && !insists) event.preventDefault(); // the sentence is on screen now; closing again closes anyway
+    if (refused && !insists) {
+      if (answer === null) fail(t.notSavedYet);
+      event.preventDefault(); // the sentence is on screen now; closing again closes anyway
+    }
   });
 
   $effect(() => {

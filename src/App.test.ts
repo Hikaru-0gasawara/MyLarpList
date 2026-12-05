@@ -1,8 +1,8 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/svelte";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import App from "./App.svelte";
 import * as api from "./lib/api";
-import { app, fail, notify, PAGE } from "./lib/state.svelte";
+import { app, fail, inOrder, notify, PAGE, start } from "./lib/state.svelte";
 import { t } from "./lib/strings";
 import { DEFAULTS } from "./lib/test-settings";
 import { card, HEREDITARY, work, WORKS } from "./lib/test-works";
@@ -447,12 +447,16 @@ test("a list that could not be read is a problem, not an empty list", async () =
   expect(screen.queryByText(t.library.empty)).toBeNull();
 });
 
-test("a missed backup copy is told at the top until it is dismissed", async () => {
+test("a missed backup copy is told at the top until it is dismissed, even after a restore", async () => {
   vi.mocked(api.boot).mockResolvedValue({ problem: null, backup_problem: "The folder is gone.", covers_dir: "" });
   await open();
   expect(screen.getByText(/The folder is gone\./).textContent).toContain(t.backupProblem);
   expect(cards()).toHaveLength(4);
+  await act(start); // what a restore does
+  expect(screen.getByText(/The folder is gone\./)).toBeTruthy();
   await press(t.dismiss);
+  expect(screen.queryByText(/The folder is gone\./)).toBeNull();
+  await act(start);
   expect(screen.queryByText(/The folder is gone\./)).toBeNull();
 });
 
@@ -561,21 +565,45 @@ test("closing the window also saves the field that is being used", async () => {
   expect(vi.mocked(api.setScore).mock.calls).toEqual([[HEREDITARY.id, 45]]);
 });
 
-test("the window closes after 2 seconds even when a save never ends", async () => {
+test("the window closes after 2 seconds even when a change never ends", async () => {
   let end!: (w: Work) => void;
-  vi.mocked(api.setReview).mockReset().mockReturnValue(new Promise((r) => (end = r)));
+  vi.mocked(api.setStatus).mockReset().mockReturnValue(new Promise((r) => (end = r)));
   await open();
   await press(/^Hereditary/);
   await heading("Hereditary");
-  await fireEvent.input(screen.getByLabelText(t.work.review), { target: { value: "Last words" } });
+  await fireEvent.change(screen.getByLabelText(t.work.status), { target: { value: "dropped" } });
   vi.useFakeTimers();
+  const event = { preventDefault: vi.fn() };
   const closed = vi.fn();
-  void shut().then(closed);
+  void shut(event).then(closed);
   await vi.advanceTimersByTimeAsync(1900);
   expect(closed).not.toHaveBeenCalled();
   await vi.advanceTimersByTimeAsync(100);
   expect(closed).toHaveBeenCalled();
-  end(work({ id: HEREDITARY.id }));
+  expect(event.preventDefault).not.toHaveBeenCalled();
+  end(work({ id: HEREDITARY.id, status: "dropped" }));
+});
+
+test("a review still waiting after 2 seconds keeps the window open once, with a sentence", async () => {
+  let free!: () => void;
+  await open();
+  await press(/^Hereditary/);
+  await heading("Hereditary");
+  void inOrder(() => new Promise<void>((r) => (free = r))); // a copy being made holds the line, as Back up now does
+  onTestFinished(() => free());
+  await fireEvent.input(screen.getByLabelText(t.work.review), { target: { value: "Last words" } });
+  vi.useFakeTimers();
+  const first = { preventDefault: vi.fn() };
+  const one = shut(first);
+  await vi.advanceTimersByTimeAsync(2000);
+  await one;
+  expect(first.preventDefault).toHaveBeenCalled();
+  expect(app.toast).toEqual({ kind: "error", text: t.notSavedYet });
+  const second = { preventDefault: vi.fn() };
+  const two = shut(second);
+  await vi.advanceTimersByTimeAsync(2000);
+  await two;
+  expect(second.preventDefault).not.toHaveBeenCalled();
 });
 
 test("closing the window waits for the answer to a change, not only for sending it", async () => {

@@ -65,7 +65,7 @@ test("what is saved is what was written, and what was left empty is nothing", as
   const { onsave } = await setup();
   await write(t.form.title, "Hereditary 2");
   await save();
-  expect(onsave.mock.calls[0][0]).toEqual({ media_type: "movie", title: "Hereditary 2", year: null, creator: "", synopsis: "", topics: [], status: "planned", finished_on: null });
+  expect(onsave.mock.calls[0][0]).toEqual({ media_type: "movie", title: "Hereditary 2", year: null, creator: "", synopsis: "", topics: [], status: "planned", finished_on: null, finished_now: false });
 
   await choose(t.form.type, "book");
   await write(t.form.year, " 1977 ");
@@ -75,7 +75,7 @@ test("what is saved is what was written, and what was left empty is nothing", as
   await write(t.form.synopsis, "A hotel.\n\nA winter.\n");
   await choose(t.form.status, "in_progress");
   await save();
-  expect(onsave.mock.calls[1][0]).toEqual({ media_type: "book", title: "Hereditary 2", year: 1977, creator: "Stephen King", synopsis: "A hotel.\n\nA winter.", topics: ["Horror"], status: "in_progress", finished_on: null });
+  expect(onsave.mock.calls[1][0]).toEqual({ media_type: "book", title: "Hereditary 2", year: 1977, creator: "Stephen King", synopsis: "A hotel.\n\nA winter.", topics: ["Horror"], status: "in_progress", finished_on: null, finished_now: false });
 });
 
 test("the words of the status follow the type", async () => {
@@ -86,22 +86,22 @@ test("the words of the status follow the type", async () => {
   expect(words()).toEqual(["Planned", "Reading", "Finished", "Dropped"]);
 });
 
-test("a finished work has no date unless the person gives one", async () => {
-  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 4, 23, 30) }); // in UTC it may be another day
+test("a finished work has no date unless the person gives one, and Today leaves the day and the time to Rust", async () => {
   const { onsave } = await setup({ title: "Dune" });
   expect(screen.queryByText(t.form.when)).toBeNull();
   await choose(t.form.status, "finished");
   expect(screen.getByRole("group", { name: t.form.when })).toBeTruthy();
   expect(label(t.form.unknown).checked).toBe(true);
-  const sent = async () => (await save(), onsave.mock.lastCall![0].finished_on);
-  expect(await sent()).toBeNull();
+  const sent = async () => (await save(), [onsave.mock.lastCall![0].finished_on, onsave.mock.lastCall![0].finished_now]);
+  expect(await sent()).toEqual([null, false]);
   await fireEvent.click(label(t.form.today));
-  expect(await sent()).toBe("2026-12-04");
+  expect(await sent()).toEqual([null, true]);
   await fireEvent.click(label(t.form.another));
   await write(t.form.date, "2019-05-03");
-  expect(await sent()).toBe("2019-05-03");
+  expect(await sent()).toEqual(["2019-05-03", false]);
+  await fireEvent.click(label(t.form.today));
   await choose(t.form.status, "dropped");
-  expect(await sent()).toBeNull();
+  expect(await sent()).toEqual([null, false]);
 });
 
 test("a date that is missing, half typed or in the future is refused next to the field", async () => {

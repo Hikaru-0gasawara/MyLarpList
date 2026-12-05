@@ -51,12 +51,17 @@ fn changed(conn: &Connection, id: i64, result: Result<(), works::Error>) -> Resu
 /// The sentence for the screen when the list file cannot be opened. Nothing in the folder is touched.
 pub fn open_problem(err: &db::OpenError, data_dir: &Path) -> String {
     let file = data_dir.join(db::FILE);
+    let backups = data_dir.join("backups");
+    // Only a damaged file is replaced by a backup: any other file is the newest copy of the list.
     let way_out = match err {
         db::OpenError::Newer { .. } => "Update MyLarpList to open it, and leave the file where it is.".to_owned(),
-        _ => format!(
+        db::OpenError::Damaged(_) => format!(
             "To recover, move that file to another folder, open MyLarpList again and restore a backup. Automatic copies are in the backup folder you chose or, by default, in {}.",
-            data_dir.join("backups").display()
+            backups.display()
         ),
+        // The copy before an update always goes to <data>/backups, whatever folder the person chose.
+        db::OpenError::Backup(_) => format!("Free some space on the disk, or check that the folder {} can be written to, then open MyLarpList again.", backups.display()),
+        db::OpenError::Io(_) | db::OpenError::Sql(_) => "Close any other program that uses that file, then open MyLarpList again.".to_owned(),
     };
     format!("{err} The file is {}. {way_out}", file.display())
 }
@@ -267,14 +272,14 @@ pub async fn export_list(app: AppHandle, state: State<'_, AppState>) -> Result<O
 }
 
 #[tauri::command]
-pub async fn restore_list(app: AppHandle, state: State<'_, AppState>) -> Result<bool, String> {
+pub async fn restore_list(app: AppHandle, state: State<'_, AppState>) -> Result<Option<String>, String> {
     let mut dialog = app.dialog().file().add_filter("Zip file", &["zip"]);
     if let Some(window) = app.get_webview_window("main") {
         dialog = dialog.set_parent(&window);
     }
-    let Some(zip) = picked(dialog.blocking_pick_file())? else { return Ok(false) };
-    with(&state, |c| backup::restore(c, &state.data_dir, &zip, now()).map_err(text))?;
-    Ok(true)
+    let Some(zip) = picked(dialog.blocking_pick_file())? else { return Ok(None) };
+    let copy = with(&state, |c| backup::restore(c, &state.data_dir, &zip, now()).map_err(text))?;
+    Ok(Some(copy.display().to_string()))
 }
 
 #[cfg(test)]
@@ -293,7 +298,7 @@ mod tests {
     }
 
     fn new_work(title: &str) -> NewWork {
-        NewWork { media_type: works::MediaType::Movie, title: title.into(), year: None, creator: String::new(), synopsis: String::new(), topics: vec![], status: Status::Planned, finished_on: None }
+        NewWork { media_type: works::MediaType::Movie, title: title.into(), year: None, creator: String::new(), synopsis: String::new(), topics: vec![], status: Status::Planned, finished_on: None, finished_now: false }
     }
 
     fn png(dir: &Path, name: &str) -> PathBuf {
@@ -413,6 +418,19 @@ mod tests {
         assert!(said.contains(". The file is "), "{said}");
         assert_eq!(std::fs::read(&path).unwrap(), b"not a database");
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+        // A healthy file is the newest copy: moving it away for a backup would lose the latest changes.
+        let healthy = |err: db::OpenError| {
+            let said = open_problem(&err, dir.path());
+            assert!(said.contains(&path.display().to_string()), "{said}");
+            assert!(!said.contains("move that file") && !said.contains("restore"), "{said}");
+            said
+        };
+        let full = healthy(db::OpenError::Backup(backup::BackupError::Io(std::io::Error::other("disk full"))));
+        assert!(full.contains("Free some space") && full.contains(&dir.path().join("backups").display().to_string()), "{full}");
+        for err in [db::OpenError::Io(std::io::Error::other("locked")), db::OpenError::Sql(rusqlite::Error::QueryReturnedNoRows)] {
+            let said = healthy(err);
+            assert!(said.ends_with("Close any other program that uses that file, then open MyLarpList again."), "{said}");
+        }
     }
 
     #[test]

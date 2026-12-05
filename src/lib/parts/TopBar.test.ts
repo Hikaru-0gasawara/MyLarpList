@@ -87,7 +87,8 @@ test("Esc does the same as erasing, and does nothing when the field is empty", a
 
 test("changing the type keeps the text and the result open", async () => {
   await type("horror");
-  await fireEvent.change(screen.getByLabelText(t.search.type), { target: { value: "book" } });
+  // A name, not an instruction: a screen reader says it before the type chosen.
+  await fireEvent.change(screen.getByRole("combobox", { name: "Search in" }), { target: { value: "book" } });
   expect(app.search).toMatchObject({ text: "horror", type: "book" });
   expect(app.route.screen).toBe("search");
   expect(field().value).toBe("horror");

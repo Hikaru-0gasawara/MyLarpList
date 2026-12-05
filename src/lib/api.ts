@@ -28,7 +28,7 @@ export const startAgain = (id: number) => invoke<Work>("start_again", { id });
 export const setScore = (id: number, score: number | null) => invoke<Work>("set_score", { id, score });
 export const setReview = (id: number, review: string) => invoke<Work>("set_review", { id, review });
 
-// The ones that open a window of the system answer null (or false) when the person gives up.
+// The ones that open a window of the system answer null when the person gives up.
 export const pickCover = (id: number) => invoke<Work | null>("pick_cover", { id });
 export const removeCover = (id: number) => invoke<Work>("remove_cover", { id });
 
@@ -40,7 +40,8 @@ export const resetTiers = () => invoke<Settings>("reset_tiers");
 export const pickBackupFolder = () => invoke<Settings | null>("pick_backup_folder");
 export const backupNow = () => invoke<string>("backup_now");
 export const exportList = () => invoke<string | null>("export_list");
-export const restoreList = () => invoke<boolean>("restore_list");
+/** Answers where the list it replaced was saved. */
+export const restoreList = () => invoke<string | null>("restore_list");
 
 /** Runs `end` when the person closes the window, which goes away after it ends, unless it called `preventDefault`. */
 export const onClose = (end: (event: { preventDefault(): void }) => Promise<void>) => getCurrentWindow().onCloseRequested(end);

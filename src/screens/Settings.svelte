@@ -127,12 +127,12 @@
     restoreSure?.close();
     void run(restoreButton, async () => {
       await saveAll(); // the copy made before restoring has the reviews a refused save left behind; refused again, they go anyway
-      const restored = await inOrder(async () => {
-        if (!(await api.restoreList())) return false;
-        await start(); // in the line: a change clicked meanwhile is made on the restored list, not on the old one
-        return true;
+      const copy = await inOrder(async () => {
+        const copy = await api.restoreList();
+        if (copy) await start(); // in the line: a change clicked meanwhile is made on the restored list, not on the old one
+        return copy;
       });
-      if (restored) notify(t.settings.restored); // after: start() clears what was said
+      if (copy) notify(t.settings.restored(copy)); // after: start() clears what was said
     });
   }
 </script>

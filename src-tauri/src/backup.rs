@@ -280,12 +280,14 @@ pub(crate) fn unused_name(folder: &Path, base: &str) -> PathBuf {
 }
 
 /// Order: check everything, save the current list, put the covers in, then one transaction.
-pub fn restore(conn: &mut Connection, data_dir: &Path, zip: &Path, now: NaiveDateTime) -> Result<(), BackupError> {
+/// Answers where the current list was saved: always `<data>/backups`, whatever folder the person chose.
+pub fn restore(conn: &mut Connection, data_dir: &Path, zip: &Path, now: NaiveDateTime) -> Result<PathBuf, BackupError> {
     let staged = read_zip(zip)?;
     let rows = stage(staged.schema, &staged.tables)?;
     ensure_dirs(data_dir)?;
     let base = format!("before-restore-{}", now.format("%Y-%m-%d-%H%M%S"));
-    write_zip(conn, data_dir, &unused_name(&data_dir.join("backups"), &base))?;
+    let copy = unused_name(&data_dir.join("backups"), &base);
+    write_zip(conn, data_dir, &copy)?;
     for (name, data) in &staged.covers {
         write_atomic(&data_dir.join("covers").join(name), |mut f| {
             f.write_all(data)?;
@@ -299,7 +301,7 @@ pub fn restore(conn: &mut Connection, data_dir: &Path, zip: &Path, now: NaiveDat
     }
     load(&tx, &rows)?;
     tx.commit()?;
-    Ok(())
+    Ok(copy)
 }
 
 /// The folder chosen by the person, which must exist, or `<data>/backups`, created when it is the default.
@@ -353,6 +355,7 @@ mod tests {
             topics: topics.iter().map(|t| t.to_string()).collect(),
             status,
             finished_on: Some(NaiveDate::from_ymd_opt(2026, 11, 30).unwrap()),
+            finished_now: false,
         }
     }
 
@@ -503,10 +506,11 @@ mod tests {
         let zip_b = out.path().join("b.zip");
         write_zip(&conn_b, b.path(), &zip_b).unwrap();
 
-        restore(&mut conn_a, a.path(), &zip_b, now()).unwrap();
+        let copy = restore(&mut conn_a, a.path(), &zip_b, now()).unwrap();
         assert_eq!(titles(&conn_a), ["Only B"]);
         let saved = files(&a.path().join("backups"));
         assert_eq!(saved, ["before-restore-2026-12-04-103000.zip"]);
+        assert_eq!(copy, a.path().join("backups").join(&saved[0]));
 
         let (c, mut conn_c) = setup();
         restore(&mut conn_c, c.path(), &a.path().join("backups").join(&saved[0]), now()).unwrap();

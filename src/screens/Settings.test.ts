@@ -299,8 +299,10 @@ const restore = async () => {
   await fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: t.settings.restore }));
 };
 
-test("a restored list is read again from the start, and the person is told", async () => {
-  vi.mocked(api.restoreList).mockResolvedValue(true);
+const COPY = "C:\\data\\backups\\before-restore-2026-12-05-101010.zip";
+
+test("a restored list is read again from the start, and the person is told where the list it replaced went", async () => {
+  vi.mocked(api.restoreList).mockResolvedValue(COPY);
   open();
   vi.mocked(api.listWorks).mockResolvedValue([DUNE]);
   stored = { ...stored, theme: "light" };
@@ -308,11 +310,12 @@ test("a restored list is read again from the start, and the person is told", asy
   await vi.waitFor(() => expect(app.route.screen).toBe("library"));
   expect(app.works).toEqual([DUNE]);
   expect(app.settings.theme).toBe("light");
-  expect(app.toast).toEqual({ kind: "notice", text: t.settings.restored });
+  expect(app.toast).toEqual({ kind: "notice", text: t.settings.restored(COPY) });
+  expect(app.toast?.text).toContain(COPY);
 });
 
 test("giving up in the window of the system changes nothing, and a file that does not work says why", async () => {
-  vi.mocked(api.restoreList).mockResolvedValueOnce(false).mockRejectedValueOnce("The file is not a MyLarpList backup.");
+  vi.mocked(api.restoreList).mockResolvedValueOnce(null).mockRejectedValueOnce("The file is not a MyLarpList backup.");
   open();
   await restore();
   await settle();
@@ -328,7 +331,7 @@ test("giving up in the window of the system changes nothing, and a file that doe
 test("a change sent before Restore is answered before the file is asked for", async () => {
   const answer = deferred<Settings>();
   vi.mocked(api.saveSettings).mockReturnValueOnce(answer.promise);
-  vi.mocked(api.restoreList).mockResolvedValue(false);
+  vi.mocked(api.restoreList).mockResolvedValue(null);
   open();
   await press(t.settings.themes.dark);
   await restore();
@@ -345,7 +348,7 @@ test("a change clicked while the list is restored is made on the restored list",
   vi.mocked(api.restoreList).mockImplementationOnce(async () => {
     await held.promise;
     stored = structuredClone(file);
-    return true;
+    return COPY;
   });
   open();
   await restore();
@@ -361,7 +364,7 @@ test("a change clicked while the list is restored is made on the restored list",
 test("a review a refused save left behind is sent again before the list is replaced, and a refusal does not stop the restore", async () => {
   drafts.set(DUNE.id, "Slow, then great.");
   vi.mocked(api.setReview).mockRejectedValueOnce(SQL);
-  vi.mocked(api.restoreList).mockResolvedValue(false);
+  vi.mocked(api.restoreList).mockResolvedValue(null);
   open();
   await restore();
   await vi.waitFor(() => expect(api.restoreList).toHaveBeenCalled());
@@ -370,7 +373,7 @@ test("a review a refused save left behind is sent again before the list is repla
 });
 
 test("after giving up a restore the focus is back on Restore", async () => {
-  const picked = deferred<boolean>();
+  const picked = deferred<string | null>();
   vi.mocked(api.restoreList).mockReturnValueOnce(picked.promise);
   open();
   const restoreButton = button(t.settings.restore) as HTMLButtonElement;
@@ -379,7 +382,7 @@ test("after giving up a restore the focus is back on Restore", async () => {
   await settle();
   expect(restoreButton.disabled).toBe(true);
   restoreButton.blur(); // what the browser does to a button that is turned off
-  picked.resolve(false);
+  picked.resolve(null);
   await vi.waitFor(() => expect(restoreButton.disabled).toBe(false));
   await settle();
   expect(document.activeElement).toBe(restoreButton);

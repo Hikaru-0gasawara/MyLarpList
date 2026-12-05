@@ -58,10 +58,17 @@ check(healthy, "a daily copy was written to <data>/backups", async (_evaluate, d
 
 check(healthy, "a work can be created and listed", async (evaluate) => {
   const made = await call(evaluate, "create_work", {
-    new: { media_type: "movie", title: "Smoke", year: null, creator: "", synopsis: "", topics: ["Horror"], status: "planned", finished_on: null },
+    new: { media_type: "movie", title: "Smoke", year: null, creator: "", synopsis: "", topics: ["Horror"], status: "planned", finished_on: null, finished_now: false },
   });
   const list = await call(evaluate, "list_works");
   return made.ok?.title === "Smoke" && list.ok?.length === 1 && list.ok[0].title === "Smoke";
+});
+
+// The capability grants only what closing the window needs; core:default would answer this one.
+check(healthy, "a command of Tauri that the screen never calls is refused", async (evaluate) => {
+  const r = await call(evaluate, "plugin:app|version");
+  console.log(`     ${r.err ?? `answered ${r.ok}`}`);
+  return r.ok === undefined && /not allowed/.test(r.err);
 });
 
 check(healthy, "a pass of another work is refused with a sentence", async (evaluate) => {
@@ -96,7 +103,7 @@ const ALT = 1, CTRL = 2;
 
 check(healthy, "the library shows 3 works, the search shows 1 of them and Esc brings the 3 back", async (evaluate, _dir, send) => {
   for (const [media_type, title, topics] of [["anime", "Pokémon", ["Adventure"]], ["book", "The Shining", ["Horror"]]]) {
-    await call(evaluate, "create_work", { new: { media_type, title, year: 1997, creator: "", synopsis: "", topics, status: "planned", finished_on: null } });
+    await call(evaluate, "create_work", { new: { media_type, title, year: 1997, creator: "", synopsis: "", topics, status: "planned", finished_on: null, finished_now: false } });
   }
   await evaluate("location.reload()");
   if (!(await until(evaluate, `${shown}.length === 3`))) return false;
@@ -119,7 +126,7 @@ check(healthy, "a work opens from a filtered library, and Alt+Left returns to th
 // Tab stops twice in a date field, on the date and then on its calendar button. Only a real window has that button.
 check(healthy, "a date field keeps its focus ring while its calendar button has the focus", async (evaluate, _dir, send) => {
   await call(evaluate, "create_work", {
-    new: { media_type: "book", title: "Dated", year: null, creator: "", synopsis: "", topics: [], status: "finished", finished_on: "2026-11-21" },
+    new: { media_type: "book", title: "Dated", year: null, creator: "", synopsis: "", topics: [], status: "finished", finished_on: "2026-11-21", finished_now: false },
   });
   await evaluate("location.reload()");
   if (!(await until(evaluate, `${shown}.some((t) => t.includes("Dated")) && performance.getEntriesByType("paint").length > 0`))) return false;
@@ -275,7 +282,7 @@ check(blocked, "the window says that today's copy was not made", async (evaluate
 check(blocked, "a file named covers does not stop the list from opening", async (evaluate) => {
   const { ok } = await call(evaluate, "boot");
   const made = await call(evaluate, "create_work", {
-    new: { media_type: "book", title: "Still works", year: null, creator: "", synopsis: "", topics: [], status: "planned", finished_on: null },
+    new: { media_type: "book", title: "Still works", year: null, creator: "", synopsis: "", topics: [], status: "planned", finished_on: null, finished_now: false },
   });
   console.log(`     backup_problem: ${ok?.backup_problem}`);
   return ok?.problem === null && typeof ok?.backup_problem === "string" && made.ok?.title === "Still works";

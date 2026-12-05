@@ -15,6 +15,8 @@ export interface NewWork {
   topics: string[];
   status: Status;
   finished_on: string | null;
+  /** "Today": Rust takes the day and the time from its own clock, and does not read `finished_on`. */
+  finished_now: boolean;
 }
 
 export interface WorkEdit {

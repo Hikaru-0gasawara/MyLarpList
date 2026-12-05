@@ -24,7 +24,7 @@ export const t = {
   card: (title: string, meta: string, score: string) => `${title}, ${meta}. ${score}`,
   search: {
     label: "Search your list or add something new",
-    type: "Type to search",
+    type: "Search in",
     keys: "Ctrl K",
     inList: "In your list",
     count: (n: number) => `${n} in your list.`,
@@ -115,6 +115,7 @@ export const t = {
     unchanged: "Your list was not changed.",
   },
   backupProblem: "Today's backup copy was not made.",
+  notSavedYet: "A review is still waiting to be saved. Wait a moment, or close again to close without it.",
   score: {
     label: "Score",
     typeLabel: "Type the score",
@@ -156,6 +157,6 @@ export const t = {
     restoreText: "This replaces your whole list with the one in the file. A copy of the current list is saved first.",
     backedUp: (path: string) => `A copy was saved to ${path}`,
     exported: (path: string) => `Your list was exported to ${path}`,
-    restored: "Your list was restored.",
+    restored: (path: string) => `Your list was restored. The list it replaced was saved to ${path}`,
   },
 };

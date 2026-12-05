@@ -55,10 +55,10 @@
     error = problem();
     if (error) return form?.querySelector<HTMLElement>(`#${uid}-${error.field}`)?.focus();
     const { year, creator, synopsis, topics, status, when, date } = f;
-    const finished_on = status !== "finished" || when === "unknown" ? null : when === "today" ? today() : date;
+    const finished = status === "finished";
     saving = true;
     try {
-      await onsave({ media_type: typeNow, title: titleNow, year: year.trim() ? +year : null, creator: creator.trim(), synopsis: synopsis.trim(), topics: [...topics], status, finished_on });
+      await onsave({ media_type: typeNow, title: titleNow, year: year.trim() ? +year : null, creator: creator.trim(), synopsis: synopsis.trim(), topics: [...topics], status, finished_on: finished && when === "another" ? date : null, finished_now: finished && when === "today" });
     } catch (e) {
       if (!form?.isConnected) return fail(e); // the person left the form, and would never see it there
       error = { text: sentence(e) };

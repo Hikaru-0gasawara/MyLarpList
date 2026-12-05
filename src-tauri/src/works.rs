@@ -49,6 +49,8 @@ pub struct NewWork {
     pub topics: Vec<String>,
     pub status: Status,
     pub finished_on: Option<NaiveDate>,
+    /// "Today" in the form: the date and the time are taken from `now`, and `finished_on` is not read.
+    pub finished_now: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -108,6 +110,8 @@ pub enum Error {
     NotFound,
     #[error("The end date is before the start date.")]
     DatesReversed,
+    #[error("A date must be from 1900 to today.")]
+    BadDate,
     #[error("The score must be between 0 and 100.")]
     BadScore,
     #[error("The list could not be read or saved. Details: {0}.")]
@@ -115,6 +119,7 @@ pub enum Error {
 }
 
 const STAMP: &str = "%Y-%m-%d %H:%M:%S";
+const TIME: &str = "%H:%M";
 
 fn check(title: &str, year: Option<i32>) -> Result<String, Error> {
     let title = title.trim();
@@ -127,8 +132,24 @@ fn check(title: &str, year: Option<i32>) -> Result<String, Error> {
     Ok(title.to_owned())
 }
 
+/// The same days the screen offers.
+fn check_days(days: &[Option<NaiveDate>], now: NaiveDateTime) -> Result<(), Error> {
+    let first = NaiveDate::from_ymd_opt(1900, 1, 1).unwrap();
+    if days.iter().flatten().any(|d| *d < first || *d > now.date()) {
+        return Err(Error::BadDate);
+    }
+    Ok(())
+}
+
 pub fn create(conn: &mut Connection, new: &NewWork, now: NaiveDateTime) -> Result<i64, Error> {
     let title = check(&new.title, new.year)?;
+    // The time of a finish cannot be recovered later, so "Today" keeps it, as `set_status` does.
+    let (finished_on, finished_time) = match (new.status, new.finished_now) {
+        (Status::Finished, true) => (Some(now.date()), Some(now.format(TIME).to_string())),
+        (Status::Finished, false) => (new.finished_on, None),
+        _ => (None, None),
+    };
+    check_days(&[finished_on], now)?;
     let today = now.date().to_string();
     let tx = conn.transaction()?;
     tx.execute(
@@ -137,10 +158,9 @@ pub fn create(conn: &mut Connection, new: &NewWork, now: NaiveDateTime) -> Resul
         params![to_text(&new.media_type), title, new.year, new.creator, new.synopsis, to_text(&new.status), today, now.format(STAMP).to_string()],
     )?;
     let id = tx.last_insert_rowid();
-    let finished_on = (new.status == Status::Finished).then_some(new.finished_on).flatten();
     tx.execute(
-        "INSERT INTO pass (work_id, finished_on) VALUES (?1, ?2)",
-        params![id, finished_on.map(|d| d.to_string())],
+        "INSERT INTO pass (work_id, finished_on, finished_time) VALUES (?1, ?2, ?3)",
+        params![id, finished_on.map(|d| d.to_string()), finished_time],
     )?;
     if new.status == Status::Planned {
         tx.execute("INSERT INTO event (work_id, kind, on_date) VALUES (?1, 'planned', ?2)", params![id, today])?;
@@ -266,7 +286,7 @@ pub fn set_status(conn: &mut Connection, id: i64, status: Status, now: NaiveDate
         Status::Finished => {
             tx.execute(
                 &format!("UPDATE pass SET finished_on = ?2, finished_time = ?3 WHERE id = {newest} AND finished_on IS NULL AND (started_on IS NULL OR started_on <= ?2)"),
-                params![id, today, now.format("%H:%M").to_string()],
+                params![id, today, now.format(TIME).to_string()],
             )?;
         }
         Status::Dropped | Status::Planned => {
@@ -278,6 +298,7 @@ pub fn set_status(conn: &mut Connection, id: i64, status: Status, now: NaiveDate
 }
 
 pub fn set_pass_dates(conn: &mut Connection, work_id: i64, pass_id: i64, started_on: Option<NaiveDate>, finished_on: Option<NaiveDate>, now: NaiveDateTime) -> Result<(), Error> {
+    check_days(&[started_on, finished_on], now)?;
     if started_on.zip(finished_on).is_some_and(|(s, f)| f < s) {
         return Err(Error::DatesReversed);
     }
@@ -361,7 +382,7 @@ mod tests {
     }
 
     fn new_work(title: &str) -> NewWork {
-        NewWork { media_type: MediaType::Movie, title: title.into(), year: None, creator: String::new(), synopsis: String::new(), topics: vec![], status: Status::Planned, finished_on: None }
+        NewWork { media_type: MediaType::Movie, title: title.into(), year: None, creator: String::new(), synopsis: String::new(), topics: vec![], status: Status::Planned, finished_on: None, finished_now: false }
     }
 
     fn setup() -> (tempfile::TempDir, Connection) {
@@ -572,6 +593,50 @@ mod tests {
     }
 
     #[test]
+    fn finished_today_keeps_the_time_and_a_typed_today_does_not() {
+        let (_d, mut c) = setup();
+        let mut w = new_work("A");
+        w.status = Status::Finished;
+        w.finished_now = true;
+        w.finished_on = Some(d(2026, 1, 1)); // not read
+        let id = create(&mut c, &w, now()).unwrap();
+        let p = get(&c, id).unwrap().passes[0].clone();
+        assert_eq!((p.finished_on, finished_time(&c, p.id).as_deref()), (Some(d(2026, 12, 4)), Some("10:30")));
+        // "Another date" that happens to be today was typed by the person, who said no time.
+        w.finished_now = false;
+        w.finished_on = Some(d(2026, 12, 4));
+        let id = create(&mut c, &w, now()).unwrap();
+        let p = get(&c, id).unwrap().passes[0].clone();
+        assert_eq!((p.finished_on, finished_time(&c, p.id)), (Some(d(2026, 12, 4)), None));
+        // A work that is not finished has no finish.
+        w.status = Status::Dropped;
+        w.finished_now = true;
+        let id = create(&mut c, &w, now()).unwrap();
+        let p = get(&c, id).unwrap().passes[0].clone();
+        assert_eq!((p.finished_on, finished_time(&c, p.id)), (None, None));
+    }
+
+    #[test]
+    fn dates_go_from_1900_to_today() {
+        let (_d, mut c) = setup();
+        let mut w = new_work("A");
+        w.status = Status::Finished;
+        for bad in [d(1899, 12, 31), d(2026, 12, 5)] {
+            w.finished_on = Some(bad);
+            assert!(matches!(create(&mut c, &w, now()), Err(Error::BadDate)), "{bad}");
+        }
+        assert_eq!(count(&c, "work"), 0);
+        w.finished_on = Some(d(1900, 1, 1));
+        let id = create(&mut c, &w, now()).unwrap();
+        let pid = get(&c, id).unwrap().passes[0].id;
+        for (start, end) in [(Some(d(1899, 12, 31)), None), (Some(d(2026, 12, 5)), None), (None, Some(d(2026, 12, 5)))] {
+            assert!(matches!(set_pass_dates(&mut c, id, pid, start, end, now()), Err(Error::BadDate)), "{start:?} {end:?}");
+        }
+        assert_eq!(get(&c, id).unwrap().passes[0].finished_on, Some(d(1900, 1, 1)));
+        set_pass_dates(&mut c, id, pid, Some(d(1900, 1, 1)), Some(d(2026, 12, 4)), now()).unwrap();
+    }
+
+    #[test]
     fn leaving_finished_keeps_dates() {
         let (_d, mut c) = setup();
         let id = create(&mut c, &new_work("A"), now()).unwrap();
@@ -759,8 +824,8 @@ mod tests {
         let (_d, mut c) = setup();
         let id = create(&mut c, &new_work("A"), now()).unwrap();
         let pid = get(&c, id).unwrap().passes[0].id;
-        set_pass_dates(&mut c, id, pid, Some(d(2026, 12, 20)), None, now()).unwrap();
-        set_status(&mut c, id, Status::Finished, now()).unwrap();
+        set_pass_dates(&mut c, id, pid, Some(d(2026, 12, 20)), None, day(20)).unwrap();
+        set_status(&mut c, id, Status::Finished, now()).unwrap(); // the clock of the computer went back
         let w = get(&c, id).unwrap();
         assert_eq!(w.status, Status::Finished);
         assert_eq!((w.passes[0].started_on, w.passes[0].finished_on), (Some(d(2026, 12, 20)), None));
@@ -853,7 +918,7 @@ mod tests {
 
     #[test]
     fn error_texts_are_whole_sentences() {
-        for e in [Error::EmptyTitle, Error::BadYear, Error::NotFound, Error::DatesReversed, Error::BadScore, Error::Sql(rusqlite::Error::QueryReturnedNoRows)] {
+        for e in [Error::EmptyTitle, Error::BadYear, Error::NotFound, Error::DatesReversed, Error::BadDate, Error::BadScore, Error::Sql(rusqlite::Error::QueryReturnedNoRows)] {
             whole_sentence(&e);
         }
     }
