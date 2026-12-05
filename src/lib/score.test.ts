@@ -1,0 +1,24 @@
+import { expect, test } from "vitest";
+import { formatScore, letterOf, LETTERS, parseTyped } from "./score";
+
+test("formatScore writes a score in each format", () => {
+  expect([100, 94, 90, 0, null].map((v) => formatScore(v, "ten"))).toEqual(["10", "9.4", "9.0", "0", "–"]);
+  expect(formatScore(94, "hundred")).toBe("94");
+  expect(formatScore(94, "percent")).toBe("94%");
+  expect([100, 98, 94, 67, 0].map((v) => formatScore(v, "letters"))).toEqual(["S", "A+", "A", "D+", "F-"]);
+  expect([100, 94, 5, 0].map((v) => formatScore(v, "stars"))).toEqual(["5★", "4.5★", "0.5★", "0★"]);
+});
+
+test("parseTyped accepts what the format allows and nothing else", () => {
+  expect(["8.7", "8,7", " 8.7 ", "10", "10.0", "0", "7"].map((x) => parseTyped(x, "ten"))).toEqual([87, 87, 87, 100, 100, 0, 70]);
+  for (const x of ["", "11", "8.75", "abc", "-1", ".5", "10.1", "1e1"]) expect(parseTyped(x, "ten")).toBeNull();
+  expect(["94", "100", "0"].map((x) => parseTyped(x, "hundred"))).toEqual([94, 100, 0]);
+  for (const x of ["101", "9.4", "-1", ""]) expect(parseTyped(x, "hundred")).toBeNull();
+  expect(parseTyped("94%", "percent")).toBe(94);
+  expect(parseTyped("94", "percent")).toBe(94);
+});
+
+test("every letter maps back to itself and the cuts follow the table", () => {
+  for (const l of LETTERS) expect(letterOf(l.value)).toBe(l.label);
+  expect([72, 73, 66, 67, 59, 60, 40, 39, 1, 0].map(letterOf)).toEqual(["C-", "C", "D", "D+", "E+", "D-", "E-", "F", "F", "F-"]);
+});

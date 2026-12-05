@@ -25,3 +25,10 @@ h1{font:600 30px/1.12 var(--num);letter-spacing:-.01em}
 select,.field{border:1px solid var(--line);background:var(--panel);border-radius:calc(var(--r)*.75);padding:6px 10px}
 .field[aria-invalid=true]{border-color:#d8412f;outline-color:#d8412f}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+
+/* Scores */
+.plate{display:inline-grid;place-items:center;align-content:center;text-align:center;font-family:var(--num);font-weight:600;background-color:var(--t,transparent);color:var(--tk,var(--dim));border-radius:calc(var(--r)*.5);font-variant-numeric:tabular-nums}
+.plate.s{min-width:36px;height:24px;padding:0 6px;font-size:14px}
+.plate.l{width:88px;height:72px;font-size:33px;border-radius:calc(var(--r)*.75)}
+.plate.none{border:1px dashed var(--line)}
+.t-cinema{background-image:radial-gradient(120% 90% at 50% 0,#fff 0,#a9efff 45%,#54c4e6 100%)}

@@ -1,0 +1,126 @@
+import { fireEvent, render, screen } from "@testing-library/svelte";
+import { expect, test, vi } from "vitest";
+import { t } from "../strings";
+import { DEFAULTS } from "../test-settings";
+import type { ScoreFormat } from "../types";
+import ScoreInput from "./ScoreInput.svelte";
+
+function setup(score: number | null, format: ScoreFormat = "ten") {
+  const onsave = vi.fn();
+  const onlive = vi.fn();
+  const view = render(ScoreInput, { score, settings: { ...DEFAULTS, score_format: format }, onlive, onsave });
+  return { onsave, onlive, view };
+}
+const field = () => screen.getByLabelText(t.score.typeLabel) as HTMLInputElement;
+const bar = () => screen.getByLabelText(t.score.label) as HTMLInputElement;
+
+test("a wrong number is refused with a sentence, and the saved value comes back on leaving", async () => {
+  const { onsave } = setup(90);
+  await fireEvent.input(field(), { target: { value: "11" } });
+  expect(field().getAttribute("aria-invalid")).toBe("true");
+  expect(screen.getByRole("status").textContent).toBe(t.score.invalidTen);
+  expect(field().getAttribute("aria-describedby")).toBe(screen.getByRole("status").id);
+  await fireEvent.blur(field());
+  expect(onsave).not.toHaveBeenCalled();
+  expect(field().value).toBe("9.0");
+  expect(field().getAttribute("aria-invalid")).toBeNull();
+  expect(screen.getByRole("status").textContent).toBe("");
+});
+
+test("Enter saves once, and leaving the field afterwards does not save again", async () => {
+  const { onsave, onlive } = setup(90);
+  await fireEvent.input(field(), { target: { value: "8,7" } });
+  expect(onlive).toHaveBeenCalledWith(87);
+  expect(onsave).not.toHaveBeenCalled();
+  await fireEvent.keyDown(field(), { key: "Enter" });
+  await fireEvent.blur(field());
+  expect(onsave.mock.calls).toEqual([[87]]);
+});
+
+test("leaving a typed value saves it, and an unchanged value saves nothing", async () => {
+  const { onsave } = setup(90);
+  await fireEvent.input(field(), { target: { value: "9" } });
+  await fireEvent.blur(field());
+  expect(onsave).not.toHaveBeenCalled();
+  await fireEvent.input(field(), { target: { value: "7" } });
+  await fireEvent.blur(field());
+  expect(onsave.mock.calls).toEqual([[70]]);
+});
+
+test("an emptied field is not a removal", async () => {
+  const { onsave } = setup(90);
+  await fireEvent.input(field(), { target: { value: "" } });
+  await fireEvent.blur(field());
+  expect(onsave).not.toHaveBeenCalled();
+  expect(field().value).toBe("9.0");
+});
+
+test("Esc returns to the saved value", async () => {
+  const { onsave, onlive } = setup(90);
+  await fireEvent.input(field(), { target: { value: "5" } });
+  await fireEvent.keyDown(field(), { key: "Escape" });
+  expect(field().value).toBe("9.0");
+  expect(onlive).toHaveBeenLastCalledWith(90);
+  await fireEvent.blur(field());
+  expect(onsave).not.toHaveBeenCalled();
+});
+
+test("the bar shows the tier live and saves when released", async () => {
+  const { onsave, onlive } = setup(90);
+  await fireEvent.input(bar(), { target: { value: "6.7" } });
+  expect(onlive).toHaveBeenCalledWith(67);
+  expect(screen.getByText("Six Seven")).toBeTruthy();
+  expect(bar().getAttribute("aria-valuetext")).toBe("6.7, Six Seven");
+  expect(onsave).not.toHaveBeenCalled();
+  await fireEvent.change(bar(), { target: { value: "6.7" } });
+  expect(onsave.mock.calls).toEqual([[67]]);
+});
+
+test("without a score the bar rests in the middle and nothing is saved", () => {
+  const { onsave } = setup(null);
+  expect(screen.getByText("–")).toBeTruthy();
+  expect(screen.getByText(t.score.none)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: t.score.remove })).toBeNull();
+  expect(bar().value).toBe("5");
+  expect(field().value).toBe("");
+  expect(onsave).not.toHaveBeenCalled();
+});
+
+test("Remove score sends null", async () => {
+  const { onsave } = setup(90);
+  await fireEvent.click(screen.getByRole("button", { name: t.score.remove }));
+  expect(onsave.mock.calls).toEqual([[null]]);
+});
+
+test("the input follows a score changed from outside", async () => {
+  const { view } = setup(90);
+  await view.rerender({ score: 55 });
+  expect(field().value).toBe("5.5");
+  expect(bar().value).toBe("5.5");
+});
+
+test("letters save the value of the letter", async () => {
+  const { onsave } = setup(90, "letters");
+  await fireEvent.click(screen.getByRole("button", { name: "B+" }));
+  expect(onsave.mock.calls).toEqual([[88]]);
+  expect(screen.getByRole("button", { name: "B+" }).getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByRole("button", { name: "A-" }).getAttribute("aria-pressed")).toBe("false");
+});
+
+test("stars save in half stars, and the chosen one is pressed", async () => {
+  const { onsave } = setup(90, "stars");
+  expect(screen.getByRole("button", { name: "4.5 stars" }).getAttribute("aria-pressed")).toBe("true");
+  await fireEvent.click(screen.getByRole("button", { name: "0 stars" }));
+  await fireEvent.click(screen.getByRole("button", { name: "4.5 stars" }));
+  expect(onsave.mock.calls).toEqual([[0], [90]]);
+});
+
+test("a percentage field shows the sign and accepts whole numbers", async () => {
+  const { onsave } = setup(94, "percent");
+  expect(field().value).toBe("94");
+  await fireEvent.input(field(), { target: { value: "9.4" } });
+  expect(screen.getByRole("status").textContent).toBe(t.score.invalidHundred);
+  await fireEvent.input(field(), { target: { value: "80%" } });
+  await fireEvent.keyDown(field(), { key: "Enter" });
+  expect(onsave.mock.calls).toEqual([[80]]);
+});
