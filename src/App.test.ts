@@ -68,12 +68,53 @@ test("nothing is drawn until everything was read", async () => {
 test("the menu shows every type with its count, and marks the one that is open", async () => {
   await open();
   const menu = within(screen.getByRole("navigation"));
-  expect(menu.getAllByRole("button").map((b) => b.textContent?.replace(/\s+/g, " ").trim())).toEqual(["Everything 4", "Movies 1", "Series 0", "Anime 1", "Manga 0", "Books 2"]);
+  expect(menu.getAllByRole("button").map((b) => b.textContent?.replace(/\s+/g, " ").trim())).toEqual(["Everything 4", "Movies 1", "Series 0", "Anime 1", "Manga 0", "Books 2", "Settings"]);
   await press(/^Books/);
   expect(button(/^Books/).getAttribute("aria-current")).toBe("page");
   expect(button(/^Everything/).getAttribute("aria-current")).toBeNull();
   expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Books");
   expect(cards()).toEqual(["The Shining", "Dune"]);
+});
+
+test("Settings is the last entry of the menu, marked while it is open, and opening it again is not another place", async () => {
+  await open();
+  await press(/^Books/);
+  await press(t.settings.title);
+  await heading(t.settings.title);
+  expect(button(t.settings.title).getAttribute("aria-current")).toBe("page");
+  expect(button(/^Books/).getAttribute("aria-current")).toBeNull();
+  await press(t.settings.title);
+  await press(t.settings.title);
+  await fireEvent.keyDown(document.body, { key: "ArrowLeft", altKey: true });
+  await heading("Books");
+});
+
+test("a score format chosen in Settings is the one the library shows", async () => {
+  vi.mocked(api.saveSettings).mockImplementation(async (s) => s);
+  await open();
+  await press(t.settings.title);
+  await press(t.settings.formats.letters);
+  await press(/^Everything/);
+  await vi.waitFor(() => expect(button("Hereditary, Movie, 2018. A-, Awesome")).toBeTruthy());
+});
+
+test("closing the window waits for the tier name that is being typed to be stored", async () => {
+  let end!: () => void;
+  vi.mocked(api.saveSettings).mockReset().mockImplementation((s) => new Promise((r) => (end = () => r(s))));
+  await open();
+  await press(t.settings.title);
+  const name = within(screen.getByRole("group", { name: "Peak Fiction" })).getByLabelText(t.settings.name);
+  name.focus();
+  await fireEvent.input(name, { target: { value: "Peak" } });
+  const event = { preventDefault: vi.fn() };
+  const closed = vi.fn();
+  void shut(event).then(closed);
+  await vi.waitFor(() => expect(vi.mocked(api.saveSettings).mock.calls.map(([s]) => s.tiers[1].name)).toEqual(["Peak"]));
+  await new Promise((r) => setTimeout(r, 50));
+  expect(closed).not.toHaveBeenCalled();
+  end();
+  await vi.waitFor(() => expect(closed).toHaveBeenCalled());
+  expect(event.preventDefault).not.toHaveBeenCalled();
 });
 
 test("a card says title, type, year, and the score with the name of its tier", async () => {

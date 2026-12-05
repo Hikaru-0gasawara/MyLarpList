@@ -1,0 +1,371 @@
+import { act, fireEvent, render, screen, within } from "@testing-library/svelte";
+import { beforeEach, expect, test, vi } from "vitest";
+import * as api from "../lib/api";
+import { app, go, start } from "../lib/state.svelte";
+import { t } from "../lib/strings";
+import { DEFAULTS } from "../lib/test-settings";
+import { DUNE, WORKS } from "../lib/test-works";
+import type { Settings } from "../lib/types";
+import SettingsScreen from "./Settings.svelte";
+
+vi.mock("../lib/api");
+
+const NAME = "A tier name must be 1 to 40 characters.";
+const ORDER = "The tier minimums must go down from the cinema cut, with Six Seven at 67 and Pure Dumpster Juice at 0.";
+const SQL = "The list could not be read or saved. Details: x.";
+
+// A small Rust: it checks the tiers as settings.rs does, keeps the folder it has, and answers with a copy.
+let stored: Settings;
+function save(s: Settings) {
+  if (s.tiers.some((x) => x.name.trim().length < 1 || x.name.trim().length > 40)) throw NAME;
+  const ladder = s.tiers.filter((x) => x.key !== "six_seven").map((x) => x.min);
+  if (ladder[0] > 100 || ladder.some((min, i) => i > 0 && min >= ladder[i - 1])) throw ORDER;
+  return (stored = structuredClone({ ...s, backup_folder: stored.backup_folder }));
+}
+/** Settings that were stored before the screen opened. */
+const use = (over: Partial<Settings>) => (app.settings = stored = structuredClone({ ...stored, ...over }));
+const renamed = (key: string, name: string) => DEFAULTS.tiers.map((x) => (x.key === key ? { ...x, name } : x));
+
+beforeEach(async () => {
+  stored = structuredClone(DEFAULTS);
+  vi.resetAllMocks();
+  vi.mocked(api.boot).mockResolvedValue({ problem: null, backup_problem: null, covers_dir: "C:\\data\\covers" });
+  vi.mocked(api.backupsDir).mockReturnValue("C:\\data\\backups");
+  vi.mocked(api.listWorks).mockResolvedValue(WORKS);
+  vi.mocked(api.getSettings).mockImplementation(async () => stored);
+  vi.mocked(api.saveSettings).mockImplementation(async (s) => save(s));
+  vi.mocked(api.resetTiers).mockImplementation(async () => (stored = { ...stored, tiers: structuredClone(DEFAULTS.tiers) }));
+  // jsdom does not open dialogs.
+  HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  HTMLDialogElement.prototype.close = function () { this.open = false; };
+  await start();
+  go({ screen: "settings" });
+});
+
+const open = () => render(SettingsScreen);
+const button = (name: string | RegExp) => screen.getByRole("button", { name });
+const press = (name: string | RegExp) => fireEvent.click(button(name));
+const row = (name: string) => within(screen.getByRole("group", { name }));
+const field = (tier: string, label: string) => row(tier).getByLabelText(label) as HTMLInputElement;
+const said = (input: HTMLElement) => document.getElementById(input.getAttribute("aria-describedby")!)!.textContent;
+const joke = () => screen.getByRole("checkbox") as HTMLInputElement;
+const tiers = () => [...document.querySelectorAll(".tier")].map((g) => g.getAttribute("aria-label"));
+const sent = () => vi.mocked(api.saveSettings).mock.calls.map(([s]) => s);
+const settle = () => act(() => new Promise((r) => setTimeout(r)));
+const deferred = <T>() => {
+  let resolve!: (v: T) => void;
+  const promise = new Promise<T>((r) => (resolve = r));
+  return { promise, resolve };
+};
+const type = async (input: HTMLInputElement, value: string) => {
+  input.focus();
+  await fireEvent.input(input, { target: { value } });
+};
+const enter = (input: HTMLElement) => fireEvent.keyDown(input, { key: "Enter" });
+
+test("the screen shows what is stored", async () => {
+  open();
+  expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(t.settings.title);
+  expect(button(t.settings.themes.system).getAttribute("aria-pressed")).toBe("true");
+  expect(button(t.settings.formats.ten).getAttribute("aria-pressed")).toBe("true");
+  expect(tiers()).toEqual(DEFAULTS.tiers.map((x) => x.name));
+  expect(field("Peak Fiction", t.settings.name).value).toBe("Peak Fiction");
+  expect(field("Peak Fiction", t.settings.cut).value).toBe("9.7");
+  expect(field("Peak Fiction", t.settings.color).value).toBe("#2273b5");
+  expect(row("Peak Fiction").getByText("9.7 to 9.9")).toBeTruthy();
+  expect(field("Absolute Cinema", t.settings.cut).value).toBe("10");
+  // These two cuts are fixed: shown, never a field.
+  for (const [tier, cut] of [["Six Seven", "6.7"], ["Pure Dumpster Juice", "0"]]) {
+    expect(row(tier).queryByLabelText(t.settings.cut)).toBeNull();
+    expect(row(tier).getAllByText(cut).length).toBeGreaterThan(0);
+  }
+  expect(joke().checked).toBe(true);
+  expect(screen.getByText("C:\\data\\backups")).toBeTruthy();
+  expect(screen.getByText(t.settings.daily)).toBeTruthy();
+});
+
+test("a chosen folder is the one shown", async () => {
+  use({ backup_folder: "D:\\Copies" });
+  open();
+  expect(screen.getByText("D:\\Copies")).toBeTruthy();
+  expect(screen.queryByText("C:\\data\\backups")).toBeNull();
+});
+
+test("Letters is saved at once, and the tiers show their ranges in letters", async () => {
+  open();
+  await press(t.settings.formats.letters);
+  expect(sent()[0].score_format).toBe("letters");
+  await vi.waitFor(() => expect(row("Peak Fiction").getByText("A+")).toBeTruthy());
+  expect(button(t.settings.formats.letters).getAttribute("aria-pressed")).toBe("true");
+  // A letter covers several scores: the cut is still written from 0 to 10.
+  expect(field("Peak Fiction", t.settings.cut).value).toBe("9.7");
+});
+
+test("the theme is saved at once, and a refused one leaves the stored one with the sentence", async () => {
+  vi.mocked(api.saveSettings).mockRejectedValueOnce(SQL);
+  open();
+  await press(t.settings.themes.dark);
+  await vi.waitFor(() => expect(app.toast).toEqual({ kind: "error", text: SQL }));
+  expect(button(t.settings.themes.system).getAttribute("aria-pressed")).toBe("true");
+  await press(t.settings.themes.dark);
+  await vi.waitFor(() => expect(app.settings.theme).toBe("dark"));
+  expect(button(t.settings.themes.dark).getAttribute("aria-pressed")).toBe("true");
+});
+
+test("turning the joke off is saved, and its row goes away once Rust answers", async () => {
+  const answer = deferred<Settings>();
+  vi.mocked(api.saveSettings).mockReturnValueOnce(answer.promise);
+  open();
+  await fireEvent.click(joke());
+  expect(sent()[0].joke_tier).toBe(false);
+  expect(joke().checked).toBe(true); // not stored yet
+  expect(tiers()).toContain("Six Seven");
+  answer.resolve(save(sent()[0]));
+  await vi.waitFor(() => expect(tiers()).not.toContain("Six Seven"));
+  expect(joke().checked).toBe(false);
+  expect(screen.getByLabelText(t.settings.joke("Six Seven"))).toBe(joke());
+});
+
+test("erasing a tier name shows the sentence of Rust, and the stored name comes back on leaving", async () => {
+  open();
+  const name = field("Peak Fiction", t.settings.name);
+  await type(name, "");
+  await enter(name);
+  await vi.waitFor(() => expect(said(name)).toBe(NAME));
+  expect(name.value).toBe("");
+  expect(name.getAttribute("aria-invalid")).toBe("true");
+  await fireEvent.blur(name);
+  await settle();
+  expect(name.value).toBe("Peak Fiction");
+  expect(said(name)).toBe(NAME);
+  expect(sent()).toHaveLength(1); // refused as it is: not sent again
+  expect(app.settings.tiers[1].name).toBe("Peak Fiction");
+  await type(name, "Peak");
+  expect(said(name)).toBe("");
+});
+
+test("a name is saved on Enter, only once when the field is left, and Esc gives the stored one back", async () => {
+  open();
+  const name = field("Great", t.settings.name);
+  await type(name, "Very good");
+  await fireEvent.keyDown(name, { key: "Escape" });
+  expect(name.value).toBe("Great");
+  await fireEvent.blur(name);
+  await settle();
+  expect(sent()).toEqual([]);
+  await type(name, "Very good");
+  await enter(name);
+  await settle();
+  await fireEvent.blur(name);
+  await settle();
+  expect(sent().map((s) => s.tiers[3].name)).toEqual(["Very good"]);
+  expect(tiers()).toContain("Very good");
+  expect(field("Very good", t.settings.name).value).toBe("Very good");
+});
+
+test("what is typed again while a name is on its way stays in the field", async () => {
+  const answer = deferred<Settings>();
+  vi.mocked(api.saveSettings).mockReturnValueOnce(answer.promise);
+  open();
+  const name = field("Good", t.settings.name);
+  await type(name, "One");
+  await fireEvent.blur(name);
+  await type(name, "One two");
+  answer.resolve(save(sent()[0]));
+  await settle();
+  expect(name.value).toBe("One two");
+});
+
+test("a cut is typed in the chosen format", async () => {
+  use({ score_format: "hundred" });
+  open();
+  const cut = field("Peak Fiction", t.settings.cut);
+  expect(cut.value).toBe("97");
+  expect(row("Peak Fiction").getByText("97 to 99")).toBeTruthy();
+  await type(cut, "95");
+  await enter(cut);
+  await vi.waitFor(() => expect(row("Awesome").getByText("90 to 94")).toBeTruthy());
+  expect(sent()[0].tiers[1].min).toBe(95);
+});
+
+test("with stars the cut is typed from 0 to 10, and the range is in stars", async () => {
+  use({ score_format: "stars" });
+  open();
+  const cut = field("Great", t.settings.cut);
+  expect(cut.value).toBe("8.0");
+  expect(row("Great").getByText("4★ to 4.5★")).toBeTruthy();
+  await type(cut, "8,5");
+  await fireEvent.blur(cut);
+  await vi.waitFor(() => expect(stored.tiers[3].min).toBe(85));
+});
+
+test("a cut that is not a score is refused at once, and one that overlaps is refused by Rust", async () => {
+  open();
+  const cut = field("Great", t.settings.cut);
+  await type(cut, "eight");
+  await enter(cut);
+  expect(said(cut)).toBe(t.score.invalidTen);
+  expect(sent()).toEqual([]);
+  await type(cut, "9.5");
+  await enter(cut);
+  await vi.waitFor(() => expect(said(cut)).toBe(ORDER));
+  await fireEvent.blur(cut);
+  await settle();
+  expect(cut.value).toBe("8.0");
+  expect(sent()).toHaveLength(1);
+});
+
+test("a color is saved when the picker ends, not at each step of it", async () => {
+  open();
+  const color = field("Good", t.settings.color);
+  await fireEvent.input(color, { target: { value: "#000000" } });
+  await settle();
+  expect(sent()).toEqual([]);
+  await fireEvent.change(color, { target: { value: "#ffffff" } });
+  await vi.waitFor(() => expect(stored.tiers[4].color).toBe("#ffffff"));
+  // Its range is drawn in the new color, with ink that can be read on it.
+  const plate = row("Good").getByText("7.0 to 7.9");
+  await vi.waitFor(() => expect(plate.style.getPropertyValue("--t")).toBe("#ffffff"));
+  expect(plate.style.getPropertyValue("--tk")).toBe("#15171c");
+});
+
+test("a refused color goes back to the stored one, with the sentence", async () => {
+  vi.mocked(api.saveSettings).mockRejectedValueOnce(SQL);
+  open();
+  const color = field("Good", t.settings.color);
+  await fireEvent.change(color, { target: { value: "#000000" } });
+  await vi.waitFor(() => expect(app.toast?.text).toBe(SQL));
+  expect(color.value).toBe("#e3bf3f");
+});
+
+test("Reset tiers asks first, then gives back the original tiers and clears what was said", async () => {
+  use({ tiers: renamed("peak", "Mine") });
+  open();
+  const name = field("Great", t.settings.name);
+  await type(name, "");
+  await fireEvent.blur(name);
+  await vi.waitFor(() => expect(said(name)).toBe(NAME));
+
+  await press(t.settings.reset);
+  const dialog = within(screen.getByRole("dialog"));
+  expect(dialog.getByRole("heading").textContent).toBe(t.settings.resetTitle);
+  expect(dialog.getByText(t.settings.resetText)).toBeTruthy();
+  expect(dialog.getAllByRole("button")[0].textContent).toBe(t.form.cancel);
+  await fireEvent.click(dialog.getByRole("button", { name: t.form.cancel }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(api.resetTiers).not.toHaveBeenCalled();
+
+  await press(t.settings.reset);
+  await fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: t.settings.reset }));
+  await vi.waitFor(() => expect(tiers()).toContain("Peak Fiction"));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(said(field("Great", t.settings.name))).toBe("");
+});
+
+// Backup
+
+test("Restore asks first, and Cancel does not open the file", async () => {
+  open();
+  await press(t.settings.restore);
+  const dialog = within(screen.getByRole("dialog"));
+  expect(dialog.getByRole("heading").textContent).toBe(t.settings.restoreTitle);
+  expect(dialog.getByText(t.settings.restoreText)).toBeTruthy();
+  expect(dialog.getAllByRole("button")[0].textContent).toBe(t.form.cancel);
+  await fireEvent.click(dialog.getByRole("button", { name: t.form.cancel }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(api.restoreList).not.toHaveBeenCalled();
+});
+
+const restore = async () => {
+  await press(t.settings.restore);
+  await fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: t.settings.restore }));
+};
+
+test("a restored list is read again from the start, and the person is told", async () => {
+  vi.mocked(api.restoreList).mockResolvedValue(true);
+  open();
+  vi.mocked(api.listWorks).mockResolvedValue([DUNE]);
+  stored = { ...stored, theme: "light" };
+  await restore();
+  await vi.waitFor(() => expect(app.route.screen).toBe("library"));
+  expect(app.works).toEqual([DUNE]);
+  expect(app.settings.theme).toBe("light");
+  expect(app.toast).toEqual({ kind: "notice", text: t.settings.restored });
+});
+
+test("giving up in the window of the system changes nothing, and a file that does not work says why", async () => {
+  vi.mocked(api.restoreList).mockResolvedValueOnce(false).mockRejectedValueOnce("The file is not a MyLarpList backup.");
+  open();
+  await restore();
+  await settle();
+  expect(api.boot).toHaveBeenCalledTimes(1);
+  expect(app.toast).toBeNull();
+  expect(app.route.screen).toBe("settings");
+  await restore();
+  await vi.waitFor(() => expect(app.toast).toEqual({ kind: "error", text: "The file is not a MyLarpList backup." }));
+  expect(app.route.screen).toBe("settings");
+  expect(api.boot).toHaveBeenCalledTimes(1);
+});
+
+test("a change sent before Restore is answered before the file is asked for", async () => {
+  const answer = deferred<Settings>();
+  vi.mocked(api.saveSettings).mockReturnValueOnce(answer.promise);
+  vi.mocked(api.restoreList).mockResolvedValue(false);
+  open();
+  await press(t.settings.themes.dark);
+  await restore();
+  await settle();
+  expect(api.restoreList).not.toHaveBeenCalled();
+  answer.resolve(save(sent()[0]));
+  await vi.waitFor(() => expect(api.restoreList).toHaveBeenCalled());
+});
+
+test("while the window of the system is open its button is off, and then the focus comes back to it", async () => {
+  const picked = deferred<Settings | null>();
+  vi.mocked(api.pickBackupFolder).mockReturnValueOnce(picked.promise);
+  open();
+  const change = button(t.settings.changeFolder) as HTMLButtonElement;
+  change.focus();
+  await fireEvent.click(change);
+  await fireEvent.click(change);
+  expect(change.disabled).toBe(true);
+  expect(api.pickBackupFolder).toHaveBeenCalledTimes(1);
+  change.blur(); // what the browser does to a button that is turned off
+  picked.resolve({ ...stored, backup_folder: "D:\\Copies" });
+  await vi.waitFor(() => expect(screen.getByText("D:\\Copies")).toBeTruthy());
+  expect(change.disabled).toBe(false);
+  expect(document.activeElement).toBe(change);
+});
+
+test("giving up the folder changes nothing", async () => {
+  vi.mocked(api.pickBackupFolder).mockResolvedValueOnce(null);
+  open();
+  await press(t.settings.changeFolder);
+  await settle();
+  expect(screen.getByText("C:\\data\\backups")).toBeTruthy();
+  expect(app.toast).toBeNull();
+});
+
+test("a copy and an export say where the file went; giving up the export says nothing", async () => {
+  const copy = deferred<string>();
+  vi.mocked(api.backupNow).mockReturnValueOnce(copy.promise).mockRejectedValueOnce("The backup folder D:\\gone does not exist.");
+  vi.mocked(api.exportList).mockResolvedValueOnce(null).mockResolvedValueOnce("D:\\mine.zip");
+  open();
+  const now = button(t.settings.backUp) as HTMLButtonElement;
+  await fireEvent.click(now);
+  await fireEvent.click(now);
+  expect(now.disabled).toBe(true);
+  copy.resolve("C:\\data\\backups\\mylarplist-manual-2026-12-05-101010.zip");
+  await vi.waitFor(() => expect(app.toast).toEqual({ kind: "notice", text: t.settings.backedUp("C:\\data\\backups\\mylarplist-manual-2026-12-05-101010.zip") }));
+  await settle();
+  expect(api.backupNow).toHaveBeenCalledTimes(1);
+  app.toast = null;
+  await press(t.settings.export);
+  await settle();
+  expect(app.toast).toBeNull();
+  await press(t.settings.export);
+  await vi.waitFor(() => expect(app.toast).toEqual({ kind: "notice", text: t.settings.exported("D:\\mine.zip") }));
+  await settle();
+  await press(t.settings.backUp);
+  await vi.waitFor(() => expect(app.toast).toEqual({ kind: "error", text: "The backup folder D:\\gone does not exist." }));
+});

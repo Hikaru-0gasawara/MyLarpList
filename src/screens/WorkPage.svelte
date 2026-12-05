@@ -3,6 +3,7 @@
   import * as api from "../lib/api";
   import { autosave } from "../lib/autosave";
   import { isRead, STATUSES, statusName, workMeta } from "../lib/library";
+  import Confirm from "../lib/parts/Confirm.svelte";
   import Cover, { hueOf } from "../lib/parts/Cover.svelte";
   import Icon from "../lib/parts/Icon.svelte";
   import PassDates from "../lib/parts/PassDates.svelte";
@@ -26,7 +27,7 @@
   let reviewError = $state("");
   let editing = $state(false);
   let picking = $state(false);
-  let dialog = $state<HTMLDialogElement>();
+  let sure = $state<Confirm>();
   let editButton = $state<HTMLButtonElement>();
   let chooseButton = $state<HTMLButtonElement>();
   let statusField = $state<HTMLSelectElement>();
@@ -156,7 +157,7 @@
       await inOrder(() => api.deleteWork(id));
     } catch (e) {
       gone = false;
-      dialog?.close();
+      sure?.close();
       return fail(e);
     }
     drafts.delete(id); // the number may be given to another work
@@ -269,17 +270,8 @@
       {/if}
     </div>
 
-    <button class="quiet remove" onclick={() => dialog?.showModal()}>{t.work.remove}</button>
-
-    <dialog bind:this={dialog} aria-labelledby="{uid}-sure">
-      <h2 id="{uid}-sure">{t.work.removeTitle(work.title)}</h2>
-      <p>{t.work.removeText}</p>
-      <div class="acts">
-        <!-- The first one gets the focus. -->
-        <button class="btn" onclick={() => dialog?.close()}>{t.form.cancel}</button>
-        <button class="btn danger" onclick={remove}>{t.work.removeYes}</button>
-      </div>
-    </dialog>
+    <button class="quiet remove" onclick={() => sure?.show()}>{t.work.remove}</button>
+    <Confirm bind:this={sure} title={t.work.removeTitle(work.title)} text={t.work.removeText} yes={t.work.removeYes} onyes={remove} />
   </div>
 {:else}
   <!-- Keeps the height, so that Back can return to where this page was scrolled. -->
@@ -305,7 +297,6 @@
   .work{display:grid;grid-template-columns:220px minmax(0,1fr) 208px;gap:30px;align-items:start;margin-bottom:26px}
   .side{display:grid;gap:8px;justify-items:stretch}
   .art{position:relative;aspect-ratio:2/3;border-radius:var(--r);overflow:hidden;background:var(--raise);box-shadow:var(--shade);margin-bottom:4px}
-  .btn:disabled{opacity:.55;cursor:default}
   h1{font-size:var(--size);margin:4px 0 12px;overflow-wrap:anywhere;text-wrap:balance}
   .about p{overflow-wrap:anywhere}
   .syn{max-width:66ch;margin:14px 0 0;white-space:pre-line}
@@ -336,12 +327,6 @@
 
   .remove{margin:30px 0 0 -8px}
   .remove:hover{color:#e5604f}
-  dialog{max-width:min(440px,calc(100vw - 40px));padding:22px 24px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);color:var(--ink);box-shadow:var(--shade);overflow-wrap:anywhere}
-  dialog::backdrop{background:#0009}
-  dialog p{color:var(--dim)}
-  .acts{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
-  .danger{background:#b3321f;border-color:#b3321f;color:#fff;font-weight:600}
-  .danger:hover{background:#9c2a19}
 
   @media (max-width:1040px){
     .work{grid-template-columns:150px minmax(0,1fr)}

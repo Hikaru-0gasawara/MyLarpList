@@ -1,9 +1,10 @@
 import { beforeEach, expect, test, vi } from "vitest";
 import * as api from "./api";
 import { noFilters } from "./library";
-import { app, back, blankAdd, dropWork, go, inOrder, openAdd, openAdded, openTopic, openType, refreshWorks, setSearch, settled, start } from "./state.svelte";
+import { app, back, blankAdd, changeSettings, dropWork, go, inOrder, openAdd, openAdded, openTopic, openType, refreshWorks, setSearch, settled, start } from "./state.svelte";
 import { DEFAULTS } from "./test-settings";
 import { DUNE, HEREDITARY, SHINING, WORKS } from "./test-works";
+import type { Settings } from "./types";
 
 vi.mock("./api");
 
@@ -170,4 +171,17 @@ test("changes are sent one at a time, and one that fails does not stop the next"
   await expect(a).rejects.toBe("refused");
   expect(await b).toBe("b");
   await vi.waitFor(() => expect(done).toBe(true));
+});
+
+test("two quick changes to the settings never undo each other, and nothing shows before Rust answers", async () => {
+  const first = deferred<Settings>();
+  vi.mocked(api.saveSettings).mockReset().mockReturnValueOnce(first.promise).mockImplementation(async (s) => s);
+  const one = changeSettings((s) => ({ ...s, theme: "dark" }));
+  const two = changeSettings((s) => ({ ...s, score_format: "letters" }));
+  await new Promise((r) => setTimeout(r));
+  expect(app.settings.theme).toBe("system");
+  first.resolve({ ...DEFAULTS, theme: "dark" });
+  await Promise.all([one, two]);
+  expect(vi.mocked(api.saveSettings).mock.lastCall![0]).toMatchObject({ theme: "dark", score_format: "letters" });
+  expect(app.settings).toMatchObject({ theme: "dark", score_format: "letters" });
 });

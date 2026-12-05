@@ -176,6 +176,12 @@ export function inOrder<T>(send: () => Promise<T>): Promise<T> {
   return answer;
 }
 
+/** Saves a change to the settings. Rust gets them whole, so the change is made on the newest ones when its turn comes. */
+export const changeSettings = (change: (s: Settings) => Settings) =>
+  inOrder(async () => {
+    app.settings = await api.saveSettings(change(app.settings));
+  });
+
 /** Ends when everything sent with `inOrder` was answered. */
 export const settled = () => line;
 

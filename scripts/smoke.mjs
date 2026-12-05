@@ -185,6 +185,31 @@ check(closed, "the text typed just before closing is there", async (evaluate, _d
   return until(evaluate, `${review} === "The car scene. And the end."`);
 });
 
+check(closed, "Settings shows <data>/backups as the folder of the copies until one is chosen", async (evaluate, dir, send) => {
+  await click(evaluate, send, "nav button", "Settings");
+  return until(evaluate, `document.querySelector(".path")?.textContent.toLowerCase() === ${JSON.stringify(join(dir, "backups").toLowerCase())}`);
+});
+
+check(closed, "Back up now writes a copy there and says where", async (evaluate, dir, send) => {
+  await click(evaluate, send, "button", "Back up now");
+  if (!(await until(evaluate, `document.querySelector(".toasts")?.textContent.includes(${JSON.stringify(join(dir, "backups", "mylarplist-manual-"))})`))) return false;
+  return readdirSync(join(dir, "backups")).some((f) => /^mylarplist-manual-\d{4}-\d{2}-\d{2}-\d{6}\.zip$/.test(f));
+});
+
+check(closed, "Letters shows A- on the card of Hereditary, and 0 to 10 shows 9.2 again", async (evaluate, _dir, send) => {
+  const format = async (name, expected) => {
+    await click(evaluate, send, "nav button", "Settings");
+    if (!(await until(evaluate, heading("Settings")))) return false;
+    await click(evaluate, send, ".seg button", name);
+    if (!(await until(evaluate, `[...document.querySelectorAll(".seg button[aria-pressed=true]")].some((e) => e.textContent === ${JSON.stringify(name)})`))) return false;
+    await click(evaluate, send, "nav button", "Everything");
+    return until(evaluate, `${shown}.length === 1 && ${shown}[0].includes(${JSON.stringify(expected)})`);
+  };
+  if (!(await format("Letters", "A-")) || !(await format("0 to 10", "9.2"))) return false;
+  const { ok } = await call(evaluate, "list_works");
+  return ok[0].score === 92;
+});
+
 check(damaged, "the window shows the problem and nothing else", async (evaluate, dir) => {
   const text = await evaluate("document.body.innerText");
   return text.includes(join(dir, "mylarplist.db")) && text.includes("Your list was not changed.") && !(await evaluate("!!document.querySelector('nav, input')"));

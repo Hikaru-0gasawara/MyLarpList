@@ -13,6 +13,9 @@ export async function boot(): Promise<Boot> {
 /** The address of a cover file. It only works after `boot()`, which says where the covers are. */
 export const coverUrl = (name: string) => convertFileSrc(`${coversDir}\\${name}`);
 
+/** Where the copies go until the person chooses a folder: `<data>/backups`, next to the covers. Only after `boot()`. */
+export const backupsDir = () => `${coversDir.slice(0, -"covers".length)}backups`;
+
 export const listWorks = () => invoke<WorkCard[]>("list_works");
 export const getWork = (id: number) => invoke<Work>("get_work", { id });
 export const createWork = (new_: NewWork) => invoke<Work>("create_work", { new: new_ });

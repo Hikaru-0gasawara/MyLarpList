@@ -9,6 +9,7 @@
   import Library from "./screens/Library.svelte";
   import Problem from "./screens/Problem.svelte";
   import Search from "./screens/Search.svelte";
+  import Settings from "./screens/Settings.svelte";
   import WorkPage from "./screens/WorkPage.svelte";
 
   const NOTICE_MS = 6000;
@@ -104,6 +105,8 @@
               <Library />
             {:else if app.route.screen === "search"}
               <Search />
+            {:else if app.route.screen === "settings"}
+              <Settings />
             {/if}
           </div>
         {/if}
