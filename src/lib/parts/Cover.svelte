@@ -1,3 +1,9 @@
+<script module lang="ts">
+  // The same title always gets the same color, so a work is recognized by it. From teal to rust, the long way around:
+  // the yellows and greens in between look like dirt when they are this dark.
+  export const hueOf = (title: string) => 180 + ([...title].reduce((h, c) => (h * 31 + c.codePointAt(0)!) % 997, 0) % 215);
+</script>
+
 <script lang="ts">
   import { coverUrl } from "../api";
   import type { WorkCard } from "../types";
@@ -7,10 +13,6 @@
   let { work, thumb = false }: { work: Pick<WorkCard, "title" | "cover" | "media_type">; thumb?: boolean } = $props();
 
   let failed = $state<string | null>(null);
-
-  // The same title always gets the same color, so a work is recognized by it. From teal to rust, the long way around:
-  // the yellows and greens in between look like dirt when they are this dark.
-  const hue = $derived(180 + ([...work.title].reduce((h, c) => (h * 31 + c.codePointAt(0)!) % 997, 0) % 215));
 
   // In hundredths of the cover's width: as large as the longest word and the whole title allow.
   const size = $derived.by(() => {
@@ -24,7 +26,7 @@
 {#if work.cover && work.cover !== failed}
   <img src={coverUrl(work.cover)} alt="" loading="lazy" decoding="async" onerror={() => (failed = work.cover)} />
 {:else}
-  <span class="drawn" class:thumb aria-hidden="true" style:--h={hue} style:--size="{size}cqi">
+  <span class="drawn" class:thumb aria-hidden="true" style:--h={hueOf(work.title)} style:--size="{size}cqi">
     {#if thumb}
       {[...work.title][0]}
     {:else}

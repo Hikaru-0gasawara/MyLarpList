@@ -1,11 +1,11 @@
 import { expect, test } from "vitest";
-import { filterWorks, NO_FILTERS, searchWorks, statusCounts, statusName, topicChoices, topTopics, type Filters } from "./library";
+import { filterWorks, noFilters, searchWorks, statusCounts, statusName, topicChoices, topTopics, type Filters } from "./library";
 import { card as work, DUNE as dune, WORKS as works } from "./test-works";
 import type { WorkCard } from "./types";
 
 const titles = (list: WorkCard[]) => list.map((w) => w.title);
 const search = (text: string, type: Filters["type"] = "all", list = works) => titles(searchWorks(list, text, type));
-const filter = (f: Partial<Filters>, list = works) => titles(filterWorks(list, { ...NO_FILTERS, ...f }));
+const filter = (f: Partial<Filters>, list = works) => titles(filterWorks(list, { ...noFilters(), ...f }));
 
 test("search looks at title, creator and topics, and ignores case and accents", () => {
   expect(search("pokemon")).toEqual(["Pokémon"]);
@@ -74,18 +74,18 @@ test("the most common topics come first, ties in alphabetical order", () => {
 });
 
 test("topic choices follow type and status, and a chosen one never disappears", () => {
-  const f = { ...NO_FILTERS, type: "book" as const };
+  const f = { ...noFilters(), type: "book" as const };
   expect(topicChoices(works, f)).toEqual(["Horror", "Sci-fi"]);
   expect(topicChoices(works, { ...f, topics: ["Sci-fi"] })).toEqual(["Horror", "Sci-fi"]); // choosing does not move it
   expect(topicChoices(works, { ...f, status: "planned", topics: ["Horror"] })).toEqual(["Horror", "Sci-fi"]);
   const many = work("Many", { topics: Array.from({ length: 20 }, (_, i) => `T${i + 10}`) });
-  expect(topicChoices([many], NO_FILTERS)).toHaveLength(14);
-  expect(topicChoices([many], { ...NO_FILTERS, topics: ["T29"] })).toEqual(["T29", ...Array.from({ length: 14 }, (_, i) => `T${i + 10}`)]);
+  expect(topicChoices([many], noFilters())).toHaveLength(14);
+  expect(topicChoices([many], { ...noFilters(), topics: ["T29"] })).toEqual(["T29", ...Array.from({ length: 14 }, (_, i) => `T${i + 10}`)]);
 });
 
 test("the count of each status respects type and chosen topics, not the chosen status", () => {
-  expect(statusCounts(works, NO_FILTERS)).toEqual({ all: 4, planned: 1, in_progress: 0, finished: 3, dropped: 0 });
-  expect(statusCounts(works, { ...NO_FILTERS, type: "book", status: "planned", topics: ["Horror"] })).toEqual({ all: 1, planned: 0, in_progress: 0, finished: 1, dropped: 0 });
+  expect(statusCounts(works, noFilters())).toEqual({ all: 4, planned: 1, in_progress: 0, finished: 3, dropped: 0 });
+  expect(statusCounts(works, { ...noFilters(), type: "book", status: "planned", topics: ["Horror"] })).toEqual({ all: 1, planned: 0, in_progress: 0, finished: 1, dropped: 0 });
 });
 
 test("in progress reads as the type does it", () => {

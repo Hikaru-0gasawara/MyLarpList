@@ -1,0 +1,546 @@
+import { act, fireEvent, render, screen, within } from "@testing-library/svelte";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import * as api from "../lib/api";
+import { app, drafts, go, start, unsaved } from "../lib/state.svelte";
+import { t } from "../lib/strings";
+import { DEFAULTS } from "../lib/test-settings";
+import { card, work } from "../lib/test-works";
+import type { Work } from "../lib/types";
+import WorkPage from "./WorkPage.svelte";
+
+vi.mock("../lib/api");
+
+const ID = 7;
+const SQL = "The list could not be read or saved. Details: x.";
+const REVERSED = "The end date is before the start date.";
+
+// A small Rust: it keeps the work and answers every change with the whole of it.
+let stored: Work;
+const put = (over: Partial<Work>) => (stored = { ...stored, ...over });
+
+beforeEach(async () => {
+  stored = work({
+    id: ID, title: "Hereditary", year: 2018, creator: "Ari Aster", synopsis: "A family.\nA house.", topics: ["Horror", "Grief"],
+    status: "finished", score: 92, review: "The car scene.", passes: [{ id: 1, started_on: "2026-11-20", finished_on: "2026-11-21" }],
+  });
+  vi.resetAllMocks();
+  vi.mocked(api.boot).mockResolvedValue({ problem: null, backup_problem: null, covers_dir: "C:\\covers" });
+  vi.mocked(api.getSettings).mockResolvedValue(DEFAULTS);
+  vi.mocked(api.listWorks).mockImplementation(async () => [card(stored.title, { id: ID, score: stored.score, status: stored.status })]);
+  vi.mocked(api.listTopics).mockResolvedValue(["Grief", "Horror", "War"]);
+  vi.mocked(api.coverUrl).mockImplementation((name) => `asset://${name}`);
+  vi.mocked(api.getWork).mockImplementation(async () => stored);
+  vi.mocked(api.setStatus).mockImplementation(async (_, status) => put({ status }));
+  vi.mocked(api.setScore).mockImplementation(async (_, score) => put({ score }));
+  vi.mocked(api.setReview).mockImplementation(async (_, review) => put({ review }));
+  vi.mocked(api.startAgain).mockImplementation(async () => put({ status: "in_progress", passes: [...stored.passes, { id: 9, started_on: "2026-12-04", finished_on: null }] }));
+  vi.mocked(api.setPassDates).mockImplementation(async (_, pass, started_on, finished_on) => {
+    if (started_on && finished_on && finished_on < started_on) throw REVERSED;
+    return put({ passes: stored.passes.map((p) => (p.id === pass ? { ...p, started_on, finished_on } : p)) });
+  });
+  vi.mocked(api.editWork).mockImplementation(async (_, edit) => put(edit));
+  vi.mocked(api.deleteWork).mockResolvedValue(undefined);
+  // jsdom does not open dialogs.
+  HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  HTMLDialogElement.prototype.close = function () { this.open = false; };
+  await start();
+  go({ screen: "work", id: ID });
+});
+afterEach(() => void vi.useRealTimers());
+
+const open = async () => {
+  const view = render(WorkPage, { id: ID });
+  await vi.waitFor(() => expect(screen.getByRole("heading", { level: 1 })).toBeTruthy());
+  return view;
+};
+const button = (name: string | RegExp) => screen.getByRole("button", { name });
+const press = (name: string | RegExp) => fireEvent.click(button(name));
+const label = (text: string) => screen.getByLabelText(text) as HTMLInputElement;
+const stub = () => document.querySelector(".stub")!.textContent!.replace(/\s+/g, " ").trim();
+const review = () => label(t.work.review) as unknown as HTMLTextAreaElement;
+const write = (value: string) => fireEvent.input(review(), { target: { value } });
+const texts = () => vi.mocked(api.setReview).mock.calls.map(([, text]) => text);
+const settle = () => act(() => new Promise((r) => setTimeout(r)));
+const deferred = <T>() => {
+  let resolve!: (v: T) => void;
+  const promise = new Promise<T>((r) => (resolve = r));
+  return { promise, resolve };
+};
+
+test("the page shows the work", async () => {
+  await open();
+  expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Hereditary");
+  expect(screen.getByText("Movie, 2018. Ari Aster")).toBeTruthy();
+  expect(document.querySelector(".syn")!.textContent).toBe("A family.\nA house.");
+  expect(stub()).toBe("9.2 Awesome");
+  expect(label(t.work.status).value).toBe("finished");
+  expect(label(t.work.started).value).toBe("2026-11-20");
+  expect(label(t.work.finished).value).toBe("2026-11-21");
+  expect(review().value).toBe("The car scene.");
+});
+
+test("what is missing leaves no loose comma, dot or empty space", async () => {
+  put({ year: null, creator: "", synopsis: "", topics: [] });
+  await open();
+  expect(screen.getByText("Movie")).toBeTruthy();
+  expect(document.querySelector(".syn, .chips")).toBeNull();
+});
+
+test("a topic opens the library with only it", async () => {
+  await open();
+  await press("Grief");
+  expect(app.route.screen).toBe("library");
+  expect(app.filters).toMatchObject({ type: "all", status: "all", topics: ["Grief"] });
+});
+
+test("a work that does not exist goes back by itself and says why", async () => {
+  vi.mocked(api.getWork).mockRejectedValue("That work could not be found. It may have been deleted.");
+  render(WorkPage, { id: ID });
+  await vi.waitFor(() => expect(app.route.screen).toBe("library"));
+  expect(app.toast).toEqual({ kind: "error", text: "That work could not be found. It may have been deleted." });
+});
+
+// Status
+
+test("the status is saved at once, the page shows the answer and the list is read again", async () => {
+  put({ status: "planned", passes: [{ id: 1, started_on: null, finished_on: null }] });
+  vi.mocked(api.setStatus).mockImplementation(async (_, status) => put({ status, passes: [{ id: 1, started_on: "2026-12-04", finished_on: null }] }));
+  await open();
+  const words = [...(label(t.work.status) as unknown as HTMLSelectElement).options].map((o) => o.textContent);
+  expect(words).toEqual(["Planned", "Watching", "Finished", "Dropped"]);
+  expect(screen.queryByLabelText(t.work.started)).toBeNull();
+  await fireEvent.change(label(t.work.status), { target: { value: "in_progress" } });
+  await vi.waitFor(() => expect(label(t.work.started).value).toBe("2026-12-04"));
+  expect(screen.queryByLabelText(t.work.finished)).toBeNull();
+  await vi.waitFor(() => expect(app.works[0].status).toBe("in_progress"));
+});
+
+test("a refused status goes back to the stored one, with the sentence", async () => {
+  vi.mocked(api.setStatus).mockRejectedValue(SQL);
+  await open();
+  await fireEvent.change(label(t.work.status), { target: { value: "dropped" } });
+  await vi.waitFor(() => expect(app.toast?.text).toBe(SQL));
+  expect(label(t.work.status).value).toBe("finished");
+});
+
+test("an arrow opens the list of status instead of choosing the next one, which would invent a start date", async () => {
+  await open();
+  const showPicker = vi.fn();
+  Object.assign(label(t.work.status), { showPicker });
+  expect(await fireEvent.keyDown(label(t.work.status), { key: "ArrowDown" })).toBe(false);
+  expect(showPicker).toHaveBeenCalled();
+  expect(await fireEvent.keyDown(label(t.work.status), { key: "f" })).toBe(true);
+});
+
+test("a slow answer never takes back what was changed after it", async () => {
+  const slow = deferred<void>();
+  vi.mocked(api.setStatus).mockImplementationOnce(async (_, status) => {
+    const answer = put({ status });
+    await slow.promise;
+    return answer;
+  });
+  await open();
+  await fireEvent.change(label(t.work.status), { target: { value: "dropped" } });
+  await fireEvent.change(label(t.score.label), { target: { value: "5" } });
+  await settle();
+  expect(label(t.work.status).value).toBe("dropped");
+  expect(stub()).toBe("5.0 Bad");
+  slow.resolve();
+  await settle();
+  expect(label(t.work.status).value).toBe("dropped");
+  expect(stub()).toBe("5.0 Bad");
+  expect(stored).toMatchObject({ status: "dropped", score: 50 });
+});
+
+// Score
+
+test("the stub follows the bar, and the score is saved when it is released", async () => {
+  await open();
+  await fireEvent.input(label(t.score.label), { target: { value: "6.7" } });
+  expect(stub()).toBe("6.7 Six Seven");
+  expect(api.setScore).not.toHaveBeenCalled();
+  await fireEvent.change(label(t.score.label), { target: { value: "6.7" } });
+  await vi.waitFor(() => expect(app.works[0].score).toBe(67));
+  expect(stub()).toBe("6.7 Six Seven");
+});
+
+test("a refused score leaves the stub with the stored one", async () => {
+  vi.mocked(api.setScore).mockRejectedValue(SQL);
+  await open();
+  await fireEvent.input(label(t.score.label), { target: { value: "5" } });
+  await fireEvent.change(label(t.score.label), { target: { value: "5" } });
+  await vi.waitFor(() => expect(stub()).toBe("9.2 Awesome"));
+  expect(app.toast?.text).toBe(SQL);
+});
+
+test("removing the score empties the stub", async () => {
+  await open();
+  await press(t.score.remove);
+  await vi.waitFor(() => expect(stub()).toBe(`– ${t.score.none}`));
+  expect(stored.score).toBeNull();
+});
+
+// Review
+
+const note = () => document.querySelector(".note")!.textContent!.trim();
+
+test("the review is saved a little after the last key, and says so", async () => {
+  await open();
+  vi.useFakeTimers();
+  expect(note()).toBe("");
+  await write("The car");
+  await write("The car scene. Again.");
+  expect(note()).toBe(t.work.saving);
+  await vi.advanceTimersByTimeAsync(499);
+  expect(texts()).toEqual([]);
+  await vi.advanceTimersByTimeAsync(1);
+  await act();
+  expect(texts()).toEqual(["The car scene. Again."]);
+  expect(note()).toBe(t.work.saved);
+});
+
+test("the review is saved at once on leaving the field, and when the window is hidden", async () => {
+  await open();
+  await write("One");
+  await fireEvent.blur(review());
+  await settle();
+  expect(texts()).toEqual(["One"]);
+  await write("Two");
+  await fireEvent(document, new Event("visibilitychange"));
+  await settle();
+  expect(texts()).toEqual(["One", "Two"]);
+});
+
+test("leaving the page saves the review in the work it belongs to", async () => {
+  const view = await open();
+  await write("For seven");
+  view.unmount();
+  await settle();
+  expect(vi.mocked(api.setReview).mock.calls).toEqual([[ID, "For seven"]]);
+  expect(unsaved.size).toBe(0);
+  expect(drafts.size).toBe(0);
+});
+
+test("an answer never replaces the text the person is typing", async () => {
+  const slow = deferred<void>();
+  vi.mocked(api.setReview).mockImplementationOnce(async (_, review) => {
+    await slow.promise;
+    return put({ review });
+  });
+  await open();
+  await write("One");
+  await fireEvent.blur(review());
+  await write("One and two");
+  slow.resolve();
+  await settle();
+  expect(review().value).toBe("One and two");
+  expect(note()).toBe(t.work.saving); // there is still something to save
+  await fireEvent.change(label(t.score.label), { target: { value: "5" } });
+  await settle();
+  expect(review().value).toBe("One and two");
+});
+
+test("a review that could not be saved says so until it is, keeps the text, and tries again on the next key", async () => {
+  vi.mocked(api.setReview).mockRejectedValueOnce(SQL);
+  await open();
+  await write("One");
+  await fireEvent.blur(review());
+  await settle();
+  const error = () => document.getElementById(review().getAttribute("aria-describedby")!.split(" ").pop()!)!;
+  expect(error().getAttribute("role")).toBe("alert");
+  expect(error().textContent).toContain(SQL);
+  expect(error().textContent).toContain(t.work.notSaved);
+  expect(review().value).toBe("One");
+  expect(note()).toBe("");
+  await write("One!");
+  expect(error().textContent).toContain(SQL);
+  await fireEvent.blur(review());
+  await settle();
+  expect(texts()).toEqual(["One", "One!"]);
+  expect(error().textContent).toBe("");
+  expect(note()).toBe(t.work.saved);
+});
+
+test("a review that could not be saved even on leaving is still there when the person comes back", async () => {
+  vi.mocked(api.setReview).mockRejectedValueOnce(SQL).mockRejectedValueOnce(SQL);
+  const view = await open();
+  await write("Precious");
+  await fireEvent.blur(review());
+  await settle();
+  view.unmount();
+  await settle();
+  expect(texts()).toEqual(["Precious", "Precious"]);
+  expect(app.toast?.text).toBe(SQL);
+  const again = await open();
+  expect(review().value).toBe("Precious");
+  again.unmount();
+  await settle();
+  expect(stored.review).toBe("Precious");
+});
+
+// Dates
+
+const day = async (text: string, value: string) => fireEvent.input(label(text), { target: { value } });
+// A date that is typed: each piece is a key, and the field tells a change each time the date is whole.
+const typed = async (text: string, ...values: string[]) => {
+  for (const value of values) {
+    await fireEvent.keyDown(label(text), { key: "0" });
+    await day(text, value);
+    await fireEvent.change(label(text));
+  }
+};
+const dates = () => vi.mocked(api.setPassDates).mock.calls;
+const dateError = () => document.getElementById(label(t.work.started).getAttribute("aria-describedby")!)!.textContent;
+
+test("a date being typed is saved only when the person leaves, with the whole year", async () => {
+  await open();
+  await typed(t.work.started, "0002-11-19", "0020-11-19", "0202-11-19", "2025-11-19");
+  await settle();
+  expect(dates()).toEqual([]);
+  await fireEvent.blur(label(t.work.started));
+  await settle();
+  expect(dates()).toEqual([[ID, 1, "2025-11-19", "2026-11-21"]]);
+});
+
+test("Enter saves a typed date, once", async () => {
+  await open();
+  await typed(t.work.finished, "2026-11-25");
+  await fireEvent.keyDown(label(t.work.finished), { key: "Enter" });
+  await fireEvent.blur(label(t.work.finished));
+  await settle();
+  expect(dates()).toEqual([[ID, 1, "2026-11-20", "2026-11-25"]]);
+});
+
+test("a date chosen in the calendar is saved at once", async () => {
+  await open();
+  await typed(t.work.finished, "2026-11-22");
+  await fireEvent.pointerDown(label(t.work.finished));
+  await day(t.work.finished, "2026-11-23");
+  await fireEvent.change(label(t.work.finished));
+  await settle();
+  expect(dates()).toEqual([[ID, 1, "2026-11-20", "2026-11-23"]]);
+});
+
+test("a year half typed and a day in the future are not saved, and the stored date comes back", async () => {
+  await open();
+  for (const bad of ["0202-11-19", "2999-01-01"]) {
+    await typed(t.work.started, bad);
+    await fireEvent.blur(label(t.work.started));
+    expect(label(t.work.started).value).toBe("2026-11-20");
+    expect(dateError()).toBe(t.badDate);
+    expect(label(t.work.started).getAttribute("aria-invalid")).toBe("true");
+  }
+  await typed(t.work.started, "2026-11-19");
+  expect(dateError()).toBe("");
+  expect(dates()).toEqual([]);
+});
+
+test("a cleared date is saved as nothing, and leaving an untouched field saves nothing", async () => {
+  await open();
+  await fireEvent.blur(label(t.work.started));
+  await typed(t.work.started, "");
+  await fireEvent.blur(label(t.work.started));
+  await settle();
+  expect(dates()).toEqual([[ID, 1, null, "2026-11-21"]]);
+});
+
+test("Esc gives up the date being typed", async () => {
+  await open();
+  await typed(t.work.started, "2025-01-01");
+  await fireEvent.keyDown(label(t.work.started), { key: "Escape" });
+  expect(label(t.work.started).value).toBe("2026-11-20");
+  await fireEvent.blur(label(t.work.started));
+  expect(dates()).toEqual([]);
+});
+
+test("an end before the start is refused next to the fields, and the stored date comes back", async () => {
+  await open();
+  await typed(t.work.finished, "2026-11-01");
+  await fireEvent.blur(label(t.work.finished));
+  await vi.waitFor(() => expect(dateError()).toBe(REVERSED));
+  expect(label(t.work.finished).value).toBe("2026-11-21");
+  expect(app.toast).toBeNull();
+  // Correcting the other one is also a way out.
+  await typed(t.work.started, "2026-10-01");
+  await fireEvent.blur(label(t.work.started));
+  await settle();
+  expect(dateError()).toBe("");
+});
+
+test("two dates changed in a row do not undo each other", async () => {
+  await open();
+  await typed(t.work.started, "2026-11-01");
+  await fireEvent.blur(label(t.work.started));
+  await typed(t.work.finished, "2026-11-30");
+  await fireEvent.blur(label(t.work.finished));
+  await settle();
+  expect(stored.passes[0]).toEqual({ id: 1, started_on: "2026-11-01", finished_on: "2026-11-30" });
+  expect(label(t.work.started).value).toBe("2026-11-01");
+});
+
+test("a date refused while the person leaves the page is not lost in silence, before or after the answer", async () => {
+  for (const wait of [settle, async () => {}]) {
+    app.toast = null;
+    const view = await open();
+    fireEvent.keyDown(label(t.work.finished), { key: "1" });
+    fireEvent.input(label(t.work.finished), { target: { value: "2026-11-01" } });
+    fireEvent.blur(label(t.work.finished));
+    await wait();
+    view.unmount();
+    await settle();
+    expect(app.toast).toEqual({ kind: "error", text: REVERSED });
+  }
+});
+
+test("a planned or dropped work shows only the dates that exist", async () => {
+  put({ status: "dropped", passes: [{ id: 1, started_on: null, finished_on: null }] });
+  const view = await open();
+  expect(screen.queryByLabelText(t.work.started)).toBeTruthy();
+  expect(screen.queryByLabelText(t.work.finished)).toBeNull();
+  view.unmount();
+  put({ status: "planned", passes: [{ id: 1, started_on: null, finished_on: "2020-01-01" }] });
+  await open();
+  expect(screen.queryByLabelText(t.work.started)).toBeNull();
+  expect(screen.queryByLabelText(t.work.finished)).toBeTruthy();
+});
+
+// Again
+
+test("a finished work can start again, once for each press", async () => {
+  await open();
+  expect(screen.queryByText(t.work.watchedTimes(1))).toBeNull();
+  await Promise.all([press(t.work.watchedAgain), press(t.work.watchedAgain)]);
+  await vi.waitFor(() => expect(label(t.work.status).value).toBe("in_progress"));
+  await settle();
+  expect(api.startAgain).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole("button", { name: t.work.watchedAgain })).toBeNull();
+  const mine = within(document.querySelector<HTMLElement>(".mine")!);
+  expect((mine.getByLabelText(t.work.started) as HTMLInputElement).value).toBe("2026-12-04");
+  expect(screen.getByRole("region", { name: t.work.earlier })).toBeTruthy();
+});
+
+test("a book is read again, and the page says how many times", async () => {
+  put({ media_type: "book", passes: [1, 2, 3].map((id) => ({ id, started_on: null, finished_on: `202${id}-01-01` })) });
+  await open();
+  expect(button(t.work.readAgain)).toBeTruthy();
+  expect(screen.getByText(t.work.readTimes(3))).toBeTruthy();
+});
+
+test("earlier passes come newest first, and their dates can be corrected", async () => {
+  put({ passes: [1, 2, 3].map((id) => ({ id, started_on: null, finished_on: `202${id}-01-01` })) });
+  await open();
+  const groups = within(screen.getByRole("region", { name: t.work.earlier })).getAllByRole("group");
+  expect(groups.map((g) => g.getAttribute("aria-label") ?? document.getElementById(g.getAttribute("aria-labelledby")!)?.textContent)).toEqual(["2nd time", "1st time"]);
+  const first = within(groups[1]);
+  const finished = first.getByLabelText(t.work.finished) as HTMLInputElement;
+  expect(finished.value).toBe("2021-01-01");
+  await fireEvent.input(finished, { target: { value: "2021-02-02" } });
+  await fireEvent.change(finished);
+  await settle();
+  expect(dates()).toEqual([[ID, 1, null, "2021-02-02"]]);
+});
+
+// Edit
+
+test("Edit opens the fields in place, and Save shows what Rust answers", async () => {
+  await open();
+  await press(t.work.edit);
+  await vi.waitFor(() => expect(document.activeElement).toBe(label(t.form.title)));
+  await fireEvent.input(label(t.form.title), { target: { value: "Hereditary II" } });
+  vi.mocked(api.editWork).mockImplementation(async (_, edit) => put({ ...edit, title: "Hereditary II (stored)" }));
+  await press(t.form.save);
+  await vi.waitFor(() => expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Hereditary II (stored)"));
+  expect(vi.mocked(api.editWork).mock.calls).toEqual([[ID, { title: "Hereditary II", year: 2018, creator: "Ari Aster", synopsis: "A family.\nA house.", topics: ["Horror", "Grief"] }]]);
+  await vi.waitFor(() => expect(screen.queryByLabelText(t.form.title)).toBeNull());
+  await vi.waitFor(() => expect(document.activeElement).toBe(button(t.work.edit)));
+});
+
+test("a refused edit stays open with everything in it", async () => {
+  vi.mocked(api.editWork).mockRejectedValue(SQL);
+  await open();
+  await press(t.work.edit);
+  await fireEvent.input(label(t.form.title), { target: { value: "Hereditary II" } });
+  await press(t.form.save);
+  await vi.waitFor(() => expect(document.querySelector("form [role=alert]")!.textContent).toBe(SQL));
+  expect(label(t.form.title).value).toBe("Hereditary II");
+  await press(t.form.cancel);
+  expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Hereditary");
+  await vi.waitFor(() => expect(document.activeElement).toBe(button(t.work.edit)));
+});
+
+// Delete
+
+test("deleting asks first, with the title and what is lost", async () => {
+  await open();
+  await press(t.work.remove);
+  const dialog = within(screen.getByRole("dialog"));
+  expect(dialog.getByRole("heading").textContent).toBe("Delete “Hereditary”?");
+  expect(dialog.getByText(t.work.removeText)).toBeTruthy();
+  expect(dialog.getAllByRole("button")[0].textContent).toBe(t.form.cancel);
+  await fireEvent.click(dialog.getByRole("button", { name: t.form.cancel }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(api.deleteWork).not.toHaveBeenCalled();
+});
+
+test("after deleting, the person is back where they were, and nothing else is sent about the work", async () => {
+  const view = await open();
+  await write("Never sent");
+  await press(t.work.remove);
+  vi.mocked(api.listWorks).mockResolvedValue([]);
+  const yes = within(screen.getByRole("dialog")).getByRole("button", { name: t.work.removeYes });
+  await Promise.all([fireEvent.click(yes), fireEvent.click(yes)]);
+  await vi.waitFor(() => expect(app.route.screen).toBe("library"));
+  expect(app.works).toEqual([]);
+  expect(app.toast).toEqual({ kind: "notice", text: t.work.removed("Hereditary") });
+  view.unmount();
+  await settle();
+  expect(api.deleteWork).toHaveBeenCalledTimes(1);
+  expect(texts()).toEqual([]);
+});
+
+test("a work that could not be deleted stays", async () => {
+  vi.mocked(api.deleteWork).mockRejectedValue(SQL);
+  await open();
+  await press(t.work.remove);
+  await press(t.work.removeYes);
+  await vi.waitFor(() => expect(app.toast?.text).toBe(SQL));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(app.route.screen).toBe("work");
+});
+
+// Cover
+
+test("a cover can be chosen, with the button off while the window of the system is open", async () => {
+  const dialog = deferred<Work | null>();
+  vi.mocked(api.pickCover).mockReturnValueOnce(dialog.promise);
+  await open();
+  expect(screen.queryByRole("button", { name: t.work.removeCover })).toBeNull();
+  const choose = button(t.work.chooseCover) as HTMLButtonElement;
+  await fireEvent.click(choose);
+  expect(choose.disabled).toBe(true);
+  dialog.resolve(put({ cover: "own-7-1.png" }));
+  await vi.waitFor(() => expect(document.querySelector<HTMLImageElement>(".art img")?.src).toBe("asset://own-7-1.png"));
+  expect(choose.disabled).toBe(false);
+  expect(button(t.work.removeCover)).toBeTruthy();
+});
+
+test("giving up the choice changes nothing, and a file that does not work says why", async () => {
+  vi.mocked(api.pickCover).mockResolvedValueOnce(null).mockRejectedValueOnce("The file is not an image.");
+  await open();
+  await press(t.work.chooseCover);
+  await settle();
+  expect(app.toast).toBeNull();
+  await press(t.work.chooseCover);
+  await settle();
+  expect(app.toast?.text).toBe("The file is not an image.");
+  expect((button(t.work.chooseCover) as HTMLButtonElement).disabled).toBe(false);
+});
+
+test("Remove cover takes it away", async () => {
+  put({ cover: "own-7-1.png" });
+  vi.mocked(api.removeCover).mockImplementation(async () => put({ cover: null }));
+  await open();
+  await press(t.work.removeCover);
+  await vi.waitFor(() => expect(document.querySelector(".art img")).toBeNull());
+  expect(screen.queryByRole("button", { name: t.work.removeCover })).toBeNull();
+});

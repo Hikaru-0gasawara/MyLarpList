@@ -5,7 +5,8 @@ import * as api from "./lib/api";
 import { app, fail, notify } from "./lib/state.svelte";
 import { t } from "./lib/strings";
 import { DEFAULTS } from "./lib/test-settings";
-import { card, HEREDITARY, WORKS } from "./lib/test-works";
+import { card, HEREDITARY, work, WORKS } from "./lib/test-works";
+import type { Work } from "./lib/types";
 
 vi.mock("./lib/api");
 
@@ -25,6 +26,9 @@ beforeEach(() => {
   vi.mocked(api.boot).mockResolvedValue({ problem: null, backup_problem: null, covers_dir: "C:\\covers" });
   vi.mocked(api.listWorks).mockResolvedValue(WORKS);
   vi.mocked(api.getSettings).mockResolvedValue(DEFAULTS);
+  vi.mocked(api.listTopics).mockResolvedValue(["Grief", "Horror"]);
+  vi.mocked(api.getWork).mockImplementation(async (id) => work(WORKS.find((w) => w.id === id) as Partial<Work>));
+  vi.mocked(api.createWork).mockReset();
   vi.mocked(api.coverUrl).mockImplementation((name) => `asset://${name}`);
 });
 afterEach(() => {
@@ -43,6 +47,9 @@ const press = (name: string | RegExp) => fireEvent.click(button(name));
 const cards = () => [...document.querySelectorAll("[data-work]")].map((e) => e.getAttribute("aria-label")?.split(",")[0]);
 const field = () => screen.getByLabelText(t.search.label) as HTMLInputElement;
 const main = () => screen.getByRole("main");
+const heading = async (name: string) => vi.waitFor(() => expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(name));
+const search = (value: string) => fireEvent.input(field(), { target: { value } });
+const title = () => screen.queryByLabelText(t.form.title) as HTMLInputElement | null;
 
 test("nothing is drawn until everything was read", async () => {
   let answer!: (works: typeof WORKS) => void;
@@ -97,7 +104,7 @@ test("the table is a real one, opened by the title", async () => {
   const row = within(screen.getByRole("rowheader", { name: "Hereditary" }).closest("tr")!);
   expect(row.getByText(/Awesome/)).toBeTruthy();
   await fireEvent.click(row.getByRole("button"));
-  expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Hereditary");
+  await heading("Hereditary");
 });
 
 test("Back and Alt+Left return to the same filters, scroll and card", async () => {
@@ -108,7 +115,7 @@ test("Back and Alt+Left return to the same filters, scroll and card", async () =
   const opened = button(/^Hereditary/);
   opened.focus();
   await fireEvent.click(opened);
-  expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Hereditary");
+  await heading("Hereditary");
   expect(main().scrollTop).toBe(0);
   expect(document.activeElement).toBe(main());
   await press(t.back);
@@ -134,15 +141,111 @@ test("the search shows what is in the list, or says that nothing is", async () =
   expect(field().value).toBe("");
 });
 
-test("an empty list offers the first step, which leads to the field", async () => {
+test("an empty list offers the first step, which is the form", async () => {
   vi.mocked(api.listWorks).mockResolvedValue([]);
   await open();
   expect(screen.getByText(t.library.empty)).toBeTruthy();
   expect(screen.queryByLabelText(t.library.sort)).toBeNull();
   button(t.library.addFirst).focus();
   await press(t.library.addFirst);
-  expect(app.route.screen).toBe("search");
+  await heading(t.add.title);
+  expect(document.activeElement).toBe(title());
+});
+
+test("Add opens the form, with the focus in the title", async () => {
+  await open();
+  button(t.add.button).focus();
+  await press(t.add.button);
+  await heading(t.add.title);
+  expect(field().value).toBe("");
+  expect(title()!.value).toBe("");
+  expect(document.activeElement).toBe(title());
+  // Again, from inside the form: nothing is lost.
+  await fireEvent.input(title()!, { target: { value: "Dune 2" } });
+  button(t.add.button).focus();
+  await press(t.add.button);
+  expect(title()!.value).toBe("Dune 2");
+  expect(document.activeElement).toBe(title());
+});
+
+test("with no result the form is already open, follows the search, and never takes the focus from it", async () => {
+  await open();
+  field().focus();
+  await search("zzz");
+  expect(title()!.value).toBe("zzz");
   expect(document.activeElement).toBe(field());
+  await fireEvent.change(screen.getByLabelText(t.search.type), { target: { value: "manga" } });
+  await search("zzzz");
+  expect(title()!.value).toBe("zzzz");
+  expect((document.querySelector("form select") as HTMLSelectElement).value).toBe("manga");
+  expect(document.activeElement).toBe(field());
+});
+
+test("after the results there is always Add by hand, with what was typed as the title", async () => {
+  await open();
+  await search("hereditary");
+  expect(cards()).toEqual(["Hereditary"]);
+  expect(title()).toBeNull();
+  button(t.add.byHand).focus();
+  await press(t.add.byHand);
+  expect(title()!.value).toBe("hereditary");
+  expect(document.activeElement).toBe(title());
+  expect(screen.getByText(t.form.have)).toBeTruthy();
+});
+
+test("once the person is in the form, searching again does not take it away", async () => {
+  await open();
+  await search("zzz");
+  const year = screen.getByLabelText(t.form.year) as HTMLInputElement;
+  year.focus();
+  await fireEvent.input(year, { target: { value: "2018" } });
+  await search("hereditary");
+  expect(cards()).toEqual(["Hereditary"]);
+  expect((screen.getByLabelText(t.form.year) as HTMLInputElement).value).toBe("2018");
+  await search("");
+  expect((screen.getByLabelText(t.form.year) as HTMLInputElement).value).toBe("2018");
+});
+
+test("a work added from the search opens its page, and Back goes to the library as it was", async () => {
+  const made = work({ id: 900, title: "Zama", media_type: "movie" });
+  vi.mocked(api.createWork).mockResolvedValue(made);
+  vi.mocked(api.getWork).mockResolvedValue(made);
+  await open();
+  await press("Horror");
+  await search("Zama");
+  vi.mocked(api.listWorks).mockResolvedValue([card("Zama", { id: 900, topics: ["Horror"] }), ...WORKS]);
+  await press(t.form.save);
+  await heading("Zama");
+  expect(vi.mocked(api.createWork).mock.calls.map(([w]) => w.title)).toEqual(["Zama"]);
+  expect(field().value).toBe("");
+  await press(t.back);
+  await vi.waitFor(() => expect(cards()).toEqual(["Zama", "Hereditary", "The Shining"]));
+  expect(button("Horror").getAttribute("aria-pressed")).toBe("true");
+});
+
+test("a work that is stored after the person left the form does not pull them back", async () => {
+  let end!: (w: Work) => void;
+  vi.mocked(api.createWork).mockReturnValue(new Promise((r) => (end = r)));
+  await open();
+  await search("Zama");
+  await press(t.form.save);
+  await press(/^Books/);
+  end(work({ id: 900, title: "Zama" }));
+  await vi.waitFor(() => expect(document.querySelector(".toasts")!.textContent).toContain(t.add.added("Zama")));
+  await heading("Books");
+});
+
+test("how many were found is read out loud, in a region that was there before the search", async () => {
+  await open();
+  const region = document.querySelector(".sr[role=status]")!;
+  expect(region.textContent).toBe("");
+  await search("horror");
+  expect(region.isConnected).toBe(true);
+  expect(region.textContent).toBe(t.search.count(2));
+  await search("zzz");
+  expect(region.textContent).toBe(t.search.count(0));
+  await search("");
+  expect(region.textContent).toBe("");
 });
 
 test("a type without works says so, and has no filters to clear", async () => {
@@ -229,4 +332,83 @@ test("the theme follows the system live, unless the person chose one", async () 
   system.change(false);
   await act();
   expect(theme()).toBe("light");
+});
+
+test("a work that does not exist sends the person back with the sentence", async () => {
+  vi.mocked(api.getWork).mockRejectedValue("That work could not be found. It may have been deleted.");
+  await open();
+  await press("Horror");
+  await press(/^Hereditary/);
+  await vi.waitFor(() => expect(screen.getByRole("alert").textContent).toContain("That work could not be found."));
+  expect(cards()).toEqual(["Hereditary", "The Shining"]);
+});
+
+test("the library is right when the person goes back to it", async () => {
+  await open();
+  await press(/^Hereditary/);
+  await heading("Hereditary");
+  vi.mocked(api.setScore).mockImplementation(async (_, score) => work({ ...(HEREDITARY as Partial<Work>), score }));
+  vi.mocked(api.listWorks).mockResolvedValue([{ ...HEREDITARY, score: 50 }, ...WORKS.filter((w) => w !== HEREDITARY)]);
+  await fireEvent.change(screen.getByLabelText(t.score.label), { target: { value: "5" } });
+  await press(t.back);
+  await vi.waitFor(() => expect(cards()[0]).toBe("Hereditary"));
+  expect(button("Hereditary, Movie, 2018. 5.0, Bad")).toBeTruthy();
+});
+
+test("the page of another work is another page", async () => {
+  vi.mocked(api.setReview).mockImplementation(async (id, review) => work({ id, review }));
+  await open();
+  await press(/^Hereditary/);
+  await heading("Hereditary");
+  await fireEvent.input(screen.getByLabelText(t.work.review), { target: { value: "About Hereditary" } });
+  app.route = { screen: "work", id: WORKS[3].id };
+  await heading("Dune");
+  expect((screen.getByLabelText(t.work.review) as HTMLTextAreaElement).value).toBe("");
+  await vi.waitFor(() => expect(vi.mocked(api.setReview).mock.calls).toEqual([[HEREDITARY.id, "About Hereditary"]]));
+});
+
+test("closing the window waits for the review to be saved", async () => {
+  let end!: (w: Work) => void;
+  vi.mocked(api.setReview).mockReset().mockReturnValue(new Promise((r) => (end = r)));
+  await open();
+  const close = vi.mocked(api.onClose).mock.lastCall![0];
+  await press(/^Hereditary/);
+  await heading("Hereditary");
+  await fireEvent.input(screen.getByLabelText(t.work.review), { target: { value: "Last words" } });
+  const closed = vi.fn();
+  void close().then(closed);
+  await vi.waitFor(() => expect(vi.mocked(api.setReview).mock.calls).toEqual([[HEREDITARY.id, "Last words"]]));
+  await new Promise((r) => setTimeout(r, 50));
+  expect(closed).not.toHaveBeenCalled();
+  end(work({ id: HEREDITARY.id }));
+  await vi.waitFor(() => expect(closed).toHaveBeenCalled());
+});
+
+test("closing the window also saves the field that is being used", async () => {
+  vi.mocked(api.setScore).mockReset().mockImplementation(async (id, score) => work({ id, score }));
+  await open();
+  await press(/^Hereditary/);
+  await heading("Hereditary");
+  const score = screen.getByLabelText(t.score.typeLabel);
+  score.focus();
+  await fireEvent.input(score, { target: { value: "4.5" } });
+  await vi.mocked(api.onClose).mock.lastCall![0]();
+  expect(vi.mocked(api.setScore).mock.calls).toEqual([[HEREDITARY.id, 45]]);
+});
+
+test("the window closes after 2 seconds even when a save never ends", async () => {
+  let end!: (w: Work) => void;
+  vi.mocked(api.setReview).mockReset().mockReturnValue(new Promise((r) => (end = r)));
+  await open();
+  await press(/^Hereditary/);
+  await heading("Hereditary");
+  await fireEvent.input(screen.getByLabelText(t.work.review), { target: { value: "Last words" } });
+  vi.useFakeTimers();
+  const closed = vi.fn();
+  void vi.mocked(api.onClose).mock.lastCall![0]().then(closed);
+  await vi.advanceTimersByTimeAsync(1900);
+  expect(closed).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(100);
+  expect(closed).toHaveBeenCalled();
+  end(work({ id: HEREDITARY.id }));
 });

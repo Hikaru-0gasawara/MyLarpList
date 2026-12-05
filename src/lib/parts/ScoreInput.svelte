@@ -6,67 +6,78 @@
   import type { Settings } from "../types";
   import Plate from "./Plate.svelte";
 
-  // onlive: every move while the person is still choosing. onsave: when the choice ends; it may return a promise.
-  let { score, settings, onlive, onsave }: {
+  // onlive: every value the person tries or chooses, and the stored score once a save ends.
+  // onsave: when the choice ends; it may return a promise. `solo`: the score and the tier are shown somewhere else.
+  let { score, settings, onlive, onsave, solo = false }: {
     score: number | null;
     settings: Settings;
     onlive?: (v: number | null) => void;
     onsave: (v: number | null) => void | Promise<unknown>;
+    solo?: boolean;
   } = $props();
 
   const uid = $props.id();
   const format = $derived(settings.score_format);
   const numeric = $derived(format === "ten" || format === "hundred" || format === "percent");
 
-  // `score` is the only truth. `live` is the value being tried or waiting to be stored (undefined: none, null is a value).
-  let live = $state<number | null | undefined>(undefined);
+  // `score` is the only truth. Over it, the value waiting to be stored; over that, the one being tried (null is a value).
+  let trial = $state<number | null | undefined>(undefined);
+  let pending = $state<number | null | undefined>(undefined);
   let typed = $state<string | undefined>(undefined);
   let invalid = $state(false);
   let started = 0; // saves started
   let settled = 0; // saves settled
 
-  const shown = $derived(live === undefined ? score : live);
+  const kept = $derived(pending === undefined ? score : pending);
+  const shown = $derived(trial === undefined ? kept : trial);
   const tier = $derived(tierOf(shown, settings));
   const textOf = (v: number | null) => (v === null ? "" : format === "ten" ? formatScore(v, "ten") : `${v}`);
   const bar = $derived(shown === null ? (format === "ten" ? 5 : 50) : format === "ten" ? shown / 10 : shown);
   const message = $derived(format === "ten" ? t.score.invalidTen : t.score.invalidHundred);
   const typedValue = (text: string) => parseTyped(text, format as "ten" | "hundred" | "percent");
 
-  // A change from outside wins, unless the person is in the middle of typing.
+  // A change from outside wins over a trial, unless the person is typing or it only answers a save from here.
   $effect.pre(() => {
     score;
     untrack(() => {
-      if (typed === undefined) live = undefined;
+      if (typed === undefined && started === settled) trial = undefined;
     });
+  });
+
+  // What was being tried in another format means nothing in this one.
+  $effect.pre(() => {
+    format;
+    untrack(back);
   });
 
   function trying(v: number) {
     typed = undefined;
     invalid = false;
-    live = v;
+    trial = v;
     onlive?.(v);
   }
 
   function back() {
-    const wasTrying = live !== undefined;
-    if (started === settled) live = undefined;
+    const wasTrying = trial !== undefined;
+    trial = undefined;
     typed = undefined;
     invalid = false;
-    if (wasTrying) onlive?.(score);
+    if (wasTrying) onlive?.(kept);
   }
 
   function save(v: number | null) {
+    trial = undefined;
     typed = undefined;
     invalid = false;
-    if (v === score && started === settled) {
-      live = undefined;
-      return;
-    }
-    live = v;
+    if (v === kept) return;
+    pending = v;
+    onlive?.(v);
     const mine = ++started;
     const done = () => {
       settled++;
-      if (mine === started) live = undefined; // the parent has updated `score` by now if the save worked
+      if (mine !== started) return;
+      pending = undefined; // the parent has updated `score` by now if the save worked
+      if (trial === undefined) onlive?.(score);
     };
     // A refusal is already told to the person by the parent; it must not escape from here.
     Promise.resolve(onsave(v)).then(done, done);
@@ -77,11 +88,11 @@
     const v = typedValue(typed);
     invalid = v === null && typed.trim() !== "";
     if (v !== null) {
-      live = v;
+      trial = v;
       onlive?.(v);
-    } else if (live !== undefined) {
-      live = undefined;
-      onlive?.(score);
+    } else if (trial !== undefined) {
+      trial = undefined;
+      onlive?.(kept);
     }
   }
 
@@ -96,7 +107,7 @@
       const v = typedValue(typed);
       if (v !== null) save(v);
       else if (typed.trim() === "") back();
-    } else if (e.key === "Escape" && (typed !== undefined || live !== undefined)) {
+    } else if (e.key === "Escape" && (typed !== undefined || trial !== undefined)) {
       e.preventDefault();
       e.stopPropagation();
       back();
@@ -106,8 +117,8 @@
   const onBar = (e: Event & { currentTarget: HTMLInputElement }) => Math.round(parseFloat(e.currentTarget.value) * (format === "ten" ? 10 : 1));
 </script>
 
-<div class="si">
-  <Plate score={shown} {settings} size="l" />
+<div class="si" class:solo>
+  {#if !solo}<Plate score={shown} {settings} size="l" />{/if}
   {#if numeric}
     <div>
       <div class="num">
@@ -167,7 +178,7 @@
       </div>
     </div>
   {/if}
-  <span class="tn">{tier ? tier.name : t.score.none}</span>
+  {#if !solo}<span class="tn">{tier ? tier.name : t.score.none}</span>{/if}
 </div>
 {#if shown !== null}
   <button type="button" class="remove" onclick={() => save(null)}>{t.score.remove}</button>
@@ -175,12 +186,12 @@
 
 <style>
   .si{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 16px;align-items:center}
+  .si.solo{grid-template-columns:minmax(0,1fr)}
   .tn{grid-column:1/-1;font-weight:600}
   .num{display:flex;gap:12px;align-items:center}
   .bar{accent-color:var(--accent);width:100%}
   .num .field{width:78px;text-align:center;font:600 17px/1.2 var(--num)}
-  .err{color:#e5604f;min-height:1.4em;font-size:.88em}
-  :global([data-theme=light]) .err{color:#b02a1a}
+  .err{min-height:1.4em}
   .letters{display:grid;grid-template-columns:repeat(6,minmax(40px,56px));gap:4px}
   .letters button{border:1px solid var(--line);background:var(--panel);border-radius:5px;padding:6px 0;font:600 15px/1 var(--num)}
   .letters button:hover{background:var(--raise)}

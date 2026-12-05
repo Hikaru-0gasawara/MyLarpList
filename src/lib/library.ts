@@ -12,10 +12,14 @@ export type Filters = {
   view: "covers" | "wall" | "table";
 };
 
-export const NO_FILTERS: Filters = { type: "all", status: "all", topics: [], sort: "recent", view: "covers" };
+/** A new object each time: whoever gets one may change it. */
+export const noFilters = (): Filters => ({ type: "all", status: "all", topics: [], sort: "recent", view: "covers" });
 
 // Only the accents of Latin, Greek and Cyrillic: in Japanese the same mark tells two letters apart.
-const fold = (s: string) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+export const fold = (s: string) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+
+/** The same words, whatever the case, the accents and the spaces around them. */
+export const sameText = (a: string, b: string) => fold(a.trim()) === fold(b.trim());
 
 // A work from Rust is never changed, only replaced, so what was folded for it stays true.
 const folded = new WeakMap<WorkCard, { title: string; all: string }>();
@@ -75,13 +79,15 @@ export function statusCounts(works: WorkCard[], f: Filters): Record<Status | "al
   return count;
 }
 
+export const isRead = (type: MediaType | "all") => type === "manga" || type === "book";
+
 export function statusName(s: Status, type: MediaType | "all"): string {
   if (s !== "in_progress" || type === "all") return t.status[s];
-  return type === "manga" || type === "book" ? t.status.reading : t.status.watching;
+  return isRead(type) ? t.status.reading : t.status.watching;
 }
 
 /** "Movie, 2018", or only "Movie" without a year. */
-export const workMeta = (w: WorkCard) => [t.types[w.media_type].one, w.year].filter(Boolean).join(", ");
+export const workMeta = (w: Pick<WorkCard, "media_type" | "year">) => [t.types[w.media_type].one, w.year].filter(Boolean).join(", ");
 
 /** A card shows 3 topics at most. */
 export const workTopics = (w: WorkCard) => w.topics.slice(0, 3).join(", ");

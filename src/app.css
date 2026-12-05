@@ -47,6 +47,9 @@ svg.ic{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .chip[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
 select,.field{border:1px solid var(--line);background:var(--panel);border-radius:calc(var(--r)*.75);padding:6px 10px}
 .field[aria-invalid=true]{border-color:#d8412f;outline-color:#d8412f}
+.err{color:#e5604f;font-size:.88em;overflow-wrap:anywhere}
+[data-theme=light] .err{color:#b02a1a}
+.err:empty{position:absolute} /* stays there for the screen reader, without taking a row and its gap */
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 
 /* Scores */

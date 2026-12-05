@@ -235,3 +235,72 @@ test("Esc stops here when it undoes something and passes through when it does no
   expect(await fireEvent.keyDown(bar(), { key: "Escape" })).toBe(false);
   expect(field().value).toBe("9.0");
 });
+
+const last = (onlive: ReturnType<typeof vi.fn>) => onlive.mock.lastCall?.[0];
+const enter = async (text: string) => {
+  await fireEvent.input(field(), { target: { value: text } });
+  await fireEvent.keyDown(field(), { key: "Enter" });
+};
+
+test("a refused save gives the stored score back to the preview outside", async () => {
+  const save = deferred();
+  const { onlive } = setup(90, "ten", vi.fn(() => save.promise.then(() => Promise.reject("refused"))));
+  await enter("6.7");
+  expect(last(onlive)).toBe(67);
+  save.resolve();
+  await vi.waitFor(() => expect(last(onlive)).toBe(90));
+});
+
+test("leaving the field while the save is pending keeps the new score in the preview", async () => {
+  const { onlive } = setup(90, "ten", vi.fn(never));
+  await enter("6.7");
+  await fireEvent.blur(field());
+  expect(last(onlive)).toBe(67);
+  await fireEvent.input(bar(), { target: { value: "5" } });
+  await fireEvent.blur(bar());
+  expect(last(onlive)).toBe(67);
+  expect(field().value).toBe("6.7");
+});
+
+test("the answer to an older save does not clear the newer value that is still pending", async () => {
+  const first = deferred();
+  const { view, onlive } = setup(90, "ten", vi.fn().mockReturnValueOnce(first.promise).mockReturnValue(never()));
+  await enter("6.7");
+  await enter("5");
+  await view.rerender({ score: 67 });
+  first.resolve();
+  await first.promise;
+  expect(field().value).toBe("5.0");
+  expect(last(onlive)).toBe(50);
+});
+
+test("a save that ends while the person is trying another value does not disturb it", async () => {
+  const save = deferred();
+  const { view, onlive } = setup(90, "ten", vi.fn(() => save.promise));
+  await fireEvent.change(bar(), { target: { value: "6.7" } });
+  await fireEvent.input(bar(), { target: { value: "3" } });
+  await view.rerender({ score: 67 });
+  save.resolve();
+  await new Promise((r) => setTimeout(r));
+  expect(field().value).toBe("3.0");
+  expect(last(onlive)).toBe(30);
+  await fireEvent.blur(bar());
+  expect(field().value).toBe("6.7");
+  expect(last(onlive)).toBe(67);
+});
+
+test("another score format drops what was being tried", async () => {
+  const { view, onlive, onsave } = setup(90);
+  await fireEvent.input(field(), { target: { value: "5" } });
+  await view.rerender({ settings: { ...DEFAULTS, score_format: "percent" } });
+  expect(field().value).toBe("90");
+  expect(last(onlive)).toBe(90);
+  await fireEvent.blur(field());
+  expect(onsave).not.toHaveBeenCalled();
+});
+
+test("on the page of a work the score and the tier are only in the stub", () => {
+  render(ScoreInput, { score: 90, settings: DEFAULTS, onsave: vi.fn(), solo: true });
+  expect(screen.queryByText("Awesome")).toBeNull();
+  expect(bar().getAttribute("aria-valuetext")).toBe("9.0, Awesome");
+});

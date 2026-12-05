@@ -1,7 +1,8 @@
-// End-to-end smoke test: runs the built program twice and inspects its window over the WebView2 debug port.
-// Run 1 is a healthy data folder, run 2 a damaged database file. Add checks to `healthy` or `damaged`:
-// check(list, name, async (evaluate, dir, send) => boolean). `send` calls a method of the debug protocol, for real keys.
-import { spawn } from "node:child_process";
+// End-to-end smoke test: runs the built program on a few data folders and inspects its window over the WebView2 debug port.
+// Some runs share a data folder, so that what was saved is read by another process. To add a check to one of the lists:
+// check(list, name, async (evaluate, dir, send, child) => boolean). `send` calls a method of the debug protocol, for real
+// keys and clicks; `child` is the running program.
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -28,6 +29,9 @@ const imageLoads = (evaluate, path) =>
   })`);
 
 const healthy = [];
+const adding = [];
+const killed = [];
+const closed = [];
 const damaged = [];
 const blocked = [];
 
@@ -36,6 +40,9 @@ check(healthy, "the window has the app name", async (evaluate) =>
 
 check(healthy, "an empty list says so", async (evaluate) =>
   (await evaluate("document.querySelector('main').textContent")).includes("Your list is empty."));
+
+check(healthy, "the window itself does not scroll, only what is inside it", async (evaluate) =>
+  evaluate("document.documentElement.scrollHeight <= innerHeight && document.documentElement.scrollWidth <= innerWidth"));
 
 check(healthy, "boot reports no problem and the covers folder", async (evaluate, dir) => {
   const { ok } = await call(evaluate, "boot");
@@ -103,6 +110,79 @@ check(healthy, "a work opens from a filtered library, and Alt+Left returns to th
   if (!(await until(evaluate, "document.querySelector('h1').textContent === 'The Shining'"))) return false;
   await press(send, "ArrowLeft", 37, ALT);
   return until(evaluate, `${shown}.length === 2 && document.querySelector(".chip[aria-pressed=true]").textContent === "Horror"`);
+});
+
+// A real click in the middle of the first element that matches and whose text starts with `text`.
+const click = async (evaluate, send, selector, text = "") => {
+  const at = await evaluate(`(() => {
+    const e = [...document.querySelectorAll(${JSON.stringify(selector)})].find((e) => e.textContent.trim().startsWith(${JSON.stringify(text)}));
+    if (!e) return null;
+    e.scrollIntoView({ block: "center" });
+    const r = e.getBoundingClientRect();
+    return [r.x + r.width / 2, r.y + r.height / 2];
+  })()`);
+  if (!at) throw new Error(`nothing to click: ${selector} ${text}`);
+  const [x, y] = at;
+  for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x, y, button: type === "mouseMoved" ? "none" : "left", clickCount: 1 });
+};
+const type = (send, text) => send("Input.insertText", { text });
+const enter = async (send) => {
+  await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", windowsVirtualKeyCode: 13, text: "\r" });
+  await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", windowsVirtualKeyCode: 13 });
+};
+const heading = (title) => `document.querySelector("h1")?.textContent === ${JSON.stringify(title)}`;
+const stub = "[...document.querySelectorAll('.stub > *')].map((e) => e.textContent).join()";
+const review = "document.querySelector('.opinion textarea')?.value";
+
+check(adding, "Hereditary is added by hand with the keyboard, and its page opens", async (evaluate, _dir, send) => {
+  await click(evaluate, send, "header button", "Add");
+  if (!(await until(evaluate, "document.activeElement.name === 'title'"))) return false;
+  await type(send, "Hereditary");
+  await press(send, "Tab", 9);
+  await type(send, "2018");
+  await enter(send);
+  if (!(await until(evaluate, heading("Hereditary")))) return false;
+  const { ok } = await call(evaluate, "list_works");
+  return ok.length === 1 && ok[0].media_type === "movie" && ok[0].year === 2018;
+});
+
+check(adding, "a typed 9.2 is saved, and the stub says Awesome", async (evaluate, _dir, send) => {
+  await click(evaluate, send, ".num .field");
+  await type(send, "9.2");
+  await enter(send);
+  return until(evaluate, `${stub} === "9.2,Awesome"`);
+});
+
+check(adding, "a review is typed, and the program is killed 700 ms later without leaving the field", async (evaluate, _dir, send, child) => {
+  await click(evaluate, send, ".opinion textarea");
+  await type(send, "The car scene.");
+  await sleep(700);
+  child.kill();
+  return true;
+});
+
+check(killed, "score, tier and review are there after the program was killed", async (evaluate, _dir, send) => {
+  await until(evaluate, `${shown}.length === 1`);
+  await click(evaluate, send, "[data-work]");
+  return until(evaluate, `${heading("Hereditary")} && ${stub} === "9.2,Awesome" && ${review} === "The car scene."`);
+});
+
+check(killed, "the window closes the normal way right after a key", async (evaluate, _dir, send, child) => {
+  await click(evaluate, send, ".opinion textarea");
+  await press(send, "End", 35, CTRL);
+  await type(send, " And the end.");
+  const gone = new Promise((r) => child.once("exit", r));
+  const start = Date.now();
+  spawnSync("taskkill", ["/PID", `${child.pid}`]); // without /F it asks the window to close, like the X does
+  const ended = await Promise.race([gone.then(() => true), sleep(5000)]);
+  console.log(`     closed after ${Date.now() - start} ms`);
+  return ended === true;
+});
+
+check(closed, "the text typed just before closing is there", async (evaluate, _dir, send) => {
+  await until(evaluate, `${shown}.length === 1`);
+  await click(evaluate, send, "[data-work]");
+  return until(evaluate, `${review} === "The car scene. And the end."`);
 });
 
 check(damaged, "the window shows the problem and nothing else", async (evaluate, dir) => {
@@ -193,7 +273,7 @@ async function run(label, dir, checks) {
     const page = await connect(await waitForTarget(child));
     for (let i = 0; i < 60 && !(await page.evaluate("!!document.querySelector('#app > *')")); i++) await sleep(250);
     for (const { name, fn } of checks) {
-      const ok = await fn(page.evaluate, dir, page.send).catch((e) => { console.error(e.message); return false; });
+      const ok = await fn(page.evaluate, dir, page.send, child).catch((e) => { console.error(e.message); return false; });
       console.log(`${ok ? "ok  " : "FAIL"} ${name}`);
       failed ||= !ok;
     }
@@ -218,6 +298,11 @@ try {
   writeFileSync(join(good, "covers", "own-1-1.png"), PNG);
   writeFileSync(join(good, "outside.png"), PNG);
   ok = (await run("healthy data folder", good, healthy)) && ok;
+
+  const mine = folder();
+  ok = (await run("adding a work, then killed", mine, adding)) && ok;
+  ok = (await run("the same folder, then closed", mine, killed)) && ok;
+  ok = (await run("the same folder again", mine, closed)) && ok;
 
   const bad = folder();
   const garbage = Buffer.from("this is text, not a database");

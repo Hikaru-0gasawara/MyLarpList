@@ -1,4 +1,5 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { Boot, NewWork, Settings, Status, Work, WorkCard, WorkEdit } from "./types";
 
 let coversDir = "";
@@ -37,3 +38,6 @@ export const pickBackupFolder = () => invoke<Settings | null>("pick_backup_folde
 export const backupNow = () => invoke<string>("backup_now");
 export const exportList = () => invoke<string | null>("export_list");
 export const restoreList = () => invoke<boolean>("restore_list");
+
+/** Runs `end` when the person closes the window, which only goes away after it ends. */
+export const onClose = (end: () => Promise<void>) => getCurrentWindow().onCloseRequested(end);

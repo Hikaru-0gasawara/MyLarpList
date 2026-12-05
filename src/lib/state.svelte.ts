@@ -1,9 +1,11 @@
+import { tick } from "svelte";
 import * as api from "./api";
-import { NO_FILTERS, type Filters } from "./library";
+import { noFilters, type Filters } from "./library";
 import type { MediaType, Settings, WorkCard } from "./types";
 
 export type Route = { screen: "library" } | { screen: "work"; id: number } | { screen: "search" } | { screen: "settings" };
-type Search = { text: string; type: MediaType | "all" };
+// `adding`: the form to add a work stays open, whatever the search finds.
+type Search = { text: string; type: MediaType | "all"; adding: boolean };
 type Toast = { kind: "error" | "notice"; text: string };
 
 class App {
@@ -16,18 +18,38 @@ class App {
   works = $state.raw<WorkCard[]>([]);
   settings = $state.raw({} as Settings);
   route = $state.raw<Route>({ screen: "library" });
-  filters = $state<Filters>({ ...NO_FILTERS });
-  search = $state<Search>({ text: "", type: "all" });
+  filters = $state(noFilters());
+  search = $state<Search>({ text: "", type: "all", adding: false });
   toast = $state.raw<Toast | null>(null);
+  /** Read out loud by a screen reader, never drawn. The region is always there, in App.svelte. */
+  said = $state.raw("");
   /** How far the screen is scrolled. App.svelte writes it as the person scrolls and reads it after each navigation. */
   scroll = 0;
 }
 export const app = new App();
 
-// Every place the person left, oldest first.
-const past: { route: Route; filters: Filters; search: Search; scroll: number }[] = [];
+// Every place the person left, oldest first. The order and the view of the library are preferences, not places.
+let past: { route: Route; filters: Pick<Filters, "type" | "status" | "topics">; search: Search; scroll: number }[] = [];
 
-const sentence = (error: unknown) => (error instanceof Error ? error.message : String(error));
+/** Reviews typed and not stored yet, by work: one that could not be saved is still there when the person comes back. */
+export const drafts = new Map<number, string>();
+/** What the open page still has to save. App.svelte runs these before the window closes. */
+export const unsaved = new Set<() => Promise<void>>();
+
+/** What to tell the person. Rust answers with whole sentences. */
+export const sentence = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+let asked = 0; // lists asked for
+let shown = 0; // which of them is on screen
+
+/** Reads the list, and drops it when a newer one is already on screen. */
+async function readWorks() {
+  const mine = ++asked;
+  const works = await api.listWorks();
+  if (mine < shown) return;
+  shown = mine;
+  app.works = works;
+}
 
 /** Reads everything from Rust and shows the library, with nothing to go back to. */
 export async function start() {
@@ -35,15 +57,16 @@ export async function start() {
     const { problem, backup_problem } = await api.boot();
     app.problem = problem;
     app.backupProblem = backup_problem;
-    if (!problem) [app.works, app.settings] = await Promise.all([api.listWorks(), api.getSettings()]);
+    if (!problem) [, app.settings] = await Promise.all([readWorks(), api.getSettings()]);
   } catch (error) {
     // Without the works the library would say that the list is empty, which is not true.
     app.problem = sentence(error);
   }
-  past.length = 0;
+  past = [];
+  drafts.clear();
   app.route = { screen: "library" };
-  app.filters = { ...NO_FILTERS };
-  app.search = { text: "", type: "all" };
+  app.filters = noFilters();
+  app.search = { text: "", type: "all", adding: false };
   app.toast = null;
   app.scroll = 0;
   app.ready = true;
@@ -51,16 +74,22 @@ export async function start() {
 
 export async function refreshWorks() {
   try {
-    app.works = await api.listWorks();
+    await readWorks();
   } catch (error) {
     fail(error);
   }
 }
 
 export function go(route: Route) {
-  past.push({ route: app.route, filters: $state.snapshot(app.filters), search: $state.snapshot(app.search), scroll: app.scroll });
+  const { type, status, topics } = $state.snapshot(app.filters);
+  past.push({ route: app.route, filters: { type, status, topics }, search: $state.snapshot(app.search), scroll: app.scroll });
+  open(route);
+}
+
+function open(route: Route) {
   app.route = route;
   app.search.text = "";
+  app.search.adding = false;
   app.scroll = 0;
 }
 
@@ -68,8 +97,9 @@ export function back() {
   const place = past.pop();
   if (!place) return;
   app.route = place.route;
-  app.filters = place.filters;
+  app.filters = { ...app.filters, ...place.filters };
   app.search.text = place.search.text;
+  app.search.adding = place.search.adding;
   // Outside a result, the type is whatever the person last chose in the field.
   if (place.route.screen === "search") app.search.type = place.search.type;
   app.scroll = place.scroll;
@@ -83,13 +113,37 @@ export function openType(type: Filters["type"]) {
   app.filters = { ...filters, type, status: "all", topics: [] };
 }
 
-/** Typing opens the result once; erasing goes back to where the person was. Spaces alone are not a search. */
+/** Opens the library on one topic, of every type. */
+export function openTopic(topic: string) {
+  go({ screen: "library" });
+  app.filters = { ...app.filters, type: "all", status: "all", topics: [topic] };
+}
+
+/** Opens the search with the form to add a work. From a result, the text stays and becomes the title. */
+export async function openAdd() {
+  if (app.route.screen !== "search") go({ screen: "search" });
+  app.search.adding = true;
+  await tick();
+  document.querySelector<HTMLElement>("form [name=title]")?.focus();
+}
+
+/** Opens a work that was just added. The form it came from is not a place to go back to. */
+export const openAdded = (id: number) => open({ screen: "work", id });
+
+/** Takes a work that no longer exists out of the history, and leaves its page when it is open. */
+export function dropWork(id: number) {
+  const isIt = (route: Route) => route.screen === "work" && route.id === id;
+  past = past.filter((place) => !isIt(place.route));
+  if (isIt(app.route)) back();
+}
+
+/** Typing opens the result once; erasing goes back to where the person was, unless the form is open. Spaces alone are not a search. */
 export function setSearch(text: string) {
   const searching = app.route.screen === "search";
   if (text.trim()) {
     if (!searching) go({ screen: "search" });
     app.scroll = 0; // another text is another result
-  } else if (searching && app.search.text.trim()) {
+  } else if (searching && !app.search.adding && app.search.text.trim()) {
     back();
   }
   app.search.text = text;
@@ -104,3 +158,19 @@ export function fail(error: unknown) {
 export function notify(text: string) {
   if (app.toast?.kind !== "error") app.toast = { kind: "notice", text };
 }
+
+export const say = (text: string) => {
+  app.said = text;
+};
+
+let line: Promise<unknown> = Promise.resolve();
+
+/** Sends a change only after the one before it was answered: Rust runs two at once in any order. */
+export function inOrder<T>(send: () => Promise<T>): Promise<T> {
+  const answer = line.then(send);
+  line = answer.catch(() => {});
+  return answer;
+}
+
+/** Ends when everything sent with `inOrder` was answered. */
+export const settled = () => line;

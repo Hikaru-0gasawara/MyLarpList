@@ -4,7 +4,7 @@
   import Icon from "../lib/parts/Icon.svelte";
   import Plate from "../lib/parts/Plate.svelte";
   import Poster from "../lib/parts/Poster.svelte";
-  import { app, go } from "../lib/state.svelte";
+  import { app, go, openAdd } from "../lib/state.svelte";
   import { t } from "../lib/strings";
   import { tierOf } from "../lib/tier";
 
@@ -34,7 +34,7 @@
   <div class="empty">
     <Icon name={f.type} />
     <p>{f.type === "all" ? t.library.empty : t.library.emptyType(t.types[f.type].many)}</p>
-    <button class="btn main" onclick={() => go({ screen: "search" })}>{t.library.addFirst}</button>
+    <button class="btn main" onclick={openAdd}>{t.library.addFirst}</button>
   </div>
 {:else}
   <div class="tools">

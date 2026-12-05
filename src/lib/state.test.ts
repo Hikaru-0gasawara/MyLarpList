@@ -1,0 +1,170 @@
+import { beforeEach, expect, test, vi } from "vitest";
+import * as api from "./api";
+import { noFilters } from "./library";
+import { app, back, dropWork, go, inOrder, openAdd, openAdded, openTopic, openType, refreshWorks, setSearch, settled, start } from "./state.svelte";
+import { DEFAULTS } from "./test-settings";
+import { DUNE, HEREDITARY, SHINING, WORKS } from "./test-works";
+
+vi.mock("./api");
+
+beforeEach(async () => {
+  vi.mocked(api.boot).mockResolvedValue({ problem: null, backup_problem: null, covers_dir: "C:\\covers" });
+  vi.mocked(api.listWorks).mockReset().mockResolvedValue(WORKS);
+  vi.mocked(api.getSettings).mockResolvedValue(DEFAULTS);
+  await start();
+});
+
+const deferred = <T>() => {
+  let resolve!: (v: T) => void;
+  let reject!: (e: unknown) => void;
+  const promise = new Promise<T>((a, b) => ([resolve, reject] = [a, b]));
+  return { promise, resolve, reject };
+};
+const work = (id: number) => ({ screen: "work", id }) as const;
+
+test("the topics of the starting filters are never shared", async () => {
+  expect(noFilters().topics).not.toBe(noFilters().topics);
+  app.filters.topics.push("Horror");
+  await start();
+  expect(app.filters).toEqual({ type: "all", status: "all", topics: [], sort: "recent", view: "covers" });
+});
+
+test("Back restores type, status and topics, and keeps the order and the view of now", () => {
+  app.filters = { type: "book", status: "planned", topics: ["Horror"], sort: "recent", view: "covers" };
+  openType("movie");
+  app.filters.sort = "title";
+  app.filters.view = "table";
+  back();
+  expect(app.filters).toEqual({ type: "book", status: "planned", topics: ["Horror"], sort: "title", view: "table" });
+});
+
+test("an older list never replaces a newer one, even if it arrives later", async () => {
+  const [first, second] = [deferred<typeof WORKS>(), deferred<typeof WORKS>()];
+  vi.mocked(api.listWorks).mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+  const both = [refreshWorks(), refreshWorks()];
+  second.resolve([DUNE]);
+  await both[1];
+  first.resolve([SHINING]);
+  await both[0];
+  expect(app.works).toEqual([DUNE]);
+});
+
+test("a list asked for before everything was read again does not replace it", async () => {
+  const old = deferred<typeof WORKS>();
+  vi.mocked(api.listWorks).mockReturnValueOnce(old.promise).mockResolvedValueOnce([DUNE]);
+  const asked = refreshWorks();
+  await start();
+  old.resolve([SHINING]);
+  await asked;
+  expect(app.works).toEqual([DUNE]);
+});
+
+test("when the newest list fails, the one before it is still shown", async () => {
+  const [first, second] = [deferred<typeof WORKS>(), deferred<typeof WORKS>()];
+  vi.mocked(api.listWorks).mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+  const both = [refreshWorks(), refreshWorks()];
+  second.reject("The list could not be read or saved. Details: x.");
+  await both[1];
+  first.resolve([SHINING]);
+  await both[0];
+  expect(app.works).toEqual([SHINING]);
+  expect(app.toast?.kind).toBe("error");
+});
+
+test("a work that is gone leaves the history, and its page goes back", () => {
+  app.filters.topics = ["Horror"];
+  go(work(DUNE.id));
+  setSearch("shining");
+  go(work(SHINING.id));
+  go(work(DUNE.id));
+  dropWork(DUNE.id);
+  expect(app.route).toEqual(work(SHINING.id));
+  back();
+  expect(app.route.screen).toBe("search");
+  setSearch("");
+  // The page of the work that is gone was here.
+  expect(app.route.screen).toBe("library");
+  expect(app.filters.topics).toEqual(["Horror"]);
+});
+
+test("a work that is gone while another screen is open does not move the person", () => {
+  go(work(DUNE.id));
+  setSearch("x");
+  dropWork(DUNE.id);
+  expect(app.route.screen).toBe("search");
+  expect(app.search.text).toBe("x");
+});
+
+test("a topic opens the library with only that topic, of every type and status", () => {
+  app.filters = { type: "book", status: "planned", topics: ["Grief"], sort: "title", view: "wall" };
+  go(work(HEREDITARY.id));
+  openTopic("Horror");
+  expect(app.route.screen).toBe("library");
+  expect(app.filters).toEqual({ type: "all", status: "all", topics: ["Horror"], sort: "title", view: "wall" });
+  back();
+  expect(app.route).toEqual(work(HEREDITARY.id));
+  back();
+  expect(app.filters.topics).toEqual(["Grief"]);
+});
+
+test("Add opens the empty search with the form, and erasing there does not close it", () => {
+  openAdd();
+  expect(app.route.screen).toBe("search");
+  expect(app.search).toEqual({ text: "", type: "all", adding: true });
+  setSearch("dune");
+  setSearch("");
+  expect(app.route.screen).toBe("search");
+  expect(app.search.adding).toBe(true);
+  back();
+  expect(app.route.screen).toBe("library");
+  setSearch("dune");
+  expect(app.search.adding).toBe(false);
+});
+
+test("Add from a result keeps the text, and adds nothing to the history", () => {
+  setSearch("dune");
+  openAdd();
+  expect(app.search).toEqual({ text: "dune", type: "all", adding: true });
+  back();
+  expect(app.route.screen).toBe("library");
+  back();
+  expect(app.route.screen).toBe("library");
+});
+
+test("Back to the search brings the form back, if it was open", () => {
+  openAdd();
+  go(work(DUNE.id));
+  expect(app.search.adding).toBe(false);
+  back();
+  expect(app.search.adding).toBe(true);
+});
+
+test("from the page of a work just added, Back goes to where the person was before the search", () => {
+  app.filters.topics = ["Horror"];
+  app.scroll = 340;
+  setSearch("new one");
+  openAdded(77);
+  expect(app.route).toEqual(work(77));
+  expect(app.search.text).toBe("");
+  expect(app.scroll).toBe(0);
+  back();
+  expect(app.route.screen).toBe("library");
+  expect(app.filters.topics).toEqual(["Horror"]);
+  expect(app.scroll).toBe(340);
+});
+
+test("changes are sent one at a time, and one that fails does not stop the next", async () => {
+  const first = deferred<string>();
+  const sent: string[] = [];
+  const a = inOrder(() => (sent.push("a"), first.promise));
+  const b = inOrder(async () => (sent.push("b"), "b"));
+  let done = false;
+  void settled().then(() => (done = true));
+  await new Promise((r) => setTimeout(r));
+  expect(sent).toEqual(["a"]);
+  expect(done).toBe(false);
+  first.reject("refused");
+  await expect(a).rejects.toBe("refused");
+  expect(await b).toBe("b");
+  await vi.waitFor(() => expect(done).toBe(true));
+});

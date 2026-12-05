@@ -1,20 +1,29 @@
 <script lang="ts">
   import { MediaQuery } from "svelte/reactivity";
+  import * as api from "./lib/api";
   import Icon from "./lib/parts/Icon.svelte";
   import SideMenu from "./lib/parts/SideMenu.svelte";
   import TopBar from "./lib/parts/TopBar.svelte";
-  import { app, back, start, type Route } from "./lib/state.svelte";
+  import { app, back, settled, start, unsaved, type Route } from "./lib/state.svelte";
   import { t } from "./lib/strings";
   import Library from "./screens/Library.svelte";
   import Problem from "./screens/Problem.svelte";
   import Search from "./screens/Search.svelte";
+  import WorkPage from "./screens/WorkPage.svelte";
 
   const NOTICE_MS = 6000;
+  const CLOSE_MS = 2000; // whatever happens to a save, the window closes after this
   const light = new MediaQuery("prefers-color-scheme: light");
   let main = $state<HTMLElement>();
   let last: Route = app.route;
 
   start();
+
+  api.onClose(async () => {
+    (document.activeElement as HTMLElement | null)?.blur(); // the field in use saves as if the person had left it
+    const saved = Promise.all([...unsaved].map((flush) => flush())).then(settled);
+    await Promise.race([saved, new Promise((end) => setTimeout(end, CLOSE_MS))]);
+  });
 
   $effect(() => {
     if (!app.ready) return;
@@ -69,6 +78,8 @@
 {:else if app.problem}
   <Problem text={app.problem} />
 {:else}
+  <!-- Before the rest: after it, even one pixel makes the whole window scroll. -->
+  <p class="sr" role="status">{app.said}</p>
   <div class="app">
     <SideMenu />
     <div class="col">
@@ -81,21 +92,21 @@
         </div>
       {/if}
       <main tabindex="-1" bind:this={main} onscroll={(e) => (app.scroll = e.currentTarget.scrollTop)}>
-        <div class="wrap">
-          {#if app.route.screen === "library"}
-            <Library />
-          {:else if app.route.screen === "search"}
-            <Search />
-          {:else if app.route.screen === "work"}
-            {@const { id } = app.route}
-            <button class="btn" onclick={back}><Icon name="back" />{t.back}</button>
-            <h1 class="title">{app.works.find((w) => w.id === id)?.title}</h1>
-          {/if}
-        </div>
+        {#if app.route.screen === "work"}
+          {#key app.route.id}<WorkPage id={app.route.id} />{/key}
+        {:else}
+          <div class="wrap">
+            {#if app.route.screen === "library"}
+              <Library />
+            {:else if app.route.screen === "search"}
+              <Search />
+            {/if}
+          </div>
+        {/if}
       </main>
     </div>
   </div>
-  <!-- Both regions are always there: a screen reader only announces what changes inside one it already knows. -->
+  <!-- The regions are always there: a screen reader only announces what changes inside one it already knows. -->
   <div class="toasts">
     <div role="status">
       {#if app.toast?.kind === "notice"}<div class="toast"><p>{app.toast.text}</p></div>{/if}
@@ -117,7 +128,6 @@
   .col{display:flex;flex-direction:column;min-width:0;min-height:0}
   main{position:relative;flex:1;min-height:0;overflow:auto;scrollbar-gutter:stable;padding:26px 30px 70px;outline:0}
   main:global(.measuring) :global(.poster){content-visibility:visible}
-  .title{margin-top:18px;overflow-wrap:anywhere}
   .banner,.toast{display:flex;align-items:center;gap:12px;overflow-wrap:anywhere}
   .banner p,.toast p{flex:1;min-width:0}
   .banner{padding:9px 20px 9px 30px;border-bottom:1px solid var(--line);background:color-mix(in srgb,var(--accent) 12%,var(--bg))}

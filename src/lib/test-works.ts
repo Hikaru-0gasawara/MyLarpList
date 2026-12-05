@@ -1,4 +1,4 @@
-import type { WorkCard } from "./types";
+import type { Work, WorkCard } from "./types";
 
 // Test data only: the program always gets its works from Rust.
 let id = 0;
@@ -11,3 +11,8 @@ export const HEREDITARY = card("Hereditary", { creator: "Ari Aster", topics: ["H
 export const SHINING = card("The Shining", { media_type: "book", creator: "Stephen King", topics: ["Horror"], score: 90, year: 1977 });
 export const DUNE = card("Dune", { media_type: "book", creator: "Frank Herbert", topics: ["Sci-fi"], status: "planned", year: 1965 });
 export const WORKS = [POKEMON, HEREDITARY, SHINING, DUNE];
+
+/** The whole work, as its page reads it. */
+export const work = (over: Partial<Work> = {}): Work => ({
+  id: 1, media_type: "movie", title: "Dune", year: null, creator: "", synopsis: "", cover: null, status: "planned", score: null, review: "", topics: [], passes: [{ id: 1, started_on: null, finished_on: null }], added_on: "2026-12-04", ...over,
+});

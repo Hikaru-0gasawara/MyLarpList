@@ -1,0 +1,182 @@
+<script lang="ts">
+  import { tick, untrack } from "svelte";
+  import * as api from "../api";
+  import { FIRST_DAY, isPastDay, today } from "../dates";
+  import { sameText, STATUSES, statusName, TYPES, workMeta } from "../library";
+  import { app, fail, go, sentence } from "../state.svelte";
+  import { t } from "../strings";
+  import type { MediaType, NewWork, Status, Work } from "../types";
+  import TopicPicker from "./TopicPicker.svelte";
+
+  // With `work` it edits that work. Without it, it adds one: `title` and `type` come from the search,
+  // and are followed until the person changes them here.
+  let { work, title = "", type = "all", onsave, oncancel }: {
+    work?: Work;
+    title?: string;
+    type?: MediaType | "all";
+    onsave: (fields: NewWork) => Promise<unknown>;
+    oncancel?: () => void;
+  } = $props();
+
+  type Field = "title" | "year" | "date";
+
+  const uid = $props.id();
+  const start = untrack(() => work);
+  let form: HTMLFormElement;
+  let refusal: HTMLElement;
+  let ownTitle = $state(start?.title);
+  let ownType = $state(start?.media_type);
+  let year = $state(`${start?.year ?? ""}`);
+  let creator = $state(start?.creator ?? "");
+  let synopsis = $state(start?.synopsis ?? "");
+  let topics = $state.raw(start?.topics ?? []);
+  let status = $state<Status>("planned");
+  let when = $state<"unknown" | "today" | "another">("unknown");
+  let date = $state("");
+  let all = $state.raw<string[]>([]);
+  let error = $state.raw<{ text: string; field?: Field } | null>(null);
+  let saving = false;
+
+  const titleNow = $derived(ownTitle ?? title.trim());
+  const typeNow = $derived(ownType ?? (type === "all" ? "movie" : type));
+  const twins = $derived(work ? [] : app.works.filter((w) => w.media_type === typeNow && sameText(w.title, titleNow)));
+  const twin = $derived(twins.find((w) => `${w.year}` === year.trim()) ?? twins[0]);
+
+  api.listTopics().then((topics) => (all = topics), fail);
+
+  const written = () => JSON.stringify([ownTitle, year, creator, synopsis, topics]);
+  const before = written();
+
+  function problem(): typeof error {
+    if (!titleNow.trim()) return { text: t.form.noTitle, field: "title" };
+    if (year.trim() && !(/^\d{1,4}$/.test(year.trim()) && +year > 0)) return { text: t.form.badYear, field: "year" };
+    if (status === "finished" && when === "another" && !isPastDay(date)) return { text: t.badDate, field: "date" };
+    return null;
+  }
+
+  async function submit(e: SubmitEvent) {
+    e.preventDefault();
+    if (saving) return;
+    error = problem();
+    if (error) return form.querySelector<HTMLElement>(`#${uid}-${error.field}`)?.focus();
+    const finished_on = status !== "finished" || when === "unknown" ? null : when === "today" ? today() : date;
+    saving = true;
+    try {
+      await onsave({ media_type: typeNow, title: titleNow, year: year.trim() ? +year : null, creator: creator.trim(), synopsis: synopsis.trim(), topics, status, finished_on });
+    } catch (e) {
+      error = { text: sentence(e) };
+      await tick();
+      refusal.scrollIntoView?.({ block: "nearest" }); // Enter in the title may have been pressed far from it
+    } finally {
+      saving = false;
+    }
+  }
+
+  function onKey(e: KeyboardEvent) {
+    if (e.key !== "Escape" || !oncancel || written() !== before) return;
+    e.preventDefault();
+    oncancel();
+  }
+
+  /** What ties a field to the sentence that refuses it. */
+  const wrong = (field: Field) => (error?.field === field ? ({ "aria-invalid": "true", "aria-describedby": `${uid}-error` } as const) : {});
+</script>
+
+{#snippet refused(field: Field)}
+  {#if error?.field === field}<p class="err" role="alert" id="{uid}-error">{error.text}</p>{/if}
+{/snippet}
+
+<!-- novalidate: the sentences of the browser are in the language of the system. -->
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+<form novalidate bind:this={form} onsubmit={submit} oninput={() => (error = null)} onkeydown={onKey}>
+  {#if !work}
+    <label for="{uid}-type">{t.form.type}</label>
+    <select id="{uid}-type" bind:value={() => typeNow, (v) => (ownType = v)}>
+      {#each TYPES as type (type)}<option value={type}>{t.types[type].one}</option>{/each}
+    </select>
+  {/if}
+
+  <label for="{uid}-title">{t.form.title}</label>
+  <div class="stack">
+    <input class="field" id="{uid}-title" name="title" bind:value={() => titleNow, (v) => (ownTitle = v)} autocomplete="off" {...wrong("title")} />
+    {@render refused("title")}
+    <!-- Always there: a screen reader only announces what changes inside a region it already knows. -->
+    <div role="status">
+      {#if twin}
+        <p class="twin">
+          <span>{t.form.have} <span class="dim">{workMeta(twin)}</span></span>
+          <button type="button" class="btn" onclick={() => go({ screen: "work", id: twin.id })}>{t.form.open}</button>
+        </p>
+      {/if}
+    </div>
+  </div>
+
+  <label for="{uid}-year">{t.form.year}</label>
+  <div class="stack">
+    <input class="field year" id="{uid}-year" bind:value={year} inputmode="numeric" autocomplete="off" {...wrong("year")} />
+    {@render refused("year")}
+  </div>
+
+  <label for="{uid}-creator">{t.form.creator}</label>
+  <input class="field" id="{uid}-creator" bind:value={creator} autocomplete="off" />
+
+  <label for="{uid}-topics">{t.topics.label}</label>
+  <TopicPicker id="{uid}-topics" {topics} {all} onchange={(next) => (topics = next)} />
+
+  <label for="{uid}-synopsis">{t.form.synopsis}</label>
+  <textarea class="field" id="{uid}-synopsis" bind:value={synopsis}></textarea>
+
+  {#if !work}
+    <label for="{uid}-status">{t.form.status}</label>
+    <select id="{uid}-status" bind:value={status}>
+      {#each STATUSES as s (s)}<option value={s}>{statusName(s, typeNow)}</option>{/each}
+    </select>
+    {#if status === "finished"}
+      <fieldset>
+        <legend>{t.form.when}</legend>
+        <div class="when">
+          {#each ["unknown", "today", "another"] as const as option (option)}
+            <label><input type="radio" name="{uid}-when" value={option} bind:group={when} />{t.form[option]}</label>
+          {/each}
+        </div>
+        {#if when === "another"}
+          <input class="field date" type="date" id="{uid}-date" aria-label={t.form.date} min={FIRST_DAY} max={today()} bind:value={date} {...wrong("date")} />
+          {@render refused("date")}
+        {/if}
+      </fieldset>
+    {/if}
+  {/if}
+
+  <div class="acts">
+    <p class="err" role="alert" bind:this={refusal}>{error && !error.field ? error.text : ""}</p>
+    <button class="btn main">{t.form.save}</button>
+    {#if oncancel}<button type="button" class="btn" onclick={oncancel}>{t.form.cancel}</button>{/if}
+  </div>
+</form>
+
+<style>
+  form{display:grid;grid-template-columns:130px minmax(0,1fr);gap:12px 16px;align-items:start}
+  form>label{padding-top:7px;line-height:1.3}
+  .stack{display:grid;min-width:0}
+  .stack .err{margin-top:4px}
+  .field{width:100%}
+  select{justify-self:start;min-width:150px}
+  .year{max-width:110px}
+  textarea{field-sizing:content;min-height:84px;resize:none}
+  .twin{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px;margin-top:8px;padding:6px 6px 6px 12px;border-radius:calc(var(--r)*.75);background:color-mix(in srgb,var(--accent) 14%,transparent)}
+  .twin .btn{padding:4px 11px}
+  fieldset{grid-column:2;display:grid;gap:8px;margin:0;padding:0;border:0;min-width:0}
+  legend{padding:0;margin-bottom:8px}
+  .when{display:flex;flex-wrap:wrap;gap:6px 18px}
+  .when label{display:flex;align-items:center;gap:7px}
+  .when input{accent-color:var(--accent);width:16px;height:16px;margin:0}
+  .date{max-width:170px}
+  .acts{grid-column:2;display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
+  .acts .err{flex-basis:100%}
+  @container (max-width:470px){
+    form{grid-template-columns:minmax(0,1fr);gap:4px}
+    form>label{padding-top:10px}
+    form>label:first-child{padding-top:0}
+    fieldset,.acts{grid-column:1;margin-top:10px}
+  }
+</style>

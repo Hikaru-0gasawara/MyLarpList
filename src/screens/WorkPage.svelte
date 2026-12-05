@@ -1,0 +1,369 @@
+<script lang="ts">
+  import { tick, untrack } from "svelte";
+  import * as api from "../lib/api";
+  import { autosave } from "../lib/autosave";
+  import { isRead, STATUSES, statusName, workMeta } from "../lib/library";
+  import Cover, { hueOf } from "../lib/parts/Cover.svelte";
+  import Icon from "../lib/parts/Icon.svelte";
+  import PassDates from "../lib/parts/PassDates.svelte";
+  import ScoreInput from "../lib/parts/ScoreInput.svelte";
+  import Stub from "../lib/parts/Stub.svelte";
+  import WorkForm from "../lib/parts/WorkForm.svelte";
+  import { app, back, drafts, dropWork, fail, inOrder, notify, openTopic, refreshWorks, sentence, unsaved } from "../lib/state.svelte";
+  import { t } from "../lib/strings";
+  import type { NewWork, Pass, Status, Work } from "../lib/types";
+
+  // One page is one work: App.svelte makes another for another work, so what is being saved here never changes owner.
+  const { id: given }: { id: number } = $props();
+  const id = untrack(() => given);
+
+  const uid = $props.id();
+  let work = $state.raw<Work | null>(null);
+  let live = $state<number | null | undefined>(undefined); // the score being tried, when it is not the stored one
+  let wanted = $state<Status | undefined>(undefined); // the status chosen and not answered yet
+  let review = $state(""); // never written by an answer: it is the text of the person
+  let note = $state("");
+  let reviewError = $state("");
+  let editing = $state(false);
+  let picking = $state(false);
+  let dialog = $state<HTMLDialogElement>();
+  let editButton = $state<HTMLButtonElement>();
+  let chooseButton = $state<HTMLButtonElement>();
+  let statusField = $state<HTMLSelectElement>();
+  let left = false; // the page was closed
+  let gone = false; // the work was deleted
+
+  const shownScore = $derived(live === undefined ? (work?.score ?? null) : live);
+  const current = $derived(work?.passes.at(-1));
+  const earlier = $derived(work?.passes.slice(0, -1).reverse() ?? []);
+  // As large as the title allows: a long one must not push everything else out of the window.
+  const size = $derived(Math.max(24, Math.min(42, 42 * Math.sqrt(44 / (work?.title.length || 1)))));
+
+  inOrder(() => api.getWork(id)).then(
+    (found) => {
+      work = found;
+      review = drafts.get(id) ?? found.review;
+      if (drafts.has(id)) onReview(); // it could not be saved the last time
+    },
+    (e) => {
+      if (!left) fail(e);
+      dropWork(id);
+      refreshWorks();
+    },
+  );
+
+  /** Sends a change, shows the work that Rust answers and reads the list again, for when the person goes back to it. */
+  const change = (send: () => Promise<Work>) =>
+    inOrder(async () => {
+      work = await send();
+    }).then(
+      () => void refreshWorks(),
+      (e) => {
+        if (left) fail(e); // whoever would show it is no longer on screen
+        throw e;
+      },
+    );
+  const tell = (send: () => Promise<Work>) => change(send).catch(fail);
+
+  const saver = autosave(async (text) => {
+    if (gone) return;
+    try {
+      await change(() => api.setReview(id, text));
+    } catch (e) {
+      reviewError = sentence(e);
+      note = "";
+      throw e;
+    }
+    reviewError = "";
+    if (drafts.get(id) !== text) return; // the person went on typing
+    drafts.delete(id);
+    note = t.work.saved;
+  });
+
+  function onReview() {
+    drafts.set(id, review);
+    note = t.work.saving;
+    saver.input(review);
+  }
+
+  $effect(() => {
+    unsaved.add(saver.flush);
+    return () => {
+      unsaved.delete(saver.flush);
+      left = true;
+      void saver.flush();
+    };
+  });
+
+  async function setStatus(status: Status) {
+    wanted = status;
+    await tell(() => api.setStatus(id, status));
+    if (wanted === status) wanted = undefined;
+  }
+
+  // In a closed list each arrow already chooses. From Planned to Finished it would pass through Watching,
+  // and the work would get a start date that is not true.
+  function onStatusKey(e: KeyboardEvent & { currentTarget: HTMLSelectElement }) {
+    if ((e.key !== "ArrowDown" && e.key !== "ArrowUp") || e.altKey) return;
+    e.preventDefault();
+    e.currentTarget.showPicker();
+  }
+
+  // Both dates go together, so the other one is read only when this change is sent.
+  const setDates = (pass: number, dates: Partial<Pass>) =>
+    change(() => {
+      const { started_on, finished_on } = { ...work!.passes.find((p) => p.id === pass)!, ...dates };
+      return api.setPassDates(id, pass, started_on, finished_on);
+    });
+
+  async function again() {
+    // By the second press of a double click the work is no longer finished.
+    await tell(async () => (work!.status === "finished" ? api.startAgain(id) : work!));
+    if (document.activeElement === document.body) statusField?.focus(); // the button went away
+  }
+
+  async function chooseCover() {
+    picking = true;
+    try {
+      // Outside the line, because it waits for the person. What came with it may be old by now.
+      if (await api.pickCover(id)) await change(() => api.getWork(id));
+    } catch (e) {
+      fail(e);
+    }
+    picking = false;
+    await tick();
+    if (document.activeElement === document.body) chooseButton?.focus(); // a button that is off loses the focus
+  }
+
+  async function edit() {
+    editing = true;
+    await tick();
+    document.querySelector<HTMLElement>("form [name=title]")?.focus();
+  }
+
+  async function endEdit() {
+    editing = false;
+    await tick();
+    editButton?.focus();
+  }
+
+  async function saveEdit({ title, year, creator, synopsis, topics }: NewWork) {
+    await change(() => api.editWork(id, { title, year, creator, synopsis, topics }));
+    await endEdit();
+  }
+
+  async function remove() {
+    if (gone) return;
+    gone = true;
+    try {
+      await inOrder(() => api.deleteWork(id));
+    } catch (e) {
+      gone = false;
+      dialog?.close();
+      return fail(e);
+    }
+    drafts.delete(id); // the number may be given to another work
+    await refreshWorks();
+    dropWork(id);
+    notify(t.work.removed(work!.title));
+  }
+</script>
+
+<svelte:document onvisibilitychange={() => void saver.flush()} />
+
+{#if work}
+  {@const { media_type, status } = work}
+  <div class="back" style:--h={hueOf(work.title)} style:--img={work.cover && `url(${JSON.stringify(api.coverUrl(work.cover))})`}></div>
+  <div class="wrap">
+    <button class="btn ghost" onclick={back}><Icon name="back" />{t.back}</button>
+    <div class="work">
+      <div class="side">
+        <div class="art"><Cover {work} /></div>
+        <button class="btn" disabled={picking} bind:this={chooseButton} onclick={chooseCover}>{t.work.chooseCover}</button>
+        {#if work.cover}<button class="quiet" onclick={() => tell(() => api.removeCover(id))}>{t.work.removeCover}</button>{/if}
+      </div>
+
+      {#if editing}
+        <section class="panel" aria-label={t.work.edit}>
+          <h1 class="sr">{work.title}</h1>
+          <WorkForm {work} onsave={saveEdit} oncancel={endEdit} />
+        </section>
+      {:else}
+        <div class="about">
+          <p class="dim">{[workMeta(work), work.creator].filter(Boolean).join(". ")}</p>
+          <h1 style:--size="{size}px">{work.title}</h1>
+          {#if work.topics.length}
+            <div class="chips">
+              {#each work.topics as topic (topic)}<button class="chip" onclick={() => openTopic(topic)}>{topic}</button>{/each}
+            </div>
+          {/if}
+          {#if work.synopsis}<p class="syn">{work.synopsis}</p>{/if}
+          <button class="btn" bind:this={editButton} onclick={edit}><Icon name="edit" />{t.work.edit}</button>
+        </div>
+      {/if}
+
+      <div class="mine">
+        <Stub score={shownScore} settings={app.settings} />
+        <div class="in">
+          <div class="state">
+            <label for="{uid}-status">{t.work.status}</label>
+            <select id="{uid}-status" bind:this={statusField} bind:value={() => wanted ?? status, setStatus} onkeydown={onStatusKey}>
+              {#each STATUSES as s (s)}<option value={s}>{statusName(s, media_type)}</option>{/each}
+            </select>
+          </div>
+          {#if current}
+            {#key current.id}
+              <PassDates
+                pass={current}
+                started={status !== "planned" || current.started_on !== null}
+                finished={status === "finished" || current.finished_on !== null}
+                onsave={(dates) => setDates(current.id, dates)} />
+            {/key}
+          {/if}
+          {#if status === "finished"}
+            <div class="again">
+              <button class="btn" onclick={again}>{isRead(media_type) ? t.work.readAgain : t.work.watchedAgain}</button>
+              {#if earlier.length}
+                <p class="dim">{(isRead(media_type) ? t.work.readTimes : t.work.watchedTimes)(earlier.length + 1)}</p>
+              {/if}
+            </div>
+          {/if}
+        </div>
+      </div>
+    </div>
+
+    <div class="below">
+      <section aria-labelledby="{uid}-opinion">
+        <h2 id="{uid}-opinion">{t.work.opinion}</h2>
+        <div class="panel opinion">
+          <ScoreInput
+            solo
+            score={work.score}
+            settings={app.settings}
+            onlive={(v) => (live = v === work?.score ? undefined : v)}
+            onsave={(v) => tell(() => api.setScore(id, v))} />
+          <textarea
+            class="field"
+            aria-label={t.work.review}
+            aria-describedby="{uid}-error"
+            placeholder={t.work.reviewHint}
+            bind:value={review}
+            oninput={onReview}
+            onblur={() => void saver.flush()}></textarea>
+          <div>
+            <p class="note" role="status">{note}</p>
+            <p class="err" role="alert" id="{uid}-error">{#if reviewError}{reviewError} {t.work.notSaved}{/if}</p>
+          </div>
+        </div>
+      </section>
+
+      {#if earlier.length}
+        <section aria-labelledby="{uid}-earlier">
+          <h2 id="{uid}-earlier">{t.work.earlier}</h2>
+          <div class="panel passes">
+            {#each earlier as pass, i (pass.id)}
+              <div class="pass" role="group" aria-label={t.work.nth(earlier.length - i)}>
+                <b>{t.work.nth(earlier.length - i)}</b>
+                <PassDates {pass} started finished onsave={(dates) => setDates(pass.id, dates)} />
+              </div>
+            {/each}
+          </div>
+        </section>
+      {/if}
+    </div>
+
+    <button class="quiet remove" onclick={() => dialog?.showModal()}>{t.work.remove}</button>
+
+    <dialog bind:this={dialog} aria-labelledby="{uid}-sure">
+      <h2 id="{uid}-sure">{t.work.removeTitle(work.title)}</h2>
+      <p>{t.work.removeText}</p>
+      <div class="acts">
+        <!-- The first one gets the focus. -->
+        <button class="btn" onclick={() => dialog?.close()}>{t.form.cancel}</button>
+        <button class="btn danger" onclick={remove}>{t.work.removeYes}</button>
+      </div>
+    </dialog>
+  </div>
+{:else}
+  <!-- Keeps the height, so that Back can return to where this page was scrolled. -->
+  <div style:height="{app.scroll + innerHeight}px"></div>
+{/if}
+
+<style>
+  .back{position:absolute;inset:0 0 auto;height:460px;overflow:hidden;pointer-events:none;mask:linear-gradient(#000 20%,transparent)}
+  /* Under the picture, the color of the cover that is drawn from the title: without a picture the top is not a hole. */
+  .back::before{content:"";position:absolute;inset:-60px;background:var(--img,none) center 30%/cover,linear-gradient(165deg,oklch(.5 .07 var(--h)),oklch(.36 .06 calc(var(--h) + 24)));filter:blur(46px) contrast(.5) saturate(2.8) brightness(.7);opacity:.45}
+  :global([data-theme=light]) .back::before{filter:blur(46px) contrast(.5) saturate(2.8) brightness(1.3);opacity:.4}
+  /* The contrast above keeps a white cover dark enough, and a black one light enough, for the text over it. */
+  .about .dim,.about .chip,.side .quiet{color:color-mix(in srgb,var(--ink) 55%,var(--dim))}
+  .about .chip{border-color:color-mix(in srgb,var(--ink) 22%,transparent)}
+  .about .chip:hover,.side .quiet:hover{color:var(--ink)}
+  .about .chip:hover{border-color:var(--dim)}
+
+  .ghost{margin:-8px 0 14px -10px;padding:5px 10px;border-color:transparent;background:none}
+  .ghost:hover{background:color-mix(in srgb,var(--raise) 70%,transparent)}
+  .quiet{border:0;background:none;padding:4px 8px;border-radius:calc(var(--r)*.5);font-size:.9em;color:var(--dim)}
+  .quiet:hover{color:var(--ink);text-decoration:underline}
+
+  .work{display:grid;grid-template-columns:220px minmax(0,1fr) 208px;gap:30px;align-items:start;margin-bottom:26px}
+  .side{display:grid;gap:8px;justify-items:stretch}
+  .art{position:relative;aspect-ratio:2/3;border-radius:var(--r);overflow:hidden;background:var(--raise);box-shadow:var(--shade);margin-bottom:4px}
+  .btn:disabled{opacity:.55;cursor:default}
+  h1{font-size:var(--size);margin:4px 0 12px;overflow-wrap:anywhere;text-wrap:balance}
+  .about p{overflow-wrap:anywhere}
+  .syn{max-width:66ch;margin:14px 0 0;white-space:pre-line}
+  .about>.btn{margin-top:18px}
+  .work>.panel{container-type:inline-size}
+
+  .mine{border-radius:var(--r);overflow:hidden;background:var(--panel);box-shadow:var(--shade)}
+  .mine :global(.stub){border:0;border-bottom:2px dashed var(--bg);padding:18px 8px 16px}
+  .mine :global(.stub)::before{top:auto;bottom:-8px;left:-8px}
+  .mine :global(.stub)::after{left:auto;right:-8px;bottom:-8px}
+  .mine :global(.stub strong){font-size:62px}
+  .mine :global(.stub span){font-size:14px}
+  .in{padding:14px;display:grid;gap:10px}
+  .state,.again{display:grid;gap:3px}
+  .again{gap:8px;margin-top:2px}
+  .again p{font-size:.86em;text-align:center}
+  .state label{font-size:.86em;color:var(--dim)}
+  select{width:100%}
+
+  .below{display:grid;grid-template-columns:minmax(0,640px) minmax(0,1fr);gap:26px 30px;align-items:start;border-top:1px solid var(--line);padding-top:18px}
+  .opinion{display:grid;gap:12px;padding:16px}
+  textarea{width:100%;min-height:96px;field-sizing:content;resize:none;padding:8px 10px}
+  .note{min-height:1.4em;margin:-6px 0 -8px;font-size:.86em;color:var(--dim)}
+  .passes{display:grid;gap:14px;padding:16px}
+  .pass{display:grid;grid-template-columns:repeat(2,minmax(0,190px));gap:6px 12px}
+  .pass+.pass{border-top:1px solid var(--line);padding-top:14px}
+  .pass b{grid-column:1/-1}
+
+  .remove{margin:30px 0 0 -8px}
+  .remove:hover{color:#e5604f}
+  dialog{max-width:min(440px,calc(100vw - 40px));padding:22px 24px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);color:var(--ink);box-shadow:var(--shade);overflow-wrap:anywhere}
+  dialog::backdrop{background:#0009}
+  dialog p{color:var(--dim)}
+  .acts{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
+  .danger{background:#b3321f;border-color:#b3321f;color:#fff;font-weight:600}
+  .danger:hover{background:#9c2a19}
+
+  @media (max-width:1040px){
+    .work{grid-template-columns:150px minmax(0,1fr)}
+    .mine{grid-column:1/-1}
+    .in{grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px 14px;align-content:center}
+    .again{align-content:end}
+    .below{grid-template-columns:minmax(0,1fr)}
+  }
+  @media (min-width:721px) and (max-width:1040px){
+    .mine{display:grid;grid-template-columns:208px minmax(0,1fr)}
+    .mine :global(.stub){border-bottom:0;border-right:2px dashed var(--bg)}
+    .mine :global(.stub)::before{top:-8px;left:auto;right:-8px}
+  }
+  @media (max-width:720px){
+    .work{grid-template-columns:minmax(0,1fr)}
+    .side{grid-template:1fr auto auto/150px auto;gap:8px 16px;justify-items:start}
+    .art{grid-row:1/-1;width:100%;margin:0}
+    .side .btn{grid-row:2}
+    .side .quiet{grid-row:3;margin-left:-8px}
+    h1{font-size:min(var(--size),32px)}
+  }
+</style>
