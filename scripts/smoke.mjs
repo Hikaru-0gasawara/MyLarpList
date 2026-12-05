@@ -260,8 +260,9 @@ check(blocked, "a file named covers does not stop the list from opening", async 
   return ok?.problem === null && typeof ok?.backup_problem === "string" && made.ok?.title === "Still works";
 });
 
-async function waitForTarget(child) {
+async function waitForTarget(child, failed) {
   for (let i = 0; i < 60; i++) {
+    if (failed()) throw new Error(`could not start ${exe}: ${failed().message}`);
     if (child.exitCode !== null) {
       throw new Error("the program exited right after starting; another MyLarpList may already be running (close it) or its single-instance lock is still held");
     }
@@ -289,7 +290,15 @@ async function connect(url) {
     pending.set(n, (m) => (m.error || m.result.exceptionDetails ? rej(new Error(JSON.stringify(m.error ?? m.result.exceptionDetails))) : res(m.result)));
     ws.send(JSON.stringify({ id: n, method, params }));
   });
-  const evaluate = async (js) => (await send("Runtime.evaluate", { expression: js, returnByValue: true, awaitPromise: true })).result.value;
+  const evaluate = async (js) => {
+    let timer;
+    const late = new Promise((_, no) => (timer = setTimeout(no, 10_000, new Error(`the window did not answer within 10 s: ${js.slice(0, 120)}`))));
+    try {
+      return (await Promise.race([send("Runtime.evaluate", { expression: js, returnByValue: true, awaitPromise: true }), late])).result.value;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
   return { send, evaluate, close: () => ws.close() };
 }
 
@@ -313,10 +322,9 @@ async function run(label, dir, checks) {
   child.once("error", (e) => { spawnError = e; });
   let failed = false;
   try {
-    await sleep(100);
-    if (spawnError) throw new Error(`could not start ${exe}: ${spawnError.message}`);
-    const page = await connect(await waitForTarget(child));
-    for (let i = 0; i < 60 && !(await page.evaluate("!!document.querySelector('#app > *')")); i++) await sleep(250);
+    const page = await connect(await waitForTarget(child, () => spawnError));
+    // Until the page has painted once, WebView2 drops the clicks and keys sent to it, even with the screen already in the DOM.
+    for (let i = 0; i < 150 && !(await page.evaluate("!!document.querySelector('#app > *') && performance.getEntriesByType('paint').length > 0")); i++) await sleep(100);
     for (const { name, fn } of checks) {
       const ok = await fn(page.evaluate, dir, page.send, child).catch((e) => { console.error(e.message); return false; });
       console.log(`${ok ? "ok  " : "FAIL"} ${name}`);
