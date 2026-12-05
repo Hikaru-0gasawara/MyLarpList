@@ -298,21 +298,23 @@ pub fn set_status(conn: &mut Connection, id: i64, status: Status, now: NaiveDate
 }
 
 pub fn set_pass_dates(conn: &mut Connection, work_id: i64, pass_id: i64, started_on: Option<NaiveDate>, finished_on: Option<NaiveDate>, now: NaiveDateTime) -> Result<(), Error> {
-    check_days(&[started_on, finished_on], now)?;
     if started_on.zip(finished_on).is_some_and(|(s, f)| f < s) {
         return Err(Error::DatesReversed);
     }
     let tx = conn.transaction()?;
     // A pass of another work is as good as missing.
-    let old: Option<String> = tx
-        .query_row("SELECT finished_on FROM pass WHERE id = ?1 AND work_id = ?2", [pass_id, work_id], |r| r.get(0))
+    let (old_start, old): (Option<String>, Option<String>) = tx
+        .query_row("SELECT started_on, finished_on FROM pass WHERE id = ?1 AND work_id = ?2", [pass_id, work_id], |r| Ok((r.get(0)?, r.get(1)?)))
         .optional()?
         .ok_or(Error::NotFound)?;
+    let started = started_on.map(|d| d.to_string());
     let finished = finished_on.map(|d| d.to_string());
+    // Only the date being changed is checked: one stored while the clock was ahead must not lock the other.
+    check_days(&[started_on.filter(|_| started != old_start), finished_on.filter(|_| finished != old)], now)?;
     // The time belongs to the day the person pressed Finished; another day makes it meaningless.
     tx.execute(
         "UPDATE pass SET started_on = ?2, finished_on = ?3, finished_time = CASE WHEN ?4 THEN finished_time END WHERE id = ?1",
-        params![pass_id, started_on.map(|d| d.to_string()), finished, old == finished],
+        params![pass_id, started, finished, old == finished],
     )?;
     touch(&tx, work_id, now)?;
     tx.commit()?;
@@ -634,6 +636,19 @@ mod tests {
         }
         assert_eq!(get(&c, id).unwrap().passes[0].finished_on, Some(d(1900, 1, 1)));
         set_pass_dates(&mut c, id, pid, Some(d(1900, 1, 1)), Some(d(2026, 12, 4)), now()).unwrap();
+    }
+
+    #[test]
+    fn dates_stored_by_a_clock_that_was_ahead_can_still_be_cleared() {
+        let (_d, mut c) = setup();
+        let id = create(&mut c, &new_work("A"), now()).unwrap();
+        set_status(&mut c, id, Status::InProgress, day(20)).unwrap();
+        set_status(&mut c, id, Status::Finished, day(21)).unwrap();
+        let pid = get(&c, id).unwrap().passes[0].id;
+        // The clock went back to the 4th: each date can be cleared on its own, as the screen sends it.
+        set_pass_dates(&mut c, id, pid, None, Some(d(2026, 12, 21)), now()).unwrap();
+        set_pass_dates(&mut c, id, pid, None, None, now()).unwrap();
+        assert!(matches!(set_pass_dates(&mut c, id, pid, None, Some(d(2026, 12, 21)), now()), Err(Error::BadDate)));
     }
 
     #[test]
