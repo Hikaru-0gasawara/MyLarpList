@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick } from "svelte";
+  import Icon from "./Icon.svelte";
   import { say } from "../state.svelte";
   import { t } from "../strings";
   import type { Slot } from "../types";
@@ -31,6 +32,17 @@
     (own && !own.disabled ? own : list?.querySelector<HTMLButtonElement>(`[data-move="${one.key}-${focus === "up" ? "down" : "up"}"]`))?.focus();
   }
 
+  /** Alt+Up/Down on any control of a row moves the row; the keyboard stays on that control. */
+  async function onKey(e: KeyboardEvent, i: number) {
+    if (!e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+    e.preventDefault();
+    const here = e.target as HTMLButtonElement;
+    const row = e.currentTarget as HTMLElement;
+    await move(i, i + (e.key === "ArrowUp" ? -1 : 1));
+    await tick();
+    (here.disabled ? row.querySelector<HTMLButtonElement>("[data-move]:not(:disabled)") : here)?.focus(); // a button that reached the end is disabled now
+  }
+
   function drop(e: DragEvent, to: number) {
     e.preventDefault();
     const from = slots.findIndex((x) => x.key === dragging);
@@ -42,10 +54,12 @@
 <ul bind:this={list}>
   {#each slots as slot, i (slot.key)}
     {@const why = locked(i)}
+    <!-- svelte-ignore a11y_no_noninteractive_element_interactions -- the key reaches the row from the control inside it -->
     <li
       class:over={over === slot.key && dragging !== slot.key}
       class:dragging={dragging === slot.key}
       draggable="true"
+      onkeydown={(e) => onKey(e, i)}
       ondragstart={(e) => {
         dragging = slot.key;
         e.dataTransfer?.setData("text/plain", slot.key);
@@ -72,8 +86,8 @@
       </label>
       {#if note?.(slot.key)}<span class="note">{note(slot.key)}</span>{/if}
       {#if why}<span class="note" id="{uid}-{slot.key}">{t.settings.keepOne}</span>{/if}
-      <button class="btn" data-move="{slot.key}-up" disabled={i === 0} aria-label={t.collections.moveUp(name(slot.key))} onclick={() => move(i, i - 1, "up")}>{t.collections.moveUpShort}</button>
-      <button class="btn" data-move="{slot.key}-down" disabled={i === slots.length - 1} aria-label={t.collections.moveDown(name(slot.key))} onclick={() => move(i, i + 1, "down")}>{t.collections.moveDownShort}</button>
+      <button class="mv" data-move="{slot.key}-up" disabled={i === 0} aria-label={t.collections.moveUp(name(slot.key))} title={t.collections.moveUpShort} onclick={() => move(i, i - 1, "up")}><Icon name="up" /></button>
+      <button class="mv" data-move="{slot.key}-down" disabled={i === slots.length - 1} aria-label={t.collections.moveDown(name(slot.key))} title={t.collections.moveDownShort} onclick={() => move(i, i + 1, "down")}><Icon name="down" /></button>
     </li>
   {/each}
 </ul>
@@ -87,5 +101,8 @@
   label{display:flex;gap:8px;align-items:center;flex:1;min-width:150px}
   input{accent-color:var(--accent);width:17px;height:17px;margin:0}
   .note{color:var(--dim);font-size:.86em}
-  .btn{padding:3px 10px;cursor:pointer}
+  .mv{display:grid;place-items:center;width:28px;height:28px;padding:0;border:0;border-radius:calc(var(--r)*.5);background:none;color:var(--dim);cursor:pointer;opacity:0}
+  li:hover .mv,li:focus-within .mv,:global([data-density=compact]) .mv{opacity:1}
+  .mv:hover:not(:disabled){background:var(--raise);color:var(--ink)}
+  .mv:disabled{cursor:default;color:var(--line)}
 </style>

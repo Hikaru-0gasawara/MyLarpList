@@ -114,6 +114,19 @@
     (own && !own.disabled ? own : document.querySelector<HTMLButtonElement>(`[data-move="${work}-${focus === "up" ? "down" : "up"}"]`))?.focus();
   }
 
+  /** Alt+Up/Down on any control of a row moves the work, like its buttons; the keyboard stays on that control. */
+  async function onKey(e: KeyboardEvent, work: number, i: number) {
+    if (!e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+    e.preventDefault();
+    const up = e.key === "ArrowUp";
+    const here = e.target as HTMLButtonElement;
+    const row = e.currentTarget as HTMLElement;
+    if (up ? i === 0 : i === works.length - 1) return;
+    await move(work, moveIndex(full, shownIds, work, up ? -1 : 1));
+    await tick();
+    (here.disabled ? row.querySelector<HTMLButtonElement>("[data-move]:not(:disabled)") : here)?.focus(); // a button that reached the end is disabled now
+  }
+
   function askTake(work: number) {
     taking = work;
     sureTake?.show();
@@ -179,10 +192,12 @@
   {#if works.length}
     <ol>
       {#each works as work, i (work.id)}
+        <!-- svelte-ignore a11y_no_noninteractive_element_interactions -- the key reaches the row from the control inside it -->
         <li
           class:over={dragging !== null && dragging !== work.id}
           class:lifted={dragging === work.id}
           draggable="true"
+          onkeydown={(e) => onKey(e, work.id, i)}
           ondragstart={(e) => {
             dragging = work.id;
             e.dataTransfer?.setData("text/plain", String(work.id));
@@ -198,8 +213,8 @@
             <b>{work.title}</b>
           </button>
           <span class="acts">
-            <button class="btn" data-move="{work.id}-up" disabled={i === 0} aria-label={t.collections.moveUp(work.title)} title={t.collections.moveUpShort} onclick={() => move(work.id, moveIndex(full, shownIds, work.id, -1), "up")}>{t.collections.moveUpShort}</button>
-            <button class="btn" data-move="{work.id}-down" disabled={i === works.length - 1} aria-label={t.collections.moveDown(work.title)} title={t.collections.moveDownShort} onclick={() => move(work.id, moveIndex(full, shownIds, work.id, 1), "down")}>{t.collections.moveDownShort}</button>
+            <button class="mv" data-move="{work.id}-up" disabled={i === 0} aria-label={t.collections.moveUp(work.title)} title={t.collections.moveUpShort} onclick={() => move(work.id, moveIndex(full, shownIds, work.id, -1), "up")}><Icon name="up" /></button>
+            <button class="mv" data-move="{work.id}-down" disabled={i === works.length - 1} aria-label={t.collections.moveDown(work.title)} title={t.collections.moveDownShort} onclick={() => move(work.id, moveIndex(full, shownIds, work.id, 1), "down")}><Icon name="down" /></button>
             <button class="btn" data-take={work.id} aria-label={t.collections.removeFrom(work.title)} onclick={() => askTake(work.id)}>{t.collections.remove}</button>
           </span>
         </li>
@@ -241,7 +256,11 @@
   .open:hover b{text-decoration:underline}
   .art{width:44px;flex:none;aspect-ratio:2/3;border-radius:calc(var(--r)*.5);overflow:hidden;background:var(--raise)}
   b{overflow-wrap:anywhere}
-  .acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+  .mv{display:grid;place-items:center;width:28px;height:28px;padding:0;border:0;border-radius:calc(var(--r)*.5);background:none;color:var(--dim);cursor:pointer;opacity:0}
+  li:hover .mv,li:focus-within .mv,:global([data-density=compact]) .mv{opacity:1}
+  .mv:hover:not(:disabled){background:var(--raise);color:var(--ink)}
+  .mv:disabled{cursor:default;color:var(--line)}
+  .acts{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}
   .quiet{border:0;background:none;padding:4px 8px;border-radius:calc(var(--r)*.5);font-size:.9em;color:var(--dim)}
   .quiet:hover{color:var(--ink);text-decoration:underline}
   .remove{margin:24px 0 0 -8px}

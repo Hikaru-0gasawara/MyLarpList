@@ -47,3 +47,26 @@ test("the last row that is on cannot be turned off, and the sentence says why", 
   // A row that is off can still be turned on.
   expect((screen.getByRole("checkbox", { name: t.pages.home }) as HTMLInputElement).disabled).toBe(false);
 });
+
+test("Alt+Down on a menu row moves it down and keeps focus on it", async () => {
+  const onchange = open(slots(["home", "progress", "journal"]));
+  const box = screen.getByRole("checkbox", { name: t.pages.home });
+  box.focus();
+  await fireEvent.keyDown(box, { key: "ArrowDown", altKey: true });
+  expect(keys(onchange.mock.calls[0][0])).toEqual(["progress", "home", "journal"]);
+  expect(app.said).toBe(t.settings.moved(t.pages.home, 2, 3));
+  expect(document.activeElement).toBe(box);
+});
+
+test("Alt+Up on the first row does nothing", async () => {
+  const onchange = open(slots(["home", "progress", "journal"]));
+  const box = screen.getByRole("checkbox", { name: t.pages.home });
+  await fireEvent.keyDown(box, { key: "ArrowUp", altKey: true });
+  expect(onchange).not.toHaveBeenCalled();
+});
+
+test("Up and Down without Alt are left alone", async () => {
+  const onchange = open(slots(["home", "progress", "journal"]));
+  await fireEvent.keyDown(screen.getByRole("checkbox", { name: t.pages.home }), { key: "ArrowDown" });
+  expect(onchange).not.toHaveBeenCalled();
+});

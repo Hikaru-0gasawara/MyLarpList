@@ -25,6 +25,8 @@
     plus: "M12 5v14M5 12h14",
     edit: "M4 20h4L19 9l-4-4L4 16zM13 7l4 4",
     earlier: "M14 6l-6 6 6 6",
+    up: "M6 14l6-6 6 6",
+    down: "M6 10l6 6 6-6",
     back: "M20 12H5M11 6l-6 6 6 6",
     close: "M6 6l12 12M18 6L6 18",
     warning: "M12 4l9 16H3zM12 10v4M12 17v.2",
