@@ -3,6 +3,7 @@ pub mod collections;
 pub mod commands;
 pub mod covers;
 pub mod db;
+pub mod found;
 pub mod journal;
 pub mod net;
 pub mod settings;

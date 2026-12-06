@@ -14,5 +14,5 @@ export const WORKS = [POKEMON, HEREDITARY, SHINING, DUNE];
 
 /** The whole work, as its page reads it. */
 export const work = (over: Partial<Work> = {}): Work => ({
-  id: 1, media_type: "movie", title: "Dune", year: null, creator: "", synopsis: "", cover: null, status: "planned", score: null, review: "", topics: [], tags: [], total: null, passes: [{ id: 1, started_on: null, finished_on: null, done: 0 }], added_on: "2026-12-04", ...over,
+  id: 1, media_type: "movie", title: "Dune", year: null, creator: "", synopsis: "", cover: null, status: "planned", score: null, review: "", topics: [], tags: [], total: null, passes: [{ id: 1, started_on: null, finished_on: null, done: 0 }], added_on: "2026-12-04", source: null, original_title: null, ratings: [], ...over,
 });

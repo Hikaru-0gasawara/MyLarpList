@@ -24,6 +24,7 @@ export const DEFAULTS: Settings = {
   clock: "h24",
   week_start: 0,
   sources_off: [],
+  show_adult: false,
   source_order: {
     movie: ["tmdb", "imdb", "mdblist"],
     series: ["tvmaze", "tmdb", "imdb", "mdblist"],

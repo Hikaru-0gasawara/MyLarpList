@@ -1,9 +1,10 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use chrono::{NaiveDate, NaiveDateTime};
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 
+use crate::found::Details;
 use crate::{tags, topics};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -116,6 +117,19 @@ pub struct Work {
     pub passes: Vec<Pass>,
     pub added_on: NaiveDate,
     pub total: Option<u32>,
+    /// The Source it came from; `None` when made by hand.
+    pub source: Option<String>,
+    pub original_title: Option<String>,
+    /// In the order they were saved.
+    pub ratings: Vec<ExternalRating>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ExternalRating {
+    pub origin: String,
+    pub shown: String,
+    pub via: Option<String>,
+    pub fetched_on: NaiveDate,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -214,10 +228,64 @@ pub fn create(conn: &mut Connection, new: &NewWork, now: NaiveDateTime) -> Resul
     Ok(id)
 }
 
+pub enum Created {
+    New(i64),
+    Existing(i64),
+}
+
+/// Adds a Planned work from a Source's record, with its codes, topics and External Ratings.
+/// When any of its codes is already in the list, answers that work and writes nothing.
+pub fn create_from_source(conn: &mut Connection, d: &Details, now: NaiveDateTime) -> Result<Created, Error> {
+    let title = check(&d.title, d.year)?;
+    let own = (d.source.clone(), d.code.clone());
+    let mut codes: Vec<(String, String)> = Vec::new();
+    for (source, code) in std::iter::once(&own).chain(&d.codes) {
+        if !codes.iter().any(|(s, _)| s == source) {
+            codes.push((source.clone(), code.clone()));
+        }
+    }
+    let tx = conn.transaction()?;
+    for (source, code) in &codes {
+        let id = tx.query_row("SELECT work_id FROM work_code WHERE source = ?1 AND code = ?2", [source, code], |r| r.get(0)).optional()?;
+        if let Some(id) = id {
+            return Ok(Created::Existing(id));
+        }
+    }
+    let today = now.date().to_string();
+    let stamp = now.format(STAMP).to_string();
+    let total = d.total.filter(|_| d.media_type.has_progress());
+    tx.execute(
+        "INSERT INTO work (media_type, title, year, creator, synopsis, status, added_on, changed_at, total, source, original_title, fetched_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, 'planned', ?6, ?7, ?8, ?9, ?10, ?7)",
+        params![to_text(&d.media_type), title, d.year, d.creator, d.synopsis, today, stamp, total, d.source, d.original_title],
+    )?;
+    let id = tx.last_insert_rowid();
+    tx.execute("INSERT INTO pass (work_id) VALUES (?1)", [id])?;
+    tx.execute("INSERT INTO event (work_id, kind, on_date, at_time) VALUES (?1, 'planned', ?2, ?3)", params![id, today, now.format(TIME).to_string()])?;
+    let names = topics::from_genres(&tx, &d.genres)?;
+    topics::set_for_work(&tx, id, &names)?;
+    for (source, code) in &codes {
+        tx.execute("INSERT INTO work_code (work_id, source, code) VALUES (?1, ?2, ?3)", params![id, source, code])?;
+    }
+    for r in &d.ratings {
+        tx.execute(
+            "INSERT OR IGNORE INTO external_rating (work_id, origin, value, out_of, shown, votes, via, fetched_on) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![id, r.origin, r.value, r.out_of, r.shown, r.votes, r.via, today],
+        )?;
+    }
+    tx.commit()?;
+    Ok(Created::New(id))
+}
+
+/// Every (Source, code) already in the list, so a search can mark what is there.
+pub fn codes_in_list(conn: &Connection) -> Result<HashSet<(String, String)>, Error> {
+    Ok(conn.prepare("SELECT source, code FROM work_code")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?)
+}
+
 pub fn get(conn: &Connection, id: i64) -> Result<Work, Error> {
     let mut work = conn
         .query_row(
-            "SELECT id, media_type, title, year, creator, synopsis, cover, status, score, review, added_on, total
+            "SELECT id, media_type, title, year, creator, synopsis, cover, status, score, review, added_on, total, source, original_title
              FROM work WHERE id = ?1",
             [id],
             |r: &Row| {
@@ -237,6 +305,9 @@ pub fn get(conn: &Connection, id: i64) -> Result<Work, Error> {
                     passes: vec![],
                     added_on: date(r.get(10)?)?.unwrap_or_default(),
                     total: r.get(11)?,
+                    source: r.get(12)?,
+                    original_title: r.get(13)?,
+                    ratings: vec![],
                 })
             },
         )
@@ -254,6 +325,10 @@ pub fn get(conn: &Connection, id: i64) -> Result<Work, Error> {
     work.passes = conn
         .prepare("SELECT id, started_on, finished_on, done FROM pass WHERE work_id = ?1 ORDER BY id")?
         .query_map([id], |r| Ok(Pass { id: r.get(0)?, started_on: date(r.get(1)?)?, finished_on: date(r.get(2)?)?, done: r.get(3)? }))?
+        .collect::<rusqlite::Result<_>>()?;
+    work.ratings = conn
+        .prepare("SELECT origin, shown, via, fetched_on FROM external_rating WHERE work_id = ?1 ORDER BY rowid")?
+        .query_map([id], |r| Ok(ExternalRating { origin: r.get(0)?, shown: r.get(1)?, via: r.get(2)?, fetched_on: date(r.get(3)?)?.unwrap_or_default() }))?
         .collect::<rusqlite::Result<_>>()?;
     Ok(work)
 }
@@ -1193,5 +1268,83 @@ mod tests {
         assert_eq!((w.passes[0].done, w.passes[1].done), (12, 0));
         let card = &list(&c).unwrap()[0];
         assert_eq!((card.done, card.total), (0, Some(12)));
+    }
+
+    fn details(title: &str) -> Details {
+        Details {
+            source: "tmdb".into(),
+            code: "1396".into(),
+            media_type: MediaType::Series,
+            title: title.into(),
+            original_title: Some("Breaking Bad (original)".into()),
+            year: Some(2008),
+            creator: "Vince Gilligan".into(),
+            synopsis: "A teacher cooks.".into(),
+            synopsis_pt: false,
+            cover: None,
+            genres: vec!["Drama".into(), "Crime".into()],
+            total: Some(62),
+            codes: vec![("imdb".into(), "tt0903747".into()), ("tmdb".into(), "9999".into())],
+            ratings: vec![
+                crate::found::Rating { origin: "imdb".into(), value: 9.5, out_of: 10, shown: "9.5/10".into(), votes: Some(2_000_000), via: Some("mdblist".into()) },
+                crate::found::Rating { origin: "tmdb".into(), value: 89.0, out_of: 100, shown: "89%".into(), votes: None, via: None },
+            ],
+        }
+    }
+
+    #[test]
+    fn create_from_source_writes_codes_ratings_and_topics() {
+        let (_d, mut c) = setup();
+        let Created::New(id) = create_from_source(&mut c, &details("Breaking Bad"), now()).unwrap() else { panic!("expected a new work") };
+        let w = get(&c, id).unwrap();
+        assert_eq!((w.status, w.source.as_deref(), w.original_title.as_deref(), w.total), (Status::Planned, Some("tmdb"), Some("Breaking Bad (original)"), Some(62)));
+        assert_eq!(w.topics, ["Drama", "Crime"]);
+        assert_eq!(w.passes.len(), 1);
+        assert_eq!(count(&c, "event"), 1);
+        let mut codes: Vec<(String, String)> = c.prepare("SELECT source, code FROM work_code").unwrap().query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().collect::<Result<_, _>>().unwrap();
+        codes.sort();
+        assert_eq!(codes, [("imdb".to_string(), "tt0903747".to_string()), ("tmdb".to_string(), "1396".to_string())]); // the second tmdb code is dropped
+        assert_eq!(w.ratings.iter().map(|r| (r.origin.as_str(), r.shown.as_str(), r.via.as_deref(), r.fetched_on)).collect::<Vec<_>>(), [("imdb", "9.5/10", Some("mdblist"), now().date()), ("tmdb", "89%", None, now().date())]);
+        assert!(codes_in_list(&c).unwrap().contains(&("imdb".to_string(), "tt0903747".to_string())));
+    }
+
+    #[test]
+    fn the_same_code_again_answers_the_existing_work() {
+        let (_d, mut c) = setup();
+        let Created::New(id) = create_from_source(&mut c, &details("Breaking Bad"), now()).unwrap() else { panic!() };
+        assert!(matches!(create_from_source(&mut c, &details("Again"), now()).unwrap(), Created::Existing(i) if i == id));
+        let mut by_other = details("Other Source");
+        by_other.source = "tvmaze".into();
+        by_other.code = "169".into();
+        assert!(matches!(create_from_source(&mut c, &by_other, now()).unwrap(), Created::Existing(i) if i == id)); // its imdb code is known
+        assert_eq!(count(&c, "work"), 1);
+        assert_eq!(count(&c, "work_code"), 2);
+    }
+
+    #[test]
+    fn deleting_a_work_deletes_its_codes_and_ratings() {
+        let (_d, mut c) = setup();
+        let Created::New(id) = create_from_source(&mut c, &details("Breaking Bad"), now()).unwrap() else { panic!() };
+        delete(&mut c, id).unwrap();
+        assert_eq!((count(&c, "work_code"), count(&c, "external_rating")), (0, 0));
+    }
+
+    #[test]
+    fn total_is_kept_only_for_types_with_progress() {
+        let (_d, mut c) = setup();
+        let mut film = details("A Film");
+        film.media_type = MediaType::Movie;
+        film.code = "1".into();
+        film.codes = vec![];
+        let Created::New(id) = create_from_source(&mut c, &film, now()).unwrap() else { panic!() };
+        assert_eq!(get(&c, id).unwrap().total, None);
+    }
+
+    #[test]
+    fn a_work_made_by_hand_has_no_source_and_no_ratings() {
+        let (_d, mut c) = setup();
+        let id = create(&mut c, &new_work("Mine"), now()).unwrap();
+        let w = get(&c, id).unwrap();
+        assert_eq!((w.source, w.original_title, w.ratings.len()), (None, None, 0));
     }
 }

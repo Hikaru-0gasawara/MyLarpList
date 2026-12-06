@@ -59,6 +59,18 @@ export interface Work {
   added_on: string;
   /** How many there are, when known. */
   total: number | null;
+  /** The Source it came from; null when made by hand. */
+  source: string | null;
+  original_title: string | null;
+  /** In the order they were saved. */
+  ratings: ExternalRating[];
+}
+
+export interface ExternalRating {
+  origin: string;
+  shown: string;
+  via: string | null;
+  fetched_on: string;
 }
 
 export interface WorkCard {
@@ -151,6 +163,8 @@ export interface Settings {
   week_start: number;
   /** Sources turned off. */
   sources_off: string[];
+  /** Whether search shows adult results. */
+  show_adult: boolean;
   /** Per Media Type, the Sources that serve it, in the order they answer. */
   source_order: Record<MediaType, string[]>;
 }

@@ -1009,6 +1009,38 @@ mod tests {
     }
 
     #[test]
+    fn a_backup_from_before_migration_004_restores() {
+        let (dir, mut conn) = setup();
+        let mut old = Connection::open_in_memory().unwrap();
+        db::migrate(&mut old, 3).unwrap();
+        old.execute("INSERT INTO work (media_type, title, status, added_on, changed_at) VALUES ('movie', 'Old one', 'planned', '2026-01-01', '2026-01-01T00:00:00')", []).unwrap();
+        let zip = dir.path().join("schema-3.zip");
+        write_zip(&old, dir.path(), &zip).unwrap();
+        populate(&mut conn);
+        restore(&mut conn, dir.path(), &zip, now()).unwrap();
+        assert_eq!(titles(&conn), ["Old one"]);
+        let w = works::get(&conn, works::list(&conn).unwrap()[0].id).unwrap();
+        assert_eq!((w.source, w.original_title, w.ratings.len()), (None, None, 0));
+    }
+
+    #[test]
+    fn codes_and_ratings_survive_a_backup() {
+        let (dir, mut conn) = setup();
+        let d = crate::found::Details {
+            source: "tmdb".into(), code: "1".into(), media_type: works::MediaType::Movie, title: "From a Source".into(), original_title: None, year: None, creator: String::new(),
+            synopsis: String::new(), synopsis_pt: false, cover: None, genres: vec![], total: None, codes: vec![("imdb".into(), "tt1".into())],
+            ratings: vec![crate::found::Rating { origin: "imdb".into(), value: 8.5, out_of: 10, shown: "8.5/10".into(), votes: Some(10), via: None }],
+        };
+        works::create_from_source(&mut conn, &d, now()).unwrap();
+        let zip = dir.path().join("with-codes.zip");
+        write_zip(&conn, dir.path(), &zip).unwrap();
+        conn.execute("DELETE FROM work", []).unwrap();
+        restore(&mut conn, dir.path(), &zip, now()).unwrap();
+        assert_eq!(conn.query_row("SELECT count(*) FROM work_code", [], |r| r.get::<_, i64>(0)).unwrap(), 2);
+        assert_eq!(conn.query_row("SELECT value FROM external_rating", [], |r| r.get::<_, f64>(0)).unwrap(), 8.5);
+    }
+
+    #[test]
     fn a_new_type_can_be_stored() {
         let (_dir, mut conn) = setup();
         let mut new = new_work("Chess", works::Status::Planned, &[]);

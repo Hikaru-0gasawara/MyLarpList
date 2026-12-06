@@ -44,3 +44,57 @@ pub fn set_for_work(tx: &Transaction, work_id: i64, names: &[String]) -> rusqlit
     }
     Ok(())
 }
+
+/// Other spellings of a starter topic, lowercase. One genre may mean two topics.
+const ALIASES: &[(&str, &[&str])] = &[
+    ("science fiction", &["Sci-fi"]),
+    ("science-fiction", &["Sci-fi"]),
+    ("sci-fi", &["Sci-fi"]),
+    ("action & adventure", &["Action", "Adventure"]),
+    ("war & politics", &["War", "Politics"]),
+    ("sci-fi & fantasy", &["Sci-fi", "Fantasy"]),
+    ("historical", &["History"]),
+    ("suspense", &["Thriller"]),
+    ("vampire", &["Vampires"]),
+    ("super power", &["Superheroes"]),
+    ("superhero", &["Superheroes"]),
+    ("gourmet", &["Food"]),
+    ("slice of life", &["Slice of life"]),
+];
+
+/// The stored topics that a Source's genres stand for, in the order received and without repeats.
+/// A genre that no stored topic matches is dropped: a Source never makes new topics.
+pub fn from_genres(tx: &Transaction, genres: &[String]) -> rusqlite::Result<Vec<String>> {
+    let stored = tx.prepare("SELECT name FROM topic ORDER BY id")?.query_map([], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut out: Vec<String> = Vec::new();
+    for genre in genres.iter().map(|g| g.trim()) {
+        let key = genre.to_lowercase();
+        let names: Vec<&str> = ALIASES.iter().find(|(a, _)| *a == key).map_or(vec![genre], |(_, n)| n.to_vec());
+        for name in names {
+            // SQLite NOCASE folds ASCII only, so compare with Rust's lowercase.
+            let name = name.to_lowercase();
+            if let Some(s) = stored.iter().find(|s| s.to_lowercase() == name) {
+                if !out.contains(s) {
+                    out.push(s.clone());
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn genres_become_known_topics_and_unknown_ones_are_dropped() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = crate::db::open(dir.path()).unwrap();
+        let tx = conn.transaction().unwrap();
+        let g = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(from_genres(&tx, &g(&["Science Fiction", "Mecha", "action"])).unwrap(), ["Sci-fi", "Action"]);
+        assert_eq!(from_genres(&tx, &g(&["Sci-Fi & Fantasy", "Slice of Life", "Fantasy", "Gourmet", "Super Power"])).unwrap(), ["Sci-fi", "Fantasy", "Slice of life", "Food", "Superheroes"]);
+        assert_eq!(from_genres(&tx, &g(&["Action & Adventure", "War & Politics", "Historical", "Suspense", "Vampire"])).unwrap(), ["Action", "Adventure", "War", "Politics", "History", "Thriller", "Vampires"]);
+    }
+}

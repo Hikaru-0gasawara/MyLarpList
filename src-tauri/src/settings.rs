@@ -149,6 +149,8 @@ pub struct Settings {
     pub week_start: u8,
     /// Sources the person turned off.
     pub sources_off: Vec<String>,
+    /// Whether search shows adult results.
+    pub show_adult: bool,
     /// Every Media Type has an entry: the Sources that serve it, in the order they answer.
     pub source_order: BTreeMap<MediaType, Vec<String>>,
 }
@@ -225,6 +227,7 @@ impl Default for Settings {
             clock: Clock::H24,
             week_start: 0,
             sources_off: vec![],
+            show_adult: false,
             source_order: normalize_order(BTreeMap::new()),
         }
     }
@@ -728,6 +731,13 @@ mod tests {
         assert_eq!(order(&s, MediaType::Series), ["tvmaze", "tmdb", "imdb", "mdblist"]);
         assert!(order(&s, MediaType::Game).is_empty());
         assert!(s.sources_off.is_empty());
+    }
+
+    #[test]
+    fn settings_without_show_adult_open_with_it_off() {
+        let (_d, conn) = setup();
+        put(&conn, r#"{"font":"mono"}"#);
+        assert!(!load(&conn).unwrap().show_adult);
     }
 
     #[test]
