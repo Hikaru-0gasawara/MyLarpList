@@ -1,12 +1,12 @@
 <script lang="ts">
   import { FONTS } from "../../lib/fonts";
+  import ThemeEditor from "../../lib/parts/ThemeEditor.svelte";
   import { app } from "../../lib/state.svelte";
   import { t } from "../../lib/strings";
   import type { Density, Font, Settings } from "../../lib/types";
   import { set } from "./set";
 
   const uid = $props.id();
-  const THEMES = Object.entries(t.settings.themes) as [string, string][];
   const FONT_KEYS = Object.keys(FONTS) as Font[];
   const DENSITIES = Object.entries(t.settings.densities) as [Density, string][];
   const s = $derived(app.settings);
@@ -26,12 +26,7 @@
 
 <section class="panel">
   <div class="set">
-    <span id="{uid}-theme">{t.settings.theme}</span>
-    <div class="seg" role="group" aria-labelledby="{uid}-theme">
-      {#each THEMES as [theme, name] (theme)}
-        <button aria-pressed={s.theme === theme} onclick={() => set({ theme })}>{name}</button>
-      {/each}
-    </div>
+    <ThemeEditor />
 
     <span id="{uid}-font">{t.settings.font}</span>
     <div class="seg" role="group" aria-labelledby="{uid}-font">

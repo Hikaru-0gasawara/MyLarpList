@@ -5,6 +5,7 @@
   import Icon from "./lib/parts/Icon.svelte";
   import SideMenu from "./lib/parts/SideMenu.svelte";
   import TopBar from "./lib/parts/TopBar.svelte";
+  import { derive, resolve } from "./lib/themes";
   import { app, back, drafts, fail, PAGE, saveAll, start, type Route } from "./lib/state.svelte";
   import { t } from "./lib/strings";
   import Collection from "./screens/Collection.svelte";
@@ -42,9 +43,17 @@
   });
 
   $effect(() => {
+    app.prefersLight = light.current;
+  });
+
+  // The colors of the theme go on the root, over the two palettes of app.css. The base picks color-scheme and the shadow.
+  const VARS = { "--bg": "background", "--panel": "panel", "--ink": "text", "--accent": "accent", "--side": "sidebar", "--raise": "raised", "--line": "border", "--dim": "textMuted", "--on-accent": "textOnAccent" } as const;
+  $effect(() => {
     if (!app.ready) return;
-    const { theme } = app.settings; // missing when the list could not be opened
-    document.documentElement.dataset.theme = theme === "dark" || theme === "light" ? theme : light.current ? "light" : "dark";
+    const { base, palette } = app.preview ? { base: app.preview.base, palette: derive(app.preview) } : resolve(app.settings, app.prefersLight);
+    const root = document.documentElement;
+    root.dataset.theme = base;
+    for (const [property, key] of Object.entries(VARS)) root.style.setProperty(property, palette[key]);
   });
 
   // The look the person chose: set on the root, where the colors of the theme are.

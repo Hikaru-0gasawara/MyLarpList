@@ -98,6 +98,8 @@ pub fn run() {
             commands::backup_now,
             commands::export_list,
             commands::restore_list,
+            commands::read_theme_file,
+            commands::save_theme_file,
             commands::delete_type,
             commands::open_data_folder,
         ])

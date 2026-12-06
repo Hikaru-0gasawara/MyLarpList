@@ -509,6 +509,21 @@ test("the theme follows the system live, unless the person chose one", async () 
   expect(theme()).toBe("light");
 });
 
+test("the colors of the theme are on the root, and a preview replaces them until it is dropped", async () => {
+  await open();
+  const bg = () => document.documentElement.style.getPropertyValue("--bg");
+  expect(bg()).toBe("#15171c");
+  app.settings = { ...DEFAULTS, theme: "dracula" };
+  await act();
+  expect(bg()).toBe("#21222c");
+  app.preview = { name: "Day", base: "light", colors: { background: "#ffffff", panel: "#f0f0f0", text: "#101010", accent: "#3040c0" } };
+  await act();
+  expect([bg(), document.documentElement.dataset.theme]).toEqual(["#ffffff", "light"]);
+  app.preview = null;
+  await act();
+  expect([bg(), document.documentElement.dataset.theme]).toEqual(["#21222c", "dark"]);
+});
+
 test("a work that does not exist sends the person back with the sentence", async () => {
   vi.mocked(api.getWork).mockRejectedValue("That work could not be found. It may have been deleted.");
   await open();

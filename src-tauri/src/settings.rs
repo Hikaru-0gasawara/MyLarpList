@@ -254,6 +254,14 @@ fn check_lists(s: &Settings) -> Result<(), SettingsError> {
     Ok(())
 }
 
+/// A my theme that stands on its own: a name of 1 to 40 characters and only #rrggbb colors.
+fn theme_ok(t: &MyTheme) -> bool {
+    let c = &t.colors;
+    // The colors go into style attributes, so nothing but #rrggbb may pass.
+    let all = [Some(&c.background), Some(&c.panel), Some(&c.text), Some(&c.accent), c.sidebar.as_ref(), c.raised.as_ref(), c.border.as_ref(), c.text_muted.as_ref(), c.text_on_accent.as_ref()];
+    (1..=40).contains(&t.name.trim().chars().count()) && all.into_iter().flatten().all(|v| is_hex_color(v))
+}
+
 fn check_themes(s: &Settings) -> Result<(), SettingsError> {
     let mut seen: Vec<String> = vec![];
     for t in &s.my_themes {
@@ -262,10 +270,7 @@ fn check_themes(s: &Settings) -> Result<(), SettingsError> {
             return Err(SettingsError::ThemeName);
         }
         seen.push(name);
-        let c = &t.colors;
-        // The colors go into style attributes, so nothing but #rrggbb may pass.
-        let all = [Some(&c.background), Some(&c.panel), Some(&c.text), Some(&c.accent), c.sidebar.as_ref(), c.raised.as_ref(), c.border.as_ref(), c.text_muted.as_ref(), c.text_on_accent.as_ref()];
-        if !all.into_iter().flatten().all(|v| is_hex_color(v)) {
+        if !theme_ok(t) {
             return Err(SettingsError::Color);
         }
     }
@@ -316,13 +321,23 @@ pub fn load(conn: &Connection) -> Result<Settings, SettingsError> {
     // The theme is checked against my_themes, so it goes last.
     entries.sort_by_key(|(k, _)| k == "theme");
     let mut settings = Settings::default();
-    for (key, value) in entries {
+    let mut dropped: Vec<MyTheme> = vec![];
+    for (key, mut value) in entries {
+        // The theme in use was one that is gone: the preset of its base stands in.
+        let gone = value.as_str().and_then(|v| v.strip_prefix("my:")).and_then(|n| dropped.iter().find(|d| d.name == n));
+        if let (true, Some(d)) = (key == "theme", gone) {
+            value = if d.base == Base::Light { "light" } else { "dark" }.into();
+        }
         let mut trial = serde_json::to_value(&settings).unwrap();
         trial[&key] = value;
         if let Ok(mut s) = serde_json::from_value::<Settings>(trial) {
             s.menu_top = normalize(s.menu_top, PAGES);
             s.menu_types = normalize(s.menu_types, TYPE_SLOTS);
             s.home_rows = normalize(s.home_rows, ROWS);
+            if key == "my_themes" {
+                // One theme that cannot be read goes alone; the others stay.
+                (s.my_themes, dropped) = std::mem::take(&mut s.my_themes).into_iter().partition(theme_ok);
+            }
             if check(&s).is_ok() {
                 settings = s;
             }
@@ -517,6 +532,24 @@ mod tests {
         save(&conn, &s).unwrap();
         assert_eq!(load(&conn).unwrap().menu_types, before);
         assert_eq!(load(&conn).unwrap(), s);
+    }
+
+    #[test]
+    fn a_broken_my_theme_on_load_drops_only_that_theme() {
+        let (_d, conn) = setup();
+        let mut light = my_theme("Broken");
+        light.base = Base::Light;
+        let mut saved = serde_json::to_value(Settings { my_themes: vec![my_theme("Keep"), light, my_theme("Also")], ..Settings::default() }).unwrap();
+        saved["my_themes"][1]["colors"].as_object_mut().unwrap().remove("panel");
+        saved["theme"] = "my:Broken".into();
+        put(&conn, &saved.to_string());
+        let s = load(&conn).unwrap();
+        assert_eq!(s.my_themes, vec![my_theme("Keep"), my_theme("Also")]);
+        assert_eq!(s.theme, "light");
+        saved["theme"] = "my:Also".into();
+        let (_d, conn) = setup();
+        put(&conn, &saved.to_string());
+        assert_eq!(load(&conn).unwrap().theme, "my:Also");
     }
 
     #[test]

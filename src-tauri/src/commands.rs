@@ -415,6 +415,45 @@ pub async fn restore_list(app: AppHandle, state: State<'_, AppState>) -> Result<
     Ok(Some(copy.display().to_string()))
 }
 
+const THEME_LIMIT: usize = 64 * 1024;
+
+/// The text of a theme file: at most 64 KiB, and UTF-8. Anything else is refused with a sentence.
+fn read_theme_text(path: &Path) -> Result<String, String> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    let file = std::fs::File::open(path).map_err(|e| format!("That file could not be read. Details: {e}."))?;
+    file.take(THEME_LIMIT as u64 + 1).read_to_end(&mut bytes).map_err(|e| format!("That file could not be read. Details: {e}."))?;
+    if bytes.len() > THEME_LIMIT {
+        return Err("That file is larger than 64 KiB, so it is not a theme file.".into());
+    }
+    String::from_utf8(bytes).map_err(|_| "That file is not text in UTF-8, so it is not a theme file.".into())
+}
+
+/// Asks for a theme file and answers its name and its text. Nothing else leaves the dialog.
+#[tauri::command]
+pub async fn read_theme_file(app: AppHandle) -> Result<Option<(String, String)>, String> {
+    let mut dialog = app.dialog().file().add_filter("Theme file", &["json", "yaml", "yml"]);
+    if let Some(window) = app.get_webview_window("main") {
+        dialog = dialog.set_parent(&window);
+    }
+    let Some(path) = picked(dialog.blocking_pick_file())? else { return Ok(None) };
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    Ok(Some((name, read_theme_text(&path)?)))
+}
+
+/// Asks where to save a theme as `<name>.json` and writes the text there. Answers the place, or nothing when the person cancelled.
+#[tauri::command]
+pub async fn save_theme_file(app: AppHandle, name: String, text: String) -> Result<Option<String>, String> {
+    let safe: String = name.chars().map(|c| if r#"<>:"/\|?*"#.contains(c) || c.is_control() { '_' } else { c }).collect();
+    let mut dialog = app.dialog().file().add_filter("Theme file", &["json"]).set_file_name(format!("{safe}.json"));
+    if let Some(window) = app.get_webview_window("main") {
+        dialog = dialog.set_parent(&window);
+    }
+    let Some(dest) = picked(dialog.blocking_save_file())? else { return Ok(None) };
+    std::fs::write(&dest, text).map_err(|e| format!("The theme could not be saved. Details: {e}."))?;
+    Ok(Some(dest.display().to_string()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -606,5 +645,24 @@ mod tests {
     fn a_failed_open_answers_every_command_with_the_same_text() {
         let state = AppState { data_dir: PathBuf::new(), conn: Mutex::new(Err("Nope.".into())), backup_problem: None };
         assert_eq!(with(&state, |c| works::list(c).map_err(text)).unwrap_err(), "Nope.");
+    }
+
+    #[test]
+    fn theme_file_over_64_kib_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let big = dir.path().join("big.json");
+        std::fs::write(&big, vec![b' '; THEME_LIMIT + 1]).unwrap();
+        assert!(read_theme_text(&big).unwrap_err().contains("64 KiB"));
+        let ok = dir.path().join("ok.json");
+        std::fs::write(&ok, vec![b' '; THEME_LIMIT]).unwrap();
+        assert_eq!(read_theme_text(&ok).unwrap().len(), THEME_LIMIT);
+    }
+
+    #[test]
+    fn theme_file_not_utf8_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let bad = dir.path().join("bad.yaml");
+        std::fs::write(&bad, [0x62, 0xff, 0xfe]).unwrap();
+        assert!(read_theme_text(&bad).unwrap_err().contains("UTF-8"));
     }
 }

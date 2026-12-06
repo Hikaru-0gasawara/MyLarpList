@@ -2,6 +2,7 @@ import { tick } from "svelte";
 import * as api from "./api";
 import { firstPage } from "./home";
 import { noFilters, onTypes, type Filters } from "./library";
+import type { ThemeFile } from "./themes";
 import type { MediaType, Settings, Status, Tag, WorkCard } from "./types";
 
 export type SettingsTab = "appearance" | "menu" | "home" | "dates" | "scores" | "data" | "about";
@@ -42,6 +43,12 @@ class App {
   scroll = 0;
   /** How many works the library and the search draw. App.svelte adds a page as the person nears the end. */
   limit = $state(PAGE);
+  /** The theme in use before the last change of theme, for one Undo. Only in memory: it is gone when the program closes. */
+  previousTheme = $state<string | null>(null);
+  /** A theme file read and shown on screen, not saved yet. */
+  preview = $state.raw<ThemeFile | null>(null);
+  /** Whether Windows is in its light mode, written by App.svelte. */
+  prefersLight = $state(false);
   /** Asks for more of the list on screen when it is not a list of works (the Journal). App.svelte calls it near the end. */
   more: (() => void) | null = null;
 }
@@ -257,6 +264,21 @@ export const changeSettings = (change: (s: Settings) => Settings) =>
     app.settings = await api.saveSettings(change(app.settings));
     dropOffTypes();
   });
+
+/** Saves a change that picks another theme. The one it replaces is kept for `undoTheme`. */
+export const switchTheme = (change: (s: Settings) => Settings) => {
+  const was = app.settings.theme;
+  return changeSettings(change).then(() => {
+    if (app.settings.theme !== was) app.previousTheme = was;
+  });
+};
+
+/** Goes back to the theme before the last change of theme, once. */
+export function undoTheme() {
+  const back = app.previousTheme;
+  app.previousTheme = null;
+  return back === null ? Promise.resolve() : changeSettings((s) => ({ ...s, theme: back }));
+}
 
 /** Ends when everything sent with `inOrder` was answered. */
 export const settled = () => line;

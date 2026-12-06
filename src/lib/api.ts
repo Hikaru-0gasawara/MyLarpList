@@ -63,6 +63,9 @@ export const backupNow = () => invoke<string>("backup_now");
 export const exportList = () => invoke<string | null>("export_list");
 /** Answers where the list it replaced was saved. */
 export const restoreList = () => invoke<string | null>("restore_list");
+/** A theme file the person chose: its name and its text. Null when the dialog was closed. */
+export const readThemeFile = () => invoke<[string, string] | null>("read_theme_file");
+export const saveThemeFile = (name: string, text: string) => invoke<string | null>("save_theme_file", { name, text });
 export const openDataFolder = () => invoke<void>("open_data_folder");
 /** Saves a copy of the list, then deletes the works of the type. Answers how many there were. */
 export const deleteType = (mediaType: MediaType) => invoke<number>("delete_type", { mediaType });

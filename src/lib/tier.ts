@@ -1,3 +1,4 @@
+import { contrast } from "./color";
 import { formatScore } from "./score";
 import { t } from "./strings";
 import type { Settings, Tier } from "./types";
@@ -30,22 +31,11 @@ export function tierRange(key: string, s: Settings): string {
   return a === b ? a : t.score.range(a, b);
 }
 
-// WCAG relative luminance and contrast ratio.
-function luminance(hex: string): number {
-  const [r, g, b] = [1, 3, 5].map((i) => {
-    const c = parseInt(hex.slice(i, i + 2), 16) / 255;
-    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-
 const DARK_INK = "#15171c";
 const LIGHT_INK = "#ffffff";
 
 export function inkOn(hex: string): typeof DARK_INK | typeof LIGHT_INK {
-  const l = luminance(hex);
-  const contrast = (other: number) => (Math.max(l, other) + 0.05) / (Math.min(l, other) + 0.05);
-  return contrast(luminance(DARK_INK)) >= contrast(1) ? DARK_INK : LIGHT_INK;
+  return contrast(hex, DARK_INK) >= contrast(hex, LIGHT_INK) ? DARK_INK : LIGHT_INK;
 }
 
 /** The glow is for the cinema tier only while its color is still the original one. */
