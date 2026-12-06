@@ -47,11 +47,17 @@ test("Move up acts on the shown works: Bravo goes before Alpha, and the hidden o
   expect(api.moveInCollection).toHaveBeenCalledWith(5, B.id, 0);
 });
 
-test("Alt+Down on a collection work moves it, through moveInCollection", async () => {
+test("Alt+Down on a collection work moves it, through moveInCollection, and focus stays on its control", async () => {
+  vi.mocked(api.moveInCollection).mockImplementation(async () => {
+    stored = { ...stored, work_ids: [HIDDEN.id, B.id, A.id] };
+  });
   render(Collection, { id: 5 });
-  const open = await screen.findByText("Alpha");
+  const open = (await screen.findByText("Alpha")).closest("button") as HTMLButtonElement;
+  open.focus();
   await fireEvent.keyDown(open, { key: "ArrowDown", altKey: true });
   expect(api.moveInCollection).toHaveBeenCalledWith(5, A.id, 2);
+  await vi.waitFor(() => expect(screen.getAllByRole("listitem")[1].contains(document.activeElement)).toBe(true));
+  expect(document.activeElement).toBe(screen.getByText("Alpha").closest("button"));
 });
 
 test("closing right after typing saves the text, and a refusal stops the close", async () => {

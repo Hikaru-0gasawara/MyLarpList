@@ -70,3 +70,15 @@ test("Up and Down without Alt are left alone", async () => {
   await fireEvent.keyDown(screen.getByRole("checkbox", { name: t.pages.home }), { key: "ArrowDown" });
   expect(onchange).not.toHaveBeenCalled();
 });
+
+test("after Alt+Down the focus is still on the same control, in the row that moved", async () => {
+  let again: (props: { slots: Slot[] }) => unknown = () => {};
+  const { rerender } = render(SlotList, { slots: slots(["home", "progress", "journal"]), name, keep: some, onchange: (next: Slot[]) => again({ slots: next }) });
+  again = rerender;
+  const box = screen.getByRole("checkbox", { name: t.pages.home });
+  box.focus();
+  await fireEvent.keyDown(box, { key: "ArrowDown", altKey: true });
+  const rows = screen.getAllByRole("listitem");
+  await vi.waitFor(() => expect(rows[1].contains(document.activeElement)).toBe(true));
+  expect(document.activeElement).toBe(screen.getByRole("checkbox", { name: t.pages.home }));
+});
