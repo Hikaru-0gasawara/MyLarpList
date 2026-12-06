@@ -457,6 +457,8 @@ export const t = {
     version: (v: string) => `Version ${v}`,
     credits: "Credits",
     creditsText: "The Catppuccin, Dracula, Nord and Gruvbox color palettes are used under the MIT license. Only their color values are used.",
+    creditsFailed: "The credits of the sources could not be read.",
+    openSite: (name: string) => `Open the ${name} site`,
   },
   sources: {
     all: "Every source",

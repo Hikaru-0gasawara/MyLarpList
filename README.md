@@ -20,6 +20,19 @@ A private, local tracker for 12 kinds of media: movies, series, anime, manga, bo
 - Settings in tabs, with themes: Dark, Light, Catppuccin, Dracula, Nord, Gruvbox, your own, and theme files to import and export.
 - Seven more types (such as games and board games) can be stored, and are added by hand for now.
 
+## What Stage B adds
+
+Stage B1 adds the Sources tab in Settings: the list of every known Source, which types each one serves, and the order they are tried in for each type. Searching and adding Works from a Source arrive in B2, and Catalogs in B3.
+
+What leaves your computer from stage B on:
+
+- Only search text, Topics and Work codes (such as an IMDb or TMDB id), and only to the Sources that are on. Your scores, reviews, statuses, dates, name and e-mail are never sent.
+- Only the Rust side of the app talks to the internet. The screen itself cannot.
+- No key is required. A key only unlocks a Source that asks for one.
+- A key you add is kept in the Windows Credential Manager. It is never written to the database, the settings, a backup or an export, and once saved it is never shown again.
+
+The credits of the Sources in use are in Settings, About.
+
 ## Measurements
 
 With 5000 Works of 3 Topics each, 300 of them with a 200 kB cover, measured by `node scripts/smoke.mjs --big` on the release build. The time of an action runs from the click or key to the next painted frame. Three runs each.

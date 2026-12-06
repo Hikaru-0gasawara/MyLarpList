@@ -1,6 +1,15 @@
 <script lang="ts">
-  import { app } from "../../lib/state.svelte";
+  import * as api from "../../lib/api";
+  import { SOURCE_CATALOG } from "../../lib/sources";
+  import { app, fail } from "../../lib/state.svelte";
   import { t } from "../../lib/strings";
+
+  // Only a Source that is in use and on is credited; until Rust answers, none is.
+  let on = $state.raw<string[]>([]);
+  let failed = $state(false);
+  api.sourcesState().then((x) => void (on = x.filter((s) => s.on).map((s) => s.id)), () => void (failed = true));
+
+  const credited = $derived(SOURCE_CATALOG.filter((x) => x.credit && on.includes(x.id)));
 </script>
 
 <section class="panel">
@@ -8,9 +17,19 @@
   <p class="dim">{t.settings.version(app.version)}</p>
   <h2>{t.settings.credits}</h2>
   <p>{t.settings.creditsText}</p>
+  {#each credited as info (info.id)}
+    <p data-credit={info.id}>
+      {info.credit!.text}
+      {#if info.credit!.link}
+        <button class="link" onclick={() => api.openLink(info.credit!.link!).catch(fail)}>{t.settings.openSite(info.name)}</button>
+      {/if}
+    </p>
+  {/each}
+  {#if failed}<p class="dim" role="status">{t.settings.creditsFailed}</p>{/if}
 </section>
 
 <style>
   h2{font-size:17px;margin:20px 0 8px}
   p{max-width:60ch}
+  .link{border:0;background:none;padding:0;color:var(--accent);text-decoration:underline;text-underline-offset:3px}
 </style>
