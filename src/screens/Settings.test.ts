@@ -540,7 +540,7 @@ test("a type of the menu is turned off through Rust's rule, and the last one sta
 });
 
 test("Delete a type's data only asks for the name once it is typed exactly, and then reads the list again", async () => {
-  vi.mocked(api.deleteType).mockResolvedValue(2);
+  vi.mocked(api.deleteType).mockResolvedValue([2, "C:\data\backups\before-delete-movie.zip"]);
   open("data");
   await fireEvent.change(screen.getByLabelText(t.settings.deleteType), { target: { value: "movie" } });
   await press(t.settings.deleteTypeButton);
@@ -557,7 +557,7 @@ test("Delete a type's data only asks for the name once it is typed exactly, and 
   await fireEvent.click(yes);
   await vi.waitFor(() => expect(api.deleteType).toHaveBeenCalledWith("movie"));
   await vi.waitFor(() => expect(api.listWorks).toHaveBeenCalled());
-  await vi.waitFor(() => expect(app.toast).toEqual({ kind: "notice", text: t.settings.typeDeleted(2, "Movies") }));
+  await vi.waitFor(() => expect(app.toast).toEqual({ kind: "notice", text: t.settings.typeDeleted(2, "Movies", "C:\data\backups\before-delete-movie.zip") }));
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 

@@ -238,7 +238,7 @@ mod tests {
         assert_eq!(conn.query_row("PRAGMA foreign_keys", [], |r| r.get::<_, i64>(0)).unwrap(), 1);
         let copies: Vec<String> = std::fs::read_dir(dir.path().join("backups")).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
         assert!(copies.len() == 1 && copies[0].starts_with("before-update-v1-"), "{copies:?}");
-        let (done, journal): (i64, i64) = conn.query_row("SELECT min(done), min(in_journal) FROM pass", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        let (done, journal): (i64, i64) = conn.query_row("SELECT max(done), min(in_journal) FROM pass", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
         assert_eq!((done, journal), (0, 1));
         let totals: i64 = conn.query_row("SELECT count(*) FROM work WHERE total IS NULL", [], |r| r.get(0)).unwrap();
         assert_eq!(totals, 2);
@@ -254,6 +254,15 @@ mod tests {
         let conn = open_with(dir.path(), &MIGRATIONS[..1]).unwrap();
         assert_eq!(version(&conn).unwrap(), 1);
         assert_eq!(conn.query_row("SELECT count(*) FROM pass", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+    }
+
+    #[test]
+    fn a_failed_migration_gives_foreign_keys_back() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.pragma_update(None, "foreign_keys", true).unwrap();
+        let broken = [MIGRATIONS[0], "INSERT INTO pass (work_id) VALUES (999)"];
+        assert!(migrate_with(&mut conn, 2, &broken).is_err());
+        assert_eq!(conn.query_row("PRAGMA foreign_keys", [], |r| r.get::<_, i64>(0)).unwrap(), 1);
     }
 
     fn whole_sentence(e: &dyn std::error::Error) {

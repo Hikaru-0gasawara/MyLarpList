@@ -113,8 +113,8 @@ pub fn delete_work_and_cover(conn: &mut Connection, data_dir: &Path, id: i64) ->
     Ok(())
 }
 
-/// Saves a copy of the whole list, then deletes the works of the type and their cover files. Answers how many there were.
-pub fn delete_type_of(conn: &mut Connection, data_dir: &Path, media_type: works::MediaType, now: chrono::NaiveDateTime) -> Result<usize, String> {
+/// Saves a copy of the whole list, then deletes the works of the type and their cover files. Answers how many there were and where the copy is.
+pub fn delete_type_of(conn: &mut Connection, data_dir: &Path, media_type: works::MediaType, now: chrono::NaiveDateTime) -> Result<(usize, String), String> {
     let kind = works::to_text(&media_type);
     let n: i64 = conn.query_row("SELECT count(*) FROM work WHERE media_type = ?1", [&kind], |r| r.get(0)).map_err(text)?;
     let copy = backup::unused_name(&data_dir.join("backups"), &format!("before-delete-{kind}-{}", now.date()));
@@ -122,7 +122,7 @@ pub fn delete_type_of(conn: &mut Connection, data_dir: &Path, media_type: works:
     for name in works::delete_type(conn, media_type).map_err(text)? {
         covers::remove(data_dir, &name);
     }
-    Ok(n as usize)
+    Ok((n as usize, copy.display().to_string()))
 }
 
 fn picked(path: Option<tauri_plugin_dialog::FilePath>) -> Result<Option<PathBuf>, String> {
@@ -333,7 +333,7 @@ pub async fn list_topics(state: State<'_, AppState>) -> Result<Vec<String>, Stri
 }
 
 #[tauri::command]
-pub async fn delete_type(state: State<'_, AppState>, media_type: MediaType) -> Result<usize, String> {
+pub async fn delete_type(state: State<'_, AppState>, media_type: MediaType) -> Result<(usize, String), String> {
     with(&state, |c| delete_type_of(c, &state.data_dir, media_type, now()))
 }
 
@@ -572,16 +572,36 @@ mod tests {
         let book = works::create(&mut conn, &NewWork { media_type: works::MediaType::Book, ..new_work("B") }, at()).unwrap();
         set_cover_from_file(&mut conn, d.path(), movie, &png(src.path(), "a.png"), at()).unwrap();
         let kept = set_cover_from_file(&mut conn, d.path(), book, &png(src.path(), "b.png"), at()).unwrap().cover.unwrap();
-        assert_eq!(delete_type_of(&mut conn, d.path(), works::MediaType::Movie, at()).unwrap(), 1);
+        assert_eq!(delete_type_of(&mut conn, d.path(), works::MediaType::Movie, at()).unwrap().0, 1);
         assert_eq!(cover_files(d.path()), [kept]);
         assert_eq!(works::list(&conn).unwrap().len(), 1);
         let copy = d.path().join("backups").join("before-delete-movie-2026-12-04.zip");
         assert!(copy.is_file());
         // A second copy of the same day never replaces the first.
-        assert_eq!(delete_type_of(&mut conn, d.path(), works::MediaType::Book, at()).unwrap(), 1);
+        assert_eq!(delete_type_of(&mut conn, d.path(), works::MediaType::Book, at()).unwrap().0, 1);
         assert!(d.path().join("backups").join("before-delete-book-2026-12-04.zip").is_file());
-        assert_eq!(delete_type_of(&mut conn, d.path(), works::MediaType::Book, at()).unwrap(), 0);
+        assert_eq!(delete_type_of(&mut conn, d.path(), works::MediaType::Book, at()).unwrap().0, 0);
         assert!(d.path().join("backups").join("before-delete-book-2026-12-04-2.zip").is_file());
+    }
+
+    #[test]
+    fn deleting_a_type_answers_where_the_copy_is() {
+        let (d, mut conn) = setup();
+        works::create(&mut conn, &new_work("A"), at()).unwrap();
+        let (n, copy) = delete_type_of(&mut conn, d.path(), works::MediaType::Movie, at()).unwrap();
+        assert_eq!((n, copy), (1, d.path().join("backups").join("before-delete-movie-2026-12-04.zip").display().to_string()));
+    }
+
+    #[test]
+    fn a_copy_that_cannot_be_written_blocks_deleting_a_type() {
+        let (d, mut conn) = setup();
+        let src = tempfile::tempdir().unwrap();
+        let id = works::create(&mut conn, &new_work("A"), at()).unwrap();
+        let cover = set_cover_from_file(&mut conn, d.path(), id, &png(src.path(), "a.png"), at()).unwrap().cover.unwrap();
+        std::fs::write(d.path().join("backups"), "a file where the folder should be").unwrap();
+        assert!(delete_type_of(&mut conn, d.path(), works::MediaType::Movie, at()).is_err());
+        assert_eq!(works::list(&conn).unwrap().len(), 1);
+        assert_eq!(cover_files(d.path()), [cover]);
     }
 
     #[test]

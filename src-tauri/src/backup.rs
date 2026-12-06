@@ -974,6 +974,8 @@ mod tests {
         let (dir, mut conn) = setup();
         restore(&mut conn, dir.path(), fixture, now()).unwrap();
         assert_eq!(titles(&conn), ["Book 📚 <b>bold</b>", "Dropped one", "Pokémon: O Filme", "進撃の巨人"]);
+        let counts: Vec<i64> = ["work", "pass", "event", "topic", "work_topic"].map(|t| conn.query_row(&format!("SELECT count(*) FROM {t}"), [], |r| r.get(0)).unwrap()).to_vec();
+        assert_eq!(counts, [4, 5, 5, 64, 2]);
         let id_of = |title: &str| -> i64 { conn.query_row("SELECT id FROM work WHERE title = ?1", [title], |r| r.get(0)).unwrap() };
         let passes: i64 = conn.query_row("SELECT count(*) FROM pass WHERE work_id = ?1", [id_of("Pokémon: O Filme")], |r| r.get(0)).unwrap();
         assert_eq!(passes, 2);

@@ -375,7 +375,7 @@ pub fn set_status(conn: &mut Connection, id: i64, status: Status, now: NaiveDate
         }
         Status::Finished => {
             tx.execute(
-                &format!("UPDATE pass SET finished_on = ?2, finished_time = ?3 WHERE id = {newest} AND finished_on IS NULL AND (started_on IS NULL OR started_on <= ?2)"),
+                &format!("UPDATE pass SET finished_on = ?2, finished_time = ?3, in_journal = 1 WHERE id = {newest} AND finished_on IS NULL AND (started_on IS NULL OR started_on <= ?2)"),
                 params![id, today, now.format(TIME).to_string()],
             )?;
             // A work with a known total is all done when it is finished.
@@ -410,7 +410,8 @@ pub fn set_pass_dates(conn: &mut Connection, work_id: i64, pass_id: i64, started
     check_days(&[started_on.filter(|_| started != old_start), finished_on.filter(|_| finished != old)], now)?;
     // The time belongs to the day the person pressed Finished; another day makes it meaningless.
     tx.execute(
-        "UPDATE pass SET started_on = ?2, finished_on = ?3, finished_time = CASE WHEN ?4 THEN finished_time END WHERE id = ?1",
+        "UPDATE pass SET started_on = ?2, finished_on = ?3, finished_time = CASE WHEN ?4 THEN finished_time END,
+         in_journal = CASE WHEN ?3 IS NOT NULL AND NOT ?4 THEN 1 ELSE in_journal END WHERE id = ?1",
         params![pass_id, started, finished, old == finished],
     )?;
     touch(&tx, work_id, now)?;

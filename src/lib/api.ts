@@ -68,7 +68,7 @@ export const readThemeFile = () => invoke<[string, string] | null>("read_theme_f
 export const saveThemeFile = (name: string, text: string) => invoke<string | null>("save_theme_file", { name, text });
 export const openDataFolder = () => invoke<void>("open_data_folder");
 /** Saves a copy of the list, then deletes the works of the type. Answers how many there were. */
-export const deleteType = (mediaType: MediaType) => invoke<number>("delete_type", { mediaType });
+export const deleteType = (mediaType: MediaType) => invoke<[number, string]>("delete_type", { mediaType });
 
 /** Runs `end` when the person closes the window, which goes away after it ends, unless it called `preventDefault`. */
 export const onClose = (end: (event: { preventDefault(): void }) => Promise<void>) => getCurrentWindow().onCloseRequested(end);

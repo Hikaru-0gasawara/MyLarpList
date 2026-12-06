@@ -72,13 +72,13 @@
     const [type, name] = [kind, many];
     const ids = app.works.filter((w) => w.media_type === type).map((w) => w.id);
     try {
-      const n = await inOrder(() => api.deleteType(type));
+      const [n, copy] = await inOrder(() => api.deleteType(type));
       for (const id of ids) {
         drafts.delete(id);
         dropWork(id);
       }
       await refreshWorks();
-      notify(t.settings.typeDeleted(n, name));
+      notify(t.settings.typeDeleted(n, name, copy));
     } catch (e) {
       fail(e);
     }

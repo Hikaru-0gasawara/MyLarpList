@@ -132,7 +132,7 @@ fn entry(id: i64, info: &Info, on: NaiveDate, acc: Acc, history: &HashMap<i64, V
     let score = ticket
         .then(|| {
             acc.scored
-                .or_else(|| history.get(&id).and_then(|h| h.iter().rev().find(|(d, _)| *d < on)).map(|(_, s)| *s))
+                .or_else(|| history.get(&id).and_then(|h| h.iter().rev().find(|(d, _)| *d <= on)).map(|(_, s)| *s))
                 .or(info.score)
         })
         .flatten();
@@ -306,6 +306,38 @@ mod tests {
         assert_eq!(score(2, "Heat"), Some(60));
         assert_eq!(score(3, "Heat"), Some(90));
         assert_eq!(score(2, "Alien"), Some(50));
+    }
+
+    #[test]
+    fn a_hidden_same_day_score_still_counts_for_the_ticket() {
+        let (_d, mut c) = setup();
+        let id = work(&mut c, "Heat", MediaType::Movie, Status::Planned, at(1, 9, 0));
+        works::set_score(&mut c, id, Some(60), at(1, 10, 0)).unwrap();
+        works::set_score(&mut c, id, Some(90), at(3, 9, 0)).unwrap();
+        hide(&mut c, id, d(3)).unwrap();
+        works::set_review(&mut c, id, "Good.", at(3, 9, 5)).unwrap(); // brings the day back, without its score event
+        works::set_score(&mut c, id, Some(40), at(6, 9, 0)).unwrap(); // the score now is another one
+        let pages = all(&c);
+        assert_eq!(pages.iter().find(|p| p.day == d(3)).unwrap().entries[0].score, Some(90));
+    }
+
+    #[test]
+    fn a_finish_that_was_hidden_comes_back_when_its_date_is_set_or_corrected() {
+        let (_d, mut c) = setup();
+        let id = work(&mut c, "Heat", MediaType::Movie, Status::InProgress, at(1, 9, 0));
+        works::set_status(&mut c, id, Status::Finished, at(5, 21, 7)).unwrap();
+        hide(&mut c, id, d(5)).unwrap();
+        assert!(all(&c).is_empty());
+        let pass = works::get(&c, id).unwrap().passes[0].id;
+        works::set_pass_dates(&mut c, id, pass, None, Some(d(5)), at(6, 9, 0)).unwrap(); // the same date: still hidden
+        assert!(all(&c).is_empty());
+        works::set_pass_dates(&mut c, id, pass, None, Some(d(3)), at(6, 9, 0)).unwrap();
+        assert_eq!(days(&all(&c)), [d(3)]);
+        hide(&mut c, id, d(3)).unwrap();
+        works::set_pass_dates(&mut c, id, pass, None, None, at(6, 9, 0)).unwrap();
+        works::set_status(&mut c, id, Status::InProgress, at(6, 9, 5)).unwrap();
+        works::set_status(&mut c, id, Status::Finished, at(7, 9, 0)).unwrap();
+        assert_eq!(days(&all(&c)), [d(7)]);
     }
 
     #[test]
