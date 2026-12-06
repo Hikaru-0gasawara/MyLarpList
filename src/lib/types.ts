@@ -1,10 +1,17 @@
 // Mirrors the structs that cross the bridge. Field names and spellings are the Rust ones (snake_case).
 // Dates are local days written "YYYY-MM-DD". Option<T> is T | null.
 
+// Task 3 widens this to the twelve Rust values together with the screen names and icons.
 export type MediaType = "movie" | "series" | "anime" | "manga" | "book";
 export type Status = "planned" | "in_progress" | "finished" | "dropped";
 export type ScoreFormat = "ten" | "hundred" | "percent" | "letters" | "stars";
-export type Theme = "system" | "dark" | "light";
+export type Base = "dark" | "light";
+export type Font = "segoe" | "bahn" | "sitka" | "mono";
+export type Density = "comfortable" | "compact";
+export type Side = "left" | "right";
+export type Brand = "name" | "logo" | "both" | "off";
+export type DateFormat = "long" | "long_month_first" | "iso" | "day_first" | "month_first";
+export type Clock = "h24" | "h12";
 
 export interface NewWork {
   media_type: MediaType;
@@ -69,12 +76,54 @@ export interface Tier {
   color: string;
 }
 
+/** One entry of a reorderable, hideable list. */
+export interface Slot {
+  key: string;
+  shown: boolean;
+}
+
+/** Colors are "#rrggbb" in lowercase; the optional ones are derived from the base when null. */
+export interface Colors {
+  background: string;
+  panel: string;
+  text: string;
+  accent: string;
+  sidebar: string | null;
+  raised: string | null;
+  border: string | null;
+  text_muted: string | null;
+  text_on_accent: string | null;
+}
+
+export interface MyTheme {
+  name: string;
+  base: Base;
+  colors: Colors;
+}
+
 export interface Settings {
   score_format: ScoreFormat;
-  theme: Theme;
+  /** "system", a preset key, or "my:<name>" of one of `my_themes`. */
+  theme: string;
+  my_themes: MyTheme[];
   tiers: Tier[];
   joke_tier: boolean;
   backup_folder: string | null;
+  font: Font;
+  text_size: number;
+  density: Density;
+  corners: number;
+  cover_size: number;
+  card_topics: number;
+  menu_side: Side;
+  brand: Brand;
+  menu_top: Slot[];
+  menu_types: Slot[];
+  home_rows: Slot[];
+  date_format: DateFormat;
+  clock: Clock;
+  /** 0 is Sunday. */
+  week_start: number;
 }
 
 export interface Boot {

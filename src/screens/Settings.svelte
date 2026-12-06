@@ -6,12 +6,12 @@
   import { app, changeSettings, fail, inOrder, notify, saveAll, sentence, start } from "../lib/state.svelte";
   import { t } from "../lib/strings";
   import { glows, inkOn, tierRange } from "../lib/tier";
-  import type { ScoreFormat, Settings, Theme, Tier } from "../lib/types";
+  import type { ScoreFormat, Settings, Tier } from "../lib/types";
 
   type Part = "name" | "min";
 
   const uid = $props.id();
-  const THEMES = Object.entries(t.settings.themes) as [Theme, string][];
+  const THEMES = Object.entries(t.settings.themes) as [string, string][];
   const FORMATS = Object.entries(t.settings.formats) as [ScoreFormat, string][];
 
   // Everything on screen is what Rust stored: `app.settings` only changes with its answers.

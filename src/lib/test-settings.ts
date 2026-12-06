@@ -1,11 +1,28 @@
-import type { Settings } from "./types";
+import type { Settings, Slot } from "./types";
 
 // Test data only: the program always gets its settings from Rust.
+const slots = (keys: string[], off: string[] = []): Slot[] => keys.map((key) => ({ key, shown: !off.includes(key) }));
+
 export const DEFAULTS: Settings = {
   score_format: "ten",
   theme: "system",
   joke_tier: true,
   backup_folder: null,
+  my_themes: [],
+  font: "segoe",
+  text_size: 14,
+  density: "comfortable",
+  corners: 12,
+  cover_size: 148,
+  card_topics: 3,
+  menu_side: "right",
+  brand: "name",
+  menu_top: slots(["home"]),
+  menu_types: slots(["all", "movie", "series", "anime", "manga", "book", "comic", "music", "game", "podcast", "audiobook", "board_game", "video"], ["comic", "music", "game", "podcast", "audiobook", "board_game", "video"]),
+  home_rows: slots(["in_progress", "up_next", "recently_finished", "planned", "highest"], ["highest"]),
+  date_format: "long",
+  clock: "h24",
+  week_start: 0,
   tiers: [
     { key: "cinema", name: "Absolute Cinema", min: 100, color: "#a9efff" },
     { key: "peak", name: "Peak Fiction", min: 97, color: "#2273b5" },

@@ -13,12 +13,101 @@ pub enum ScoreFormat {
     Stars,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// One entry of a reorderable, hideable list (menu pages, menu types, home rows).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Slot {
+    pub key: String,
+    pub shown: bool,
+}
+
+// The origin of each list: every key it may hold, in its original order, with its default visibility.
+// Later tasks append their pages here: progress, statistics, journal, collections.
+const PAGES: &[(&str, bool)] = &[("home", true)];
+const TYPE_SLOTS: &[(&str, bool)] = &[
+    ("all", true), ("movie", true), ("series", true), ("anime", true), ("manga", true), ("book", true),
+    ("comic", false), ("music", false), ("game", false), ("podcast", false), ("audiobook", false), ("board_game", false), ("video", false),
+];
+const ROWS: &[(&str, bool)] = &[("in_progress", true), ("up_next", true), ("recently_finished", true), ("planned", true), ("highest", false)];
+pub const PRESETS: [&str; 7] = ["dark", "light", "catppuccin_mocha", "catppuccin_latte", "dracula", "nord", "gruvbox_dark"];
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Theme {
-    System,
+pub enum Base {
+    #[default]
     Dark,
     Light,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Colors {
+    pub background: String,
+    pub panel: String,
+    pub text: String,
+    pub accent: String,
+    pub sidebar: Option<String>,
+    pub raised: Option<String>,
+    pub border: Option<String>,
+    pub text_muted: Option<String>,
+    pub text_on_accent: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MyTheme {
+    pub name: String,
+    pub base: Base,
+    pub colors: Colors,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Font {
+    Segoe,
+    Bahn,
+    Sitka,
+    Mono,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Density {
+    Comfortable,
+    Compact,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Side {
+    Left,
+    Right,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Brand {
+    Name,
+    Logo,
+    Both,
+    Off,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DateFormat {
+    Long,
+    LongMonthFirst,
+    Iso,
+    DayFirst,
+    MonthFirst,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Clock {
+    H24,
+    H12,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -33,10 +122,27 @@ pub struct Tier {
 #[serde(default)]
 pub struct Settings {
     pub score_format: ScoreFormat,
-    pub theme: Theme,
+    /// "system", a key of `PRESETS`, or "my:<name>" of one of `my_themes`.
+    pub theme: String,
+    pub my_themes: Vec<MyTheme>,
     pub tiers: Vec<Tier>,
     pub joke_tier: bool,
     pub backup_folder: Option<PathBuf>,
+    pub font: Font,
+    pub text_size: u8,
+    pub density: Density,
+    pub corners: u8,
+    pub cover_size: u16,
+    pub card_topics: u8,
+    pub menu_side: Side,
+    pub brand: Brand,
+    pub menu_top: Vec<Slot>,
+    pub menu_types: Vec<Slot>,
+    pub home_rows: Vec<Slot>,
+    pub date_format: DateFormat,
+    pub clock: Clock,
+    /// 0 is Sunday.
+    pub week_start: u8,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -49,6 +155,20 @@ pub enum SettingsError {
     TierColor,
     #[error("The tiers must keep their keys and order.")]
     TierKeys,
+    #[error("{what} must be from {lo} to {hi}.")]
+    OutOfRange { what: &'static str, lo: u16, hi: u16 },
+    #[error("A menu list must hold each of its entries exactly once.")]
+    MenuList,
+    #[error("At least one page must stay visible in the menu.")]
+    NoPage,
+    #[error("At least one media type besides All must stay on.")]
+    NoType,
+    #[error("That theme does not exist.")]
+    UnknownTheme,
+    #[error("A theme name must be 1 to 40 characters and different from the other theme names.")]
+    ThemeName,
+    #[error("A theme color must be # followed by six lowercase hex digits.")]
+    Color,
     #[error("The list could not be read or saved. Details: {0}.")]
     Sql(#[from] rusqlite::Error),
 }
@@ -72,8 +192,97 @@ fn default_tiers() -> Vec<Tier> {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { score_format: ScoreFormat::Ten, theme: Theme::System, tiers: default_tiers(), joke_tier: true, backup_folder: None }
+        let slots = |origin: &[(&str, bool)]| origin.iter().map(|&(key, shown)| Slot { key: key.into(), shown }).collect();
+        Settings {
+            score_format: ScoreFormat::Ten,
+            theme: "system".into(),
+            my_themes: vec![],
+            tiers: default_tiers(),
+            joke_tier: true,
+            backup_folder: None,
+            font: Font::Segoe,
+            text_size: 14,
+            density: Density::Comfortable,
+            corners: 12,
+            cover_size: 148,
+            card_topics: 3,
+            menu_side: Side::Right,
+            brand: Brand::Name,
+            menu_top: slots(PAGES),
+            menu_types: slots(TYPE_SLOTS),
+            home_rows: slots(ROWS),
+            date_format: DateFormat::Long,
+            clock: Clock::H24,
+            week_start: 0,
+        }
     }
+}
+
+/// Drops unknown and repeated keys, and puts each missing key right after the key before it in `origin`, or first.
+fn normalize(saved: Vec<Slot>, origin: &[(&str, bool)]) -> Vec<Slot> {
+    let mut out: Vec<Slot> = vec![];
+    for slot in saved {
+        if origin.iter().any(|o| o.0 == slot.key) && !out.iter().any(|o| o.key == slot.key) {
+            out.push(slot);
+        }
+    }
+    for (i, &(key, shown)) in origin.iter().enumerate() {
+        if !out.iter().any(|o| o.key == key) {
+            let at = i.checked_sub(1).and_then(|p| out.iter().position(|o| o.key == origin[p].0)).map_or(0, |p| p + 1);
+            out.insert(at, Slot { key: key.into(), shown });
+        }
+    }
+    out
+}
+
+fn is_hex_color(c: &str) -> bool {
+    c.strip_prefix('#').is_some_and(|h| h.len() == 6 && h.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
+}
+
+fn check_lists(s: &Settings) -> Result<(), SettingsError> {
+    for (list, origin) in [(&s.menu_top, PAGES), (&s.menu_types, TYPE_SLOTS), (&s.home_rows, ROWS)] {
+        if list.len() != origin.len() || !origin.iter().all(|o| list.iter().any(|l| l.key == o.0)) {
+            return Err(SettingsError::MenuList);
+        }
+    }
+    if !s.menu_top.iter().any(|p| p.shown) {
+        return Err(SettingsError::NoPage);
+    }
+    if !s.menu_types.iter().any(|t| t.shown && t.key != "all") {
+        return Err(SettingsError::NoType);
+    }
+    Ok(())
+}
+
+fn check_themes(s: &Settings) -> Result<(), SettingsError> {
+    let mut seen: Vec<String> = vec![];
+    for t in &s.my_themes {
+        let name = t.name.trim().to_lowercase();
+        if !(1..=40).contains(&name.chars().count()) || seen.contains(&name) {
+            return Err(SettingsError::ThemeName);
+        }
+        seen.push(name);
+        let c = &t.colors;
+        // The colors go into style attributes, so nothing but #rrggbb may pass.
+        let all = [Some(&c.background), Some(&c.panel), Some(&c.text), Some(&c.accent), c.sidebar.as_ref(), c.raised.as_ref(), c.border.as_ref(), c.text_muted.as_ref(), c.text_on_accent.as_ref()];
+        if !all.into_iter().flatten().all(|v| is_hex_color(v)) {
+            return Err(SettingsError::Color);
+        }
+    }
+    let known = s.theme == "system" || PRESETS.contains(&s.theme.as_str()) || s.theme.strip_prefix("my:").is_some_and(|n| s.my_themes.iter().any(|t| t.name == n));
+    if known { Ok(()) } else { Err(SettingsError::UnknownTheme) }
+}
+
+fn check(s: &Settings) -> Result<(), SettingsError> {
+    check_tiers(&s.tiers)?;
+    let ranges = [("Text size", s.text_size.into(), 12, 18), ("Corners", s.corners.into(), 0, 18), ("Cover size", s.cover_size, 90, 200), ("Card topics", s.card_topics.into(), 0, 3), ("Week start", s.week_start.into(), 0, 6)];
+    for (what, value, lo, hi) in ranges {
+        if !(lo..=hi).contains(&value) {
+            return Err(SettingsError::OutOfRange { what, lo, hi });
+        }
+    }
+    check_lists(s)?;
+    check_themes(s)
 }
 
 fn check_tiers(tiers: &[Tier]) -> Result<(), SettingsError> {
@@ -101,16 +310,29 @@ fn check_tiers(tiers: &[Tier]) -> Result<(), SettingsError> {
 
 pub fn load(conn: &Connection) -> Result<Settings, SettingsError> {
     let json: Option<String> = conn.query_row("SELECT json FROM settings WHERE id = 1", [], |r| r.get(0)).optional()?;
-    // Broken settings must not stop the list from opening.
-    let mut settings: Settings = json.and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default();
-    if check_tiers(&settings.tiers).is_err() {
-        settings.tiers = default_tiers();
+    // Broken settings must not stop the list from opening: start from the defaults and keep each saved key that is valid on its own.
+    let saved = json.and_then(|j| serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(&j).ok()).unwrap_or_default();
+    let mut entries: Vec<_> = saved.into_iter().collect();
+    // The theme is checked against my_themes, so it goes last.
+    entries.sort_by_key(|(k, _)| k == "theme");
+    let mut settings = Settings::default();
+    for (key, value) in entries {
+        let mut trial = serde_json::to_value(&settings).unwrap();
+        trial[&key] = value;
+        if let Ok(mut s) = serde_json::from_value::<Settings>(trial) {
+            s.menu_top = normalize(s.menu_top, PAGES);
+            s.menu_types = normalize(s.menu_types, TYPE_SLOTS);
+            s.home_rows = normalize(s.home_rows, ROWS);
+            if check(&s).is_ok() {
+                settings = s;
+            }
+        }
     }
     Ok(settings)
 }
 
 pub fn save(conn: &Connection, settings: &Settings) -> Result<(), SettingsError> {
-    check_tiers(&settings.tiers)?;
+    check(settings)?;
     let json = serde_json::to_string(settings).unwrap();
     conn.execute("INSERT INTO settings (id, json) VALUES (1, ?1) ON CONFLICT(id) DO UPDATE SET json = excluded.json", params![json])?;
     Ok(())
@@ -143,7 +365,7 @@ mod tests {
     #[test]
     fn round_trip() {
         let (_d, conn) = setup();
-        let mut s = Settings { score_format: ScoreFormat::Letters, theme: Theme::Dark, backup_folder: Some("C:/backups".into()), ..Settings::default() };
+        let mut s = Settings { score_format: ScoreFormat::Letters, theme: "dark".into(), backup_folder: Some("C:/backups".into()), ..Settings::default() };
         tier(&mut s, "great").name = "Very Good".into();
         save(&conn, &s).unwrap();
         save(&conn, &s).unwrap();
@@ -160,14 +382,16 @@ mod tests {
         for (f, name) in [(ScoreFormat::Ten, "ten"), (ScoreFormat::Hundred, "hundred"), (ScoreFormat::Letters, "letters"), (ScoreFormat::Stars, "stars")] {
             assert_eq!(serde_json::to_value(f).unwrap(), name);
         }
-        assert_eq!(serde_json::to_value(Theme::Light).unwrap(), "light");
+        assert_eq!(serde_json::to_value(Font::Segoe).unwrap(), "segoe");
+        assert_eq!(serde_json::to_value(DateFormat::LongMonthFirst).unwrap(), "long_month_first");
+        assert_eq!(serde_json::to_value(Clock::H24).unwrap(), "h24");
     }
 
     #[test]
     fn unknown_and_missing_fields() {
         let (_d, conn) = setup();
         put(&conn, r#"{"theme":"dark","future":1}"#);
-        assert_eq!(load(&conn).unwrap(), Settings { theme: Theme::Dark, ..Settings::default() });
+        assert_eq!(load(&conn).unwrap(), Settings { theme: "dark".into(), ..Settings::default() });
     }
 
     #[test]
@@ -177,28 +401,107 @@ mod tests {
         assert_eq!(load(&conn).unwrap(), Settings::default());
     }
 
+    fn names(list: &[Slot]) -> Vec<&str> {
+        list.iter().map(|s| s.key.as_str()).collect()
+    }
+
+    fn my_theme(name: &str) -> MyTheme {
+        MyTheme { name: name.into(), base: Base::Dark, colors: Colors { background: "#000000".into(), panel: "#111111".into(), text: "#ffffff".into(), accent: "#ff0000".into(), ..Colors::default() } }
+    }
+
     #[test]
-    fn unknown_enum_value_falls_back_to_all_defaults() {
+    fn stage_1_settings_load_with_the_new_defaults() {
         let (_d, conn) = setup();
-        put(&conn, r#"{"theme":"neon","score_format":"stars"}"#);
-        assert_eq!(load(&conn).unwrap(), Settings::default());
+        let tiers = serde_json::to_string(&default_tiers()).unwrap();
+        put(&conn, &format!(r#"{{"score_format":"letters","theme":"dark","tiers":{tiers},"joke_tier":false,"backup_folder":null}}"#));
+        assert_eq!(load(&conn).unwrap(), Settings { score_format: ScoreFormat::Letters, theme: "dark".into(), joke_tier: false, ..Settings::default() });
+    }
+
+    #[test]
+    fn a_bad_field_resets_only_itself() {
+        let (_d, conn) = setup();
+        put(&conn, r#"{"text_size":99,"font":"comic","score_format":"letters","theme":"neon","cover_size":5000}"#);
+        assert_eq!(load(&conn).unwrap(), Settings { score_format: ScoreFormat::Letters, ..Settings::default() });
+    }
+
+    #[test]
+    fn missing_slots_come_back_in_their_place() {
+        let (_d, conn) = setup();
+        let mut saved: Vec<Slot> = TYPE_SLOTS.iter().filter(|t| t.0 != "video").map(|&(k, _)| Slot { key: k.into(), shown: true }).collect();
+        saved.insert(2, Slot { key: "radio".into(), shown: true });
+        saved.push(Slot { key: "movie".into(), shown: false });
+        put(&conn, &serde_json::json!({ "menu_types": saved }).to_string());
+        let types = load(&conn).unwrap().menu_types;
+        assert_eq!(names(&types), TYPE_SLOTS.iter().map(|t| t.0).collect::<Vec<_>>());
+        assert!(types.iter().find(|s| s.key == "movie").unwrap().shown);
+        assert_eq!(types.last().unwrap(), &Slot { key: "video".into(), shown: false });
+        // a missing slot with no earlier neighbour in the origin goes first
+        assert_eq!(names(&normalize(vec![], &[("a", true), ("b", false)])), ["a", "b"]);
+        assert_eq!(normalize(vec![Slot { key: "b".into(), shown: true }], &[("a", false), ("b", false)])[0], Slot { key: "a".into(), shown: false });
+    }
+
+    #[test]
+    fn save_refuses() {
+        let (_d, conn) = setup();
+        let good = Settings { theme: "dark".into(), ..Settings::default() };
+        save(&conn, &good).unwrap();
+        let hide = |list: &[Slot], keep: &str| list.iter().map(|s| Slot { key: s.key.clone(), shown: s.key == keep }).collect::<Vec<_>>();
+        let d = Settings::default;
+        let cases: Vec<(Settings, fn(&SettingsError) -> bool)> = vec![
+            (Settings { text_size: 11, ..d() }, |e| matches!(e, SettingsError::OutOfRange { .. })),
+            (Settings { menu_top: d().menu_top.iter().map(|s| Slot { shown: false, ..s.clone() }).collect(), ..d() }, |e| matches!(e, SettingsError::NoPage)),
+            (Settings { menu_types: hide(&d().menu_types, "all"), ..d() }, |e| matches!(e, SettingsError::NoType)),
+            (Settings { menu_types: d().menu_types[1..].to_vec(), ..d() }, |e| matches!(e, SettingsError::MenuList)),
+            (Settings { home_rows: vec![d().home_rows[0].clone(); 5], ..d() }, |e| matches!(e, SettingsError::MenuList)),
+            (Settings { theme: "neon".into(), ..d() }, |e| matches!(e, SettingsError::UnknownTheme)),
+            (Settings { theme: "my:Gone".into(), my_themes: vec![my_theme("Here")], ..d() }, |e| matches!(e, SettingsError::UnknownTheme)),
+            (Settings { my_themes: vec![my_theme("Night"), my_theme("night")], ..d() }, |e| matches!(e, SettingsError::ThemeName)),
+            (Settings { my_themes: vec![my_theme("  ")], ..d() }, |e| matches!(e, SettingsError::ThemeName)),
+            (Settings { my_themes: vec![my_theme(&"x".repeat(41))], ..d() }, |e| matches!(e, SettingsError::ThemeName)),
+        ];
+        for (bad, is_expected) in cases {
+            let err = save(&conn, &bad).unwrap_err();
+            assert!(is_expected(&err), "{err}");
+            assert_eq!(load(&conn).unwrap(), good);
+        }
+        for color in ["#abc", "red", "#ABCDEF", "#12345g"] {
+            let mut t = my_theme("Night");
+            t.colors.accent = color.into();
+            assert!(matches!(save(&conn, &Settings { my_themes: vec![t], ..d() }), Err(SettingsError::Color)), "{color}");
+            let mut t = my_theme("Night");
+            t.colors.border = Some(color.into());
+            assert!(matches!(save(&conn, &Settings { my_themes: vec![t], ..d() }), Err(SettingsError::Color)), "{color}");
+        }
+        assert_eq!(load(&conn).unwrap(), good);
+    }
+
+    #[test]
+    fn save_keeps_order_and_visibility() {
+        let (_d, conn) = setup();
+        let mut s = Settings { my_themes: vec![my_theme("Night")], theme: "my:Night".into(), ..Settings::default() };
+        s.menu_types.swap(1, 4);
+        s.menu_types[2].shown = false;
+        let before = s.menu_types.clone();
+        save(&conn, &s).unwrap();
+        assert_eq!(load(&conn).unwrap().menu_types, before);
+        assert_eq!(load(&conn).unwrap(), s);
     }
 
     #[test]
     fn invalid_tiers_on_load_reset_only_the_tiers() {
         let (_d, conn) = setup();
-        let mut bad = Settings { theme: Theme::Light, ..Settings::default() };
+        let mut bad = Settings { theme: "light".into(), ..Settings::default() };
         tier(&mut bad, "great").min = 90;
         put(&conn, &serde_json::to_string(&bad).unwrap());
-        assert_eq!(load(&conn).unwrap(), Settings { theme: Theme::Light, ..Settings::default() });
+        assert_eq!(load(&conn).unwrap(), Settings { theme: "light".into(), ..Settings::default() });
     }
 
     #[test]
     fn refused_save_keeps_stored_settings() {
         let (_d, conn) = setup();
-        let good = Settings { theme: Theme::Dark, ..Settings::default() };
+        let good = Settings { theme: "dark".into(), ..Settings::default() };
         save(&conn, &good).unwrap();
-        let mut bad = Settings { theme: Theme::Light, ..Settings::default() };
+        let mut bad = Settings { theme: "light".into(), ..Settings::default() };
         tier(&mut bad, "great").min = 90;
         assert!(matches!(save(&conn, &bad), Err(SettingsError::TierOrder)));
         assert_eq!(load(&conn).unwrap(), good);
@@ -289,7 +592,7 @@ mod tests {
 
     #[test]
     fn error_texts_are_whole_sentences() {
-        for e in [SettingsError::TierOrder, SettingsError::TierName, SettingsError::TierColor, SettingsError::TierKeys, SettingsError::Sql(rusqlite::Error::QueryReturnedNoRows)] {
+        for e in [SettingsError::TierOrder, SettingsError::TierName, SettingsError::TierColor, SettingsError::TierKeys, SettingsError::OutOfRange { what: "Text size", lo: 12, hi: 18 }, SettingsError::MenuList, SettingsError::NoPage, SettingsError::NoType, SettingsError::UnknownTheme, SettingsError::ThemeName, SettingsError::Color, SettingsError::Sql(rusqlite::Error::QueryReturnedNoRows)] {
             whole_sentence(&e);
         }
     }
