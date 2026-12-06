@@ -235,7 +235,7 @@ fn normalize(saved: Vec<Slot>, origin: &[(&str, bool)]) -> Vec<Slot> {
     out
 }
 
-fn is_hex_color(c: &str) -> bool {
+pub(crate) fn is_hex_color(c: &str) -> bool {
     c.strip_prefix('#').is_some_and(|h| h.len() == 6 && h.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
 }
 

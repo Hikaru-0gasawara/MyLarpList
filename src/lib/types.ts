@@ -53,6 +53,8 @@ export interface Work {
   score: number | null;
   review: string;
   topics: string[];
+  /** In alphabetical order. */
+  tags: string[];
   passes: Pass[];
   added_on: string;
   /** How many there are, when known. */
@@ -69,12 +71,19 @@ export interface WorkCard {
   status: Status;
   score: number | null;
   topics: string[];
+  tags: string[];
   changed_at: string;
   /** The latest day a pass of the work was finished. */
   finished_on: string | null;
   /** Progress of the newest pass. */
   done: number;
   total: number | null;
+}
+
+/** `color` is "#rrggbb" in lowercase, or null. */
+export interface Tag {
+  name: string;
+  color: string | null;
 }
 
 export interface Tier {

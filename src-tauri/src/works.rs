@@ -4,7 +4,7 @@ use chrono::{NaiveDate, NaiveDateTime};
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 
-use crate::topics;
+use crate::{tags, topics};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -112,6 +112,7 @@ pub struct Work {
     pub score: Option<u8>,
     pub review: String,
     pub topics: Vec<String>,
+    pub tags: Vec<String>,
     pub passes: Vec<Pass>,
     pub added_on: NaiveDate,
     pub total: Option<u32>,
@@ -128,6 +129,7 @@ pub struct WorkCard {
     pub status: Status,
     pub score: Option<u8>,
     pub topics: Vec<String>,
+    pub tags: Vec<String>,
     pub changed_at: String,
     /// The latest day any pass of the work was finished.
     pub finished_on: Option<NaiveDate>,
@@ -231,6 +233,7 @@ pub fn get(conn: &Connection, id: i64) -> Result<Work, Error> {
                     score: r.get(8)?,
                     review: r.get(9)?,
                     topics: vec![],
+                    tags: vec![],
                     passes: vec![],
                     added_on: date(r.get(10)?)?.unwrap_or_default(),
                     total: r.get(11)?,
@@ -243,6 +246,11 @@ pub fn get(conn: &Connection, id: i64) -> Result<Work, Error> {
         .prepare("SELECT t.name FROM work_topic w JOIN topic t ON t.id = w.topic_id WHERE w.work_id = ?1 ORDER BY w.position")?
         .query_map([id], |r| r.get(0))?
         .collect::<rusqlite::Result<_>>()?;
+    work.tags = conn
+        .prepare("SELECT t.name FROM work_tag w JOIN tag t ON t.id = w.tag_id WHERE w.work_id = ?1")?
+        .query_map([id], |r| r.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    work.tags.sort_by_cached_key(|t| t.to_lowercase());
     work.passes = conn
         .prepare("SELECT id, started_on, finished_on, done FROM pass WHERE work_id = ?1 ORDER BY id")?
         .query_map([id], |r| Ok(Pass { id: r.get(0)?, started_on: date(r.get(1)?)?, finished_on: date(r.get(2)?)?, done: r.get(3)? }))?
@@ -257,6 +265,13 @@ pub fn list(conn: &Connection) -> Result<Vec<WorkCard>, Error> {
         let (id, name) = row?;
         topics.entry(id).or_default().push(name);
     }
+    let mut tags: HashMap<i64, Vec<String>> = HashMap::new();
+    let mut stmt = conn.prepare("SELECT w.work_id, t.name FROM work_tag w JOIN tag t ON t.id = w.tag_id")?;
+    for row in stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))? {
+        let (id, name) = row?;
+        tags.entry(id).or_default().push(name);
+    }
+    tags.values_mut().for_each(|v| v.sort_by_cached_key(|t| t.to_lowercase()));
     let cards = conn
         .prepare("SELECT id, media_type, title, year, creator, cover, status, score, changed_at, (SELECT max(finished_on) FROM pass WHERE work_id = work.id), (SELECT done FROM pass WHERE work_id = work.id ORDER BY id DESC LIMIT 1), total FROM work ORDER BY changed_at DESC, id DESC")?
         .query_map([], |r| {
@@ -271,6 +286,7 @@ pub fn list(conn: &Connection) -> Result<Vec<WorkCard>, Error> {
                 status: from_text(r.get(6)?)?,
                 score: r.get(7)?,
                 topics: topics.remove(&id).unwrap_or_default(),
+                tags: tags.remove(&id).unwrap_or_default(),
                 changed_at: r.get(8)?,
                 finished_on: date(r.get(9)?)?,
                 done: r.get(10)?,
@@ -292,6 +308,15 @@ pub fn edit(conn: &mut Connection, id: i64, edit: &WorkEdit, now: NaiveDateTime)
         return Err(Error::NotFound);
     }
     topics::set_for_work(&tx, id, &edit.topics)?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// Replaces the tags of a work; see `tags::set_for_work`.
+pub fn set_tags(conn: &mut Connection, id: i64, names: &[String], now: NaiveDateTime) -> Result<(), Error> {
+    let tx = conn.transaction()?;
+    touch(&tx, id, now)?;
+    tags::set_for_work(&tx, id, names)?;
     tx.commit()?;
     Ok(())
 }

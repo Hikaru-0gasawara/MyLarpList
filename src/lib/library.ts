@@ -30,12 +30,13 @@ export type Filters = {
   type: MediaType | "all";
   status: Status | "all";
   topics: string[];
+  tags: string[];
   sort: "recent" | "score" | "title" | "year";
   view: "covers" | "wall" | "table";
 };
 
 /** A new object each time: whoever gets one may change it. */
-export const noFilters = (): Filters => ({ type: "all", status: "all", topics: [], sort: "recent", view: "covers" });
+export const noFilters = (): Filters => ({ type: "all", status: "all", topics: [], tags: [], sort: "recent", view: "covers" });
 
 // Only the accents of Latin, Greek and Cyrillic: in Japanese the same mark tells two letters apart.
 export const fold = (s: string) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
@@ -66,10 +67,11 @@ const ORDER = {
 
 const ofType = (works: WorkCard[], type: Filters["type"]) => (type === "all" ? works : works.filter((w) => w.media_type === type));
 const withTopics = (works: WorkCard[], topics: string[]) => (topics.length ? works.filter((w) => topics.every((x) => w.topics.includes(x))) : works);
+const withTags = (works: WorkCard[], tags: string[]) => (tags.length ? works.filter((w) => tags.every((x) => w.tags.includes(x))) : works);
 const withStatus = (works: WorkCard[], status: Filters["status"]) => (status === "all" ? works : works.filter((w) => w.status === status));
 
 export function filterWorks(works: WorkCard[], f: Filters): WorkCard[] {
-  const found = withTopics(withStatus(ofType(works, f.type), f.status), f.topics);
+  const found = withTags(withTopics(withStatus(ofType(works, f.type), f.status), f.topics), f.tags);
   return f.sort === "recent" ? found : [...found].sort(ORDER[f.sort]);
 }
 
@@ -81,11 +83,13 @@ export function searchWorks(works: WorkCard[], text: string, type: MediaType | "
   return [...found.filter(starts), ...found.filter((w) => !starts(w))];
 }
 
-export function topTopics(works: WorkCard[], limit: number): string[] {
+const top = (works: WorkCard[], names: (w: WorkCard) => string[], limit: number) => {
   const count = new Map<string, number>();
-  for (const w of works) for (const x of w.topics) count.set(x, (count.get(x) ?? 0) + 1);
+  for (const w of works) for (const x of names(w)) count.set(x, (count.get(x) ?? 0) + 1);
   return [...count].sort(([a, n], [b, m]) => m - n || collator.compare(a, b)).slice(0, limit).map(([x]) => x);
-}
+};
+
+export const topTopics = (works: WorkCard[], limit: number) => top(works, (w) => w.topics, limit);
 
 /** The topics to offer as filters: the 14 most common for this type and status. A chosen one never disappears. */
 export function topicChoices(works: WorkCard[], f: Filters): string[] {
@@ -93,9 +97,15 @@ export function topicChoices(works: WorkCard[], f: Filters): string[] {
   return [...f.topics.filter((x) => !common.includes(x)), ...common];
 }
 
+/** The tags to offer as filters, by the rule of the topics. */
+export function tagChoices(works: WorkCard[], f: Filters): string[] {
+  const common = top(withStatus(ofType(works, f.type), f.status), (w) => w.tags, 14);
+  return [...f.tags.filter((x) => !common.includes(x)), ...common];
+}
+
 /** How many works each status would show with this type and these topics. */
 export function statusCounts(works: WorkCard[], f: Filters): Record<Status | "all", number> {
-  const found = withTopics(ofType(works, f.type), f.topics);
+  const found = withTags(withTopics(ofType(works, f.type), f.topics), f.tags);
   const count = { all: found.length, planned: 0, in_progress: 0, finished: 0, dropped: 0 };
   for (const w of found) count[w.status]++;
   return count;
@@ -108,6 +118,9 @@ export function statusName(s: Status, type: MediaType | "all"): string {
 
 /** "Movie, 2018", or only "Movie" without a year. */
 export const workMeta = (w: Pick<WorkCard, "media_type" | "year">) => [t.types[w.media_type].one, w.year].filter(Boolean).join(", ");
+
+/** A color from Rust, safe to put in a style only when it is `#rrggbb`. */
+export const colorOf = (c: string | null | undefined) => (c && /^#[0-9a-f]{6}$/.test(c) ? c : undefined);
 
 /** A card shows 3 topics at most. */
 export const workTopics = (w: WorkCard) => w.topics.slice(0, 3).join(", ");

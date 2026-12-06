@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { filterWorks, KINDS, noFilters, onTypes, searchWorks, statusCounts, statusName, topicChoices, topTopics, TYPES, type Filters } from "./library";
+import { filterWorks, KINDS, noFilters, onTypes, searchWorks, statusCounts, statusName, tagChoices, topicChoices, topTopics, TYPES, type Filters } from "./library";
 import { PATHS } from "./parts/Icon.svelte";
 import { t } from "./strings";
 import { DEFAULTS } from "./test-settings";
@@ -44,6 +44,25 @@ test("titles that start with the text come first, the rest keeps its order", () 
 test("a work needs every chosen topic", () => {
   expect(filter({ topics: ["Horror"] })).toEqual(["Hereditary", "The Shining"]);
   expect(filter({ topics: ["Horror", "Grief"] })).toEqual(["Hereditary"]);
+});
+
+test("a work needs every chosen tag, and tags and topics combine with and", () => {
+  const owned = work("Owned", { tags: ["DVD", "Gift"], topics: ["Horror"] });
+  const dvd = work("Disc", { tags: ["DVD"], topics: ["Horror"] });
+  const gift = work("Gift", { tags: ["Gift"] });
+  const list = [owned, dvd, gift, ...works];
+  expect(filter({ tags: ["DVD"] }, list)).toEqual(["Owned", "Disc"]);
+  expect(filter({ tags: ["DVD", "Gift"] }, list)).toEqual(["Owned"]);
+  expect(filter({ tags: ["Gift"], topics: ["Horror"] }, list)).toEqual(["Owned"]);
+  expect(filter({ tags: ["DVD"], topics: ["Grief"] }, list)).toEqual([]);
+  expect(statusCounts(list, { ...noFilters(), tags: ["DVD", "Gift"] }).all).toBe(1);
+});
+
+test("tag choices follow the same rule as topic choices", () => {
+  const list = [work("A", { tags: ["DVD", "Gift"], media_type: "book" }), work("B", { tags: ["DVD"] })];
+  expect(tagChoices(list, noFilters())).toEqual(["DVD", "Gift"]);
+  expect(tagChoices(list, { ...noFilters(), type: "movie" })).toEqual(["DVD"]);
+  expect(tagChoices(list, { ...noFilters(), type: "movie", tags: ["Gift"] })).toEqual(["Gift", "DVD"]); // a chosen one never disappears
 });
 
 test("type and status filter together", () => {

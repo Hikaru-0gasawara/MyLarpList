@@ -371,6 +371,8 @@ mod tests {
         let b = works::create(conn, &new_work("Beta", works::Status::Finished, &["Horror"]), now()).unwrap();
         works::start_again(conn, b, now()).unwrap();
         conn.execute("UPDATE pass SET finished_time = '13:45' WHERE work_id = ?1 AND id = (SELECT min(id) FROM pass WHERE work_id = ?1)", [b]).unwrap();
+        works::set_tags(conn, a, &["DVD".into(), "Owned".into()], now()).unwrap();
+        crate::tags::set_color(conn, "dvd", Some("#12ab9f")).unwrap();
         settings::save(conn, &settings::Settings::default()).unwrap();
     }
 
@@ -456,7 +458,7 @@ mod tests {
         let (b, mut other) = setup();
         restore(&mut other, b.path(), &zip, now()).unwrap();
         let (x, y) = (dump(&conn).unwrap(), dump(&other).unwrap());
-        for t in ["work", "topic", "work_topic", "pass", "event", "settings"] {
+        for t in ["work", "topic", "work_topic", "tag", "work_tag", "pass", "event", "settings"] {
             assert!(!x[t].as_array().unwrap().is_empty(), "{t} should have rows");
         }
         assert_eq!(x, y);

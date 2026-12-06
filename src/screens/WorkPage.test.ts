@@ -26,6 +26,7 @@ beforeEach(async () => {
   vi.resetAllMocks();
   vi.mocked(api.boot).mockResolvedValue({ problem: null, backup_problem: null, covers_dir: "C:\\covers" });
   vi.mocked(api.getSettings).mockResolvedValue(LIBRARY);
+  vi.mocked(api.listTags).mockResolvedValue([]);
   vi.mocked(api.listWorks).mockImplementation(async () => [card(stored.title, { id: ID, score: stored.score, status: stored.status })]);
   vi.mocked(api.listTopics).mockResolvedValue(["Grief", "Horror", "War"]);
   vi.mocked(api.coverUrl).mockImplementation((name) => `asset://${name}`);
@@ -96,6 +97,29 @@ test("a topic opens the library with only it", async () => {
   await press("Grief");
   expect(app.route.screen).toBe("library");
   expect(app.filters).toMatchObject({ type: "all", status: "all", topics: ["Grief"] });
+});
+
+test("a tag opens the library with only it", async () => {
+  put({ tags: ["DVD"] });
+  await open();
+  await press("DVD");
+  expect(app.route.screen).toBe("library");
+  expect(app.filters).toMatchObject({ type: "all", status: "all", topics: [], tags: ["DVD"] });
+});
+
+test("tags are added in the block of tags, saved at once and never reordered", async () => {
+  vi.mocked(api.setTags).mockImplementation(async (_, tags) => put({ tags }));
+  app.tags = [{ name: "DVD", color: null }];
+  vi.mocked(api.listTags).mockImplementation(async () => app.tags);
+  await open();
+  const field = screen.getByRole("combobox", { name: t.tags.label });
+  await fireEvent.input(field, { target: { value: "dvd" } });
+  await fireEvent.keyDown(field, { key: "Enter" });
+  await vi.waitFor(() => expect(api.setTags).toHaveBeenCalledWith(ID, ["DVD"]));
+  expect(screen.queryByRole("button", { name: t.tags.earlier("DVD") })).toBeNull();
+  await fireEvent.input(field, { target: { value: "Gift" } });
+  await fireEvent.keyDown(field, { key: "Enter" });
+  await vi.waitFor(() => expect(api.setTags).toHaveBeenLastCalledWith(ID, ["DVD", "Gift"]));
 });
 
 test("the page waits for what was sent before it, so it never shows the work as it was", async () => {

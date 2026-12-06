@@ -1,6 +1,6 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import type { Boot, NewWork, Settings, Status, Work, WorkCard, WorkEdit } from "./types";
+import type { Boot, NewWork, Settings, Status, Tag, Work, WorkCard, WorkEdit } from "./types";
 
 let coversDir = "";
 
@@ -34,6 +34,11 @@ export const setReview = (id: number, review: string) => invoke<Work>("set_revie
 export const pickCover = (id: number) => invoke<Work | null>("pick_cover", { id });
 export const removeCover = (id: number) => invoke<Work>("remove_cover", { id });
 
+export const setTags = (id: number, tags: string[]) => invoke<Work>("set_tags", { id, tags });
+export const listTags = () => invoke<Tag[]>("list_tags");
+export const setTagColor = (name: string, color: string | null) => invoke<void>("set_tag_color", { name, color });
+export const renameTag = (old: string, new_: string) => invoke<void>("rename_tag", { old, new: new_ });
+export const deleteTag = (name: string) => invoke<void>("delete_tag", { name });
 export const listTopics = () => invoke<string[]>("list_topics");
 export const getSettings = () => invoke<Settings>("get_settings");
 export const saveSettings = (settings: Settings) => invoke<Settings>("save_settings", { settings });

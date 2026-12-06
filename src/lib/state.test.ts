@@ -1,7 +1,7 @@
 import { beforeEach, expect, test, vi } from "vitest";
 import * as api from "./api";
 import { filterWorks, noFilters, searchWorks } from "./library";
-import { app, back, blankAdd, changeSettings, dropWork, go, inOrder, openAdd, openAdded, openTopic, openType, PAGE, refreshWorks, setSearch, settled, shownWorks, start } from "./state.svelte";
+import { app, back, blankAdd, changeSettings, dropWork, go, inOrder, openAdd, openAdded, openTag, openTopic, openType, PAGE, refreshWorks, setSearch, settled, shownWorks, start } from "./state.svelte";
 import { DEFAULTS, LIBRARY } from "./test-settings";
 import { DUNE, HEREDITARY, POKEMON, SHINING, WORKS } from "./test-works";
 import type { Settings } from "./types";
@@ -12,6 +12,7 @@ beforeEach(async () => {
   vi.mocked(api.boot).mockResolvedValue({ problem: null, backup_problem: null, covers_dir: "C:\\covers" });
   vi.mocked(api.listWorks).mockReset().mockResolvedValue(WORKS);
   vi.mocked(api.getSettings).mockResolvedValue(LIBRARY);
+  vi.mocked(api.listTags).mockResolvedValue([]);
   await start();
 });
 
@@ -27,7 +28,7 @@ test("the topics of the starting filters are never shared", async () => {
   expect(noFilters().topics).not.toBe(noFilters().topics);
   app.filters.topics.push("Horror");
   await start();
-  expect(app.filters).toEqual({ type: "all", status: "all", topics: [], sort: "recent", view: "covers" });
+  expect(app.filters).toEqual({ type: "all", status: "all", topics: [], tags: [], sort: "recent", view: "covers" });
 });
 
 test("a new start, such as a restore, draws the list from its first page", async () => {
@@ -37,12 +38,12 @@ test("a new start, such as a restore, draws the list from its first page", async
 });
 
 test("Back restores type, status and topics, and keeps the order and the view of now", () => {
-  app.filters = { type: "book", status: "planned", topics: ["Horror"], sort: "recent", view: "covers" };
+  app.filters = { type: "book", status: "planned", topics: ["Horror"], tags: ["DVD"], sort: "recent", view: "covers" };
   openType("movie");
   app.filters.sort = "title";
   app.filters.view = "table";
   back();
-  expect(app.filters).toEqual({ type: "book", status: "planned", topics: ["Horror"], sort: "title", view: "table" });
+  expect(app.filters).toEqual({ type: "book", status: "planned", topics: ["Horror"], tags: ["DVD"], sort: "title", view: "table" });
 });
 
 test("an older list never replaces a newer one, even if it arrives later", async () => {
@@ -103,15 +104,27 @@ test("a work that is gone while another screen is open does not move the person"
 });
 
 test("a topic opens the library with only that topic, of every type and status", () => {
-  app.filters = { type: "book", status: "planned", topics: ["Grief"], sort: "title", view: "wall" };
+  app.filters = { type: "book", status: "planned", topics: ["Grief"], tags: [], sort: "title", view: "wall" };
   go(work(HEREDITARY.id));
   openTopic("Horror");
   expect(app.route.screen).toBe("library");
-  expect(app.filters).toEqual({ type: "all", status: "all", topics: ["Horror"], sort: "title", view: "wall" });
+  expect(app.filters).toEqual({ type: "all", status: "all", topics: ["Horror"], tags: [], sort: "title", view: "wall" });
   back();
   expect(app.route).toEqual(work(HEREDITARY.id));
   back();
   expect(app.filters.topics).toEqual(["Grief"]);
+});
+
+test("a tag opens the library with only that tag, and Back brings the tag filter back", () => {
+  app.filters = { type: "book", status: "planned", topics: ["Grief"], tags: ["Gift"], sort: "title", view: "wall" };
+  go(work(HEREDITARY.id));
+  openTag("DVD");
+  expect(app.route.screen).toBe("library");
+  expect(app.filters).toEqual({ type: "all", status: "all", topics: [], tags: ["DVD"], sort: "title", view: "wall" });
+  back();
+  expect(app.route).toEqual(work(HEREDITARY.id));
+  back();
+  expect(app.filters).toMatchObject({ topics: ["Grief"], tags: ["Gift"] });
 });
 
 test("Add opens the empty search with the form, and erasing there does not close it", () => {

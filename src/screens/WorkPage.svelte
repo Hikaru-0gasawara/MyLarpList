@@ -2,15 +2,16 @@
   import { tick, untrack } from "svelte";
   import * as api from "../lib/api";
   import { autosave } from "../lib/autosave";
-  import { KINDS, STATUSES, statusName, workMeta } from "../lib/library";
+  import { colorOf, KINDS, STATUSES, statusName, workMeta } from "../lib/library";
   import Confirm from "../lib/parts/Confirm.svelte";
   import Cover, { hueOf } from "../lib/parts/Cover.svelte";
   import Icon from "../lib/parts/Icon.svelte";
   import PassDates from "../lib/parts/PassDates.svelte";
   import ScoreInput from "../lib/parts/ScoreInput.svelte";
   import Stub from "../lib/parts/Stub.svelte";
+  import TopicPicker from "../lib/parts/TopicPicker.svelte";
   import WorkForm from "../lib/parts/WorkForm.svelte";
-  import { app, back, drafts, dropWork, fail, inOrder, notify, openTopic, refreshWorks, sentence } from "../lib/state.svelte";
+  import { app, back, drafts, dropWork, fail, inOrder, notify, openTag, openTopic, refreshTags, refreshWorks, sentence } from "../lib/state.svelte";
   import { t } from "../lib/strings";
   import type { NewWork, Pass, Status, Work } from "../lib/types";
 
@@ -32,6 +33,8 @@
   let editButton = $state<HTMLButtonElement>();
   let chooseButton = $state<HTMLButtonElement>();
   let statusField = $state<HTMLSelectElement>();
+  let tags = $state<string[]>([]); // the tags as the person left them, before Rust has answered
+  let sentTags = 0; // changes of tags sent so far
   let left = false; // the page was closed
   let gone = false; // the work was deleted
 
@@ -44,6 +47,7 @@
   inOrder(() => api.getWork(id)).then(
     (found) => {
       work = found;
+      tags = found.tags;
       review = drafts.get(id) ?? found.review;
       if (drafts.has(id)) onReview(); // it could not be saved the last time
     },
@@ -86,6 +90,18 @@
     drafts.set(id, review);
     note = t.work.saving;
     saver.input(review);
+  }
+
+  const tagNames = $derived(app.tags.map((x) => x.name));
+  const colorOfTag = (name: string) => colorOf(app.tags.find((x) => x.name === name)?.color);
+
+  /** Shows the tags at once and saves them in order. Rust answers with the spelling it keeps. */
+  async function setTags(next: string[]) {
+    tags = next;
+    const mine = ++sentTags;
+    await tell(() => api.setTags(id, next));
+    if (mine === sentTags) tags = work?.tags ?? tags; // the newest change decides what is shown
+    await refreshTags();
   }
 
   // What is still unsaved when the window closes, App.svelte sends from `drafts`.
@@ -215,6 +231,11 @@
               {#each work.topics as topic (topic)}<button class="chip" onclick={() => openTopic(topic)}>{topic}</button>{/each}
             </div>
           {/if}
+          {#if work.tags.length}
+            <div class="chips">
+              {#each work.tags as tag (tag)}<button class="chip" onclick={() => openTag(tag)}><i class="dot" style:background={colorOfTag(tag)}></i>{tag}</button>{/each}
+            </div>
+          {/if}
           {#if work.synopsis}<p class="syn">{work.synopsis}</p>{/if}
           <button class="btn" bind:this={editButton} onclick={edit}><Icon name="edit" />{t.work.edit}</button>
         </div>
@@ -284,6 +305,13 @@
         </div>
       </section>
 
+      <section aria-labelledby="{uid}-tags">
+        <h2 id="{uid}-tags">{t.tags.label}</h2>
+        <div class="panel">
+          <TopicPicker topics={tags} all={tagNames} words={t.tags} ordered={false} onchange={setTags} />
+        </div>
+      </section>
+
       {#if earlier.length}
         <section aria-labelledby="{uid}-earlier">
           <h2 id="{uid}-earlier">{t.work.earlier}</h2>
@@ -315,6 +343,7 @@
   /* The contrast above keeps a white cover dark enough, and a black one light enough, for the text over it. */
   .about .dim,.about .chip,.side .quiet{color:color-mix(in srgb,var(--ink) 55%,var(--dim))}
   .about .chip{border-color:color-mix(in srgb,var(--ink) 22%,transparent)}
+  .about .chips+.chips{margin-top:8px}
   .about .chip:hover,.side .quiet:hover{color:var(--ink)}
   .about .chip:hover{border-color:var(--dim)}
 

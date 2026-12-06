@@ -3,6 +3,7 @@ pub mod commands;
 pub mod covers;
 pub mod db;
 pub mod settings;
+pub mod tags;
 pub mod topics;
 pub mod works;
 
@@ -69,6 +70,11 @@ pub fn run() {
             commands::set_review,
             commands::pick_cover,
             commands::remove_cover,
+            commands::set_tags,
+            commands::list_tags,
+            commands::set_tag_color,
+            commands::rename_tag,
+            commands::delete_tag,
             commands::list_topics,
             commands::get_settings,
             commands::save_settings,

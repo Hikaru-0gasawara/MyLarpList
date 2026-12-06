@@ -2,7 +2,7 @@ import { tick } from "svelte";
 import * as api from "./api";
 import { firstPage } from "./home";
 import { noFilters, onTypes, type Filters } from "./library";
-import type { MediaType, Settings, Status, WorkCard } from "./types";
+import type { MediaType, Settings, Status, Tag, WorkCard } from "./types";
 
 export type Route = { screen: "home" } | { screen: "library" } | { screen: "work"; id: number } | { screen: "search" } | { screen: "settings" } | { screen: "progress" };
 /** What the person wrote in the form to add a work. Without `title` or `type` the form follows the search. */
@@ -24,6 +24,8 @@ class App {
   // Raw: both are only ever replaced, and there may be thousands of works.
   works = $state.raw<WorkCard[]>([]);
   settings = $state.raw({} as Settings);
+  /** Every tag with its color: a work card only carries the names. */
+  tags = $state.raw<Tag[]>([]);
   route = $state.raw<Route>({ screen: "library" });
   filters = $state(noFilters());
   search = $state<Search>({ text: "", type: "all", adding: false, form: blankAdd() });
@@ -51,7 +53,7 @@ function dropOffTypes() {
 }
 
 // Every place the person left, oldest first. The order and the view of the library are preferences, not places.
-let past: { route: Route; filters: Pick<Filters, "type" | "status" | "topics">; search: Search; scroll: number; limit: number }[] = [];
+let past: { route: Route; filters: Pick<Filters, "type" | "status" | "topics" | "tags">; search: Search; scroll: number; limit: number }[] = [];
 
 /** Reviews typed and not stored yet, by work: one that could not be saved is still there when the person comes back. */
 export const drafts = new Map<number, string>();
@@ -78,7 +80,7 @@ export async function start() {
     app.problem = problem;
     // The copy of this launch: after a restore, a warning the person dismissed stays dismissed.
     if (!app.ready) app.backupProblem = backup_problem;
-    if (!problem) [, app.settings] = await Promise.all([readWorks(), api.getSettings()]);
+    if (!problem) [, app.settings, app.tags] = await Promise.all([readWorks(), api.getSettings(), api.listTags()]);
   } catch (error) {
     // Without the works the library would say that the list is empty, which is not true.
     app.problem = sentence(error);
@@ -102,9 +104,18 @@ export async function refreshWorks() {
   }
 }
 
+/** Reads the tags again: they change when a work gets a new one, and when one is renamed, recolored or deleted. */
+export async function refreshTags() {
+  try {
+    app.tags = await api.listTags();
+  } catch (error) {
+    fail(error);
+  }
+}
+
 export function go(route: Route) {
-  const { type, status, topics } = $state.snapshot(app.filters);
-  past.push({ route: app.route, filters: { type, status, topics }, search: $state.snapshot(app.search), scroll: app.scroll, limit: app.limit });
+  const { type, status, topics, tags } = $state.snapshot(app.filters);
+  past.push({ route: app.route, filters: { type, status, topics, tags }, search: $state.snapshot(app.search), scroll: app.scroll, limit: app.limit });
   open(route);
 }
 
@@ -135,9 +146,9 @@ export function back() {
 /** Opens the library on a type, without status or topics. Order and view stay as they are. */
 export function openType(type: Filters["type"]) {
   const { filters, route } = app;
-  if (route.screen === "library" && filters.type === type && filters.status === "all" && !filters.topics.length) return;
+  if (route.screen === "library" && filters.type === type && filters.status === "all" && !filters.topics.length && !filters.tags.length) return;
   go({ screen: "library" });
-  app.filters = { ...filters, type, status: "all", topics: [] };
+  app.filters = { ...filters, type, status: "all", topics: [], tags: [] };
 }
 
 /** Opens the library for a row of the Home: its status for every type, or, for the highest, sorted by score. */
@@ -145,13 +156,19 @@ export function openRow(key: string) {
   if (key === "up_next") return go({ screen: "progress" });
   const status = ({ in_progress: "in_progress", recently_finished: "finished", planned: "planned" } as Record<string, Status>)[key] ?? "all";
   go({ screen: "library" });
-  app.filters = { ...app.filters, type: "all", status, topics: [], sort: key === "highest" ? "score" : app.filters.sort };
+  app.filters = { ...app.filters, type: "all", status, topics: [], tags: [], sort: key === "highest" ? "score" : app.filters.sort };
 }
 
 /** Opens the library on one topic, of every type. */
 export function openTopic(topic: string) {
   go({ screen: "library" });
-  app.filters = { ...app.filters, type: "all", status: "all", topics: [topic] };
+  app.filters = { ...app.filters, type: "all", status: "all", topics: [topic], tags: [] };
+}
+
+/** Opens the library on one tag, of every type. */
+export function openTag(name: string) {
+  go({ screen: "library" });
+  app.filters = { ...app.filters, type: "all", status: "all", topics: [], tags: [name] };
 }
 
 /** Opens the search with the form to add a work. From a result, the text stays and becomes the title. */

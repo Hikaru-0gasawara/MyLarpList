@@ -16,6 +16,7 @@ beforeEach(async () => {
   vi.mocked(api.boot).mockResolvedValue({ problem: null, backup_problem: null, covers_dir: "C:\\covers" });
   vi.mocked(api.listWorks).mockResolvedValue(WORKS);
   vi.mocked(api.getSettings).mockResolvedValue(LIBRARY);
+  vi.mocked(api.listTags).mockResolvedValue([]);
   await start();
   render(TopBar);
 });
@@ -122,7 +123,7 @@ test("choosing a type in the menu leaves the search and empties the field", asyn
   await type("dune");
   openType("book");
   expect(app.route.screen).toBe("library");
-  expect(app.filters).toEqual({ type: "book", status: "all", topics: [], sort: "title", view: "wall" });
+  expect(app.filters).toEqual({ type: "book", status: "all", topics: [], tags: [], sort: "title", view: "wall" });
   await vi.waitFor(() => expect(field().value).toBe(""));
 });
 

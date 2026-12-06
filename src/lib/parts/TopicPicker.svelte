@@ -6,7 +6,8 @@
   import Icon from "./Icon.svelte";
 
   // `all`: every topic that exists. One that does not exist can be created here.
-  let { topics, all, onchange, id }: { topics: string[]; all: string[]; onchange: (topics: string[]) => void; id?: string } = $props();
+  // `words`: what it says. `ordered`: the order of the names means something, so they can be moved.
+  let { topics, all, onchange, id, words = t.topics, ordered = true }: { topics: string[]; all: string[]; onchange: (topics: string[]) => void; id?: string; words?: typeof t.topics; ordered?: boolean } = $props();
 
   const uid = $props.id();
   let field: HTMLInputElement;
@@ -40,9 +41,9 @@
   function add(wanted: string) {
     text = "";
     open = false;
-    if (topics.some((x) => sameText(x, wanted))) return say(t.topics.already(wanted));
+    if (topics.some((x) => sameText(x, wanted))) return say(words.already(wanted));
     onchange([...topics, all.find((x) => sameText(x, wanted)) ?? wanted]);
-    say(t.topics.added(wanted));
+    say(words.added(wanted));
   }
 
   /** Adds the suggestion that is marked or, without one, what was typed. */
@@ -53,7 +54,7 @@
 
   function remove(topic: string) {
     onchange(topics.filter((x) => x !== topic));
-    say(t.topics.removed(topic));
+    say(words.removed(topic));
     field.focus();
   }
 
@@ -63,7 +64,7 @@
     const next = topics.filter((x) => x !== topic);
     next.splice(to, 0, topic);
     onchange(next);
-    say(t.topics.moved(topic, to + 1, next.length));
+    say(words.moved(topic, to + 1, next.length));
     await tick();
     chosen?.children[to]?.querySelector("button")?.focus();
   }
@@ -89,7 +90,7 @@
   }
 
   function onChipKey(e: KeyboardEvent, topic: string) {
-    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+    if (ordered && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
       if (e.altKey) return; // Alt+Left goes back
       e.preventDefault();
       move(topic, e.key === "ArrowLeft" ? -1 : 1);
@@ -106,14 +107,14 @@
 
 <div class="picker" onfocusout={onLeave}>
   {#if topics.length}
-    <ul class="chosen" aria-label={t.topics.chosen} bind:this={chosen}>
+    <ul class="chosen" aria-label={words.chosen} bind:this={chosen}>
       {#each topics as topic, i (topic)}
-        <li class:card={i < 3}>
-          {#if i > 0}
-            <button type="button" aria-label={t.topics.earlier(topic)} title={t.topics.earlier(topic)} onclick={() => move(topic, -1)} onkeydown={(e) => onChipKey(e, topic)}><Icon name="earlier" /></button>
+        <li class:card={ordered && i < 3}>
+          {#if ordered && i > 0}
+            <button type="button" aria-label={words.earlier(topic)} title={words.earlier(topic)} onclick={() => move(topic, -1)} onkeydown={(e) => onChipKey(e, topic)}><Icon name="earlier" /></button>
           {/if}
           <span>{topic}</span>
-          <button type="button" aria-label={t.topics.remove(topic)} title={t.topics.remove(topic)} onclick={() => remove(topic)} onkeydown={(e) => onChipKey(e, topic)}><Icon name="close" /></button>
+          <button type="button" aria-label={words.remove(topic)} title={words.remove(topic)} onclick={() => remove(topic)} onkeydown={(e) => onChipKey(e, topic)}><Icon name="close" /></button>
         </li>
       {/each}
     </ul>
@@ -123,13 +124,13 @@
       {id}
       class="field"
       role="combobox"
-      aria-label={t.topics.label}
+      aria-label={words.label}
       aria-autocomplete="list"
       aria-expanded={shown}
       aria-controls="{uid}-list"
       aria-activedescendant={shown && active >= 0 ? `${uid}-${active}` : undefined}
       aria-describedby="{uid}-hint"
-      placeholder={topics.length ? undefined : t.topics.placeholder}
+      placeholder={topics.length ? undefined : words.placeholder}
       autocomplete="off"
       bind:this={field}
       bind:value={text}
@@ -141,18 +142,18 @@
       onkeydown={onKey} />
     <!-- The keys are handled in the field, which never loses the focus to this list. -->
     <!-- svelte-ignore a11y_click_events_have_key_events -->
-    <ul class="list" role="listbox" id="{uid}-list" aria-label={t.topics.suggestions} hidden={!shown} bind:this={list} onmousedown={(e) => e.preventDefault()}>
+    <ul class="list" role="listbox" id="{uid}-list" aria-label={words.suggestions} hidden={!shown} bind:this={list} onmousedown={(e) => e.preventDefault()}>
       {#if shown}
         {#each found as topic, i (topic)}
           <li role="option" id="{uid}-{i}" aria-selected={i === active} onclick={() => add(topic)}>{topic}</li>
         {/each}
         {#if creates}
-          <li role="option" id="{uid}-{found.length}" aria-selected={found.length === active} class="new" onclick={() => add(name)}>{t.topics.create(name)}</li>
+          <li role="option" id="{uid}-{found.length}" aria-selected={found.length === active} class="new" onclick={() => add(name)}>{words.create(name)}</li>
         {/if}
       {/if}
     </ul>
   </div>
-  <p class="hint" id="{uid}-hint">{t.topics.hint}</p>
+  <p class="hint" id="{uid}-hint">{words.hint}</p>
 </div>
 
 <style>

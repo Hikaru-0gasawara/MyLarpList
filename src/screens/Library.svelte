@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { filterWorks, STATUSES, statusCounts, statusName, topicChoices, workTopics, type Filters } from "../lib/library";
+  import { colorOf, filterWorks, STATUSES, statusCounts, statusName, tagChoices, topicChoices, workTopics, type Filters } from "../lib/library";
   import Cover from "../lib/parts/Cover.svelte";
   import Icon from "../lib/parts/Icon.svelte";
   import Plate from "../lib/parts/Plate.svelte";
   import Poster from "../lib/parts/Poster.svelte";
+  import TagBar from "../lib/parts/TagBar.svelte";
   import { app, go, openAdd, PAGE, shownWorks } from "../lib/state.svelte";
   import { t } from "../lib/strings";
   import { tierOf } from "../lib/tier";
@@ -13,6 +14,7 @@
   const works = $derived(filterWorks(shown, f));
   const counts = $derived(statusCounts(shown, f));
   const topics = $derived(topicChoices(shown, f));
+  const tags = $derived(tagChoices(shown, f));
   const anyOfType = $derived(shown.some((w) => f.type === "all" || w.media_type === f.type));
 
   const SORTS = Object.entries(t.library.sorts) as [Filters["sort"], string][];
@@ -26,6 +28,7 @@
   }
 
   const toggle = (topic: string) => filter({ topics: f.topics.includes(topic) ? f.topics.filter((x) => x !== topic) : [...f.topics, topic] });
+  const toggleTag = (tag: string) => filter({ tags: f.tags.includes(tag) ? f.tags.filter((x) => x !== tag) : [...f.tags, tag] });
 </script>
 
 <h1>{t.types[f.type].many}</h1>
@@ -63,12 +66,24 @@
       {/each}
     </div>
   {/if}
+  {#if tags.length}
+    <div class="chips" role="group" aria-label={t.library.tags}>
+      {#each tags as tag (tag)}
+        <button class="chip" aria-pressed={f.tags.includes(tag)} onclick={() => toggleTag(tag)}>
+          <i class="dot" style:background={colorOf(app.tags.find((x) => x.name === tag)?.color)}></i>{tag}
+        </button>
+      {/each}
+    </div>
+  {/if}
+  {#if f.tags.length === 1}
+    {#key f.tags[0]}<TagBar name={f.tags[0]} />{/key}
+  {/if}
 
   {#if !works.length}
     <div class="empty">
       <Icon name="search" />
       <p>{t.library.noMatch}</p>
-      <button class="btn" onclick={() => filter({ status: "all", topics: [] })}>{t.library.clear}</button>
+      <button class="btn" onclick={() => filter({ status: "all", topics: [], tags: [] })}>{t.library.clear}</button>
     </div>
   {:else if f.view === "table"}
     <div class="sheet">
@@ -111,7 +126,7 @@
   .tools,.right{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px}
   .tools{margin-bottom:16px}
   .right{margin-left:auto}
-  .chips{margin-bottom:18px}
+  .chips{margin-bottom:14px}
 
   .sheet{container-type:inline-size}
   table{width:100%;border-collapse:collapse}

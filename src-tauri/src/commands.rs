@@ -10,6 +10,7 @@ use tauri_plugin_dialog::DialogExt;
 
 use crate::settings::{self, Settings};
 use crate::works::{self, NewWork, Status, Work, WorkCard, WorkEdit};
+use crate::tags::{self, Tag};
 use crate::{backup, covers, db};
 
 /// The connection, or the sentence that says why the list could not be opened.
@@ -220,6 +221,34 @@ pub async fn pick_cover(app: AppHandle, state: State<'_, AppState>, id: i64) -> 
 #[tauri::command]
 pub async fn remove_cover(state: State<'_, AppState>, id: i64) -> Result<Work, String> {
     with(&state, |c| remove_cover_of(c, &state.data_dir, id, now()))
+}
+
+#[tauri::command]
+pub async fn set_tags(state: State<'_, AppState>, id: i64, tags: Vec<String>) -> Result<Work, String> {
+    with(&state, |c| {
+        let r = works::set_tags(c, id, &tags, now());
+        changed(c, id, r)
+    })
+}
+
+#[tauri::command]
+pub async fn list_tags(state: State<'_, AppState>) -> Result<Vec<Tag>, String> {
+    with(&state, |c| tags::all(c).map_err(text))
+}
+
+#[tauri::command]
+pub async fn set_tag_color(state: State<'_, AppState>, name: String, color: Option<String>) -> Result<(), String> {
+    with(&state, |c| tags::set_color(c, &name, color.as_deref()).map_err(text))
+}
+
+#[tauri::command]
+pub async fn rename_tag(state: State<'_, AppState>, old: String, new: String) -> Result<(), String> {
+    with(&state, |c| tags::rename(c, &old, &new).map_err(text))
+}
+
+#[tauri::command]
+pub async fn delete_tag(state: State<'_, AppState>, name: String) -> Result<(), String> {
+    with(&state, |c| tags::delete(c, &name).map_err(text))
 }
 
 #[tauri::command]
