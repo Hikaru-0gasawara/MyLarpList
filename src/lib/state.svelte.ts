@@ -145,6 +145,9 @@ function open(route: Route) {
 }
 
 export function back() {
+  // A work of a type that is off is hidden everywhere, so Back does not land on its page.
+  const on: string[] = onTypes(app.settings);
+  past = past.filter((p) => p.route.screen !== "work" || !app.works.some((w) => w.id === (p.route as { id: number }).id && !on.includes(w.media_type)));
   const place = past.pop();
   if (!place) return;
   app.route = place.route;

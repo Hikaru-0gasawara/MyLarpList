@@ -735,3 +735,35 @@ test("progress: two fields, only for a type with a unit, saved on change, with R
   await fireEvent.change(label(t.work.total), { target: { value: "" } });
   await vi.waitFor(() => expect(api.setTotal).toHaveBeenCalledWith(ID, null));
 });
+
+const manga = () => put({ media_type: "manga", status: "in_progress", total: 120, passes: [{ id: 1, started_on: "2026-11-20", finished_on: null, done: 45 }] });
+
+test("a blank Done changes nothing and an unreadable one is refused, Total too", async () => {
+  manga();
+  await open();
+  await fireEvent.change(label(t.work.done), { target: { value: "" } });
+  await settle();
+  expect(api.setProgress).not.toHaveBeenCalled();
+  expect(label(t.work.done).value).toBe("45");
+  for (const field of [label(t.work.done), label(t.work.total)]) {
+    Object.defineProperty(field, "validity", { value: { badInput: true } });
+    await fireEvent.change(field, { target: { value: "" } });
+  }
+  await settle();
+  expect(api.setProgress).not.toHaveBeenCalled();
+  expect(api.setTotal).not.toHaveBeenCalled();
+  expect(document.querySelector(".count .err")!.textContent).toBe(t.work.badProgress);
+});
+
+test("a number typed in Done or Total is sent when the window closes", async () => {
+  manga();
+  await open();
+  label(t.work.done).focus();
+  label(t.work.done).value = "50";
+  expect(await saveAll()).toBe(false);
+  expect(api.setProgress).toHaveBeenCalledWith(ID, 50);
+  label(t.work.total).focus();
+  label(t.work.total).value = "130";
+  await saveAll();
+  expect(api.setTotal).toHaveBeenCalledWith(ID, 130);
+});

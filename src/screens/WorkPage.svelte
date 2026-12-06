@@ -11,7 +11,7 @@
   import Stub from "../lib/parts/Stub.svelte";
   import TopicPicker from "../lib/parts/TopicPicker.svelte";
   import WorkForm from "../lib/parts/WorkForm.svelte";
-  import { app, back, drafts, dropWork, fail, go, inOrder, notify, openTag, openTopic, refreshTags, refreshWorks, sentence } from "../lib/state.svelte";
+  import { app, back, drafts, dropWork, fail, go, inOrder, notify, openTag, openTopic, refreshTags, refreshWorks, sentence, unsaved } from "../lib/state.svelte";
   import { t } from "../lib/strings";
   import type { CollectionCard, NewWork, Pass, Status, Work } from "../lib/types";
 
@@ -187,22 +187,43 @@
     });
 
   // Each field saves when the person leaves it or presses Enter, which is when the browser fires `change`.
+  // True when what is typed is stored, or was not a change.
   async function saveNumber(field: HTMLInputElement, total: boolean) {
     const text = field.value.trim();
-    const n = text === "" && total ? null : Number(text === "" ? 0 : text);
-    if (n !== null && (!Number.isInteger(n) || n < 0)) {
-      progressError = t.work.badProgress;
-      return;
+    // `type=number` reads "" for what it cannot read (4e) as well as for an empty field.
+    if (field.validity.badInput) return (progressError = t.work.badProgress), false;
+    if (text === "" && !total) {
+      field.value = String(current?.done ?? 0); // a blank Done is no change
+      progressError = "";
+      return true;
     }
+    const n = text === "" ? null : Number(text);
+    if (n !== null && (!Number.isInteger(n) || n < 0)) return (progressError = t.work.badProgress), false;
     try {
       await change(() => (total ? api.setTotal(id, n) : api.setProgress(id, n!)));
       progressError = "";
+      return true;
     } catch (e) {
       progressError = sentence(e);
       // The field goes back to what is stored; the number typed is not.
       field.value = String((total ? work?.total : work?.passes.at(-1)?.done) ?? "");
+      return false;
     }
   }
+
+  // Closing the window while a progress field has focus fires no `change`: the close sends it.
+  let doneField = $state<HTMLInputElement>();
+  let totalField = $state<HTMLInputElement>();
+  $effect(() => {
+    const check = async () => {
+      const total = document.activeElement === totalField;
+      const field = total ? totalField : document.activeElement === doneField ? doneField : undefined;
+      if (!field || field.value.trim() === String((total ? work?.total : current?.done) ?? "")) return false;
+      return !(await saveNumber(field, total));
+    };
+    unsaved.add(check);
+    return () => void unsaved.delete(check);
+  });
 
   async function again() {
     // By the second press of a double click the work is no longer finished.
@@ -317,8 +338,8 @@
           {#if unit && current}
             <div class="count" role="group" aria-labelledby="{uid}-progress">
               <b id="{uid}-progress">{t.work.progress}</b>
-              <label>{t.work.done}<input class="field" type="number" min="0" max="1000000" step="1" value={current.done} onchange={(e) => saveNumber(e.currentTarget, false)} /></label>
-              <label>{t.work.total}<input class="field" type="number" min="1" max="1000000" step="1" placeholder={t.work.noTotal} value={work.total ?? ""} onchange={(e) => saveNumber(e.currentTarget, true)} /></label>
+              <label>{t.work.done}<input class="field" type="number" min="0" max="1000000" step="1" value={current.done} bind:this={doneField} onchange={(e) => saveNumber(e.currentTarget, false)} /></label>
+              <label>{t.work.total}<input class="field" type="number" min="1" max="1000000" step="1" placeholder={t.work.noTotal} value={work.total ?? ""} bind:this={totalField} onchange={(e) => saveNumber(e.currentTarget, true)} /></label>
               <p class="dim">{work.total ? t.work.progressOf(current.done, t.units[unit](work.total)) : t.units[unit](current.done)}</p>
               <p class="err" role="alert">{progressError}</p>
             </div>

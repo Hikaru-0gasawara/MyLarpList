@@ -30,7 +30,7 @@
   async function ask(mine: number, until: string | null, count: number) {
     busy = true;
     try {
-      const got = await api.journalPage(untrack(() => types), until, count);
+      const got = await inOrder(() => api.journalPage(untrack(() => types), until, count));
       if (mine !== gen) return;
       // Asking for one day gets the newest day before it too, when that day has nothing.
       const fresh = day ? got.filter((d) => d.day === day) : got;

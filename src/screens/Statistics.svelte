@@ -3,7 +3,7 @@
   import { today } from "../lib/dates";
   import { onTypes } from "../lib/library";
   import { gridRange, periodOf } from "../lib/stats";
-  import { app, fail } from "../lib/state.svelte";
+  import { app, fail, inOrder } from "../lib/state.svelte";
   import { t } from "../lib/strings";
   import type { MediaType, Stats } from "../lib/types";
   import ByType from "./stats/ByType.svelte";
@@ -31,8 +31,9 @@
 
   $effect(() => {
     const sent = chosen === "all" ? [...types] : [chosen];
+    const period = periodOf(choice); // read now: the effect follows what it reads before the first await
     const mine = ++asked;
-    api.getStats(sent, periodOf(choice)).then(
+    inOrder(() => api.getStats(sent, period)).then(
       (s) => mine === asked && ((stats = s), (failed = false)),
       (e) => mine === asked && ((failed = true), fail(e)),
     );

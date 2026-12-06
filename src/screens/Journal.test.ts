@@ -71,7 +71,7 @@ test("a short page ends the asking, and a long one asks for the days before the 
   render(Journal, { day: null });
   await screen.findByText("W0");
   app.more?.();
-  expect(api.journalPage).toHaveBeenLastCalledWith(expect.anything(), "2026-10-31", 30);
+  await vi.waitFor(() => expect(api.journalPage).toHaveBeenLastCalledWith(expect.anything(), "2026-10-31", 30));
 });
 
 test("an answer that arrives after the types changed is ignored", async () => {
@@ -80,9 +80,10 @@ test("an answer that arrives after the types changed is ignored", async () => {
   vi.mocked(api.journalPage).mockImplementationOnce(() => new Promise((end) => (late = end))).mockResolvedValue([{ day: "2026-12-01", entries: [entry("Fresh", { work_id: 7 })] }]);
   render(Journal, { day: null });
   app.settings = { ...app.settings, menu_types: app.settings.menu_types.map((x) => (x.key === "movie" ? { ...x, shown: false } : x)) };
-  expect(await screen.findByText("Fresh")).toBeTruthy();
+  // Reads go in order: the new one is sent when the old one is answered, and that answer is dropped.
+  await vi.waitFor(() => expect(late).toBeTypeOf("function"));
   late(structuredClone(DAYS));
-  await new Promise((r) => setTimeout(r));
+  expect(await screen.findByText("Fresh")).toBeTruthy();
   expect(screen.queryByText("Heat")).toBeNull();
 });
 

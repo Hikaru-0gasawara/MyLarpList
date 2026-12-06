@@ -249,3 +249,12 @@ test("the open type turned off shows everything", async () => {
   expect(app.filters.type).toBe("all");
   expect(app.search.type).toBe("all");
 });
+
+test("Back skips the page of a work whose type was turned off", async () => {
+  vi.mocked(api.saveSettings).mockImplementation(async (s) => s);
+  go(work(POKEMON.id));
+  go({ screen: "progress" });
+  await changeSettings(turn("anime", false));
+  back();
+  expect(app.route.screen).toBe("library");
+});
