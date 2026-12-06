@@ -11,6 +11,14 @@ A private, local tracker for movies, series, anime, manga and books. It runs as 
 - Make a backup copy at the first start of each day, or whenever you ask, and restore one from Settings.
 - Light and dark themes, and every screen works from the keyboard.
 
+## What Stage A adds
+
+- A Home with rows of your Works, and a side menu in two islands that you can reorder, hide and move to the other side.
+- Progress (chapters, episodes, pages) on each Work, and a Progress page that shows how much is left.
+- Tags with colors, and Collections of Works in an order you choose.
+- A Journal of what you finished, dropped, scored and reviewed, day by day, and a Statistics page.
+- Settings in tabs, with themes: Dark, Light, Catppuccin, Dracula, Nord, Gruvbox, your own, and theme files to import and export.
+
 ## Measurements
 
 With 5000 Works of 3 Topics each, 300 of them with a 200 kB cover, measured by `node scripts/smoke.mjs --big` on the release build. The time of an action runs from the click or key to the next painted frame. Three runs each.

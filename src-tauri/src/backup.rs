@@ -796,7 +796,7 @@ mod tests {
     fn update_saves_a_copy_first() {
         let m1 = db::MIGRATIONS[0];
         let dir = tempfile::tempdir().unwrap();
-        let mut conn = db::open_with(dir.path(), &[m1]).unwrap();
+        let conn = db::open_with(dir.path(), &[m1]).unwrap();
         assert!(!dir.path().join("backups").exists(), "a new file needs no copy");
         // by hand: `create` writes columns that version 1 does not have
         conn.execute_batch("INSERT INTO work (media_type, title, status, added_on, changed_at) VALUES ('movie', 'Kept', 'planned', '2026-12-04', '2026-12-04 10:30:00'); INSERT INTO pass (work_id) VALUES (1)").unwrap();
@@ -950,7 +950,7 @@ mod tests {
     fn a_second_update_from_the_same_version_keeps_the_first_copy() {
         let m1 = db::MIGRATIONS[0];
         let dir = tempfile::tempdir().unwrap();
-        let mut conn = db::open_with(dir.path(), &[m1]).unwrap();
+        let conn = db::open_with(dir.path(), &[m1]).unwrap();
         // by hand: `create` writes columns that version 1 does not have
         conn.execute_batch("INSERT INTO work (media_type, title, status, added_on, changed_at) VALUES ('movie', 'Kept', 'planned', '2026-12-04', '2026-12-04 10:30:00'); INSERT INTO pass (work_id) VALUES (1)").unwrap();
         drop(conn);

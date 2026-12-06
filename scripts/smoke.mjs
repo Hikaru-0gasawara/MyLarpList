@@ -3,6 +3,7 @@
 // check(list, name, async (evaluate, dir, send, child, started) => boolean). `send` calls a method of the debug protocol, for
 // real keys and clicks; `child` is the running program, started at `started` (Date.now()).
 // With --big it runs only the measurements of a long list.
+// With --shots <folder> it seeds invented works in a temporary folder and saves a PNG of every screen, in three themes, for a visual review.
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -36,6 +37,7 @@ const healthy = [];
 const adding = [];
 const killed = [];
 const closed = [];
+const pages = [];
 const damaged = [];
 const blocked = [];
 
@@ -106,6 +108,7 @@ check(healthy, "the library shows 3 works, the search shows 1 of them and Esc br
     await call(evaluate, "create_work", { new: { media_type, title, year: 1997, creator: "", synopsis: "", topics, status: "planned", finished_on: null, finished_now: false } });
   }
   await evaluate("location.reload()");
+  if (!(await until(evaluate, "!!document.querySelector('nav')")) || !(await library(evaluate, send))) return false;
   if (!(await until(evaluate, `${shown}.length === 3`))) return false;
   await press(send, "k", 75, CTRL);
   await send("Input.insertText", { text: "pokemon" });
@@ -159,6 +162,17 @@ const enter = async (send) => {
   await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", windowsVirtualKeyCode: 13 });
 };
 const heading = (title) => `document.querySelector("h1")?.textContent === ${JSON.stringify(title)}`;
+// The program opens on Home: these go to the library, and to a tab of Settings.
+const library = async (evaluate, send) => {
+  await click(evaluate, send, "nav button", "Everything");
+  return until(evaluate, heading("Everything"));
+};
+const settings = async (evaluate, send, tab) => {
+  await click(evaluate, send, "nav button", "Settings");
+  if (!(await until(evaluate, heading("Settings")))) return false;
+  await click(evaluate, send, "[role=tab]", tab);
+  return until(evaluate, `document.querySelector("[role=tab][aria-selected=true]")?.textContent === ${JSON.stringify(tab)}`);
+};
 const stub = "[...document.querySelectorAll('.stub > *')].map((e) => e.textContent).join()";
 const review = "document.querySelector('.opinion textarea')?.value";
 
@@ -214,7 +228,7 @@ check(closed, "the text typed just before closing is there", async (evaluate, _d
 });
 
 check(closed, "Settings shows <data>/backups as the folder of the copies until one is chosen", async (evaluate, dir, send) => {
-  await click(evaluate, send, "nav button", "Settings");
+  if (!(await settings(evaluate, send, "Data"))) return false;
   return until(evaluate, `document.querySelector(".path")?.textContent.toLowerCase() === ${JSON.stringify(join(dir, "backups").toLowerCase())}`);
 });
 
@@ -226,11 +240,10 @@ check(closed, "Back up now writes a copy there and says where", async (evaluate,
 
 check(closed, "Letters shows A- on the card of Hereditary, and 0 to 10 shows 9.2 again", async (evaluate, _dir, send) => {
   const format = async (name, expected) => {
-    await click(evaluate, send, "nav button", "Settings");
-    if (!(await until(evaluate, heading("Settings")))) return false;
+    if (!(await settings(evaluate, send, "Scores"))) return false;
     await click(evaluate, send, ".seg button", name);
     if (!(await until(evaluate, `[...document.querySelectorAll(".seg button[aria-pressed=true]")].some((e) => e.textContent === ${JSON.stringify(name)})`))) return false;
-    await click(evaluate, send, "nav button", "Everything");
+    if (!(await library(evaluate, send))) return false;
     return until(evaluate, `${shown}.length === 1 && ${shown}[0].includes(${JSON.stringify(expected)})`);
   };
   if (!(await format("Letters", "A-")) || !(await format("0 to 10", "9.2"))) return false;
@@ -248,14 +261,50 @@ check(closed, "each dialog opens on Cancel and gives the focus back to its butto
     await leave();
     return until(evaluate, `!document.querySelector("dialog[open]") && ${focusOn(opener)}`);
   };
-  await click(evaluate, send, "nav button", "Settings");
-  if (!(await until(evaluate, heading("Settings")))) return false;
-  if (!(await ask("Reset tiers", () => enter(send))) || !(await ask("Restore", () => press(send, "Escape", 27)))) return false;
-  await click(evaluate, send, "nav button", "Everything");
+  if (!(await settings(evaluate, send, "Scores")) || !(await ask("Reset tiers", () => enter(send)))) return false;
+  if (!(await settings(evaluate, send, "Data")) || !(await ask("Restore", () => press(send, "Escape", 27)))) return false;
+  if (!(await library(evaluate, send))) return false;
   if (!(await until(evaluate, `${shown}.length === 1`))) return false;
   await click(evaluate, send, "[data-work]");
   if (!(await until(evaluate, heading("Hereditary")))) return false;
   return (await ask("Delete from list", () => enter(send))) && (await ask("Delete from list", () => press(send, "Escape", 27)));
+});
+
+const fresh = (media_type, title, extra = {}) => ({
+  new: { media_type, title, year: null, creator: "", synopsis: "", topics: [], status: "planned", finished_on: null, finished_now: false, ...extra },
+});
+const page = (evaluate, send, name) => click(evaluate, send, "nav button", name);
+
+check(pages, "a work moves through Progress", async (evaluate, _dir, send) => {
+  await call(evaluate, "create_work", fresh("manga", "Chapter Test"));
+  await evaluate("location.reload()");
+  if (!(await until(evaluate, "!!document.querySelector('nav')")) || !(await library(evaluate, send))) return false;
+  await click(evaluate, send, "[data-work]");
+  if (!(await until(evaluate, heading("Chapter Test")))) return false;
+  for (const [label, n] of [["Total", "10"], ["Done", "3"]]) {
+    await click(evaluate, send, ".count label", label);
+    await type(send, n);
+    await enter(send);
+    await sleep(300);
+  }
+  await page(evaluate, send, "Progress");
+  return until(evaluate, `${heading("Progress")} && document.querySelector("main").textContent.includes("7 chapters left")`);
+});
+
+check(pages, "the Journal shows today's finish", async (evaluate, _dir, send) => {
+  await call(evaluate, "create_work", fresh("book", "Finished Today", { status: "finished", finished_now: true }));
+  await evaluate("location.reload()");
+  if (!(await until(evaluate, "!!document.querySelector('nav')"))) return false;
+  await page(evaluate, send, "Journal");
+  return until(evaluate, `${heading("Journal")} && document.querySelector("main").textContent.includes("Finished Today")`);
+});
+
+check(pages, "a theme changes the colors", async (evaluate, _dir, send) => {
+  const bg = "document.documentElement.style.getPropertyValue('--bg').trim()";
+  const before = await evaluate(bg);
+  if (!(await settings(evaluate, send, "Appearance"))) return false;
+  await click(evaluate, send, "button[aria-pressed]", "Nord");
+  return (await until(evaluate, `${bg} === "#2e3440"`)) && before !== "#2e3440";
 });
 
 check(damaged, "the window shows the problem and nothing else", async (evaluate, dir) => {
@@ -389,6 +438,118 @@ check(big, "Tab from the last work drawn goes on to the next one", async (evalua
   return drawn < BIG && until(evaluate, `[...document.querySelectorAll("[data-work]")].indexOf(document.activeElement) === ${drawn}`);
 });
 
+// --shots: a PNG of each new screen in three themes, from invented data in a temporary folder.
+const THEMES = [["dark", "dark"], ["light", "light"], ["catppuccin_latte", "latte"]];
+const SETTINGS_TABS = ["Appearance", "Menu", "Home", "Dates and time", "Scores", "Data", "About"];
+const isoDay = (d) => d.toLocaleDateString("sv");
+const daysAgo = (n) => isoDay(new Date(Date.now() - n * 86_400_000));
+const lastYear = (month, day) => `${new Date().getFullYear() - 1}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+
+async function seed(evaluate) {
+  const make = async (media_type, title, extra = {}, then = {}) => {
+    const { ok, err } = await call(evaluate, "create_work", { ...fresh(media_type, title, extra) });
+    if (err) throw new Error(`seed ${title}: ${err}`);
+    const id = ok.id;
+    for (const [cmd, args] of Object.entries(then)) {
+      const r = await call(evaluate, cmd, { id, ...args });
+      if (r.err) throw new Error(`seed ${title} ${cmd}: ${r.err}`);
+    }
+    return id;
+  };
+  const done = (on) => ({ status: "finished", finished_on: on });
+  const ids = {
+    shining: await make("movie", "Salt Harbor", done(daysAgo(3)), { set_score: { score: 88 }, set_review: { review: "Slow, cold and beautiful. The last ten minutes stay with you." }, set_tags: { tags: ["favorite", "slow burn"] } }),
+    orbit: await make("movie", "The Last Orbit", done(daysAgo(40)), { set_score: { score: 71 } }),
+    ember: await make("movie", "Ember Night", { status: "dropped" }),
+    moth: await make("anime", "Winter Moth", done(daysAgo(100)), { set_score: { score: 95 }, set_tags: { tags: ["favorite"] } }),
+    garden: await make("anime", "Iron Garden", { status: "in_progress" }, { set_total: { total: 24 }, set_progress: { done: 9 } }),
+    tide: await make("anime", "Paper Tide", {}),
+    river: await make("manga", "Static River", { status: "in_progress" }, { set_total: { total: 120 }, set_progress: { done: 45 }, set_tags: { tags: ["favorite", "slow burn"] } }),
+    ghost: await make("manga", "Copper Ghost", done(lastYear(3, 14)), { set_score: { score: 54 } }),
+    winter: await make("manga", "Glass Winter", { status: "in_progress" }, { set_progress: { done: 12 } }),
+    glass: await make("book", "The Quiet Glass", done(lastYear(9, 2)), { set_score: { score: 33 }, set_tags: { tags: ["favorite"] } }),
+    ash: await make("book", "Orbit of Ash", done(daysAgo(200)), { set_score: { score: 62 } }),
+    kingdom: await make("game", "Moth Kingdom", { status: "in_progress" }, { set_progress: { done: 14 } }),
+    runner: await make("game", "Tide Runner", { status: "dropped" }),
+    garden2: await make("book", "Static Garden", {}),
+  };
+  await call(evaluate, "set_tag_color", { name: "favorite", color: "#e5484d" });
+  await call(evaluate, "set_tag_color", { name: "slow burn", color: "#3e9b6a" });
+  const made = await call(evaluate, "create_collection", { name: "Midnight Marathon", description: "Things to watch and read with the lights off, in this order." });
+  for (const id of [ids.shining, ids.moth, ids.ghost, ids.glass]) await call(evaluate, "add_to_collection", { id: made.ok, workId: id });
+}
+
+async function shots(evaluate, send, out) {
+  mkdirSync(out, { recursive: true });
+  await seed(evaluate);
+  const frame = async (width, height) => send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+  const ready = () => until(evaluate, "!!document.querySelector('nav') && performance.getEntriesByType('paint').length > 0");
+  const snap = async (name, theme, narrow = "") => {
+    await sleep(500);
+    const { data } = await send("Page.captureScreenshot", { format: "png" });
+    writeFileSync(join(out, `${name}-${theme}${narrow}.png`), Buffer.from(data, "base64"));
+    console.log(`     ${name}-${theme}${narrow}.png`);
+  };
+  const reopen = async (change) => {
+    const { ok } = await call(evaluate, "get_settings");
+    const saved = await call(evaluate, "save_settings", { settings: { ...ok, ...change } });
+    if (saved.err) throw new Error(saved.err);
+    await evaluate("location.reload()");
+    await ready();
+  };
+  const mark = (selector, text) => evaluate(`(() => { const e = [...document.querySelectorAll(${JSON.stringify(selector)})].find((e) => e.textContent.includes(${JSON.stringify(text)})); if (e) e.dataset.shot = "1"; return !!e; })()`);
+  const open = async (button) => { await click(evaluate, send, "nav button", button); await sleep(300); };
+
+  for (const [theme, label] of THEMES) {
+    await frame(1280, 800);
+    await reopen({ theme, menu_side: "left" });
+    await snap("home", label);
+
+    await open("Everything");
+    await click(evaluate, send, "[data-work]", "Static River");
+    if (!(await until(evaluate, heading("Static River")))) throw new Error("the work page did not open");
+    await snap("work", label);
+    await evaluate("document.querySelector('main').scrollTop = 1e6");
+    await snap("work-more", label);
+
+    await open("Everything");
+    await click(evaluate, send, ".chip", "favorite");
+    await until(evaluate, `${shown}.length === 4`);
+    await snap("library-tag", label);
+
+    for (const page of ["Progress", "Statistics", "Journal", "Collections"]) {
+      await open(page);
+      await snap(page.toLowerCase(), label);
+    }
+    await mark("main button", "Midnight Marathon");
+    await click(evaluate, send, "[data-shot]");
+    await until(evaluate, "document.querySelector('textarea')?.value.includes('Things to watch')");
+    await snap("collection", label);
+
+    for (const tab of SETTINGS_TABS) {
+      if (!(await settings(evaluate, send, tab))) throw new Error(`the ${tab} tab did not open`);
+      await snap(`settings-${tab.split(" ")[0].toLowerCase()}`, label);
+    }
+
+    // Below 720 px the menu is a bar at the top.
+    await frame(700, 900);
+    await reopen({});
+    await snap("home", label, "-narrow");
+    await open("Everything");
+    await click(evaluate, send, "[data-work]", "Static River");
+    await until(evaluate, heading("Static River"));
+    await snap("work", label, "-narrow");
+    if (theme === "dark") {
+      await reopen({ menu_side: "right" });
+      await snap("home-menuright", label, "-narrow");
+      await frame(1280, 800);
+      await snap("home-menuright", label);
+    }
+  }
+  await send("Emulation.clearDeviceMetricsOverride");
+  return true;
+}
+
 async function waitForTarget(child, failed) {
   for (let i = 0; i < 60; i++) {
     if (failed()) throw new Error(`could not start ${exe}: ${failed().message}`);
@@ -476,7 +637,12 @@ const tmp = [];
 const folder = () => { const d = mkdtempSync(join(tmpdir(), "mylarplist-smoke-")); tmp.push(d); return d; };
 let ok = true;
 try {
-  if (process.argv.includes("--big")) {
+  const at = process.argv.indexOf("--shots");
+  if (at > 0) {
+    const out = process.argv[at + 1];
+    if (!out) throw new Error("--shots needs a folder");
+    ok = await run("screenshots", folder(), [{ name: "a PNG of every screen", fn: (evaluate, _dir, send) => shots(evaluate, send, out) }]);
+  } else if (process.argv.includes("--big")) {
     const dir = folder();
     if (!(await run("an empty list, to make the file", dir, []))) {
       console.log("FAIL the program did not make its list, so there is nothing to measure");
@@ -498,6 +664,8 @@ try {
     ok = (await run("adding a work, then killed", mine, adding)) && ok;
     ok = (await run("the same folder, then closed", mine, killed)) && ok;
     ok = (await run("the same folder again", mine, closed)) && ok;
+
+    ok = (await run("progress, journal and themes", folder(), pages)) && ok;
 
     const bad = folder();
     const garbage = Buffer.from("this is text, not a database");
