@@ -67,3 +67,24 @@ test("up next holds the works in progress with a known total and something left,
   expect(row.works.map((w) => w.title)).toEqual(["most", "half"]);
   expect(pageRoute("progress")).toEqual({ screen: "progress" });
 });
+
+const prog = (n: number) => Array.from({ length: n }, (_, i) => card(`W${String(i).padStart(2, "0")}`, { media_type: "manga", status: "in_progress", done: 1 + (i % 5), total: 10 }));
+
+test("up next leaves out the works the In progress row shows", () => {
+  const out = homeRows(prog(3), rows(on("in_progress", "up_next")));
+  expect(out.map((r) => r.key)).toEqual(["in_progress"]);
+});
+
+test("up next keeps works the In progress row has no room for", () => {
+  const works = prog(22);
+  const out = homeRows(works, rows(on("in_progress", "up_next")));
+  const shown = new Set(out[0].works.map((w) => w.title));
+  expect(out[1].key).toBe("up_next");
+  expect(out[1].works).toHaveLength(2);
+  expect(out[1].works.every((w) => !shown.has(w.title))).toBe(true);
+});
+
+test("with In progress off, up next shows them all", () => {
+  const out = homeRows(prog(3), rows([{ key: "in_progress", shown: false }, ...on("up_next")]));
+  expect(out.map((r) => [r.key, r.works.length])).toEqual([["up_next", 3]]);
+});

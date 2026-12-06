@@ -38,7 +38,8 @@
 </Panel>
 
 <style>
-  dl{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:16px;margin:0}
+  dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin:0}
+  @media (max-width:720px){dl{grid-template-columns:1fr}}
   div{display:grid;gap:2px;align-content:start}
   dt{font-size:.86em}
   dd{margin:0;font-size:1.5em;font-weight:700;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}

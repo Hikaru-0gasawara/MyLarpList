@@ -16,9 +16,11 @@ const PICK: Record<string, (works: WorkCard[]) => WorkCard[]> = {
 
 /** The rows that are on, in the saved order. An empty row is left out, except what is in progress. */
 export function homeRows(works: WorkCard[], s: Settings): { key: string; works: WorkCard[] }[] {
-  return s.home_rows
-    .filter((x) => x.shown && x.key in PICK)
-    .map(({ key }) => ({ key, works: PICK[key](works).slice(0, ROW) }))
+  const on = s.home_rows.filter((x) => x.shown && x.key in PICK);
+  // Up next leaves out what the In progress row already shows.
+  const seen = on.some((x) => x.key === "in_progress") ? new Set(PICK.in_progress(works).slice(0, ROW)) : new Set<WorkCard>();
+  return on
+    .map(({ key }) => ({ key, works: (key === "up_next" ? PICK[key](works).filter((w) => !seen.has(w)) : PICK[key](works)).slice(0, ROW) }))
     .filter((r) => r.works.length || r.key === "in_progress");
 }
 

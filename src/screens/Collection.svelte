@@ -21,6 +21,8 @@
   let note = $state("");
   let error = $state("");
   let sure = $state<Confirm>();
+  let taking = $state<number | null>(null); // the work whose Remove was pressed
+  let sureTake = $state<Confirm>();
   let dragging = $state<number | null>(null);
   let gone = false;
   let left = false; // the page was closed
@@ -112,7 +114,14 @@
     (own && !own.disabled ? own : document.querySelector<HTMLButtonElement>(`[data-move="${work}-${focus === "up" ? "down" : "up"}"]`))?.focus();
   }
 
+  function askTake(work: number) {
+    taking = work;
+    sureTake?.show();
+  }
+
   async function take(work: number) {
+    sureTake?.close();
+    taking = null;
     const title = byId.get(work)?.title ?? "";
     const near = works[works.findIndex((w) => w.id === work) + 1] ?? works.at(-2);
     try {
@@ -191,7 +200,7 @@
           <span class="acts">
             <button class="btn" data-move="{work.id}-up" disabled={i === 0} aria-label={t.collections.moveUp(work.title)} title={t.collections.moveUpShort} onclick={() => move(work.id, moveIndex(full, shownIds, work.id, -1), "up")}>{t.collections.moveUpShort}</button>
             <button class="btn" data-move="{work.id}-down" disabled={i === works.length - 1} aria-label={t.collections.moveDown(work.title)} title={t.collections.moveDownShort} onclick={() => move(work.id, moveIndex(full, shownIds, work.id, 1), "down")}>{t.collections.moveDownShort}</button>
-            <button class="btn" data-take={work.id} aria-label={t.collections.removeFrom(work.title)} onclick={() => take(work.id)}>{t.collections.remove}</button>
+            <button class="btn" data-take={work.id} aria-label={t.collections.removeFrom(work.title)} onclick={() => askTake(work.id)}>{t.collections.remove}</button>
           </span>
         </li>
       {/each}
@@ -202,6 +211,16 @@
   {#if hidden}<p class="dim">{t.collections.hidden(hidden)}</p>{/if}
 
   <button class="quiet remove" onclick={() => sure?.show()}>{t.collections.delete}</button>
+  <Confirm
+    bind:this={sureTake}
+    title={t.collections.removeAsk(byId.get(taking ?? -1)?.title ?? "")}
+    text={t.collections.removeText}
+    yes={t.collections.remove}
+    onyes={() => taking !== null && void take(taking)}
+    oncancel={() => {
+      document.querySelector<HTMLElement>(`[data-take="${taking}"]`)?.focus();
+      taking = null;
+    }} />
   <Confirm bind:this={sure} title={t.collections.deleteTitle(name.trim() || found.name)} text={t.collections.deleteText} yes={t.collections.deleteYes} onyes={remove} />
 {/if}
 

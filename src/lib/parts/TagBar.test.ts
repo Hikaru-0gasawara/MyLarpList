@@ -41,6 +41,16 @@ test("a color is saved in lowercase, and empty takes it away", async () => {
   await vi.waitFor(() => expect(api.setTagColor).toHaveBeenLastCalledWith("DVD", null));
 });
 
+test("picking a colour in the swatch saves it as lowercase hex", async () => {
+  render(TagBar, { name: "Gift" });
+  expect(colorField().value).toBe("");
+  const swatch = screen.getByLabelText(t.tags.picker) as HTMLInputElement;
+  await fireEvent.input(swatch, { target: { value: "#AA00BB" } });
+  await fireEvent.change(swatch);
+  await vi.waitFor(() => expect(api.setTagColor).toHaveBeenLastCalledWith("Gift", "#aa00bb"));
+  expect(colorField().value).toBe("#aa00bb");
+});
+
 test("renaming keeps the tag in the filter under its new name", async () => {
   render(TagBar, { name: "DVD" });
   await fireEvent.input(screen.getByLabelText(t.tags.name), { target: { value: " Disc " } });

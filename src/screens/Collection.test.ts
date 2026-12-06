@@ -26,6 +26,8 @@ beforeEach(async () => {
   vi.mocked(api.getCollection).mockImplementation(async () => structuredClone(stored));
   vi.mocked(api.listCollections).mockImplementation(async () => [structuredClone(stored)]);
   vi.mocked(api.moveInCollection).mockResolvedValue(undefined);
+  HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  HTMLDialogElement.prototype.close = function () { this.open = false; };
   await start();
 });
 
@@ -73,14 +75,28 @@ test("a blank name is not sent while typing, only when the field is left", async
   vi.useRealTimers();
 });
 
+const yes = async () => fireEvent.click(await screen.findByRole("button", { name: t.collections.remove, hidden: true }));
+
+test("removing a work from a collection asks first, and Cancel keeps it", async () => {
+  render(Collection, { id: 5 });
+  const button = await screen.findByRole("button", { name: t.collections.removeFrom("Alpha") });
+  await fireEvent.click(button);
+  expect(screen.getByRole("heading", { name: t.collections.removeAsk("Alpha"), hidden: true })).toBeTruthy();
+  await fireEvent.click(screen.getAllByRole("button", { name: t.form.cancel, hidden: true })[0]);
+  expect(api.removeFromCollection).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(button);
+});
+
 test("after Remove, focus goes to the next row's Remove, or the heading when none is left", async () => {
   stored.work_ids = [A.id, B.id];
   vi.mocked(api.removeFromCollection).mockImplementation(async (_, w) => void (stored.work_ids = stored.work_ids.filter((x) => x !== w)));
   render(Collection, { id: 5 });
   (await screen.findByRole("button", { name: t.collections.removeFrom("Alpha") })).focus();
   await fireEvent.click(document.activeElement!);
+  await yes();
   await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: t.collections.removeFrom("Bravo") })));
   await fireEvent.click(document.activeElement!);
+  await yes();
   await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: t.collections.order })));
 });
 

@@ -125,9 +125,9 @@
               <p class="what">{what(e)}{#if e.at} <span class="at">{formatTime(e.at, app.settings)}</span>{/if}</p>
               {#if e.review}<p class="review">{e.review}</p>{/if}
             </div>
-            <button class="x" data-remove="{e.work_id}-{d.day}" aria-label={t.journal.removeFor(e.title)} title={t.journal.remove} onclick={() => askRemove(e, d.day)}><Icon name="close" /></button>
           </div>
           {#if e.ticket}<Stub score={e.score} settings={app.settings} />{/if}
+          <button class="x" data-remove="{e.work_id}-{d.day}" aria-label={t.journal.removeFor(e.title)} title={t.journal.remove} onclick={() => askRemove(e, d.day)}><Icon name="close" /></button>
         </li>
       {/each}
     </ul>
@@ -146,10 +146,10 @@
   .when{border:0;background:none;padding:2px 4px;margin:0 -4px;border-radius:calc(var(--r)*.5);font:inherit;color:inherit}
   .when:hover{background:var(--raise);color:var(--ink)}
   ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
-  li{display:grid;grid-template-columns:minmax(0,1fr);border:1px solid var(--line);border-radius:var(--r);background:var(--panel);overflow:hidden}
-  li.ticket{grid-template-columns:minmax(0,1fr) 112px}
-  .main{display:grid;grid-template-columns:36px minmax(0,1fr) auto;gap:12px;align-items:start;padding:8px 8px 8px 8px}
-  li.ticket .main{grid-template-columns:48px minmax(0,1fr) auto;padding:10px}
+  li{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;padding:4px 0}
+  li.ticket{grid-template-columns:minmax(0,1fr) 112px auto;padding:0;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);overflow:hidden}
+  .main{display:grid;grid-template-columns:48px minmax(0,1fr);gap:12px;align-items:start;padding:8px}
+  li.ticket .main{padding:10px}
   .art{aspect-ratio:2/3;border-radius:calc(var(--r)*.5);overflow:hidden;background:var(--raise)}
   .text{display:grid;gap:3px;min-width:0}
   .name{justify-self:start;max-width:100%;border:0;background:none;padding:0;text-align:left;font-weight:600;color:var(--ink);overflow-wrap:anywhere}
@@ -157,8 +157,8 @@
   .what{color:var(--dim);font-size:.9em}
   .at{font-variant-numeric:tabular-nums;margin-left:6px}
   .review{white-space:pre-line;overflow-wrap:anywhere;font-size:.92em}
-  .x{display:grid;border:0;background:none;padding:6px;border-radius:calc(var(--r)*.6);color:var(--dim)}
+  .x{display:grid;align-self:start;margin:6px;border:0;background:none;padding:6px;border-radius:calc(var(--r)*.6);color:var(--dim)}
   .x:hover{background:var(--raise);color:var(--ink)}
   .dim{color:var(--dim)}
-  @media (max-width:720px){li.ticket{grid-template-columns:minmax(0,1fr) 88px}}
+  @media (max-width:720px){li.ticket{grid-template-columns:minmax(0,1fr) 88px auto}}
 </style>

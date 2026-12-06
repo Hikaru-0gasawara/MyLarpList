@@ -4,7 +4,7 @@
 
   // A question before something that cannot be undone. `show()` opens it; `onyes` closes it when it is done.
   // `children` go between the text and the buttons (a field to type in); `yesOff` keeps the answer yes from working.
-  let { title, text, yes, onyes, yesOff = false, children }: { title: string; text: string; yes: string; onyes: () => void; yesOff?: boolean; children?: Snippet } = $props();
+  let { title, text, yes, onyes, yesOff = false, oncancel, children }: { title: string; text: string; yes: string; onyes: () => void; yesOff?: boolean; oncancel?: () => void; children?: Snippet } = $props();
 
   const uid = $props.id();
   let dialog = $state<HTMLDialogElement>();
@@ -18,7 +18,7 @@
   {@render children?.()}
   <div class="acts">
     <!-- The first one gets the focus. -->
-    <button class="btn" onclick={close}>{t.form.cancel}</button>
+    <button class="btn" onclick={() => (close(), oncancel?.())}>{t.form.cancel}</button>
     <button class="btn danger" disabled={yesOff} onclick={onyes}>{yes}</button>
   </div>
 </dialog>
