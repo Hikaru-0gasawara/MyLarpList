@@ -156,3 +156,26 @@ export interface Boot {
   backup_problem: string | null;
   covers_dir: string;
 }
+
+export type JournalKind = "finished" | "dropped" | "scored" | "reviewed" | "progress" | "planned";
+
+export interface JournalEntry {
+  work_id: number;
+  title: string;
+  media_type: MediaType;
+  cover: string | null;
+  kinds: JournalKind[];
+  ticket: boolean;
+  score: number | null;
+  done: number | null;
+  total: number | null;
+  /** HH:MM, or null for an old event. */
+  at: string | null;
+  review: string | null;
+}
+
+export interface JournalDay {
+  /** YYYY-MM-DD. */
+  day: string;
+  entries: JournalEntry[];
+}

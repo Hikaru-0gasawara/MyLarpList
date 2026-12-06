@@ -9,6 +9,7 @@
   import Collection from "./screens/Collection.svelte";
   import Collections from "./screens/Collections.svelte";
   import Home from "./screens/Home.svelte";
+  import Journal from "./screens/Journal.svelte";
   import Library from "./screens/Library.svelte";
   import Progress from "./screens/Progress.svelte";
   import Problem from "./screens/Problem.svelte";
@@ -70,7 +71,9 @@
   function onScroll(main: HTMLElement) {
     app.scroll = main.scrollTop;
     const cut = main.querySelectorAll("[data-work]").length === app.limit;
-    if (cut && main.scrollHeight - main.scrollTop - main.clientHeight < main.clientHeight) app.limit += PAGE;
+    const near = main.scrollHeight - main.scrollTop - main.clientHeight < main.clientHeight;
+    if (cut && near) app.limit += PAGE;
+    if (near) app.more?.();
   }
 
   function onKey(e: KeyboardEvent) {
@@ -117,6 +120,8 @@
               <Library />
             {:else if app.route.screen === "progress"}
               <Progress />
+            {:else if app.route.screen === "journal"}
+              {#key app.route.day}<Journal day={app.route.day} />{/key}
             {:else if app.route.screen === "collections"}
               <Collections />
             {:else if app.route.screen === "search"}

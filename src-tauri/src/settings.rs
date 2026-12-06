@@ -22,8 +22,8 @@ pub struct Slot {
 }
 
 // The origin of each list: every key it may hold, in its original order, with its default visibility.
-// Later tasks append their pages here: statistics, journal, collections.
-const PAGES: &[(&str, bool)] = &[("home", true), ("progress", true), ("collections", true)];
+// Later tasks append their pages here: statistics, collections.
+const PAGES: &[(&str, bool)] = &[("home", true), ("progress", true), ("journal", true), ("collections", true)];
 const TYPE_SLOTS: &[(&str, bool)] = &[
     ("all", true), ("movie", true), ("series", true), ("anime", true), ("manga", true), ("book", true),
     ("comic", false), ("music", false), ("game", false), ("podcast", false), ("audiobook", false), ("board_game", false), ("video", false),
@@ -444,7 +444,7 @@ mod tests {
     fn a_menu_saved_with_only_home_gets_progress_after_it() {
         let (_d, conn) = setup();
         put(&conn, r#"{"menu_top":[{"key":"home","shown":false}]}"#);
-        assert_eq!(load(&conn).unwrap().menu_top, [Slot { key: "home".into(), shown: false }, Slot { key: "progress".into(), shown: true }, Slot { key: "collections".into(), shown: true }]);
+        assert_eq!(load(&conn).unwrap().menu_top, [Slot { key: "home".into(), shown: false }, Slot { key: "progress".into(), shown: true }, Slot { key: "journal".into(), shown: true }, Slot { key: "collections".into(), shown: true }]);
     }
 
     #[test]
@@ -452,6 +452,14 @@ mod tests {
         let (_d, conn) = setup();
         put(&conn, r#"{"menu_top":[{"key":"home","shown":true},{"key":"progress","shown":false}]}"#);
         assert_eq!(load(&conn).unwrap().menu_top.last().unwrap(), &Slot { key: "collections".into(), shown: true });
+    }
+
+    #[test]
+    fn a_menu_saved_without_journal_keeps_its_order_and_gets_it_before_collections() {
+        let (_d, conn) = setup();
+        put(&conn, r#"{"menu_top":[{"key":"collections","shown":true},{"key":"progress","shown":false},{"key":"home","shown":true}]}"#);
+        let keys: Vec<_> = load(&conn).unwrap().menu_top.into_iter().map(|s| s.key).collect();
+        assert_eq!(keys, ["collections", "progress", "journal", "home"]);
     }
 
     #[test]

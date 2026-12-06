@@ -14,6 +14,7 @@
     board_game: "M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9",
     video: "M3 6h12a2 2 0 012 2v8a2 2 0 01-2 2H3zM17 10l4-2.5v9L17 14",
     progress: "M4 9h16v6H4zM13 9v6",
+    journal: "M5 3h14v18H5zM9 8h6M9 12h6M9 16h3",
     collections: "M7 4h13v13H7zM4 7v13h13",
     home: "M4 11l8-7 8 7v9h-5v-6H9v6H4z",
     // The ticket of the app icon, drawn as a stroke.

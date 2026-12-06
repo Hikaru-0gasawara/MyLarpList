@@ -59,11 +59,11 @@ fn to_text<T: Serialize>(v: &T) -> String {
     serde_json::to_value(v).unwrap().as_str().unwrap().to_owned()
 }
 
-fn from_text<T: for<'de> Deserialize<'de>>(s: String) -> rusqlite::Result<T> {
+pub(crate) fn from_text<T: for<'de> Deserialize<'de>>(s: String) -> rusqlite::Result<T> {
     serde_json::from_value(s.into()).map_err(|e| rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(e)))
 }
 
-fn date(s: Option<String>) -> rusqlite::Result<Option<NaiveDate>> {
+pub(crate) fn date(s: Option<String>) -> rusqlite::Result<Option<NaiveDate>> {
     s.map(|s| s.parse().map_err(|e| rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(e))))
         .transpose()
 }
@@ -486,6 +486,13 @@ pub fn set_review(conn: &mut Connection, id: i64, review: &str, now: NaiveDateTi
     let tx = conn.transaction()?;
     tx.execute("UPDATE work SET review = ?2 WHERE id = ?1", params![id, review])?;
     touch(&tx, id, now)?;
+    if !review.trim().is_empty() {
+        tx.execute(
+            "INSERT INTO event (work_id, kind, on_date, at_time) VALUES (?1, 'reviewed', ?2, ?3)
+             ON CONFLICT (work_id, kind, on_date) DO UPDATE SET at_time = excluded.at_time",
+            params![id, now.date().to_string(), now.format(TIME).to_string()],
+        )?;
+    }
     tx.commit()?;
     Ok(())
 }

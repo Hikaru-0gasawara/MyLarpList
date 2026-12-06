@@ -4,7 +4,7 @@ import { firstPage } from "./home";
 import { noFilters, onTypes, type Filters } from "./library";
 import type { MediaType, Settings, Status, Tag, WorkCard } from "./types";
 
-export type Route = { screen: "home" } | { screen: "library" } | { screen: "work"; id: number } | { screen: "search" } | { screen: "settings" } | { screen: "progress" } | { screen: "collections" } | { screen: "collection"; id: number };
+export type Route = { screen: "home" } | { screen: "library" } | { screen: "work"; id: number } | { screen: "search" } | { screen: "settings" } | { screen: "progress" } | { screen: "collections" } | { screen: "journal"; day: string | null } | { screen: "collection"; id: number };
 /** What the person wrote in the form to add a work. Without `title` or `type` the form follows the search. */
 export type AddFields = { title?: string; type?: MediaType; year: string; creator: string; synopsis: string; topics: string[]; status: Status; when: "unknown" | "today" | "another"; date: string };
 export const blankAdd = (): AddFields => ({ year: "", creator: "", synopsis: "", topics: [], status: "planned", when: "unknown", date: "" });
@@ -36,6 +36,8 @@ class App {
   scroll = 0;
   /** How many works the library and the search draw. App.svelte adds a page as the person nears the end. */
   limit = $state(PAGE);
+  /** Asks for more of the list on screen when it is not a list of works (the Journal). App.svelte calls it near the end. */
+  more: (() => void) | null = null;
 }
 export const app = new App();
 

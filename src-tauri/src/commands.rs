@@ -9,7 +9,8 @@ use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::settings::{self, Settings};
-use crate::works::{self, NewWork, Status, Work, WorkCard, WorkEdit};
+use crate::journal::{self, Day};
+use crate::works::{self, MediaType, NewWork, Status, Work, WorkCard, WorkEdit};
 use crate::collections::{self, CollectionCard};
 use crate::tags::{self, Tag};
 use crate::{backup, covers, db};
@@ -206,6 +207,16 @@ pub async fn set_review(state: State<'_, AppState>, id: i64, review: String) -> 
         let r = works::set_review(c, id, &review, now());
         changed(c, id, r)
     })
+}
+
+#[tauri::command]
+pub async fn journal_page(state: State<'_, AppState>, types: Vec<MediaType>, until: Option<NaiveDate>, days: usize) -> Result<Vec<Day>, String> {
+    with(&state, |c| journal::page(c, &types, until, days).map_err(text))
+}
+
+#[tauri::command]
+pub async fn hide_journal_entry(state: State<'_, AppState>, work_id: i64, day: NaiveDate) -> Result<(), String> {
+    with(&state, |c| journal::hide(c, work_id, day).map_err(text))
 }
 
 #[tauri::command]

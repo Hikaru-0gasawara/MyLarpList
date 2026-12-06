@@ -8,7 +8,7 @@ use rusqlite::Connection;
 use serde_json::{json, Map, Number, Value};
 use zip::write::SimpleFileOptions;
 
-use crate::{db, works};
+use crate::{db, journal, works};
 
 #[derive(Debug, thiserror::Error)]
 pub enum BackupError {
@@ -260,6 +260,7 @@ fn stage(schema: usize, tables: &Map<String, Value>) -> Result<Map<String, Value
         for card in works::list(&mem).map_err(|_| BackupError::NotABackup)? {
             works::get(&mem, card.id).map_err(|_| BackupError::NotABackup)?;
         }
+        journal::page(&mem, &works::MediaType::ALL, None, usize::MAX).map_err(|_| BackupError::NotABackup)?;
         dump(&mem)
     };
     build().map_err(|e| match e {
@@ -645,6 +646,22 @@ mod tests {
             assert_eq!(tree(a.path()), before_files, "{name} changed the folder");
         }
         restore(&mut conn, a.path(), &ok, now()).unwrap();
+    }
+
+    #[test]
+    fn restore_reads_the_journal_back() {
+        let (a, mut conn) = setup();
+        populate(&mut conn);
+        let mut src = good_json(&conn);
+        let mut row = src["tables"]["event"][0].clone();
+        row["id"] = json!(9999);
+        row["on_date"] = json!("2026-13-40");
+        src["tables"]["event"].as_array_mut().unwrap().push(row);
+        let zip = a.path().join("bad-event.zip");
+        make_zip(&zip, Some(&src), &[]);
+        let before = dump(&conn).unwrap();
+        assert!(matches!(restore(&mut conn, a.path(), &zip, now()), Err(BackupError::NotABackup)));
+        assert_eq!(dump(&conn).unwrap(), before);
     }
 
     #[test]

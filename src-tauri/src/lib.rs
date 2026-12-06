@@ -3,6 +3,7 @@ pub mod collections;
 pub mod commands;
 pub mod covers;
 pub mod db;
+pub mod journal;
 pub mod settings;
 pub mod tags;
 pub mod topics;
@@ -85,6 +86,8 @@ pub fn run() {
             commands::remove_from_collection,
             commands::move_in_collection,
             commands::collections_of_work,
+            commands::journal_page,
+            commands::hide_journal_entry,
             commands::list_topics,
             commands::get_settings,
             commands::save_settings,
