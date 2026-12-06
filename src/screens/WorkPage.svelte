@@ -317,8 +317,8 @@
           {#if unit && current}
             <div class="count" role="group" aria-labelledby="{uid}-progress">
               <b id="{uid}-progress">{t.work.progress}</b>
-              <label>{t.work.done}<input type="number" min="0" max="1000000" step="1" value={current.done} onchange={(e) => saveNumber(e.currentTarget, false)} /></label>
-              <label>{t.work.total}<input type="number" min="1" max="1000000" step="1" placeholder={t.work.noTotal} value={work.total ?? ""} onchange={(e) => saveNumber(e.currentTarget, true)} /></label>
+              <label>{t.work.done}<input class="field" type="number" min="0" max="1000000" step="1" value={current.done} onchange={(e) => saveNumber(e.currentTarget, false)} /></label>
+              <label>{t.work.total}<input class="field" type="number" min="1" max="1000000" step="1" placeholder={t.work.noTotal} value={work.total ?? ""} onchange={(e) => saveNumber(e.currentTarget, true)} /></label>
               <p class="dim">{work.total ? t.work.progressOf(current.done, t.units[unit](work.total)) : t.units[unit](current.done)}</p>
               <p class="err" role="alert">{progressError}</p>
             </div>

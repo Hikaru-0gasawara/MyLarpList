@@ -119,8 +119,8 @@ export const t = {
     },
     days: {
       title: "Every day",
-      hint: "One square for each day. Darker means more works. Select a day to open it in the Journal.",
-      hintAll: "The last 365 days. One square for each day. Darker means more works. Select a day to open it in the Journal.",
+      hint: "One square for each day. The stronger the color, the more works. Select a day to open it in the Journal.",
+      hintAll: "The last 365 days. One square for each day. The stronger the color, the more works. Select a day to open it in the Journal.",
       tip: (day: string, n: number) => `${day}: ${n} ${n === 1 ? "work" : "works"}`,
       none: (day: string) => `${day}: nothing`,
       summary: (active: number, total: number) => `Activity on ${active} of the ${total} days shown.`,

@@ -7,6 +7,8 @@
 
   const shown = $derived(shownWorks());
   const rows = $derived(homeRows(shown, app.settings));
+  // An empty In progress row has its own Pick button, so the header shows only one.
+  const rowPicks = $derived(rows.some((r) => r.key === "in_progress" && !r.works.length));
   const hasPlanned = $derived(shown.some((w) => w.status === "planned"));
 
   function pick() {
@@ -35,7 +37,7 @@
 {:else}
   <div class="head">
     <h1>{t.pages.home}</h1>
-    {#if hasPlanned}<button class="btn" onclick={pick}>{t.home.pick}</button>{/if}
+    {#if hasPlanned && !rowPicks}<button class="btn" onclick={pick}>{t.home.pick}</button>{/if}
   </div>
   {#each rows as row (row.key)}
     <section>
@@ -59,6 +61,6 @@
 <style>
   section{margin-bottom:26px}
   .head h2{margin:0}
-  .head{margin-bottom:10px}
+  .head{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:10px}
   .row{display:grid;grid-auto-flow:column;grid-auto-columns:var(--cover);gap:calc(16px*var(--space));align-items:start;overflow-x:auto;padding:6px 6px 12px;margin:-6px -6px 0}
 </style>

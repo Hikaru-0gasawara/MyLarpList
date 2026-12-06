@@ -19,20 +19,20 @@
     </div>
   {/if}
   {#each pages as key (key)}
-    <button aria-current={app.route.screen === pageRoute(key).screen ? "page" : undefined} onclick={() => app.route.screen === pageRoute(key).screen || go(pageRoute(key))}>
+    <button title={t.pages[key]} aria-current={app.route.screen === pageRoute(key).screen ? "page" : undefined} onclick={() => app.route.screen === pageRoute(key).screen || go(pageRoute(key))}>
       <Icon name={key as IconName} />
       <span>{t.pages[key]}</span>
     </button>
   {/each}
   {#if pages.length}<hr />{/if}
   {#each slots as type (type)}
-    <button aria-current={app.route.screen === "library" && app.filters.type === type ? "page" : undefined} onclick={() => openType(type)}>
+    <button title={t.types[type].many} aria-current={app.route.screen === "library" && app.filters.type === type ? "page" : undefined} onclick={() => openType(type)}>
       <Icon name={type} />
       <span>{t.types[type].many}</span>
       {#if type !== "all"}<i>{count(type)}</i>{/if}
     </button>
   {/each}
-  <button class="end" aria-current={app.route.screen === "settings" ? "page" : undefined} onclick={() => app.route.screen === "settings" || go({ screen: "settings", tab: app.settingsTab })}>
+  <button class="end" title={t.settings.title} aria-current={app.route.screen === "settings" ? "page" : undefined} onclick={() => app.route.screen === "settings" || go({ screen: "settings", tab: app.settingsTab })}>
     <Icon name="settings" />
     <span>{t.settings.title}</span>
   </button>
@@ -51,12 +51,9 @@
   i{font:400 .9em/1 var(--num);color:var(--dim);margin-left:auto;font-variant-numeric:tabular-nums}
   .end{margin-top:auto}
   @media (max-width:720px){
-    nav,:global(.app[data-side=right]) nav{flex-direction:row;order:0;border-right:0;border-left:0;border-bottom:1px solid var(--line);padding:6px 8px}
-    .brand,i,hr{display:none}
-    button{flex:1;justify-content:center;gap:7px;padding:7px 4px;min-width:0}
-    .end{margin-top:0}
-  }
-  @media (max-width:660px){
-    button{flex-direction:column;gap:3px;font-size:12px;line-height:1.2}
+    nav{width:56px;padding:8px 8px 14px}
+    .brand,i{display:none}
+    button{justify-content:center;padding:10px 0}
+    span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
   }
 </style>

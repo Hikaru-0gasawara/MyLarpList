@@ -544,6 +544,10 @@ async function shots(evaluate, send, out) {
       await snap("home-menuright", label, "-narrow");
       await frame(1280, 800);
       await snap("home-menuright", label);
+      await frame(640, 900);
+      await reopen({ menu_side: "left" });
+      await snap("home", label, "-640");
+      await frame(1280, 800);
     }
   }
   await send("Emulation.clearDeviceMetricsOverride");

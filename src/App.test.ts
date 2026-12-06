@@ -757,8 +757,18 @@ test("an empty In progress row says so and offers Pick one for me, which opens a
   await open();
   const row = screen.getByRole("heading", { level: 2, name: t.home.rows.in_progress }).closest("section") as HTMLElement;
   expect(within(row).getByText(t.home.nothingInProgress)).toBeTruthy();
+  expect(screen.getAllByRole("button", { name: t.home.pick })).toHaveLength(1);
   await fireEvent.click(within(row).getByRole("button", { name: t.home.pick }));
   expect(app.route).toEqual({ screen: "work", id: WORKS[3].id });
+});
+
+test("with works in progress, the one Pick one for me is in the header", async () => {
+  vi.mocked(api.getSettings).mockResolvedValue(DEFAULTS);
+  vi.mocked(api.listWorks).mockResolvedValue(WORKS.map((w, i) => (i === 0 ? { ...w, status: "in_progress" as const } : w)));
+  await open();
+  const row = screen.getByRole("heading", { level: 2, name: t.home.rows.in_progress }).closest("section") as HTMLElement;
+  expect(screen.getAllByRole("button", { name: t.home.pick })).toHaveLength(1);
+  expect(within(row).queryByRole("button", { name: t.home.pick })).toBeNull();
 });
 
 test("an empty list shows the Home with only the sentence and the button to add", async () => {

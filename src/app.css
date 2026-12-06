@@ -40,7 +40,7 @@ svg.ic{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .set>span{color:var(--dim)}
 .set>.top{align-self:start;padding-top:6px}
 .set .seg{justify-self:start}
-@media (max-width:720px){.set{grid-template-columns:minmax(0,1fr);gap:6px}.set>span:not(:first-child){margin-top:12px}}
+@media (max-width:720px){.panel{padding:14px 14px 16px}.set{grid-template-columns:minmax(0,1fr);gap:6px}.set>span:not(:first-child){margin-top:12px}}
 
 /* Controls */
 .btn{display:inline-flex;gap:7px;align-items:center;justify-content:center;border:1px solid var(--line);background:var(--panel);border-radius:calc(var(--r)*.7);padding:7px 13px;white-space:nowrap;transition:background .12s}
