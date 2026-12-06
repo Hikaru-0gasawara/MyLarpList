@@ -1,3 +1,4 @@
+mod net;
 pub mod backup;
 pub mod collections;
 pub mod commands;
