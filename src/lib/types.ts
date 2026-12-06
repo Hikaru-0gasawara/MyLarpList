@@ -37,6 +37,8 @@ export interface Pass {
   id: number;
   started_on: string | null;
   finished_on: string | null;
+  /** Progress of this pass, in the unit of the type. */
+  done: number;
 }
 
 export interface Work {
@@ -53,6 +55,8 @@ export interface Work {
   topics: string[];
   passes: Pass[];
   added_on: string;
+  /** How many there are, when known. */
+  total: number | null;
 }
 
 export interface WorkCard {
@@ -68,6 +72,9 @@ export interface WorkCard {
   changed_at: string;
   /** The latest day a pass of the work was finished. */
   finished_on: string | null;
+  /** Progress of the newest pass. */
+  done: number;
+  total: number | null;
 }
 
 export interface Tier {

@@ -25,6 +25,7 @@
   let review = $state(""); // never written by an answer: it is the text of the person
   let note = $state("");
   let reviewError = $state("");
+  let progressError = $state("");
   let editing = $state(false);
   let picking = $state(false);
   let sure = $state<Confirm>();
@@ -114,6 +115,22 @@
       return api.setPassDates(id, pass, started_on, finished_on);
     });
 
+  // Each field saves when the person leaves it or presses Enter, which is when the browser fires `change`.
+  async function saveNumber(field: HTMLInputElement, total: boolean) {
+    const text = field.value.trim();
+    const n = text === "" && total ? null : Number(text === "" ? 0 : text);
+    if (n !== null && (!Number.isInteger(n) || n < 0)) {
+      progressError = t.work.badProgress;
+      return;
+    }
+    try {
+      await change(() => (total ? api.setTotal(id, n) : api.setProgress(id, n!)));
+      progressError = "";
+    } catch (e) {
+      progressError = sentence(e);
+    }
+  }
+
   async function again() {
     // By the second press of a double click the work is no longer finished.
     await tell(async () => (work!.status === "finished" ? api.startAgain(id) : work!));
@@ -171,6 +188,7 @@
 
 {#if work}
   {@const { media_type, status } = work}
+  {@const unit = KINDS[media_type].unit}
   <div class="back" style:--h={hueOf(work.title)} style:--img={work.cover && `url(${JSON.stringify(api.coverUrl(work.cover))})`}></div>
   <div class="wrap">
     <button class="btn ghost" onclick={back}><Icon name="back" />{t.back}</button>
@@ -217,6 +235,15 @@
                 finished={status === "finished" || current.finished_on !== null}
                 onsave={(dates) => setDates(current.id, dates)} />
             {/key}
+          {/if}
+          {#if unit && current}
+            <div class="count" role="group" aria-labelledby="{uid}-progress">
+              <b id="{uid}-progress">{t.work.progress}</b>
+              <label>{t.work.done}<input type="number" min="0" max="1000000" step="1" value={current.done} onchange={(e) => saveNumber(e.currentTarget, false)} /></label>
+              <label>{t.work.total}<input type="number" min="1" max="1000000" step="1" value={work.total ?? ""} onchange={(e) => saveNumber(e.currentTarget, true)} /></label>
+              <p class="dim">{work.total ? `${current.done} of ${t.units[unit](work.total)}` : t.units[unit](current.done)}</p>
+              <p class="err" role="alert">{progressError}</p>
+            </div>
           {/if}
           {#if status === "finished"}
             <div class="again">
@@ -311,6 +338,11 @@
   .mine :global(.stub span){font-size:14px}
   .in{padding:14px;display:grid;gap:10px}
   .state,.again{display:grid;gap:3px}
+  .count{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 10px}
+  .count b,.count p{grid-column:1/-1}
+  .count p{font-size:.86em;margin:0}
+  .count label{display:grid;gap:3px;font-size:.86em;color:var(--dim)}
+  .count input{width:100%}
   .again{gap:8px;margin-top:2px}
   .again p{font-size:.86em;text-align:center}
   .state label{font-size:.86em;color:var(--dim)}

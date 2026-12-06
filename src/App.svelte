@@ -8,6 +8,7 @@
   import { t } from "./lib/strings";
   import Home from "./screens/Home.svelte";
   import Library from "./screens/Library.svelte";
+  import Progress from "./screens/Progress.svelte";
   import Problem from "./screens/Problem.svelte";
   import Search from "./screens/Search.svelte";
   import Settings from "./screens/Settings.svelte";
@@ -110,6 +111,8 @@
               <Home />
             {:else if app.route.screen === "library"}
               <Library />
+            {:else if app.route.screen === "progress"}
+              <Progress />
             {:else if app.route.screen === "search"}
               <Search />
             {:else if app.route.screen === "settings"}

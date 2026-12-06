@@ -4,7 +4,7 @@ import { firstPage } from "./home";
 import { noFilters, onTypes, type Filters } from "./library";
 import type { MediaType, Settings, Status, WorkCard } from "./types";
 
-export type Route = { screen: "home" } | { screen: "library" } | { screen: "work"; id: number } | { screen: "search" } | { screen: "settings" };
+export type Route = { screen: "home" } | { screen: "library" } | { screen: "work"; id: number } | { screen: "search" } | { screen: "settings" } | { screen: "progress" };
 /** What the person wrote in the form to add a work. Without `title` or `type` the form follows the search. */
 export type AddFields = { title?: string; type?: MediaType; year: string; creator: string; synopsis: string; topics: string[]; status: Status; when: "unknown" | "today" | "another"; date: string };
 export const blankAdd = (): AddFields => ({ year: "", creator: "", synopsis: "", topics: [], status: "planned", when: "unknown", date: "" });
@@ -142,6 +142,7 @@ export function openType(type: Filters["type"]) {
 
 /** Opens the library for a row of the Home: its status for every type, or, for the highest, sorted by score. */
 export function openRow(key: string) {
+  if (key === "up_next") return go({ screen: "progress" });
   const status = ({ in_progress: "in_progress", recently_finished: "finished", planned: "planned" } as Record<string, Status>)[key] ?? "all";
   go({ screen: "library" });
   app.filters = { ...app.filters, type: "all", status, topics: [], sort: key === "highest" ? "score" : app.filters.sort };

@@ -2,6 +2,7 @@
   import { workMeta, workTopics } from "../library";
   import { app, go } from "../state.svelte";
   import { t } from "../strings";
+  import { percentOf } from "../progress";
   import { scoreText } from "../tier";
   import type { WorkCard } from "../types";
   import Cover from "./Cover.svelte";
@@ -26,6 +27,7 @@
   <span class="art">
     <Cover {work} />
     {#if wall}<span class="over">{@render text()}</span>{/if}
+    {#if work.status === "in_progress" && work.total}<span class="bar" aria-hidden="true"><i style:width="{percentOf(work.done, work.total)}%"></i></span>{/if}
     {#if work.score !== null}<Plate score={work.score} settings={app.settings} />{/if}
   </span>
   {#if !wall}{@render text()}{/if}
@@ -39,6 +41,8 @@
   .poster:hover .art{transform:translateY(-3px)}
   .art::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1px #ffffff1f;pointer-events:none}
   .art :global(.plate){position:absolute;right:8px;bottom:8px;height:28px;min-width:40px;font-size:16px;box-shadow:0 2px 8px #0009}
+  .bar{position:absolute;inset:auto 0 0;height:4px;background:#0009}
+  .bar i{display:block;height:100%;background:var(--accent)}
   b,b~span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:3;overflow:hidden;overflow-wrap:anywhere;flex:none}
   b{margin-top:9px;line-height:1.25}
   b~span{font-size:.86em;color:var(--dim)}

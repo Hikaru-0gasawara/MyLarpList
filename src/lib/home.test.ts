@@ -59,3 +59,11 @@ test("the first page is the first visible one of menu_top", () => {
   expect(firstPage(DEFAULTS)).toEqual({ screen: "home" });
   expect(firstPage({ ...DEFAULTS, menu_top: [{ key: "home", shown: false }] })).toEqual({ screen: "library" });
 });
+
+test("up next holds the works in progress with a known total and something left, the closest first", () => {
+  const mk = (title: string, done: number, total: number | null) => card(title, { media_type: "manga", status: "in_progress", done, total });
+  const works = [mk("no total", 3, null), mk("half", 5, 10), mk("complete", 10, 10), mk("most", 9, 10)];
+  const [row] = homeRows(works, rows(on("up_next")));
+  expect(row.works.map((w) => w.title)).toEqual(["most", "half"]);
+  expect(pageRoute("progress")).toEqual({ screen: "progress" });
+});

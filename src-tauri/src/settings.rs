@@ -22,8 +22,8 @@ pub struct Slot {
 }
 
 // The origin of each list: every key it may hold, in its original order, with its default visibility.
-// Later tasks append their pages here: progress, statistics, journal, collections.
-const PAGES: &[(&str, bool)] = &[("home", true)];
+// Later tasks append their pages here: statistics, journal, collections.
+const PAGES: &[(&str, bool)] = &[("home", true), ("progress", true)];
 const TYPE_SLOTS: &[(&str, bool)] = &[
     ("all", true), ("movie", true), ("series", true), ("anime", true), ("manga", true), ("book", true),
     ("comic", false), ("music", false), ("game", false), ("podcast", false), ("audiobook", false), ("board_game", false), ("video", false),
@@ -438,6 +438,13 @@ mod tests {
         // a missing slot with no earlier neighbour in the origin goes first
         assert_eq!(names(&normalize(vec![], &[("a", true), ("b", false)])), ["a", "b"]);
         assert_eq!(normalize(vec![Slot { key: "b".into(), shown: true }], &[("a", false), ("b", false)])[0], Slot { key: "a".into(), shown: false });
+    }
+
+    #[test]
+    fn a_menu_saved_with_only_home_gets_progress_after_it() {
+        let (_d, conn) = setup();
+        put(&conn, r#"{"menu_top":[{"key":"home","shown":false}]}"#);
+        assert_eq!(load(&conn).unwrap().menu_top, [Slot { key: "home".into(), shown: false }, Slot { key: "progress".into(), shown: true }]);
     }
 
     #[test]

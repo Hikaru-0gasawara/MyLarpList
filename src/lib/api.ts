@@ -25,6 +25,8 @@ export const setStatus = (id: number, status: Status) => invoke<Work>("set_statu
 export const setPassDates = (id: number, passId: number, startedOn: string | null, finishedOn: string | null) =>
   invoke<Work>("set_pass_dates", { id, passId, startedOn, finishedOn });
 export const startAgain = (id: number) => invoke<Work>("start_again", { id });
+export const setProgress = (id: number, done: number) => invoke<Work>("set_progress", { id, done });
+export const setTotal = (id: number, total: number | null) => invoke<Work>("set_total", { id, total });
 export const setScore = (id: number, score: number | null) => invoke<Work>("set_score", { id, score });
 export const setReview = (id: number, review: string) => invoke<Work>("set_review", { id, review });
 

@@ -38,6 +38,11 @@ impl MediaType {
         MediaType::BoardGame,
         MediaType::Video,
     ];
+
+    /// Whether the type counts its progress in a unit: a film, a song, a video or a board game does not.
+    pub fn has_progress(self) -> bool {
+        !matches!(self, MediaType::Movie | MediaType::Music | MediaType::Video | MediaType::BoardGame)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -91,6 +96,7 @@ pub struct Pass {
     pub id: i64,
     pub started_on: Option<NaiveDate>,
     pub finished_on: Option<NaiveDate>,
+    pub done: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -108,6 +114,7 @@ pub struct Work {
     pub topics: Vec<String>,
     pub passes: Vec<Pass>,
     pub added_on: NaiveDate,
+    pub total: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -124,6 +131,9 @@ pub struct WorkCard {
     pub changed_at: String,
     /// The latest day any pass of the work was finished.
     pub finished_on: Option<NaiveDate>,
+    /// Progress of the newest pass.
+    pub done: u32,
+    pub total: Option<u32>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -140,6 +150,12 @@ pub enum Error {
     BadDate,
     #[error("The score must be between 0 and 100.")]
     BadScore,
+    #[error("This kind of work has no progress to count.")]
+    NoProgress,
+    #[error("Progress must be a whole number from 0 to 1,000,000, and a total from 1.")]
+    BadProgress,
+    #[error("The number done cannot be more than the total.")]
+    DoneOverTotal,
     #[error("The list could not be read or saved. Details: {0}.")]
     Sql(#[from] rusqlite::Error),
 }
@@ -199,7 +215,7 @@ pub fn create(conn: &mut Connection, new: &NewWork, now: NaiveDateTime) -> Resul
 pub fn get(conn: &Connection, id: i64) -> Result<Work, Error> {
     let mut work = conn
         .query_row(
-            "SELECT id, media_type, title, year, creator, synopsis, cover, status, score, review, added_on
+            "SELECT id, media_type, title, year, creator, synopsis, cover, status, score, review, added_on, total
              FROM work WHERE id = ?1",
             [id],
             |r: &Row| {
@@ -217,6 +233,7 @@ pub fn get(conn: &Connection, id: i64) -> Result<Work, Error> {
                     topics: vec![],
                     passes: vec![],
                     added_on: date(r.get(10)?)?.unwrap_or_default(),
+                    total: r.get(11)?,
                 })
             },
         )
@@ -227,8 +244,8 @@ pub fn get(conn: &Connection, id: i64) -> Result<Work, Error> {
         .query_map([id], |r| r.get(0))?
         .collect::<rusqlite::Result<_>>()?;
     work.passes = conn
-        .prepare("SELECT id, started_on, finished_on FROM pass WHERE work_id = ?1 ORDER BY id")?
-        .query_map([id], |r| Ok(Pass { id: r.get(0)?, started_on: date(r.get(1)?)?, finished_on: date(r.get(2)?)? }))?
+        .prepare("SELECT id, started_on, finished_on, done FROM pass WHERE work_id = ?1 ORDER BY id")?
+        .query_map([id], |r| Ok(Pass { id: r.get(0)?, started_on: date(r.get(1)?)?, finished_on: date(r.get(2)?)?, done: r.get(3)? }))?
         .collect::<rusqlite::Result<_>>()?;
     Ok(work)
 }
@@ -241,7 +258,7 @@ pub fn list(conn: &Connection) -> Result<Vec<WorkCard>, Error> {
         topics.entry(id).or_default().push(name);
     }
     let cards = conn
-        .prepare("SELECT id, media_type, title, year, creator, cover, status, score, changed_at, (SELECT max(finished_on) FROM pass WHERE work_id = work.id) FROM work ORDER BY changed_at DESC, id DESC")?
+        .prepare("SELECT id, media_type, title, year, creator, cover, status, score, changed_at, (SELECT max(finished_on) FROM pass WHERE work_id = work.id), (SELECT done FROM pass WHERE work_id = work.id ORDER BY id DESC LIMIT 1), total FROM work ORDER BY changed_at DESC, id DESC")?
         .query_map([], |r| {
             let id = r.get(0)?;
             Ok(WorkCard {
@@ -256,6 +273,8 @@ pub fn list(conn: &Connection) -> Result<Vec<WorkCard>, Error> {
                 topics: topics.remove(&id).unwrap_or_default(),
                 changed_at: r.get(8)?,
                 finished_on: date(r.get(9)?)?,
+                done: r.get(10)?,
+                total: r.get(11)?,
             })
         })?
         .collect::<rusqlite::Result<_>>()?;
@@ -315,6 +334,8 @@ pub fn set_status(conn: &mut Connection, id: i64, status: Status, now: NaiveDate
                 &format!("UPDATE pass SET finished_on = ?2, finished_time = ?3 WHERE id = {newest} AND finished_on IS NULL AND (started_on IS NULL OR started_on <= ?2)"),
                 params![id, today, now.format(TIME).to_string()],
             )?;
+            // A work with a known total is all done when it is finished.
+            tx.execute(&format!("UPDATE pass SET done = (SELECT total FROM work WHERE id = ?1) WHERE id = {newest} AND (SELECT total FROM work WHERE id = ?1) IS NOT NULL"), [id])?;
         }
         Status::Dropped | Status::Planned => {
             tx.execute("INSERT INTO event (work_id, kind, on_date) VALUES (?1, ?2, ?3) ON CONFLICT (work_id, kind, on_date) DO NOTHING", params![id, to_text(&status), today])?;
@@ -353,6 +374,65 @@ pub fn start_again(conn: &mut Connection, id: i64, now: NaiveDateTime) -> Result
     tx.execute("UPDATE work SET status = 'in_progress' WHERE id = ?1", [id])?;
     touch(&tx, id, now)?;
     tx.execute("INSERT INTO pass (work_id, started_on) VALUES (?1, ?2)", params![id, now.date().to_string()])?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// The type, the total and the number done of the newest pass, for the checks of the two functions below.
+fn counted(tx: &Connection, id: i64) -> Result<(MediaType, Option<u32>, u32, Status), Error> {
+    let (kind, total, done, status): (String, Option<u32>, u32, String) = tx
+        .query_row(
+            "SELECT media_type, total, coalesce((SELECT done FROM pass WHERE work_id = work.id ORDER BY id DESC LIMIT 1), 0), status FROM work WHERE id = ?1",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .optional()?
+        .ok_or(Error::NotFound)?;
+    Ok((from_text(kind)?, total, done, from_text(status)?))
+}
+
+/// Writes the number done on the newest pass. A planned work starts, with the dates `set_status` gives it.
+pub fn set_progress(conn: &mut Connection, id: i64, done: u32, now: NaiveDateTime) -> Result<(), Error> {
+    let (kind, total, _, status) = counted(conn, id)?;
+    if !kind.has_progress() {
+        return Err(Error::NoProgress);
+    }
+    if done > 1_000_000 {
+        return Err(Error::BadProgress);
+    }
+    if total.is_some_and(|t| done > t) {
+        return Err(Error::DoneOverTotal);
+    }
+    if status == Status::Planned {
+        set_status(conn, id, Status::InProgress, now)?;
+    }
+    let tx = conn.transaction()?;
+    tx.execute("UPDATE pass SET done = ?2 WHERE id = (SELECT max(id) FROM pass WHERE work_id = ?1)", params![id, done])?;
+    touch(&tx, id, now)?;
+    tx.execute(
+        "INSERT INTO event (work_id, kind, on_date, at_time, done) VALUES (?1, 'progress', ?2, ?3, ?4)
+         ON CONFLICT (work_id, kind, on_date) DO UPDATE SET done = excluded.done, at_time = excluded.at_time",
+        params![id, now.date().to_string(), now.format(TIME).to_string(), done],
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// Sets or clears how many there are. The newest pass cannot be past it.
+pub fn set_total(conn: &mut Connection, id: i64, total: Option<u32>, now: NaiveDateTime) -> Result<(), Error> {
+    let (kind, _, done, _) = counted(conn, id)?;
+    if !kind.has_progress() {
+        return Err(Error::NoProgress);
+    }
+    if total.is_some_and(|t| !(1..=1_000_000).contains(&t)) {
+        return Err(Error::BadProgress);
+    }
+    if total.is_some_and(|t| done > t) {
+        return Err(Error::DoneOverTotal);
+    }
+    let tx = conn.transaction()?;
+    tx.execute("UPDATE work SET total = ?2 WHERE id = ?1", params![id, total])?;
+    touch(&tx, id, now)?;
     tx.commit()?;
     Ok(())
 }
@@ -974,5 +1054,65 @@ mod tests {
         for e in [Error::EmptyTitle, Error::BadYear, Error::NotFound, Error::DatesReversed, Error::BadDate, Error::BadScore, Error::Sql(rusqlite::Error::QueryReturnedNoRows)] {
             whole_sentence(&e);
         }
+    }
+
+    fn typed(media_type: MediaType, total: Option<u32>, c: &mut Connection) -> i64 {
+        let mut w = new_work("A");
+        w.media_type = media_type;
+        let id = create(c, &w, now()).unwrap();
+        if total.is_some() {
+            set_total(c, id, total, now()).unwrap();
+        }
+        id
+    }
+
+    #[test]
+    fn progress_moves_a_planned_work_and_records_the_day() {
+        let (_d, mut c) = setup();
+        let id = typed(MediaType::Manga, Some(12), &mut c);
+        set_progress(&mut c, id, 5, now()).unwrap();
+        let w = get(&c, id).unwrap();
+        assert_eq!((w.status, w.passes[0].started_on, w.passes[0].done), (Status::InProgress, Some(d(2026, 12, 4)), 5));
+        let rows = |c: &Connection| -> Vec<(i64, Option<String>)> {
+            c.prepare("SELECT done, at_time FROM event WHERE work_id = ?1 AND kind = 'progress'").unwrap()
+                .query_map([id], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect()
+        };
+        assert_eq!(rows(&c), [(5, Some("10:30".into()))]);
+        set_progress(&mut c, id, 7, day(4)).unwrap();
+        assert_eq!(rows(&c), [(7, Some("10:30".into()))]);
+        assert_eq!(get(&c, id).unwrap().passes[0].done, 7);
+    }
+
+    #[test]
+    fn progress_edges() {
+        let (_d, mut c) = setup();
+        let id = typed(MediaType::Series, Some(10), &mut c);
+        assert!(matches!(set_progress(&mut c, id, 11, now()), Err(Error::DoneOverTotal)));
+        assert!(matches!(set_progress(&mut c, id, 1_000_001, now()), Err(Error::BadProgress)));
+        assert_eq!(get(&c, id).unwrap().status, Status::Planned);
+        set_progress(&mut c, id, 5, now()).unwrap();
+        assert!(matches!(set_total(&mut c, id, Some(3), now()), Err(Error::DoneOverTotal)));
+        assert!(matches!(set_total(&mut c, id, Some(0), now()), Err(Error::BadProgress)));
+        assert!(matches!(set_total(&mut c, id, Some(1_000_001), now()), Err(Error::BadProgress)));
+        set_total(&mut c, id, None, now()).unwrap();
+        set_progress(&mut c, id, 500, now()).unwrap();
+        let movie = typed(MediaType::Movie, None, &mut c);
+        assert!(matches!(set_progress(&mut c, movie, 1, now()), Err(Error::NoProgress)));
+        assert!(matches!(set_progress(&mut c, 999, 1, now()), Err(Error::NotFound)));
+        assert!(matches!(set_total(&mut c, 999, None, now()), Err(Error::NotFound)));
+    }
+
+    #[test]
+    fn finish_fills_and_again_restarts() {
+        let (_d, mut c) = setup();
+        let id = typed(MediaType::Manga, Some(12), &mut c);
+        set_progress(&mut c, id, 4, now()).unwrap();
+        set_status(&mut c, id, Status::Finished, now()).unwrap();
+        assert_eq!(get(&c, id).unwrap().passes[0].done, 12);
+        start_again(&mut c, id, day(8)).unwrap();
+        let w = get(&c, id).unwrap();
+        assert_eq!((w.passes[0].done, w.passes[1].done), (12, 0));
+        let card = &list(&c).unwrap()[0];
+        assert_eq!((card.done, card.total), (0, Some(12)));
     }
 }

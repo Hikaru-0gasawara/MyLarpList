@@ -1,3 +1,4 @@
+import { progressLines } from "./progress";
 import type { Route } from "./state.svelte";
 import type { Settings, WorkCard } from "./types";
 
@@ -7,7 +8,7 @@ const cmpTitle = new Intl.Collator("en", { sensitivity: "base", numeric: true })
 /** The works of each row, in the order Rust sends them unless the row says otherwise. */
 const PICK: Record<string, (works: WorkCard[]) => WorkCard[]> = {
   in_progress: (works) => works.filter((w) => w.status === "in_progress"),
-  up_next: () => [], // Task 5 fills it
+  up_next: (works) => progressLines(works, "all", "closest").filter((l) => l.left).map((l) => l.work),
   recently_finished: (works) => works.filter((w) => w.finished_on).sort((a, b) => (b.finished_on as string).localeCompare(a.finished_on as string)),
   planned: (works) => works.filter((w) => w.status === "planned"),
   highest: (works) => works.filter((w) => w.score !== null).sort((a, b) => (b.score as number) - (a.score as number) || cmpTitle(a.title, b.title)),
@@ -28,7 +29,7 @@ export function pickPlanned(works: WorkCard[], random = Math.random): WorkCard |
 }
 
 // Later tasks add their pages here.
-const ROUTES: Record<string, Route> = { home: { screen: "home" } };
+const ROUTES: Record<string, Route> = { home: { screen: "home" }, progress: { screen: "progress" } };
 
 /** Where each page of the top menu goes. */
 export const pageRoute = (key: string): Route => ROUTES[key] ?? { screen: "library" };

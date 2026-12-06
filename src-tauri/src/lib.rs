@@ -63,6 +63,8 @@ pub fn run() {
             commands::set_status,
             commands::set_pass_dates,
             commands::start_again,
+            commands::set_progress,
+            commands::set_total,
             commands::set_score,
             commands::set_review,
             commands::pick_cover,

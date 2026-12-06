@@ -175,6 +175,22 @@ pub async fn start_again(state: State<'_, AppState>, id: i64) -> Result<Work, St
 }
 
 #[tauri::command]
+pub async fn set_progress(state: State<'_, AppState>, id: i64, done: u32) -> Result<Work, String> {
+    with(&state, |c| {
+        let r = works::set_progress(c, id, done, now());
+        changed(c, id, r)
+    })
+}
+
+#[tauri::command]
+pub async fn set_total(state: State<'_, AppState>, id: i64, total: Option<u32>) -> Result<Work, String> {
+    with(&state, |c| {
+        let r = works::set_total(c, id, total, now());
+        changed(c, id, r)
+    })
+}
+
+#[tauri::command]
 pub async fn set_score(state: State<'_, AppState>, id: i64, score: Option<u8>) -> Result<Work, String> {
     with(&state, |c| {
         let r = works::set_score(c, id, score, now());

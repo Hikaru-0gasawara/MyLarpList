@@ -13,6 +13,7 @@
     audiobook: "M4 15v-3a8 8 0 0116 0v3M4 14h3v6H4zM17 14h3v6h-3z",
     board_game: "M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9",
     video: "M3 6h12a2 2 0 012 2v8a2 2 0 01-2 2H3zM17 10l4-2.5v9L17 14",
+    progress: "M4 9h16v6H4zM13 9v6",
     home: "M4 11l8-7 8 7v9h-5v-6H9v6H4z",
     // The ticket of the app icon, drawn as a stroke.
     logo: "M4 7.5a1.5 1.5 0 011.5-1.5h13A1.5 1.5 0 0120 7.5v3a1.5 1.5 0 000 3v3a1.5 1.5 0 01-1.5 1.5h-13A1.5 1.5 0 014 16.5v-3a1.5 1.5 0 000-3zM15 8v8",

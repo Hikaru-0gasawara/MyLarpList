@@ -21,7 +21,7 @@ const put = (over: Partial<Work>) => (stored = structuredClone({ ...stored, ...o
 beforeEach(async () => {
   stored = work({
     id: ID, title: "Hereditary", year: 2018, creator: "Ari Aster", synopsis: "A family.\nA house.", topics: ["Horror", "Grief"],
-    status: "finished", score: 92, review: "The car scene.", passes: [{ id: 1, started_on: "2026-11-20", finished_on: "2026-11-21" }],
+    status: "finished", score: 92, review: "The car scene.", passes: [{ id: 1, started_on: "2026-11-20", finished_on: "2026-11-21", done: 0 }],
   });
   vi.resetAllMocks();
   vi.mocked(api.boot).mockResolvedValue({ problem: null, backup_problem: null, covers_dir: "C:\\covers" });
@@ -31,9 +31,14 @@ beforeEach(async () => {
   vi.mocked(api.coverUrl).mockImplementation((name) => `asset://${name}`);
   vi.mocked(api.getWork).mockImplementation(async () => stored);
   vi.mocked(api.setStatus).mockImplementation(async (_, status) => put({ status }));
+  vi.mocked(api.setProgress).mockImplementation(async (_, done) => {
+    if (stored.total !== null && done > stored.total) throw "The number done cannot be more than the total.";
+    return put({ status: "in_progress", passes: stored.passes.map((p, i, all) => (i === all.length - 1 ? { ...p, done } : p)) });
+  });
+  vi.mocked(api.setTotal).mockImplementation(async (_, total) => put({ total }));
   vi.mocked(api.setScore).mockImplementation(async (_, score) => put({ score }));
   vi.mocked(api.setReview).mockImplementation(async (_, review) => put({ review }));
-  vi.mocked(api.startAgain).mockImplementation(async () => put({ status: "in_progress", passes: [...stored.passes, { id: 9, started_on: "2026-12-04", finished_on: null }] }));
+  vi.mocked(api.startAgain).mockImplementation(async () => put({ status: "in_progress", passes: [...stored.passes, { id: 9, started_on: "2026-12-04", finished_on: null, done: 0 }] }));
   vi.mocked(api.setPassDates).mockImplementation(async (_, pass, started_on, finished_on) => {
     if (started_on && finished_on && finished_on < started_on) throw REVERSED;
     return put({ passes: stored.passes.map((p) => (p.id === pass ? { ...p, started_on, finished_on } : p)) });
@@ -118,8 +123,8 @@ test("a work that does not exist goes back by itself and says why", async () => 
 // Status
 
 test("the status is saved at once, the page shows the answer and the list is read again", async () => {
-  put({ status: "planned", passes: [{ id: 1, started_on: null, finished_on: null }] });
-  vi.mocked(api.setStatus).mockImplementation(async (_, status) => put({ status, passes: [{ id: 1, started_on: "2026-12-04", finished_on: null }] }));
+  put({ status: "planned", passes: [{ id: 1, started_on: null, finished_on: null, done: 0 }] });
+  vi.mocked(api.setStatus).mockImplementation(async (_, status) => put({ status, passes: [{ id: 1, started_on: "2026-12-04", finished_on: null, done: 0 }] }));
   await open();
   const words = [...(label(t.work.status) as unknown as HTMLSelectElement).options].map((o) => o.textContent);
   expect(words).toEqual(["Planned", "Watching", "Watched", "Dropped"]);
@@ -456,7 +461,7 @@ test("two dates changed in a row do not undo each other", async () => {
   await typed(t.work.finished, "2026-11-30");
   await fireEvent.blur(label(t.work.finished));
   await settle();
-  expect(stored.passes[0]).toEqual({ id: 1, started_on: "2026-11-01", finished_on: "2026-11-30" });
+  expect(stored.passes[0]).toEqual({ id: 1, started_on: "2026-11-01", finished_on: "2026-11-30", done: 0 });
   expect(label(t.work.started).value).toBe("2026-11-01");
 });
 
@@ -475,12 +480,12 @@ test("a date refused while the person leaves the page is not lost in silence, be
 });
 
 test("a planned or dropped work shows only the dates that exist", async () => {
-  put({ status: "dropped", passes: [{ id: 1, started_on: null, finished_on: null }] });
+  put({ status: "dropped", passes: [{ id: 1, started_on: null, finished_on: null, done: 0 }] });
   const view = await open();
   expect(screen.queryByLabelText(t.work.started)).toBeTruthy();
   expect(screen.queryByLabelText(t.work.finished)).toBeNull();
   view.unmount();
-  put({ status: "planned", passes: [{ id: 1, started_on: null, finished_on: "2020-01-01" }] });
+  put({ status: "planned", passes: [{ id: 1, started_on: null, finished_on: "2020-01-01", done: 0 }] });
   await open();
   expect(screen.queryByLabelText(t.work.started)).toBeNull();
   expect(screen.queryByLabelText(t.work.finished)).toBeTruthy();
@@ -502,14 +507,14 @@ test("a finished work can start again, once for each press", async () => {
 });
 
 test("a book is read again, and the page says how many times", async () => {
-  put({ media_type: "book", passes: [1, 2, 3].map((id) => ({ id, started_on: null, finished_on: `202${id}-01-01` })) });
+  put({ media_type: "book", passes: [1, 2, 3].map((id) => ({ id, started_on: null, finished_on: `202${id}-01-01`, done: 0 })) });
   await open();
   expect(button(t.verbs.read.again)).toBeTruthy();
   expect(screen.getByText(t.verbs.read.times(3))).toBeTruthy();
 });
 
 test("earlier passes come newest first, and their dates can be corrected", async () => {
-  put({ passes: [1, 2, 3].map((id) => ({ id, started_on: null, finished_on: `202${id}-01-01` })) });
+  put({ passes: [1, 2, 3].map((id) => ({ id, started_on: null, finished_on: `202${id}-01-01`, done: 0 })) });
   await open();
   const groups = within(screen.getByRole("region", { name: t.work.earlier })).getAllByRole("group");
   expect(groups.map((g) => g.getAttribute("aria-label") ?? document.getElementById(g.getAttribute("aria-labelledby")!)?.textContent)).toEqual(["2nd time", "1st time"]);
@@ -685,4 +690,21 @@ test("Remove cover takes it away", async () => {
   await press(t.work.removeCover);
   await vi.waitFor(() => expect(document.querySelector(".art img")).toBeNull());
   expect(screen.queryByRole("button", { name: t.work.removeCover })).toBeNull();
+});
+
+test("progress: two fields, only for a type with a unit, saved on change, with Rust's refusal beside them", async () => {
+  put({ media_type: "movie" });
+  const first = await open();
+  expect(screen.queryByLabelText(t.work.done)).toBeNull();
+  first.unmount();
+  put({ media_type: "manga", status: "in_progress", total: 120, passes: [{ id: 1, started_on: "2026-11-20", finished_on: null, done: 45 }] });
+  await open();
+  expect(document.querySelector(".count .dim")!.textContent).toBe("45 of 120 chapters");
+  await fireEvent.change(label(t.work.done), { target: { value: "50" } });
+  await vi.waitFor(() => expect(document.querySelector(".count .dim")!.textContent).toBe("50 of 120 chapters"));
+  expect(api.setProgress).toHaveBeenCalledWith(ID, 50);
+  await fireEvent.change(label(t.work.done), { target: { value: "500" } });
+  await vi.waitFor(() => expect(document.querySelector(".count .err")!.textContent).toContain("more than the total"));
+  await fireEvent.change(label(t.work.total), { target: { value: "" } });
+  await vi.waitFor(() => expect(api.setTotal).toHaveBeenCalledWith(ID, null));
 });
