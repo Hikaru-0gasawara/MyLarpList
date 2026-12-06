@@ -68,7 +68,7 @@ export const t = {
     upTo: (verb: string, unit: string, n: number) => `${verb} up to ${unit} ${n}`,
     counted: (n: number) => `Progress: ${n}`,
     remove: "Remove from journal",
-    removeFor: (title: string) => `Remove ${title} from the journal`,
+    removeFor: (title: string) => `Remove ${title} from the Journal`,
     removeTitle: (title: string) => `Remove “${title}” from the Journal?`,
     removeText: "Only this day's entry goes. The work, its dates and its score stay.",
     removeYes: "Remove",

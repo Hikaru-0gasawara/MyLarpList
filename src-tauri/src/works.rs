@@ -207,7 +207,7 @@ pub fn create(conn: &mut Connection, new: &NewWork, now: NaiveDateTime) -> Resul
         params![id, finished_on.map(|d| d.to_string()), finished_time],
     )?;
     if new.status == Status::Planned {
-        tx.execute("INSERT INTO event (work_id, kind, on_date) VALUES (?1, 'planned', ?2)", params![id, today])?;
+        tx.execute("INSERT INTO event (work_id, kind, on_date, at_time) VALUES (?1, 'planned', ?2, ?3)", params![id, today, now.format(TIME).to_string()])?;
     }
     topics::set_for_work(&tx, id, &new.topics)?;
     tx.commit()?;
@@ -363,7 +363,12 @@ pub fn set_status(conn: &mut Connection, id: i64, status: Status, now: NaiveDate
             tx.execute(&format!("UPDATE pass SET done = (SELECT total FROM work WHERE id = ?1) WHERE id = {newest} AND (SELECT total FROM work WHERE id = ?1) IS NOT NULL"), [id])?;
         }
         Status::Dropped | Status::Planned => {
-            tx.execute("INSERT INTO event (work_id, kind, on_date) VALUES (?1, ?2, ?3) ON CONFLICT (work_id, kind, on_date) DO NOTHING", params![id, to_text(&status), today])?;
+            // Doing it again is news: the entry comes back if it was hidden.
+            tx.execute(
+                "INSERT INTO event (work_id, kind, on_date, at_time) VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT (work_id, kind, on_date) DO UPDATE SET at_time = excluded.at_time, in_journal = 1",
+                params![id, to_text(&status), today, now.format(TIME).to_string()],
+            )?;
         }
     }
     tx.commit()?;
@@ -436,7 +441,7 @@ pub fn set_progress(conn: &mut Connection, id: i64, done: u32, now: NaiveDateTim
     touch(&tx, id, now)?;
     tx.execute(
         "INSERT INTO event (work_id, kind, on_date, at_time, done) VALUES (?1, 'progress', ?2, ?3, ?4)
-         ON CONFLICT (work_id, kind, on_date) DO UPDATE SET done = excluded.done, at_time = excluded.at_time",
+         ON CONFLICT (work_id, kind, on_date) DO UPDATE SET done = excluded.done, at_time = excluded.at_time, in_journal = 1",
         params![id, now.date().to_string(), now.format(TIME).to_string(), done],
     )?;
     tx.commit()?;
@@ -472,9 +477,9 @@ pub fn set_score(conn: &mut Connection, id: i64, score: Option<u8>, now: NaiveDa
     touch(&tx, id, now)?;
     match score {
         Some(s) => tx.execute(
-            "INSERT INTO event (work_id, kind, on_date, score) VALUES (?1, 'scored', ?2, ?3)
-             ON CONFLICT (work_id, kind, on_date) DO UPDATE SET score = excluded.score",
-            params![id, today, s],
+            "INSERT INTO event (work_id, kind, on_date, at_time, score) VALUES (?1, 'scored', ?2, ?3, ?4)
+             ON CONFLICT (work_id, kind, on_date) DO UPDATE SET score = excluded.score, at_time = excluded.at_time, in_journal = 1",
+            params![id, today, now.format(TIME).to_string(), s],
         )?,
         None => tx.execute("DELETE FROM event WHERE work_id = ?1 AND kind = 'scored' AND on_date = ?2", params![id, today])?,
     };
@@ -489,9 +494,11 @@ pub fn set_review(conn: &mut Connection, id: i64, review: &str, now: NaiveDateTi
     if !review.trim().is_empty() {
         tx.execute(
             "INSERT INTO event (work_id, kind, on_date, at_time) VALUES (?1, 'reviewed', ?2, ?3)
-             ON CONFLICT (work_id, kind, on_date) DO UPDATE SET at_time = excluded.at_time",
+             ON CONFLICT (work_id, kind, on_date) DO UPDATE SET at_time = excluded.at_time, in_journal = 1",
             params![id, now.date().to_string(), now.format(TIME).to_string()],
         )?;
+    } else {
+        tx.execute("DELETE FROM event WHERE work_id = ?1 AND kind = 'reviewed' AND on_date = ?2", params![id, now.date().to_string()])?;
     }
     tx.commit()?;
     Ok(())

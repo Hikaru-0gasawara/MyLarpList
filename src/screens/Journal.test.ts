@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { beforeEach, expect, test, vi } from "vitest";
 import * as api from "../lib/api";
 import { formatDay } from "../lib/dates";
@@ -57,4 +57,44 @@ test("Remove from journal asks first, then hides that day of that work", async (
   expect(api.hideJournalEntry).toHaveBeenCalledWith(1, "2026-12-05");
   await vi.waitFor(() => expect(screen.queryByText("Heat")).toBeNull());
   expect(screen.getByText("Berserk")).toBeTruthy();
+});
+
+test("a short page ends the asking, and a long one asks for the days before the oldest", async () => {
+  render(Journal, { day: null });
+  await screen.findByText("Heat");
+  app.more?.();
+  expect(api.journalPage).toHaveBeenCalledTimes(1); // 1 day came for 30 asked: nothing more to ask
+  cleanup();
+  vi.mocked(api.journalPage).mockReset();
+  const full = Array.from({ length: 30 }, (_, i) => ({ day: `2026-11-${String(30 - i).padStart(2, "0")}`, entries: [entry(`W${i}`, { work_id: 10 + i })] }));
+  vi.mocked(api.journalPage).mockResolvedValueOnce(full).mockResolvedValue([]);
+  render(Journal, { day: null });
+  await screen.findByText("W0");
+  app.more?.();
+  expect(api.journalPage).toHaveBeenLastCalledWith(expect.anything(), "2026-10-31", 30);
+});
+
+test("an answer that arrives after the types changed is ignored", async () => {
+  let late!: (d: JournalDay[]) => void;
+  vi.mocked(api.journalPage).mockReset();
+  vi.mocked(api.journalPage).mockImplementationOnce(() => new Promise((end) => (late = end))).mockResolvedValue([{ day: "2026-12-01", entries: [entry("Fresh", { work_id: 7 })] }]);
+  render(Journal, { day: null });
+  app.settings = { ...app.settings, menu_types: app.settings.menu_types.map((x) => (x.key === "movie" ? { ...x, shown: false } : x)) };
+  expect(await screen.findByText("Fresh")).toBeTruthy();
+  late(structuredClone(DAYS));
+  await new Promise((r) => setTimeout(r));
+  expect(screen.queryByText("Heat")).toBeNull();
+});
+
+test("after a refusal nothing more is asked", async () => {
+  const full = Array.from({ length: 30 }, (_, i) => ({ day: `2026-11-${String(30 - i).padStart(2, "0")}`, entries: [entry(`W${i}`, { work_id: 10 + i })] }));
+  vi.mocked(api.journalPage).mockReset();
+  vi.mocked(api.journalPage).mockResolvedValueOnce(full).mockRejectedValue("No.");
+  render(Journal, { day: null });
+  await screen.findByText("W0");
+  app.more?.();
+  await vi.waitFor(() => expect(api.journalPage).toHaveBeenCalledTimes(2));
+  await new Promise((r) => setTimeout(r));
+  app.more?.();
+  expect(api.journalPage).toHaveBeenCalledTimes(2);
 });

@@ -74,6 +74,12 @@ fn day(s: String) -> rusqlite::Result<NaiveDate> {
     Ok(date(Some(s))?.unwrap_or_default())
 }
 
+/// A time must be HH:MM, or the screen would draw NaN:NaN.
+fn time(s: Option<String>) -> rusqlite::Result<Option<String>> {
+    s.map(|s| chrono::NaiveTime::parse_from_str(&s, "%H:%M").map(|_| s).map_err(|e| rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(e))))
+        .transpose()
+}
+
 fn infos(conn: &Connection, types: &[MediaType]) -> Result<HashMap<i64, Info>, Error> {
     let mut stmt = conn.prepare(
         "SELECT id, media_type, title, cover, total, score, review,
@@ -130,7 +136,7 @@ fn entry(id: i64, info: &Info, on: NaiveDate, acc: Acc, history: &HashMap<i64, V
                 .or(info.score)
         })
         .flatten();
-    let review = (kinds.contains(&Kind::Reviewed) && info.last_review == Some(on) && !info.review.is_empty())
+    let review = (kinds.contains(&Kind::Reviewed) && info.last_review == Some(on) && !info.review.trim().is_empty())
         .then(|| info.review.chars().take(REVIEW_CHARS).collect());
     Entry { work_id: id, title: info.title.clone(), media_type: info.media_type, cover: info.cover.clone(), kinds, ticket, score, done: acc.done, total: info.total, at: acc.at, review }
 }
@@ -154,18 +160,23 @@ pub fn page(conn: &Connection, types: &[MediaType], until: Option<NaiveDate>, da
         }
         acc.at = acc.at.take().max(at);
     };
-    let mut stmt = conn.prepare("SELECT work_id, kind, on_date, at_time, score, done FROM event WHERE in_journal = 1")?;
-    let events = stmt.query_map([], |r| Ok((r.get(0)?, from_text::<Kind>(r.get(1)?)?, day(r.get(2)?)?, r.get(3)?, r.get(4)?, r.get(5)?)))?;
+    // Hidden rows are read too and skipped after: a restore must refuse a bad date wherever it is.
+    let mut stmt = conn.prepare("SELECT work_id, kind, on_date, at_time, score, done, in_journal FROM event")?;
+    let events = stmt.query_map([], |r| Ok((r.get(0)?, from_text::<Kind>(r.get(1)?)?, day(r.get(2)?)?, time(r.get(3)?)?, r.get(4)?, r.get(5)?, r.get::<_, bool>(6)?)))?;
     for row in events {
-        let (work, kind, on, at, score, done) = row?;
-        put(work, on, kind, at, score, done);
+        let (work, kind, on, at, score, done, shown) = row?;
+        if shown {
+            put(work, on, kind, at, score, done);
+        }
     }
     // A finish is not an event: it is the date of the pass, so correcting the date moves it. A pass without a date has no day.
-    let mut stmt = conn.prepare("SELECT work_id, finished_on, finished_time FROM pass WHERE in_journal = 1 AND finished_on IS NOT NULL")?;
-    let finishes = stmt.query_map([], |r| Ok((r.get(0)?, day(r.get(1)?)?, r.get(2)?)))?;
+    let mut stmt = conn.prepare("SELECT work_id, finished_on, finished_time, in_journal FROM pass WHERE finished_on IS NOT NULL")?;
+    let finishes = stmt.query_map([], |r| Ok((r.get(0)?, day(r.get(1)?)?, time(r.get(2)?)?, r.get::<_, bool>(3)?)))?;
     for row in finishes {
-        let (work, on, at) = row?;
-        put(work, on, Kind::Finished, at, None, None);
+        let (work, on, at, shown) = row?;
+        if shown {
+            put(work, on, Kind::Finished, at, None, None);
+        }
     }
     Ok(by_day
         .into_iter()
@@ -312,6 +323,52 @@ mod tests {
     }
 
     #[test]
+    fn doing_it_again_after_hiding_brings_the_entry_back() {
+        let (_d, mut c) = setup();
+        let id = work(&mut c, "Berserk", MediaType::Manga, Status::Planned, at(1, 9, 0));
+        works::set_score(&mut c, id, Some(70), at(5, 9, 0)).unwrap();
+        works::set_progress(&mut c, id, 3, at(5, 9, 5)).unwrap();
+        works::set_status(&mut c, id, Status::Dropped, at(5, 9, 6)).unwrap();
+        works::set_review(&mut c, id, "Meh", at(5, 9, 7)).unwrap();
+        hide(&mut c, id, d(5)).unwrap();
+        assert_eq!(days(&all(&c)), [d(1)]);
+        works::set_score(&mut c, id, Some(90), at(5, 10, 0)).unwrap();
+        let pages = all(&c);
+        assert_eq!(days(&pages), [d(5), d(1)]);
+        assert_eq!((pages[0].entries[0].score, pages[0].entries[0].at.as_deref()), (Some(90), Some("10:00")));
+        // finishing again is a new pass, which starts in the Journal
+        hide(&mut c, id, d(5)).unwrap();
+        works::set_status(&mut c, id, Status::Finished, at(5, 11, 0)).unwrap();
+        works::start_again(&mut c, id, at(5, 11, 5)).unwrap();
+        works::set_status(&mut c, id, Status::Finished, at(5, 12, 0)).unwrap();
+        assert!(all(&c)[0].entries[0].kinds.contains(&Kind::Finished));
+    }
+
+    #[test]
+    fn clearing_the_review_takes_the_ticket_back() {
+        let (_d, mut c) = setup();
+        let id = work(&mut c, "Heat", MediaType::Movie, Status::Planned, at(1, 9, 0));
+        works::set_review(&mut c, id, "Good", at(5, 9, 0)).unwrap();
+        assert_eq!(days(&all(&c)), [d(5), d(1)]);
+        works::set_review(&mut c, id, "", at(5, 9, 5)).unwrap();
+        assert_eq!(days(&all(&c)), [d(1)]);
+        works::set_review(&mut c, id, "  ", at(6, 9, 5)).unwrap();
+        assert_eq!(days(&all(&c)), [d(1)]);
+    }
+
+    #[test]
+    fn new_events_carry_the_time() {
+        let (_d, mut c) = setup();
+        let id = work(&mut c, "Heat", MediaType::Movie, Status::Planned, at(5, 7, 15));
+        works::set_score(&mut c, id, Some(70), at(5, 8, 20)).unwrap();
+        works::set_status(&mut c, id, Status::Dropped, at(5, 9, 25)).unwrap();
+        let e = &all(&c)[0].entries[0];
+        assert_eq!(e.at.as_deref(), Some("09:25"));
+        let times: Vec<Option<String>> = c.prepare("SELECT at_time FROM event ORDER BY at_time").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+        assert_eq!(times, [Some("07:15".into()), Some("08:20".into()), Some("09:25".into())]);
+    }
+
+    #[test]
     fn types_filter_and_paging() {
         let (_d, mut c) = setup();
         let m = work(&mut c, "Heat", MediaType::Movie, Status::Planned, at(1, 9, 0));
@@ -332,8 +389,9 @@ mod tests {
         let (_d, mut c) = setup();
         let old = work(&mut c, "Heat", MediaType::Movie, Status::Planned, at(1, 9, 0));
         works::set_status(&mut c, old, Status::Dropped, at(5, 9, 0)).unwrap(); // the event has no time
-        let new = work(&mut c, "Berserk", MediaType::Manga, Status::Planned, at(5, 8, 0));
+        let new = work(&mut c, "Berserk", MediaType::Manga, Status::Planned, at(5, 7, 0));
         works::set_progress(&mut c, new, 3, at(5, 7, 30)).unwrap();
+        c.execute("UPDATE event SET at_time = NULL WHERE work_id = ?1", [old]).unwrap(); // as version 1 left it
         let day = &all(&c)[0];
         let titles: Vec<_> = day.entries.iter().map(|e| (e.title.as_str(), e.at.as_deref())).collect();
         assert_eq!(titles, [("Berserk", Some("07:30")), ("Heat", None)]);

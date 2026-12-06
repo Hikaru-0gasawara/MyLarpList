@@ -652,16 +652,21 @@ mod tests {
     fn restore_reads_the_journal_back() {
         let (a, mut conn) = setup();
         populate(&mut conn);
-        let mut src = good_json(&conn);
-        let mut row = src["tables"]["event"][0].clone();
-        row["id"] = json!(9999);
-        row["on_date"] = json!("2026-13-40");
-        src["tables"]["event"].as_array_mut().unwrap().push(row);
-        let zip = a.path().join("bad-event.zip");
-        make_zip(&zip, Some(&src), &[]);
         let before = dump(&conn).unwrap();
-        assert!(matches!(restore(&mut conn, a.path(), &zip, now()), Err(BackupError::NotABackup)));
-        assert_eq!(dump(&conn).unwrap(), before);
+        // a bad date, the same on a hidden event, and a bad time
+        for (i, (column, value, shown)) in [("on_date", "2026-13-40", 1), ("on_date", "2026-13-40", 0), ("at_time", "25:99", 1), ("at_time", "soon", 0)].into_iter().enumerate() {
+            let mut src = good_json(&conn);
+            let mut row = src["tables"]["event"][0].clone();
+            row["id"] = json!(9999);
+            row["on_date"] = json!("2026-12-01");
+            row[column] = json!(value);
+            row["in_journal"] = json!(shown);
+            src["tables"]["event"].as_array_mut().unwrap().push(row);
+            let zip = a.path().join(format!("bad-event-{i}.zip"));
+            make_zip(&zip, Some(&src), &[]);
+            assert!(matches!(restore(&mut conn, a.path(), &zip, now()), Err(BackupError::NotABackup)), "{column} {value} {shown}");
+            assert_eq!(dump(&conn).unwrap(), before);
+        }
     }
 
     #[test]
@@ -793,7 +798,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut conn = db::open_with(dir.path(), &[m1]).unwrap();
         assert!(!dir.path().join("backups").exists(), "a new file needs no copy");
-        works::create(&mut conn, &new_work("Kept", works::Status::Planned, &[]), now()).unwrap();
+        // by hand: `create` writes columns that version 1 does not have
+        conn.execute_batch("INSERT INTO work (media_type, title, status, added_on, changed_at) VALUES ('movie', 'Kept', 'planned', '2026-12-04', '2026-12-04 10:30:00'); INSERT INTO pass (work_id) VALUES (1)").unwrap();
         drop(conn);
         drop(db::open_with(dir.path(), &[m1]).unwrap());
         assert!(!dir.path().join("backups").exists(), "no update, no copy");
@@ -945,7 +951,8 @@ mod tests {
         let m1 = db::MIGRATIONS[0];
         let dir = tempfile::tempdir().unwrap();
         let mut conn = db::open_with(dir.path(), &[m1]).unwrap();
-        works::create(&mut conn, &new_work("Kept", works::Status::Planned, &[]), now()).unwrap();
+        // by hand: `create` writes columns that version 1 does not have
+        conn.execute_batch("INSERT INTO work (media_type, title, status, added_on, changed_at) VALUES ('movie', 'Kept', 'planned', '2026-12-04', '2026-12-04 10:30:00'); INSERT INTO pass (work_id) VALUES (1)").unwrap();
         drop(conn);
         let v1 = std::fs::read(dir.path().join(db::FILE)).unwrap();
         drop(db::open_with(dir.path(), &[m1, "CREATE TABLE extra (id INTEGER)"]).unwrap());

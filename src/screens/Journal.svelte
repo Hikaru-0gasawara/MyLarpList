@@ -18,6 +18,7 @@
   let days = $state.raw<JournalDay[]>([]);
   let busy = false;
   let ended = $state(false);
+  let failed = false; // after a refusal nothing more is asked until the screen is opened again
   let gen = 0; // each change of types or day starts over: an answer that comes late is dropped
   let heading = $state<HTMLElement>();
   let sure = $state<Confirm>();
@@ -36,7 +37,10 @@
       days = [...days, ...fresh];
       ended = !!day || got.length < count;
     } catch (e) {
-      if (mine === gen) fail(e);
+      if (mine === gen) {
+        failed = true;
+        fail(e);
+      }
     } finally {
       if (mine === gen) busy = false;
     }
@@ -47,15 +51,17 @@
     const mine = ++gen;
     days = [];
     ended = false;
+    failed = false;
     void ask(mine, day, day ? 1 : AT_A_TIME);
     // App.svelte calls this when the person is near the end of the screen, by scroll or by Tab.
-    app.more = () => {
+    const more = () => {
       const last = days.at(-1);
-      if (!busy && !ended && last) void ask(mine, dayBefore(last.day), AT_A_TIME);
+      if (!busy && !ended && !failed && last) void ask(mine, dayBefore(last.day), AT_A_TIME);
     };
+    app.more = more;
     return () => {
       gen++;
-      app.more = null;
+      if (app.more === more) app.more = null; // a newer screen may already own it
     };
   });
 
@@ -80,11 +86,16 @@
       sure?.close();
       return fail(e);
     }
+    const list = days.find((d) => d.day === gone.day)?.entries ?? [];
+    const at = list.findIndex((e) => e.work_id === gone.entry.work_id);
+    const near = list[at + 1] ?? list[at - 1];
     days = days.map((d) => (d.day === gone.day ? { ...d, entries: d.entries.filter((e) => e.work_id !== gone.entry.work_id) } : d)).filter((d) => d.entries.length);
     pending = null;
     sure?.close();
     await tick(); // the button that was used went away
-    heading?.focus();
+    // The neighbour's button, else the day's title, else the top.
+    const next = near ? `[data-remove="${near.work_id}-${gone.day}"]` : `[data-day="${gone.day}"]`;
+    (document.querySelector<HTMLElement>(next) ?? heading)?.focus();
   }
 </script>
 
@@ -101,7 +112,7 @@
       {#if day}
         {title}
       {:else}
-        <button class="when" title={t.journal.openDay(title)} onclick={() => go({ screen: "journal", day: d.day })}>{title}</button>
+        <button class="when" data-day={d.day} title={t.journal.openDay(title)} onclick={() => go({ screen: "journal", day: d.day })}>{title}</button>
       {/if}
     </h2>
     <ul>
@@ -114,7 +125,7 @@
               <p class="what">{what(e)}{#if e.at} <span class="at">{formatTime(e.at, app.settings)}</span>{/if}</p>
               {#if e.review}<p class="review">{e.review}</p>{/if}
             </div>
-            <button class="x" aria-label={t.journal.removeFor(e.title)} title={t.journal.remove} onclick={() => askRemove(e, d.day)}><Icon name="close" /></button>
+            <button class="x" data-remove="{e.work_id}-{d.day}" aria-label={t.journal.removeFor(e.title)} title={t.journal.remove} onclick={() => askRemove(e, d.day)}><Icon name="close" /></button>
           </div>
           {#if e.ticket}<Stub score={e.score} settings={app.settings} />{/if}
         </li>

@@ -22,7 +22,7 @@ pub struct Slot {
 }
 
 // The origin of each list: every key it may hold, in its original order, with its default visibility.
-// Later tasks append their pages here: statistics, collections.
+// Later tasks append their pages here: statistics.
 const PAGES: &[(&str, bool)] = &[("home", true), ("progress", true), ("journal", true), ("collections", true)];
 const TYPE_SLOTS: &[(&str, bool)] = &[
     ("all", true), ("movie", true), ("series", true), ("anime", true), ("manga", true), ("book", true),
