@@ -86,6 +86,14 @@ export interface Tag {
   color: string | null;
 }
 
+/** `work_ids` are in the order of the collection, and include works of types that are turned off. */
+export interface CollectionCard {
+  id: number;
+  name: string;
+  description: string;
+  work_ids: number[];
+}
+
 export interface Tier {
   key: string;
   name: string;

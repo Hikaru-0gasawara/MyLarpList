@@ -470,6 +470,29 @@ mod tests {
     }
 
     #[test]
+    fn tags_and_collections_survive_a_backup() {
+        let (a, mut conn) = setup();
+        populate(&mut conn);
+        let ids: Vec<i64> = works::list(&conn).unwrap().iter().map(|w| w.id).collect();
+        let saga = crate::collections::create(&conn, "Saga", "In order.\nSecond line.", now()).unwrap();
+        crate::collections::create(&conn, "Empty", "", now()).unwrap();
+        for w in [ids[1], ids[0]] {
+            crate::collections::add(&conn, saga, w).unwrap();
+        }
+        let out = tempfile::tempdir().unwrap();
+        let zip = out.path().join("export.zip");
+        write_zip(&conn, a.path(), &zip).unwrap();
+        let (b, mut other) = setup();
+        restore(&mut other, b.path(), &zip, now()).unwrap();
+        assert_eq!(crate::tags::all(&other).unwrap().iter().map(|t| (t.name.as_str(), t.color.as_deref())).collect::<Vec<_>>(), [("DVD", Some("#12ab9f")), ("Owned", None)]);
+        let cards = crate::collections::list(&other).unwrap();
+        assert_eq!(cards.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["Empty", "Saga"]);
+        assert_eq!(cards[1].description, "In order.\nSecond line.");
+        assert_eq!(cards[1].work_ids, [ids[1], ids[0]]);
+        assert!(cards[0].work_ids.is_empty());
+    }
+
+    #[test]
     fn covers_are_stored_as_they_are_and_the_list_is_compressed() {
         let (a, mut conn) = setup();
         populate(&mut conn);

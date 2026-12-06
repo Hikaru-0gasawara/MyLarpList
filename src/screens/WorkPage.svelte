@@ -11,9 +11,9 @@
   import Stub from "../lib/parts/Stub.svelte";
   import TopicPicker from "../lib/parts/TopicPicker.svelte";
   import WorkForm from "../lib/parts/WorkForm.svelte";
-  import { app, back, drafts, dropWork, fail, inOrder, notify, openTag, openTopic, refreshTags, refreshWorks, sentence } from "../lib/state.svelte";
+  import { app, back, drafts, dropWork, fail, go, inOrder, notify, openTag, openTopic, refreshTags, refreshWorks, sentence } from "../lib/state.svelte";
   import { t } from "../lib/strings";
-  import type { NewWork, Pass, Status, Work } from "../lib/types";
+  import type { CollectionCard, NewWork, Pass, Status, Work } from "../lib/types";
 
   // One page is one work: App.svelte makes another for another work, so what is being saved here never changes owner.
   const { id: given }: { id: number } = $props();
@@ -90,6 +90,53 @@
     drafts.set(id, review);
     note = t.work.saving;
     saver.input(review);
+  }
+
+  let mine = $state.raw<[number, string][]>([]); // the collections this work is in
+  let every = $state.raw<CollectionCard[]>([]);
+  let pick = $state(""); // the option of the selector: "", "new" or the id of a collection
+  let creating = $state(false);
+  let newName = $state("");
+  let collectionError = $state("");
+  let newField = $state<HTMLInputElement>();
+  const offered = $derived(every.filter((c) => !mine.some(([cid]) => cid === c.id)));
+
+  async function readCollections() {
+    [mine, every] = await inOrder(() => Promise.all([api.collectionsOfWork(id), api.listCollections()]));
+  }
+  readCollections().catch(fail);
+
+  async function inCollection(change: () => Promise<unknown>, said?: string) {
+    try {
+      await inOrder(async () => void (await change()));
+      await readCollections();
+      collectionError = "";
+      if (said) notify(said);
+    } catch (e) {
+      collectionError = sentence(e);
+    }
+  }
+
+  async function onPick() {
+    const chosen = pick;
+    pick = "";
+    if (chosen === "new") {
+      creating = true;
+      await tick();
+      newField?.focus();
+    } else if (chosen) {
+      await inCollection(() => api.addToCollection(Number(chosen), id), t.collections.added(every.find((c) => c.id === Number(chosen))?.name ?? ""));
+    }
+  }
+
+  async function createCollection(e: SubmitEvent) {
+    e.preventDefault();
+    const name = newName.trim();
+    await inCollection(async () => api.addToCollection(await api.createCollection(name, ""), id), t.collections.added(name));
+    if (!collectionError) {
+      creating = false;
+      newName = "";
+    }
   }
 
   const tagNames = $derived(app.tags.map((x) => x.name));
@@ -312,6 +359,38 @@
         </div>
       </section>
 
+      <section aria-labelledby="{uid}-collections">
+        <h2 id="{uid}-collections">{t.collections.ofWork}</h2>
+        <div class="panel mycollections">
+          {#if mine.length}
+            <ul>
+              {#each mine as [cid, cname] (cid)}
+                <li>
+                  <button class="chip" onclick={() => go({ screen: "collection", id: cid })}>{cname}</button>
+                  <button class="quiet" aria-label={t.collections.removeFrom(cname)} onclick={() => inCollection(() => api.removeFromCollection(cid, id))}>{t.collections.remove}</button>
+                </li>
+              {/each}
+            </ul>
+          {:else}
+            <p class="dim">{t.collections.notIn}</p>
+          {/if}
+          {#if creating}
+            <form onsubmit={createCollection} aria-label={t.collections.new}>
+              <input class="field" bind:this={newField} bind:value={newName} maxlength="80" required aria-label={t.collections.name} />
+              <button class="btn main">{t.collections.create}</button>
+              <button type="button" class="btn" onclick={() => ((creating = false), (collectionError = ""))}>{t.form.cancel}</button>
+            </form>
+          {:else}
+            <select aria-label={t.collections.addTo} bind:value={pick} onchange={onPick}>
+              <option value="">{t.collections.addTo}</option>
+              {#each offered as c (c.id)}<option value={String(c.id)}>{c.name}</option>{/each}
+              <option value="new">{t.collections.newOption}</option>
+            </select>
+          {/if}
+          <p class="err" role="alert">{collectionError}</p>
+        </div>
+      </section>
+
       {#if earlier.length}
         <section aria-labelledby="{uid}-earlier">
           <h2 id="{uid}-earlier">{t.work.earlier}</h2>
@@ -383,6 +462,11 @@
   .opinion{display:grid;gap:12px;padding:16px}
   textarea{width:100%;min-height:96px;field-sizing:content;resize:none;padding:8px 10px}
   .note{min-height:1.4em;margin:-6px 0 -8px;font-size:.86em;color:var(--dim)}
+  .mycollections{display:grid;gap:10px;padding:16px}
+  .mycollections ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+  .mycollections li{display:flex;align-items:center;gap:8px}
+  .mycollections form{display:flex;gap:8px;flex-wrap:wrap}
+  .mycollections .err{margin:0}
   .passes{display:grid;gap:14px;padding:16px}
   .pass{display:grid;grid-template-columns:repeat(2,minmax(0,190px));gap:6px 12px}
   .pass+.pass{border-top:1px solid var(--line);padding-top:14px}

@@ -27,6 +27,8 @@ beforeEach(() => {
   vi.mocked(api.listWorks).mockResolvedValue(WORKS);
   vi.mocked(api.getSettings).mockResolvedValue(LIBRARY);
   vi.mocked(api.listTags).mockResolvedValue([]);
+  vi.mocked(api.collectionsOfWork).mockResolvedValue([]);
+  vi.mocked(api.listCollections).mockResolvedValue([]);
   vi.mocked(api.listTopics).mockResolvedValue(["Grief", "Horror"]);
   vi.mocked(api.getWork).mockImplementation(async (id) => work(WORKS.find((w) => w.id === id) as Partial<Work>));
   vi.mocked(api.createWork).mockReset();

@@ -1,6 +1,6 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import type { Boot, NewWork, Settings, Status, Tag, Work, WorkCard, WorkEdit } from "./types";
+import type { Boot, CollectionCard, NewWork, Settings, Status, Tag, Work, WorkCard, WorkEdit } from "./types";
 
 let coversDir = "";
 
@@ -39,6 +39,17 @@ export const listTags = () => invoke<Tag[]>("list_tags");
 export const setTagColor = (name: string, color: string | null) => invoke<void>("set_tag_color", { name, color });
 export const renameTag = (old: string, new_: string) => invoke<void>("rename_tag", { old, new: new_ });
 export const deleteTag = (name: string) => invoke<void>("delete_tag", { name });
+export const listCollections = () => invoke<CollectionCard[]>("list_collections");
+export const getCollection = (id: number) => invoke<CollectionCard>("get_collection", { id });
+export const createCollection = (name: string, description: string) => invoke<number>("create_collection", { name, description });
+export const editCollection = (id: number, name: string, description: string) => invoke<void>("edit_collection", { id, name, description });
+export const deleteCollection = (id: number) => invoke<void>("delete_collection", { id });
+export const addToCollection = (id: number, workId: number) => invoke<void>("add_to_collection", { id, workId });
+export const removeFromCollection = (id: number, workId: number) => invoke<void>("remove_from_collection", { id, workId });
+/** `index` counts the whole collection, works of types that are off included. */
+export const moveInCollection = (id: number, workId: number, index: number) => invoke<void>("move_in_collection", { id, workId, index });
+/** The collections a work is in, as [id, name], by name. */
+export const collectionsOfWork = (workId: number) => invoke<[number, string][]>("collections_of_work", { workId });
 export const listTopics = () => invoke<string[]>("list_topics");
 export const getSettings = () => invoke<Settings>("get_settings");
 export const saveSettings = (settings: Settings) => invoke<Settings>("save_settings", { settings });

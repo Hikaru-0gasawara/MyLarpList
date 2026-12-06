@@ -1,0 +1,200 @@
+<script lang="ts">
+  import { tick, untrack } from "svelte";
+  import * as api from "../lib/api";
+  import { autosave } from "../lib/autosave";
+  import { dropIndex, moveIndex } from "../lib/collections";
+  import Confirm from "../lib/parts/Confirm.svelte";
+  import Cover from "../lib/parts/Cover.svelte";
+  import Icon from "../lib/parts/Icon.svelte";
+  import { app, back, dropCollection, fail, go, inOrder, notify, say, sentence, shownWorks } from "../lib/state.svelte";
+  import { t } from "../lib/strings";
+  import type { CollectionCard } from "../lib/types";
+
+  // One page is one collection: App.svelte makes another for another one.
+  const { id: given }: { id: number } = $props();
+  const id = untrack(() => given);
+
+  const uid = $props.id();
+  let found = $state.raw<CollectionCard | null>(null);
+  let name = $state(""); // never written by an answer: it is the text of the person
+  let description = $state("");
+  let note = $state("");
+  let error = $state("");
+  let sure = $state<Confirm>();
+  let dragging = $state<number | null>(null);
+  let gone = false;
+
+  const byId = $derived(new Map(shownWorks().map((w) => [w.id, w])));
+  const full = $derived(found?.work_ids ?? []);
+  const works = $derived(full.flatMap((w) => byId.get(w) ?? []));
+  const shownIds = $derived(works.map((w) => w.id));
+  const hidden = $derived(full.length - works.length);
+
+  inOrder(() => api.getCollection(id)).then(
+    (card) => {
+      found = card;
+      name = card.name;
+      description = card.description;
+    },
+    (e) => {
+      fail(e);
+      dropCollection(id);
+    },
+  );
+
+  const saver = autosave(async () => {
+    if (gone) return;
+    try {
+      await inOrder(() => api.editCollection(id, name, description));
+    } catch (e) {
+      error = sentence(e);
+      note = "";
+      throw e;
+    }
+    error = "";
+    note = t.work.saved;
+  });
+
+  function onInput() {
+    note = t.work.saving;
+    saver.input(name);
+  }
+
+  // What is typed and not saved when the person leaves is sent now.
+  $effect(() => () => void saver.flush());
+
+  async function reread() {
+    found = await inOrder(() => api.getCollection(id));
+  }
+
+  /** Sends the move, reads the order again and keeps the keyboard on the button that was used. */
+  async function move(work: number, index: number | null, focus?: string) {
+    if (index === null) return;
+    const title = byId.get(work)?.title ?? "";
+    try {
+      await inOrder(() => api.moveInCollection(id, work, index));
+      await reread();
+    } catch (e) {
+      return fail(e);
+    }
+    say(t.collections.moved(title, shownIds.indexOf(work) + 1, shownIds.length));
+    if (!focus) return;
+    await tick();
+    const own = document.querySelector<HTMLButtonElement>(`[data-move="${work}-${focus}"]`);
+    (own && !own.disabled ? own : document.querySelector<HTMLButtonElement>(`[data-move="${work}-${focus === "up" ? "down" : "up"}"]`))?.focus();
+  }
+
+  async function take(work: number) {
+    const title = byId.get(work)?.title ?? "";
+    try {
+      await inOrder(() => api.removeFromCollection(id, work));
+      await reread();
+    } catch (e) {
+      return fail(e);
+    }
+    notify(t.collections.removedWork(title));
+  }
+
+  function drop(target: number) {
+    const work = dragging;
+    dragging = null;
+    if (work !== null && work !== target) void move(work, dropIndex(full, shownIds, work, target));
+  }
+
+  async function remove() {
+    if (gone) return;
+    gone = true;
+    try {
+      await inOrder(() => api.deleteCollection(id));
+    } catch (e) {
+      gone = false;
+      sure?.close();
+      return fail(e);
+    }
+    dropCollection(id);
+    notify(t.collections.deleted(name.trim()));
+  }
+</script>
+
+<svelte:document onvisibilitychange={() => void saver.flush()} />
+
+{#if found}
+  <button class="btn ghost" onclick={back}><Icon name="back" />{t.back}</button>
+  <div class="panel top">
+    <label>
+      <span>{t.collections.name}</span>
+      <input class="field title" bind:value={name} maxlength="80" oninput={onInput} onblur={() => void saver.flush()} aria-invalid={error ? "true" : undefined} aria-describedby="{uid}-error" />
+    </label>
+    <label>
+      <span>{t.collections.description}</span>
+      <textarea class="field" bind:value={description} placeholder={t.collections.descriptionHint} oninput={onInput} onblur={() => void saver.flush()}></textarea>
+    </label>
+    <div>
+      <p class="note" role="status">{note}</p>
+      <p class="err" role="alert" id="{uid}-error">{#if error}{error} {t.work.notSaved}{/if}</p>
+    </div>
+  </div>
+
+  <h2>{t.collections.order}</h2>
+  {#if works.length}
+    <ol>
+      {#each works as work, i (work.id)}
+        <li
+          class:over={dragging !== null && dragging !== work.id}
+          class:lifted={dragging === work.id}
+          draggable="true"
+          ondragstart={(e) => {
+            dragging = work.id;
+            e.dataTransfer?.setData("text/plain", String(work.id));
+          }}
+          ondragover={(e) => dragging !== null && e.preventDefault()}
+          ondrop={(e) => {
+            e.preventDefault();
+            drop(work.id);
+          }}
+          ondragend={() => (dragging = null)}>
+          <button class="open" data-work={work.id} onclick={() => go({ screen: "work", id: work.id })}>
+            <span class="art"><Cover {work} thumb /></span>
+            <b>{work.title}</b>
+          </button>
+          <span class="acts">
+            <button class="btn" data-move="{work.id}-up" disabled={i === 0} aria-label={t.collections.moveUp(work.title)} title={t.collections.moveUpShort} onclick={() => move(work.id, moveIndex(full, shownIds, work.id, -1), "up")}>{t.collections.moveUpShort}</button>
+            <button class="btn" data-move="{work.id}-down" disabled={i === works.length - 1} aria-label={t.collections.moveDown(work.title)} title={t.collections.moveDownShort} onclick={() => move(work.id, moveIndex(full, shownIds, work.id, 1), "down")}>{t.collections.moveDownShort}</button>
+            <button class="btn" aria-label={t.collections.removeFrom(work.title)} onclick={() => take(work.id)}>{t.collections.remove}</button>
+          </span>
+        </li>
+      {/each}
+    </ol>
+  {:else}
+    <p class="dim">{t.collections.emptyList}</p>
+  {/if}
+  {#if hidden}<p class="dim">{t.collections.hidden(hidden)}</p>{/if}
+
+  <button class="quiet remove" onclick={() => sure?.show()}>{t.collections.delete}</button>
+  <Confirm bind:this={sure} title={t.collections.deleteTitle(name.trim() || found.name)} text={t.collections.deleteText} yes={t.collections.deleteYes} onyes={remove} />
+{/if}
+
+<style>
+  .ghost{margin:-8px 0 14px -10px;padding:5px 10px;border-color:transparent;background:none}
+  .ghost:hover{background:color-mix(in srgb,var(--raise) 70%,transparent)}
+  .top{display:grid;gap:12px;max-width:640px;margin-bottom:22px}
+  label{display:grid;gap:3px;font-size:.86em;color:var(--dim)}
+  .title{font-size:1.3rem;font-weight:600}
+  textarea{min-height:84px;field-sizing:content;resize:none;padding:8px 10px}
+  .note{min-height:1.4em;margin:-6px 0 -8px;font-size:.86em;color:var(--dim)}
+  h2{margin:0 0 10px}
+  ol{list-style:none;margin:0 0 14px;padding:0;display:grid;gap:8px}
+  li{display:flex;align-items:center;gap:12px;padding:8px 12px 8px 8px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);cursor:grab}
+  li.over{border-style:dashed}
+  li.lifted{opacity:.5}
+  .open{display:flex;align-items:center;gap:14px;flex:1;min-width:0;text-align:left;border:0;background:none;padding:0;color:var(--ink)}
+  .open:hover b{text-decoration:underline}
+  .art{width:44px;flex:none;aspect-ratio:2/3;border-radius:calc(var(--r)*.5);overflow:hidden;background:var(--raise)}
+  b{overflow-wrap:anywhere}
+  .acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+  .quiet{border:0;background:none;padding:4px 8px;border-radius:calc(var(--r)*.5);font-size:.9em;color:var(--dim)}
+  .quiet:hover{color:var(--ink);text-decoration:underline}
+  .remove{margin:24px 0 0 -8px}
+  .remove:hover{color:#e5604f}
+  @media (max-width:720px){li{flex-wrap:wrap}.acts{justify-content:flex-start}}
+</style>

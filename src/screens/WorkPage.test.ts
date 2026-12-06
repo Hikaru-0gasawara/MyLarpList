@@ -28,6 +28,8 @@ beforeEach(async () => {
   vi.mocked(api.getSettings).mockResolvedValue(LIBRARY);
   vi.mocked(api.listTags).mockResolvedValue([]);
   vi.mocked(api.listWorks).mockImplementation(async () => [card(stored.title, { id: ID, score: stored.score, status: stored.status })]);
+  vi.mocked(api.collectionsOfWork).mockResolvedValue([]);
+  vi.mocked(api.listCollections).mockResolvedValue([]);
   vi.mocked(api.listTopics).mockResolvedValue(["Grief", "Horror", "War"]);
   vi.mocked(api.coverUrl).mockImplementation((name) => `asset://${name}`);
   vi.mocked(api.getWork).mockImplementation(async () => stored);

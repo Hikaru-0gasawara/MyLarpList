@@ -4,7 +4,7 @@ import { firstPage } from "./home";
 import { noFilters, onTypes, type Filters } from "./library";
 import type { MediaType, Settings, Status, Tag, WorkCard } from "./types";
 
-export type Route = { screen: "home" } | { screen: "library" } | { screen: "work"; id: number } | { screen: "search" } | { screen: "settings" } | { screen: "progress" };
+export type Route = { screen: "home" } | { screen: "library" } | { screen: "work"; id: number } | { screen: "search" } | { screen: "settings" } | { screen: "progress" } | { screen: "collections" } | { screen: "collection"; id: number };
 /** What the person wrote in the form to add a work. Without `title` or `type` the form follows the search. */
 export type AddFields = { title?: string; type?: MediaType; year: string; creator: string; synopsis: string; topics: string[]; status: Status; when: "unknown" | "today" | "another"; date: string };
 export const blankAdd = (): AddFields => ({ year: "", creator: "", synopsis: "", topics: [], status: "planned", when: "unknown", date: "" });
@@ -182,12 +182,16 @@ export async function openAdd() {
 /** Opens a work that was just added. The form it came from is not a place to go back to. */
 export const openAdded = (id: number) => open({ screen: "work", id });
 
-/** Takes a work that no longer exists out of the history, and leaves its page when it is open. */
-export function dropWork(id: number) {
-  const isIt = (route: Route) => route.screen === "work" && route.id === id;
+function drop(isIt: (route: Route) => boolean) {
   past = past.filter((place) => !isIt(place.route));
   if (isIt(app.route)) back();
 }
+
+/** Takes a work that no longer exists out of the history, and leaves its page when it is open. */
+export const dropWork = (id: number) => drop((route) => route.screen === "work" && route.id === id);
+
+/** The same for a collection that was deleted. */
+export const dropCollection = (id: number) => drop((route) => route.screen === "collection" && route.id === id);
 
 /** Typing opens the result once; erasing goes back to where the person was, unless the form is open. Spaces alone are not a search. */
 export function setSearch(text: string) {

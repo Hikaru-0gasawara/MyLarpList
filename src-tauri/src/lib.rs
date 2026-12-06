@@ -1,4 +1,5 @@
 pub mod backup;
+pub mod collections;
 pub mod commands;
 pub mod covers;
 pub mod db;
@@ -75,6 +76,15 @@ pub fn run() {
             commands::set_tag_color,
             commands::rename_tag,
             commands::delete_tag,
+            commands::list_collections,
+            commands::get_collection,
+            commands::create_collection,
+            commands::edit_collection,
+            commands::delete_collection,
+            commands::add_to_collection,
+            commands::remove_from_collection,
+            commands::move_in_collection,
+            commands::collections_of_work,
             commands::list_topics,
             commands::get_settings,
             commands::save_settings,

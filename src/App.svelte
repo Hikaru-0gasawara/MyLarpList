@@ -6,6 +6,8 @@
   import TopBar from "./lib/parts/TopBar.svelte";
   import { app, back, drafts, fail, PAGE, saveAll, start, type Route } from "./lib/state.svelte";
   import { t } from "./lib/strings";
+  import Collection from "./screens/Collection.svelte";
+  import Collections from "./screens/Collections.svelte";
   import Home from "./screens/Home.svelte";
   import Library from "./screens/Library.svelte";
   import Progress from "./screens/Progress.svelte";
@@ -105,6 +107,8 @@
       <main tabindex="-1" bind:this={main} onscroll={(e) => onScroll(e.currentTarget)} onfocusin={(e) => onScroll(e.currentTarget)}>
         {#if app.route.screen === "work"}
           {#key app.route.id}<WorkPage id={app.route.id} />{/key}
+        {:else if app.route.screen === "collection"}
+          <div class="wrap">{#key app.route.id}<Collection id={app.route.id} />{/key}</div>
         {:else}
           <div class="wrap">
             {#if app.route.screen === "home"}
@@ -113,6 +117,8 @@
               <Library />
             {:else if app.route.screen === "progress"}
               <Progress />
+            {:else if app.route.screen === "collections"}
+              <Collections />
             {:else if app.route.screen === "search"}
               <Search />
             {:else if app.route.screen === "settings"}

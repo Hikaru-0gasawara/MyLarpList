@@ -10,6 +10,7 @@ use tauri_plugin_dialog::DialogExt;
 
 use crate::settings::{self, Settings};
 use crate::works::{self, NewWork, Status, Work, WorkCard, WorkEdit};
+use crate::collections::{self, CollectionCard};
 use crate::tags::{self, Tag};
 use crate::{backup, covers, db};
 
@@ -249,6 +250,51 @@ pub async fn rename_tag(state: State<'_, AppState>, old: String, new: String) ->
 #[tauri::command]
 pub async fn delete_tag(state: State<'_, AppState>, name: String) -> Result<(), String> {
     with(&state, |c| tags::delete(c, &name).map_err(text))
+}
+
+#[tauri::command]
+pub async fn list_collections(state: State<'_, AppState>) -> Result<Vec<CollectionCard>, String> {
+    with(&state, |c| collections::list(c).map_err(text))
+}
+
+#[tauri::command]
+pub async fn get_collection(state: State<'_, AppState>, id: i64) -> Result<CollectionCard, String> {
+    with(&state, |c| collections::get(c, id).map_err(text))
+}
+
+#[tauri::command]
+pub async fn create_collection(state: State<'_, AppState>, name: String, description: String) -> Result<i64, String> {
+    with(&state, |c| collections::create(c, &name, &description, now()).map_err(text))
+}
+
+#[tauri::command]
+pub async fn edit_collection(state: State<'_, AppState>, id: i64, name: String, description: String) -> Result<(), String> {
+    with(&state, |c| collections::edit(c, id, &name, &description).map_err(text))
+}
+
+#[tauri::command]
+pub async fn delete_collection(state: State<'_, AppState>, id: i64) -> Result<(), String> {
+    with(&state, |c| collections::delete(c, id).map_err(text))
+}
+
+#[tauri::command]
+pub async fn add_to_collection(state: State<'_, AppState>, id: i64, work_id: i64) -> Result<(), String> {
+    with(&state, |c| collections::add(c, id, work_id).map_err(text))
+}
+
+#[tauri::command]
+pub async fn remove_from_collection(state: State<'_, AppState>, id: i64, work_id: i64) -> Result<(), String> {
+    with(&state, |c| collections::remove(c, id, work_id).map_err(text))
+}
+
+#[tauri::command]
+pub async fn move_in_collection(state: State<'_, AppState>, id: i64, work_id: i64, index: usize) -> Result<(), String> {
+    with(&state, |c| collections::move_to(c, id, work_id, index).map_err(text))
+}
+
+#[tauri::command]
+pub async fn collections_of_work(state: State<'_, AppState>, work_id: i64) -> Result<Vec<(i64, String)>, String> {
+    with(&state, |c| collections::of_work(c, work_id).map_err(text))
 }
 
 #[tauri::command]
