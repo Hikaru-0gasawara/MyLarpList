@@ -125,6 +125,7 @@ export const t = {
     done: "Done",
     total: "Total",
     noTotal: "Total unknown",
+    progressOf: (done: number, amount: string) => `${done} of ${amount}`,
     badProgress: "Use a whole number from 0 up.",
     reviewHint: "Why did you like it, or not? Optional.",
     saving: "Saving",

@@ -705,6 +705,7 @@ test("progress: two fields, only for a type with a unit, saved on change, with R
   expect(api.setProgress).toHaveBeenCalledWith(ID, 50);
   await fireEvent.change(label(t.work.done), { target: { value: "500" } });
   await vi.waitFor(() => expect(document.querySelector(".count .err")!.textContent).toContain("more than the total"));
+  expect(label(t.work.done).value).toBe("50");
   await fireEvent.change(label(t.work.total), { target: { value: "" } });
   await vi.waitFor(() => expect(api.setTotal).toHaveBeenCalledWith(ID, null));
 });
