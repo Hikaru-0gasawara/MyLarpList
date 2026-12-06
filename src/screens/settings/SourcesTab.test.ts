@@ -1,0 +1,219 @@
+import { fireEvent, render, screen, within } from "@testing-library/svelte";
+import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
+import App from "../../App.svelte";
+import * as api from "../../lib/api";
+import { SOURCE_CATALOG } from "../../lib/sources";
+import { app, go, start } from "../../lib/state.svelte";
+import { t } from "../../lib/strings";
+import { LIBRARY } from "../../lib/test-settings";
+import type { MediaType, Saved, Settings, SourceState } from "../../lib/types";
+import SourcesTab from "./SourcesTab.svelte";
+
+vi.mock("../../lib/api");
+
+const REFUSED = "The site refused the key (status 401). Check it and paste it again.";
+
+// A small Rust: the Sources it uses are the ones in the stored order, and their state follows the settings and the saved keys.
+let stored: Settings;
+let keys: Set<string>;
+const used = () => [...new Set(Object.values(stored.source_order).flat())];
+const state = (): SourceState[] =>
+  used().map((id) => ({
+    id,
+    types: (Object.keys(stored.source_order) as MediaType[]).filter((x) => stored.source_order[x].includes(id)),
+    needs_key: ["tmdb", "mdblist", "myanimelist"].includes(id),
+    key_saved: keys.has(id),
+    on: !stored.sources_off.includes(id),
+    checked_at: null,
+    problem: null,
+    auth_failed: false,
+  }));
+
+beforeEach(async () => {
+  stored = structuredClone(LIBRARY);
+  keys = new Set();
+  vi.resetAllMocks();
+  vi.mocked(api.boot).mockResolvedValue({ problem: null, backup_problem: null, covers_dir: "C:\\covers", version: "1.2.3" });
+  vi.mocked(api.listWorks).mockResolvedValue([]);
+  vi.mocked(api.getSettings).mockImplementation(async () => stored);
+  vi.mocked(api.listTags).mockResolvedValue([]);
+  vi.mocked(api.saveSettings).mockImplementation(async (s) => (stored = structuredClone(s)));
+  vi.mocked(api.sourcesState).mockImplementation(async () => state());
+  // jsdom does not open dialogs.
+  HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  HTMLDialogElement.prototype.close = function () { this.open = false; };
+  await start();
+});
+
+const open = async (source?: string) => {
+  go(source ? { screen: "settings", tab: "sources", source } : { screen: "settings", tab: "sources" });
+  render(SourcesTab);
+  await (source ? screen.findByRole("heading", { level: 2, name: SOURCE_CATALOG.find((x) => x.id === source)!.name }) : screen.findByRole("list", { name: t.sources.all }));
+};
+const shown = () => [...document.querySelectorAll<HTMLElement>("[data-source]")].map((e) => e.dataset.source);
+const card = (id: string) => document.querySelector<HTMLElement>(`[data-source="${id}"]`)!;
+const badge = () => document.querySelector(".open .state")!.textContent!.trim();
+const button = (name: string | RegExp) => screen.getByRole("button", { name });
+const keyField = (name: string) => screen.getByLabelText(t.sources.keyLabel(name)) as HTMLInputElement;
+const said = () => document.getElementById(keyField("TMDB").getAttribute("aria-describedby")!)!.textContent!.trim();
+const choose = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+const deferred = <T>() => {
+  let resolve!: (v: T) => void;
+  let reject!: (e: unknown) => void;
+  const promise = new Promise<T>((yes, no) => ((resolve = yes), (reject = no)));
+  return { promise, resolve, reject };
+};
+const typeKey = async (text: string) => {
+  keyField("TMDB").focus();
+  await fireEvent.input(keyField("TMDB"), { target: { value: text } });
+};
+
+test("filters_by_type_and_role_and_searches_names", async () => {
+  await open();
+  // Every known Source, in alphabetical order, with no groups.
+  const names = SOURCE_CATALOG.map((x) => x.name).sort((a, b) => a.localeCompare(b, "en", { sensitivity: "base" }));
+  expect(shown().map((id) => SOURCE_CATALOG.find((x) => x.id === id)!.name)).toEqual(names);
+  expect(screen.getByText(t.sources.count(SOURCE_CATALOG.length))).toBeTruthy();
+  expect(within(card("tmdb")).getByText(t.sources.states.needs_key)).toBeTruthy();
+  expect(within(card("tvmaze")).getByText(t.sources.states.no_key)).toBeTruthy();
+  expect(within(card("anilist")).getByText(t.sources.states.unavailable)).toBeTruthy();
+  expect(within(card("igdb")).getByText(t.sources.states.later)).toBeTruthy();
+
+  await choose(t.sources.type, "comic");
+  await choose(t.sources.role, "import");
+  expect(shown()).toEqual(["clz", "kapowarr", "kavita", "komga", "mylar3"]);
+  expect(screen.getByText(t.sources.count(5))).toBeTruthy();
+
+  await choose(t.sources.type, "all");
+  await choose(t.sources.role, "all");
+  // The search reads names and blurbs, whatever the case.
+  await fireEvent.input(screen.getByLabelText(t.sources.search), { target: { value: "ANIDB" } });
+  expect(shown()).toEqual(["anidb"]);
+  await fireEvent.input(screen.getByLabelText(t.sources.search), { target: { value: "posters" } });
+  expect(shown()).toEqual(["tmdb"]);
+  await fireEvent.input(screen.getByLabelText(t.sources.search), { target: { value: "nothing like it" } });
+  expect(shown()).toEqual([]);
+  expect(screen.getByText(t.sources.none)).toBeTruthy();
+  await fireEvent.click(button(t.library.clear));
+  expect(shown()).toHaveLength(SOURCE_CATALOG.length);
+});
+
+test("a_refused_key_shows_the_reason_and_keeps_focus_and_text", async () => {
+  vi.mocked(api.saveKey).mockRejectedValue(REFUSED);
+  await open("tmdb");
+  await typeKey("bad-key");
+  await fireEvent.submit(keyField("TMDB").form!);
+  await vi.waitFor(() => expect(said()).toBe(REFUSED));
+  expect(vi.mocked(api.saveKey)).toHaveBeenCalledWith("tmdb", "bad-key");
+  expect(keyField("TMDB").value).toBe("bad-key");
+  expect(keyField("TMDB").getAttribute("aria-invalid")).toBe("true");
+  expect(document.activeElement).toBe(keyField("TMDB"));
+  expect(badge()).toBe(t.sources.states.needs_key);
+});
+
+test("a_saved_key_turns_the_card_ready_and_clears_the_field", async () => {
+  const answer = deferred<Saved>();
+  vi.mocked(api.saveKey).mockReturnValueOnce(answer.promise);
+  await open("tmdb");
+  expect(keyField("TMDB").type).toBe("password");
+  expect(keyField("TMDB").getAttribute("autocomplete")).toBe("off");
+  expect(keyField("TMDB").getAttribute("spellcheck")).toBe("false");
+  await typeKey("0123456789abcdef0123456789abcdef");
+  await fireEvent.click(button(t.form.save));
+  // The test call can take a while: Save waits, and the field says why.
+  expect((button(t.form.save) as HTMLButtonElement).disabled).toBe(true);
+  expect(said()).toBe(t.sources.testing("TMDB"));
+  keys.add("tmdb");
+  answer.resolve("Ok");
+  await vi.waitFor(() => expect(said()).toBe(t.sources.saved));
+  expect(keyField("TMDB").value).toBe("");
+  expect(keyField("TMDB").placeholder).toBe(t.sources.keySaved);
+  expect(badge()).toBe(t.sources.states.ready);
+  expect((button(t.form.save) as HTMLButtonElement).disabled).toBe(false);
+
+  // Saved without an answer: the key stays, with a warning.
+  vi.mocked(api.saveKey).mockResolvedValueOnce("NoAnswer");
+  await typeKey("another");
+  await fireEvent.click(button(t.form.save));
+  await vi.waitFor(() => expect(said()).toBe(t.sources.noAnswer("TMDB")));
+});
+
+test("remove_asks_first", async () => {
+  keys.add("tmdb");
+  vi.mocked(api.removeKey).mockImplementation(async () => void keys.delete("tmdb"));
+  await open("tmdb");
+  expect(badge()).toBe(t.sources.states.ready);
+  await fireEvent.click(button(t.sources.remove));
+  const dialog = screen.getByRole("dialog", { name: t.sources.removeTitle("TMDB") }) as HTMLDialogElement;
+  expect(dialog.open).toBe(true);
+  await fireEvent.click(within(dialog).getByRole("button", { name: t.form.cancel }));
+  expect(dialog.open).toBe(false);
+  expect(api.removeKey).not.toHaveBeenCalled();
+
+  await fireEvent.click(button(t.sources.remove));
+  await fireEvent.click(within(dialog).getByRole("button", { name: t.sources.removeYes }));
+  expect(api.removeKey).toHaveBeenCalledWith("tmdb");
+  await vi.waitFor(() => expect(badge()).toBe(t.sources.states.needs_key));
+  expect(screen.queryByRole("button", { name: t.sources.remove })).toBeNull();
+  expect(said()).toBe(t.sources.removed);
+  await vi.waitFor(() => expect(document.activeElement).toBe(keyField("TMDB")));
+});
+
+test("turning_a_source_off_saves_sources_off_and_shows_off", async () => {
+  await open("tvmaze");
+  const toggle = screen.getByRole("switch", { name: t.sources.use }) as HTMLInputElement;
+  expect(toggle.checked).toBe(true);
+  expect(badge()).toBe(t.sources.states.no_key);
+  await fireEvent.click(toggle);
+  await vi.waitFor(() => expect(badge()).toBe(t.sources.states.off));
+  expect(vi.mocked(api.saveSettings).mock.lastCall![0].sources_off).toEqual(["tvmaze"]);
+  expect(toggle.checked).toBe(false);
+  // It stays in the order of its type, marked off.
+  go({ screen: "settings", tab: "sources" });
+  await vi.waitFor(() => expect(within(card("tvmaze")).getByText(t.sources.states.off)).toBeTruthy());
+  expect(within(screen.getByRole("group", { name: t.types.series.many })).getByText(t.sources.states.off)).toBeTruthy();
+
+  go({ screen: "settings", tab: "sources", source: "tvmaze" });
+  await fireEvent.click(await screen.findByRole("switch", { name: t.sources.use }));
+  await vi.waitFor(() => expect(badge()).toBe(t.sources.states.no_key));
+  expect(stored.sources_off).toEqual([]);
+});
+
+test("reordering_saves_source_order", async () => {
+  await open();
+  // Only the types with two or more Sources get a list.
+  for (const type of ["movie", "series", "anime", "manga"] as const) expect(screen.getByRole("group", { name: t.types[type].many })).toBeTruthy();
+  expect(screen.queryByRole("group", { name: t.types.book.many })).toBeNull();
+  const movies = within(screen.getByRole("group", { name: t.types.movie.many }));
+  expect(movies.getAllByRole("listitem").map((x) => x.textContent!.trim())).toEqual(["TMDB", "IMDb data files", "MDBList"]);
+  await fireEvent.click(movies.getByRole("button", { name: t.collections.moveDown("TMDB") }));
+  await vi.waitFor(() => expect(stored.source_order.movie).toEqual(["imdb", "tmdb", "mdblist"]));
+  expect(stored.source_order.series).toEqual(LIBRARY.source_order.series);
+  expect(app.said).toBe(t.settings.moved("TMDB", 2, 3));
+  await vi.waitFor(() => expect(movies.getAllByRole("listitem").map((x) => x.textContent!.trim())).toEqual(["IMDb data files", "TMDB", "MDBList"]));
+});
+
+test("back_from_an_open_card_returns_to_the_grid", async () => {
+  vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  onTestFinished(() => void vi.unstubAllGlobals());
+  app.ready = false;
+  render(App);
+  await vi.waitFor(() => expect(app.ready).toBe(true));
+  go({ screen: "settings", tab: "sources" });
+  await screen.findByRole("list", { name: t.sources.all });
+
+  await fireEvent.click(card("tmdb"));
+  expect(app.route).toEqual({ screen: "settings", tab: "sources", source: "tmdb" });
+  expect(screen.getByRole("heading", { level: 2, name: "TMDB" })).toBeTruthy();
+  expect(shown()).toEqual([]);
+  await fireEvent.click(button(t.back));
+  expect(app.route).toEqual({ screen: "settings", tab: "sources" });
+  await vi.waitFor(() => expect(document.activeElement).toBe(card("tmdb")));
+
+  // Alt+Left does the same, from inside the card.
+  await fireEvent.click(card("kitsu"));
+  screen.getByRole("switch", { name: t.sources.use }).focus();
+  await fireEvent.keyDown(document.activeElement!, { key: "ArrowLeft", altKey: true });
+  expect(app.route).toEqual({ screen: "settings", tab: "sources" });
+  await vi.waitFor(() => expect(document.activeElement).toBe(card("kitsu")));
+});

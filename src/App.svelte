@@ -76,7 +76,7 @@
     if (!main) return;
     main.scrollTop = app.scroll;
     if (route === last) return;
-    const opened = last.screen === "work" ? main.querySelector<HTMLElement>(`[data-work="${last.id}"]`) : null;
+    const opened = last.screen === "work" ? main.querySelector<HTMLElement>(`[data-work="${last.id}"]`) : last.screen === "settings" && last.source ? main.querySelector<HTMLElement>(`[data-source="${last.source}"]`) : null;
     last = route;
     // When the control that was used went away with its screen, the keyboard would start over from the top.
     if (document.activeElement !== document.body && document.activeElement !== main) return;

@@ -1,0 +1,336 @@
+<script lang="ts">
+  import { tick } from "svelte";
+  import * as api from "../../lib/api";
+  import { formatDay, formatTime } from "../../lib/dates";
+  import { fold, TYPES } from "../../lib/library";
+  import Confirm from "../../lib/parts/Confirm.svelte";
+  import Icon, { type IconName } from "../../lib/parts/Icon.svelte";
+  import SlotList from "../../lib/parts/SlotList.svelte";
+  import { cardState, SOURCE_CATALOG, type CardState, type Give, type SourceInfo } from "../../lib/sources";
+  import { app, back, changeSettings, fail, go, sentence } from "../../lib/state.svelte";
+  import { t } from "../../lib/strings";
+  import type { MediaType, Slot, SourceState } from "../../lib/types";
+
+  type Mark = keyof typeof t.sources.marks;
+
+  const uid = $props.id();
+  const BY_NAME = [...SOURCE_CATALOG].sort((a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" }));
+  const ROLES = Object.entries(t.sources.roles) as ["data" | "import", string][];
+  const ITEMS = Object.keys(t.sources.items) as Give["what"][];
+  const STATE_ICONS: Record<CardState, IconName> = { ready: "check", no_key: "check", needs_key: "key", attention: "warning", off: "power", unavailable: "ban", later: "clock" };
+  const MARK_ICONS: Record<Mark, IconName> = { works: "check", key: "key", none: "dash" };
+
+  // What Rust says about each Source the app uses; nothing is drawn until it answered, so no card shows a state it does not have.
+  let live = $state.raw<SourceState[] | null>(null);
+  let text = $state("");
+  let type = $state<MediaType | "all">("all");
+  let role = $state<"data" | "import" | "all">("all");
+  // By Source: the key typed and not saved yet, whether its test call is running, and what the last Save or Remove said.
+  let typed = $state<Record<string, string>>({});
+  let testing = $state<Record<string, boolean>>({});
+  let said = $state<Record<string, { text: string; bad: boolean }>>({});
+  let field = $state<HTMLInputElement>();
+  let saveButton = $state<HTMLButtonElement>();
+  let removeSure = $state<Confirm>();
+
+  const refresh = () => api.sourcesState().then((x) => void (live = x), fail);
+  void refresh();
+
+  const opened = $derived.by(() => {
+    const route = app.route;
+    return route.screen === "settings" && route.source ? SOURCE_CATALOG.find((x) => x.id === route.source) : undefined;
+  });
+  const shown = $derived(BY_NAME.filter((x) => (type === "all" || x.types.includes(type)) && (role === "all" || x.roles.includes(role)) && fold(`${x.name} ${x.blurb}`).includes(fold(text.trim()))));
+  const ordered = $derived(TYPES.filter((x) => app.settings.source_order[x].length > 1));
+
+  const liveOf = (id: string) => live?.find((x) => x.id === id);
+  const nameOf = (id: string) => SOURCE_CATALOG.find((x) => x.id === id)?.name ?? id;
+  const typeNames = (info: SourceInfo) => info.types.map((x) => t.types[x].one).join(", ");
+  const monogram = (name: string) => name.split(/\s+/).slice(0, 2).map((word) => word[0]).join("").toUpperCase();
+  const checked = (stamp: string) => t.sources.checked(formatDay(stamp.slice(0, 10), app.settings), formatTime(stamp.slice(11, 16), app.settings));
+  const markOf = (give: Give | undefined, one: SourceState | undefined): Mark => (!give ? "none" : give.key && !one?.key_saved ? "key" : "works");
+
+  /** Turning a Source off is a setting; the card reads its state again from Rust. */
+  async function turn(id: string, on: boolean) {
+    await changeSettings((s) => ({ ...s, sources_off: [...s.sources_off.filter((x) => x !== id), ...(on ? [] : [id])] })).catch(fail);
+    await refresh();
+  }
+
+  const reorder = (kind: MediaType, slots: Slot[]) => changeSettings((s) => ({ ...s, source_order: { ...s.source_order, [kind]: slots.map((x) => x.key) } })).catch(fail);
+
+  /** The field again, when the card is still open and Save (off during the test) took the focus with it. */
+  async function backToField(id: string) {
+    await tick();
+    const at = document.activeElement;
+    if (opened?.id === id && (!at || at === document.body || at === saveButton)) field?.focus();
+  }
+
+  // Not in the line of `inOrder`: the test call can take 30 s, and Rust does not hold the list while it waits.
+  async function saveKey(info: SourceInfo) {
+    const id = info.id;
+    if (testing[id]) return;
+    testing[id] = true;
+    delete said[id];
+    try {
+      const answer = await api.saveKey(id, typed[id] ?? "");
+      typed[id] = "";
+      said[id] = { text: answer === "Ok" ? t.sources.saved : answer === "NoAnswer" ? t.sources.noAnswer(info.name) : t.sources.odd(info.name, answer.Odd), bad: false };
+      await refresh();
+    } catch (e) {
+      said[id] = { text: sentence(e), bad: true }; // what was typed stays, to be fixed
+    }
+    testing[id] = false;
+    await backToField(id);
+  }
+
+  async function removeKey(id: string) {
+    removeSure?.close();
+    try {
+      await api.removeKey(id);
+      said[id] = { text: t.sources.removed, bad: false };
+      await refresh();
+    } catch (e) {
+      said[id] = { text: sentence(e), bad: true };
+    }
+    await tick();
+    if (opened?.id === id) field?.focus(); // the Remove button is gone
+  }
+</script>
+
+{#snippet mono(name: string)}<span class="mono" aria-hidden="true">{monogram(name)}</span>{/snippet}
+
+{#snippet badge(state: CardState)}
+  <span class="state" data-state={state}><Icon name={STATE_ICONS[state]} />{t.sources.states[state]}</span>
+{/snippet}
+
+{#if !live}
+  <!-- Nothing yet: a card would show "Not yet supported" for a Source the app uses. -->
+{:else if opened}
+  {@const info = opened}
+  {@const one = liveOf(info.id)}
+  {@const state = cardState(info, one)}
+  <button class="btn ghost" onclick={back}><Icon name="back" />{t.back}</button>
+  <article class="panel open" aria-labelledby="{uid}-name">
+    <header>
+      {@render mono(info.name)}
+      <div>
+        <h2 id="{uid}-name">{info.name}</h2>
+        <p>{info.blurb}</p>
+        <p class="dim">{typeNames(info)}</p>
+      </div>
+      {@render badge(state)}
+    </header>
+
+    {#if state === "unavailable"}
+      <p>{info.unavailable}</p>
+    {:else if state === "later"}
+      <p>{info.arrives ? t.sources.arrives(info.arrives) : t.sources.notPlanned}</p>
+    {/if}
+
+    {#if one}
+      <section>
+        <label class="switch">
+          <input
+            type="checkbox"
+            role="switch"
+            checked={one.on}
+            aria-describedby="{uid}-use"
+            onclick={(e) => {
+              e.preventDefault(); // it changes when Rust has stored it
+              void turn(info.id, !one.on);
+            }} />
+          {t.sources.use}
+        </label>
+        <p class="dim hint" id="{uid}-use">{t.sources.useHint(info.name)}</p>
+      </section>
+    {/if}
+
+    {#if one?.needs_key}
+      <section aria-labelledby="{uid}-key">
+        <h3 id="{uid}-key">{t.sources.key}</h3>
+        {#if info.keyLink}
+          <button class="link" onclick={() => api.openLink(info.keyLink!).catch(fail)}>{t.sources.getKey(info.name)}</button>
+        {/if}
+        {#if info.keySteps}
+          <ol>{#each info.keySteps as step (step)}<li>{step}</li>{/each}</ol>
+        {/if}
+        <form
+          onsubmit={(e) => {
+            e.preventDefault();
+            void saveKey(info);
+          }}>
+          <label for="{uid}-field">{t.sources.keyLabel(info.name)}</label>
+          <div class="row">
+            <input
+              id="{uid}-field"
+              class="field"
+              type="password"
+              autocomplete="off"
+              spellcheck="false"
+              bind:this={field}
+              value={typed[info.id] ?? ""}
+              readonly={testing[info.id]}
+              placeholder={one.key_saved ? t.sources.keySaved : undefined}
+              aria-invalid={said[info.id]?.bad ? "true" : undefined}
+              aria-describedby="{uid}-said"
+              oninput={(e) => {
+                typed[info.id] = e.currentTarget.value;
+                delete said[info.id];
+              }} />
+            <button class="btn main" bind:this={saveButton} disabled={testing[info.id]}>{t.form.save}</button>
+            {#if one.key_saved}
+              <button type="button" class="btn" disabled={testing[info.id]} onclick={() => removeSure?.show()}>{t.sources.remove}</button>
+            {/if}
+          </div>
+          <p id="{uid}-said" class="said" class:err={said[info.id]?.bad} role="status">{testing[info.id] ? t.sources.testing(info.name) : (said[info.id]?.text ?? "")}</p>
+        </form>
+        {#if one.checked_at}<p class="dim">{checked(one.checked_at)}</p>{/if}
+        {#if one.problem}<p class="dim">{t.sources.problem(one.problem)}</p>{/if}
+      </section>
+      <Confirm bind:this={removeSure} title={t.sources.removeTitle(info.name)} text={t.sources.removeText(info.name)} yes={t.sources.removeYes} onyes={() => removeKey(info.id)} />
+    {/if}
+
+    {#if info.gives}
+      <section aria-labelledby="{uid}-gives">
+        <h3 id="{uid}-gives">{t.sources.gives}</h3>
+        <div class="gives">
+          {#each Object.entries(info.gives) as [kind, list] (kind)}
+            <div>
+              <h4>{t.types[kind as MediaType].one}</h4>
+              <ul>
+                {#each ITEMS as what (what)}
+                  {@const mark = markOf(list.find((x) => x.what === what), one)}
+                  <li data-mark={mark}><Icon name={MARK_ICONS[mark]} /><span>{t.sources.items[what]}</span><span class="mark">{t.sources.marks[mark]}</span></li>
+                {/each}
+              </ul>
+            </div>
+          {/each}
+        </div>
+      </section>
+    {/if}
+  </article>
+{:else}
+  <search class="tools">
+    <label class="find">
+      <span>{t.sources.search}</span>
+      <input class="field" type="search" bind:value={text} placeholder={t.sources.searchHint} autocomplete="off" spellcheck="false" />
+    </label>
+    <label>
+      <span>{t.sources.type}</span>
+      <select bind:value={type}>
+        <option value="all">{t.sources.allTypes}</option>
+        {#each TYPES as x (x)}<option value={x}>{t.types[x].many}</option>{/each}
+      </select>
+    </label>
+    <label>
+      <span>{t.sources.role}</span>
+      <select bind:value={role}>
+        <option value="all">{t.sources.allRoles}</option>
+        {#each ROLES as [key, name] (key)}<option value={key}>{name}</option>{/each}
+      </select>
+    </label>
+    <p class="count" role="status">{t.sources.count(shown.length)}</p>
+  </search>
+
+  {#if shown.length}
+    <ul class="grid" aria-label={t.sources.all}>
+      {#each shown as info (info.id)}
+        <li>
+          <button class="card" data-source={info.id} onclick={() => go({ screen: "settings", tab: "sources", source: info.id })}>
+            {@render mono(info.name)}
+            <span class="name">{info.name}</span>
+            <span class="blurb">{info.blurb}</span>
+            <span class="foot"><span class="dim">{typeNames(info)}</span>{@render badge(cardState(info, liveOf(info.id)))}</span>
+          </button>
+        </li>
+      {/each}
+    </ul>
+  {:else}
+    <div class="none">
+      <p>{t.sources.none}</p>
+      <button class="btn" onclick={() => ((text = ""), (type = "all"), (role = "all"))}>{t.library.clear}</button>
+    </div>
+  {/if}
+
+  {#if ordered.length}
+    <section class="panel order" aria-labelledby="{uid}-order">
+      <h2 id="{uid}-order">{t.sources.order}</h2>
+      <p class="dim hint">{t.sources.orderHint}</p>
+      <div class="set">
+        {#each ordered as kind (kind)}
+          <span class="top" id="{uid}-{kind}">{t.types[kind].many}</span>
+          <div role="group" aria-labelledby="{uid}-{kind}">
+            <SlotList
+              slots={app.settings.source_order[kind].map((key) => ({ key, shown: true }))}
+              name={nameOf}
+              note={(id) => (app.settings.sources_off.includes(id) ? t.sources.states.off : undefined)}
+              onchange={(slots) => reorder(kind, slots)} />
+          </div>
+        {/each}
+      </div>
+    </section>
+  {/if}
+{/if}
+
+<style>
+  .tools{display:flex;flex-wrap:wrap;gap:12px 16px;align-items:end;margin-bottom:16px}
+  .tools label{display:grid;gap:4px}
+  .tools label span{font-size:.86em;color:var(--dim)}
+  .find{flex:1 1 220px;max-width:360px}
+  .count{margin-left:auto;padding-bottom:7px;color:var(--dim);font-variant-numeric:tabular-nums}
+  .none{display:grid;justify-items:start;gap:12px;padding:32px 0;color:var(--dim)}
+
+  .grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:calc(10px*var(--space))}
+  .card{display:grid;grid-template-columns:40px minmax(0,1fr);grid-template-rows:auto 1fr auto;grid-template-areas:"mono name" "mono blurb" "foot foot";gap:2px 12px;width:100%;height:100%;text-align:left;padding:calc(12px*var(--space)) calc(14px*var(--space));border:1px solid var(--line);border-radius:var(--r);background:var(--panel);color:var(--ink);transition:border-color .12s,background .12s}
+  .card:hover{border-color:color-mix(in srgb,var(--dim) 60%,var(--line));background:color-mix(in srgb,var(--raise) 45%,var(--panel))}
+  .mono{display:grid;place-items:center;width:40px;height:40px;border-radius:calc(var(--r)*.6);background:var(--raise);color:var(--ink);font:600 15px/1 var(--num);letter-spacing:.02em}
+  .card .mono{grid-area:mono}
+  .name{grid-area:name;font-weight:600;overflow-wrap:anywhere}
+  .blurb{grid-area:blurb;color:var(--dim);font-size:.92em}
+  .foot{grid-area:foot;display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin-top:10px;font-size:.86em}
+  .foot .state{margin-left:auto}
+
+  .state{display:inline-flex;align-items:center;gap:5px;font-weight:600;white-space:nowrap}
+  .state :global(.ic){width:15px;height:15px}
+  .state[data-state=ready] :global(.ic),.state[data-state=no_key] :global(.ic){color:var(--accent)}
+  .state[data-state=attention]{color:#e5604f}
+  :global([data-theme=light]) .state[data-state=attention]{color:#b02a1a}
+  .state[data-state=off],.state[data-state=unavailable],.state[data-state=later]{color:var(--dim);font-weight:400}
+
+  .ghost{margin:-8px 0 10px -10px;padding:5px 10px;border-color:transparent;background:none}
+  .ghost:hover{background:color-mix(in srgb,var(--raise) 70%,transparent)}
+  .open{display:grid;gap:20px;max-width:860px}
+  .open header{display:grid;grid-template-columns:56px minmax(0,1fr) auto;gap:4px 16px;align-items:start}
+  .open .mono{width:56px;height:56px;font-size:20px}
+  .open h2{margin:2px 0 4px}
+  .open section{padding-top:18px;border-top:1px solid var(--line)}
+  h3{font:600 16px/1.3 var(--num);margin:0 0 10px}
+  h4{font-weight:600;margin:0 0 6px}
+  .hint{margin-top:4px;font-size:.92em;max-width:70ch}
+  .switch{display:inline-flex;gap:9px;align-items:center;font-weight:600}
+  .switch input{accent-color:var(--accent);width:17px;height:17px;margin:0}
+  .link{border:0;background:none;padding:0;color:var(--accent);text-decoration:underline;text-underline-offset:3px}
+  ol{margin:8px 0 16px;padding-left:22px;display:grid;gap:4px;max-width:70ch}
+  form label{display:block;margin-bottom:5px;font-weight:600}
+  .row{display:flex;flex-wrap:wrap;gap:8px}
+  .row .field{flex:1 1 260px;min-width:0;max-width:440px}
+  .field::placeholder{color:var(--dim)}
+  .said{margin-top:6px}
+  .said:empty{position:absolute}
+  .gives{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:16px 24px}
+  .gives ul{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+  .gives li{display:grid;grid-template-columns:18px minmax(0,1fr) auto;gap:8px;align-items:center}
+  .gives .mark{color:var(--dim);font-size:.86em}
+  li[data-mark=works] :global(.ic){color:var(--accent)}
+  li[data-mark=none]{color:var(--dim)}
+
+  .order{margin-top:28px}
+  .order .hint{margin:-6px 0 16px}
+
+  @media (max-width:720px){
+    .open header{grid-template-columns:44px minmax(0,1fr)}
+    .open .mono{width:44px;height:44px;font-size:17px}
+    .open header>.state{grid-column:2}
+    .count{margin-left:0;padding-bottom:0}
+  }
+</style>

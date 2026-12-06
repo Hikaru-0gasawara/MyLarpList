@@ -307,6 +307,17 @@ check(pages, "a theme changes the colors", async (evaluate, _dir, send) => {
   return (await until(evaluate, `${bg} === "#2e3440"`)) && before !== "#2e3440";
 });
 
+// Only reads: no key is typed or saved.
+check(pages, "Settings › Sources shows every known source with its state, opens TMDB, and Alt+Left returns to its card", async (evaluate, _dir, send) => {
+  if (!(await settings(evaluate, send, "Sources"))) return false;
+  const card = (id) => `document.querySelector('[data-source="${id}"]')`;
+  if (!(await until(evaluate, `document.querySelectorAll("[data-source]").length > 90 && ${card("tvmaze")}.textContent.includes("No key needed")`))) return false;
+  await click(evaluate, send, '[data-source="tmdb"]');
+  if (!(await until(evaluate, `document.querySelector(".open h2")?.textContent === "TMDB" && document.querySelector(".open .state").textContent.includes("Needs key")`))) return false;
+  await press(send, "ArrowLeft", 37, ALT);
+  return until(evaluate, `document.activeElement === ${card("tmdb")}`);
+});
+
 check(damaged, "the window shows the problem and nothing else", async (evaluate, dir) => {
   const text = await evaluate("document.body.innerText");
   return text.includes(join(dir, "mylarplist.db")) && text.includes("Your list was not changed.") && !(await evaluate("!!document.querySelector('nav, input')"));
@@ -540,6 +551,20 @@ async function shots(evaluate, send, out) {
     await until(evaluate, heading("Static River"));
     await snap("work", label, "-narrow");
     if (theme === "dark") {
+      // The Sources tab, the grid and the TMDB card, at both widths. Nothing is typed or saved.
+      for (const [width, height, narrow] of [[1280, 800, ""], [700, 900, "-narrow"]]) {
+        await frame(width, height);
+        if (!(await settings(evaluate, send, "Sources"))) throw new Error("the Sources tab did not open");
+        await until(evaluate, "!!document.querySelector('[data-source]')");
+        await snap("settings-sources", label, narrow);
+        await evaluate("document.querySelector('main').scrollTop = 1e6"); // the order of each type, under the grid
+        await snap("settings-sources-order", label, narrow);
+        await click(evaluate, send, '[data-source="tmdb"]');
+        if (!(await until(evaluate, `document.querySelector(".open h2")?.textContent === "TMDB"`))) throw new Error("the TMDB card did not open");
+        await snap("settings-sources-tmdb", label, narrow);
+        await evaluate("document.querySelector('main').scrollTop = 1e6");
+        await snap("settings-sources-tmdb-more", label, narrow);
+      }
       await reopen({ menu_side: "right" });
       await snap("home-menuright", label, "-narrow");
       await frame(1280, 800);

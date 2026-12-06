@@ -31,6 +31,12 @@
     calendar: "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4",
     close: "M6 6l12 12M18 6L6 18",
     warning: "M12 4l9 16H3zM12 10v4M12 17v.2",
+    check: "M5 12.5l4.5 4.5L19 7",
+    key: "M8 11.5a3.5 3.5 0 100 7 3.5 3.5 0 000-7zM10.5 12.5L20 3M17 6l2.5 2.5M14.5 8.5l2 2",
+    power: "M12 3v8M7 6.5a7.5 7.5 0 1010 0",
+    ban: "M12 3a9 9 0 100 18 9 9 0 000-18zM5.6 5.6l12.8 12.8",
+    clock: "M12 3a9 9 0 100 18 9 9 0 000-18zM12 7v5l3 2",
+    dash: "M7 12h10",
   };
   export type IconName = keyof typeof PATHS;
 </script>

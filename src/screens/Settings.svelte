@@ -9,9 +9,10 @@
   import HomeTab from "./settings/HomeTab.svelte";
   import MenuTab from "./settings/MenuTab.svelte";
   import ScoresTab from "./settings/ScoresTab.svelte";
+  import SourcesTab from "./settings/SourcesTab.svelte";
 
   const uid = $props.id();
-  const TABS = { appearance: AppearanceTab, menu: MenuTab, home: HomeTab, dates: DatesTab, scores: ScoresTab, data: DataTab, about: AboutTab };
+  const TABS = { appearance: AppearanceTab, menu: MenuTab, home: HomeTab, dates: DatesTab, scores: ScoresTab, sources: SourcesTab, data: DataTab, about: AboutTab };
 
   // The tab is in the route, so Back finds it. When the route has moved on (a restored list), the last one stays.
   const tab = $derived(app.route.screen === "settings" ? app.route.tab : app.settingsTab);

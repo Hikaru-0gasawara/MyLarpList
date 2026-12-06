@@ -7,8 +7,8 @@
 
   // A list that can be reordered and turned on and off. The buttons are the way by keyboard; the mouse can drag a row.
   // `keep` says whether a list is allowed to stay as it is: the last row that `keep` needs cannot be turned off.
-  // `note` is a short remark beside a row.
-  let { slots, name, keep, onchange, note }: { slots: Slot[]; name: (key: string) => string; keep: (slots: Slot[]) => boolean; onchange: (slots: Slot[]) => unknown; note?: (key: string) => string | undefined } = $props();
+  // `note` is a short remark beside a row. Without `keep` the rows only move: there is nothing to turn off.
+  let { slots, name, keep, onchange, note }: { slots: Slot[]; name: (key: string) => string; keep?: (slots: Slot[]) => boolean; onchange: (slots: Slot[]) => unknown; note?: (key: string) => string | undefined } = $props();
 
   const uid = $props.id();
   let list = $state<HTMLElement>();
@@ -16,7 +16,7 @@
   let over = $state<string | null>(null);
 
   const without = (i: number) => slots.map((x, j) => (j === i ? { ...x, shown: false } : x));
-  const locked = (i: number) => slots[i].shown && !keep(without(i));
+  const locked = (i: number) => !!keep && slots[i].shown && !keep(without(i));
   const toggle = (i: number) => onchange(slots.map((x, j) => (j === i ? { ...x, shown: !x.shown } : x)));
 
   async function move(from: number, to: number, focus?: "up" | "down") {
@@ -72,7 +72,7 @@
       ondrop={(e) => drop(e, i)}
       ondragend={() => (dragging = over = null)}>
       <span class="grip" aria-hidden="true"></span>
-      <label>
+      {#if keep}<label>
         <input
           type="checkbox"
           checked={slot.shown}
@@ -83,7 +83,7 @@
             if (!why) void toggle(i);
           }} />
         {name(slot.key)}
-      </label>
+      </label>{:else}<span class="name">{name(slot.key)}</span>{/if}
       {#if note?.(slot.key)}<span class="note">{note(slot.key)}</span>{/if}
       {#if why}<span class="note" id="{uid}-{slot.key}">{t.settings.keepOne}</span>{/if}
       <button class="mv" data-move="{slot.key}-up" disabled={i === 0} aria-label={t.collections.moveUp(name(slot.key))} title={t.collections.moveUpShort} onclick={() => move(i, i - 1, "up")}><Icon name="up" /></button>
@@ -98,7 +98,7 @@
   li.over{border-color:var(--accent);background:var(--raise)}
   li.dragging{opacity:.5}
   .grip::before{content:"⠿" / "";color:var(--dim)}
-  label{display:flex;gap:8px;align-items:center;flex:1;min-width:150px}
+  label,.name{display:flex;gap:8px;align-items:center;flex:1;min-width:150px}
   input{accent-color:var(--accent);width:17px;height:17px;margin:0}
   .note{color:var(--dim);font-size:.86em}
   .mv{display:grid;place-items:center;width:28px;height:28px;padding:0;border:0;border-radius:calc(var(--r)*.5);background:none;color:var(--dim);cursor:pointer;opacity:0}
