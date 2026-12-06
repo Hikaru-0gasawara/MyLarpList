@@ -233,3 +233,15 @@ export interface JournalDay {
   day: string;
   entries: JournalEntry[];
 }
+
+/** What Rust reports for each Source the app uses. */
+export interface SourceState {
+  id: string;
+  types: MediaType[];
+  needs_key: boolean;
+  key_saved: boolean;
+  on: boolean;
+  checked_at: string | null;
+  problem: string | null;
+  auth_failed: boolean;
+}
