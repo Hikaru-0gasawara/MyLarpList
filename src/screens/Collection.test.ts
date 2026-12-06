@@ -131,9 +131,9 @@ test("the field offers only works not in the collection, of types that are on", 
   const field = await screen.findByRole("combobox", { name: t.collections.addWork });
   await fireEvent.input(field, { target: { value: "" } });
   await fireEvent.keyDown(field, { key: "ArrowDown" });
-  expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["Charlie", "Déjà vu"]);
+  expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["Charlie Movie", "Déjà vu Movie"]);
   await fireEvent.input(field, { target: { value: "deja" } });
-  expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["Déjà vu"]);
+  expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["Déjà vu Movie"]);
 });
 
 test("Enter adds the chosen work and keeps focus in the field", async () => {
@@ -165,4 +165,64 @@ test("a refused add shows the sentence and keeps the text", async () => {
   await fireEvent.keyDown(field, { key: "Enter" });
   await vi.waitFor(() => expect(app.toast?.text).toBe("That work is already in the collection."));
   expect(field.value).toBe("char");
+});
+
+async function field(works: ReturnType<typeof card>[]) {
+  vi.mocked(api.listWorks).mockResolvedValue([A, HIDDEN, B, ...works]);
+  await start();
+  render(Collection, { id: 5 });
+  return (await screen.findByRole("combobox", { name: t.collections.addWork })) as HTMLInputElement;
+}
+
+test("matches are ranked before the cap: exact, then prefix, then word start, then contains", async () => {
+  const recent = ["Mother", "Other", "Hereditary", "Her story", "Ather", "Whether", "Hermit", "The Her", "Cipher"].map((n) => card(n));
+  const old = card("Her", { changed_at: "2020-01-01T00:00:00" });
+  const input = await field([...recent, old]);
+  await fireEvent.input(input, { target: { value: "her" } });
+  const names = screen.getAllByRole("option").map((o) => o.textContent);
+  expect(names).toHaveLength(8);
+  expect(names.slice(0, 4)).toEqual(["Her Movie", "Her story Movie", "Hereditary Movie", "Hermit Movie"]); // exact, then prefix by title
+  expect(names[4]).toBe("The Her Movie"); // a word that starts with it, before the ones that only contain it
+});
+
+test("works with the same title are told apart by type and year, in the option's name", async () => {
+  const input = await field([card("The Shining", { media_type: "book", year: 1977 }), card("The Shining", { year: 1980 })]);
+  await fireEvent.input(input, { target: { value: "shining" } });
+  expect(screen.getByRole("option", { name: "The Shining Book, 1977" })).toBeTruthy();
+  expect(screen.getByRole("option", { name: "The Shining Movie, 1980" })).toBeTruthy();
+});
+
+test("the active option is scrolled into view", async () => {
+  const many = Array.from({ length: 9 }, (_, i) => card(`Work ${i}`));
+  const input = await field(many);
+  const scrolled = vi.fn();
+  Element.prototype.scrollIntoView = scrolled;
+  await fireEvent.keyDown(input, { key: "ArrowUp" });
+  const options = screen.getAllByRole("option");
+  expect(options).toHaveLength(8);
+  await vi.waitFor(() => expect(scrolled.mock.contexts.at(-1)).toBe(options[7]));
+  expect(scrolled).toHaveBeenLastCalledWith({ block: "nearest" });
+});
+
+test("opening the list by a click, or after an add, starts on the first option", async () => {
+  const C = card("Charlie");
+  const D = card("Delta");
+  const E = card("Echo");
+  vi.mocked(api.addToCollection).mockImplementation(async () => {
+    stored = { ...stored, work_ids: [...stored.work_ids, D.id] };
+  });
+  const input = await field([C, D, E]);
+  await fireEvent.keyDown(input, { key: "ArrowDown" });
+  await fireEvent.keyDown(input, { key: "ArrowDown" });
+  await fireEvent.keyDown(input, { key: "ArrowDown" });
+  expect(input.getAttribute("aria-activedescendant")).toMatch(/-add-2$/);
+  await fireEvent.keyDown(input, { key: "Escape" });
+  await fireEvent.click(input);
+  expect(input.getAttribute("aria-activedescendant")).toMatch(/-add-0$/);
+  await fireEvent.keyDown(input, { key: "ArrowDown" });
+  await fireEvent.keyDown(input, { key: "ArrowDown" });
+  await fireEvent.keyDown(input, { key: "Enter" }); // Echo
+  await vi.waitFor(() => expect(screen.queryByRole("option")).toBeNull()); // the add is done: the list is closed
+  await fireEvent.click(input);
+  expect(input.getAttribute("aria-activedescendant")).toMatch(/-add-0$/);
 });

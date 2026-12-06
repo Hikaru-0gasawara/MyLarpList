@@ -229,7 +229,7 @@ export const t = {
     badYear: "The year must be a number between 1 and 9999.",
   },
   badDate: "Use a whole date, from 1900 to today.",
-  chooseDate: "Choose from calendar",
+  chooseDate: (field: string) => `Choose the ${field} date from the calendar`,
   datePlaceholder: { dmy: "dd/mm/yyyy", mdy: "mm/dd/yyyy", ymd: "yyyy-mm-dd" },
   work: {
     chooseCover: "Choose cover",

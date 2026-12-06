@@ -6,7 +6,7 @@
   import Confirm from "../lib/parts/Confirm.svelte";
   import Cover from "../lib/parts/Cover.svelte";
   import Icon from "../lib/parts/Icon.svelte";
-  import { fold } from "../lib/library";
+  import { fold, workMeta } from "../lib/library";
   import { app, back, dropCollection, fail, go, inOrder, notify, say, sentence, shownWorks, unsaved } from "../lib/state.svelte";
   import { t } from "../lib/strings";
   import type { CollectionCard } from "../lib/types";
@@ -41,9 +41,21 @@
   let adder = $state<HTMLInputElement>();
   const offered = $derived.by(() => {
     const wanted = fold(text.trim());
-    return shownWorks().filter((w) => !full.includes(w.id) && fold(w.title).includes(wanted)).slice(0, 8);
+    // Best match first, so that the cap of 8 cannot hide the work that was typed in full.
+    const rank = (f: string) => (f === wanted ? 0 : f.startsWith(wanted) ? 1 : f.includes(` ${wanted}`) ? 2 : 3);
+    return shownWorks()
+      .filter((w) => !full.includes(w.id))
+      .map((w) => ({ w, f: fold(w.title) }))
+      .filter(({ f }) => f.includes(wanted))
+      .sort((a, b) => rank(a.f) - rank(b.f) || a.f.localeCompare(b.f))
+      .slice(0, 8)
+      .map(({ w }) => w);
   });
   const listed = $derived(open && offered.length > 0);
+  let list = $state<HTMLUListElement>();
+  $effect(() => {
+    if (listed) list?.children[active]?.scrollIntoView?.({ block: "nearest" });
+  });
 
   async function add(work: { id: number; title: string }) {
     try {
@@ -54,6 +66,7 @@
     }
     text = "";
     open = false;
+    active = 0;
     say(t.collections.addedWork(work.title));
     adder?.focus();
   }
@@ -253,14 +266,17 @@
         open = true;
         active = 0;
       }}
-      onclick={() => (open = true)}
+      onclick={() => {
+        if (!listed) active = 0;
+        open = true;
+      }}
       onkeydown={onAddKey} />
     <!-- The keys are handled in the field, which never loses the focus to this list. -->
     <!-- svelte-ignore a11y_click_events_have_key_events -->
-    <ul class="list" role="listbox" id="{uid}-add" aria-label={t.collections.addWork} hidden={!listed} onmousedown={(e) => e.preventDefault()}>
+    <ul class="list" role="listbox" id="{uid}-add" aria-label={t.collections.addWork} bind:this={list} hidden={!listed} onmousedown={(e) => e.preventDefault()}>
       {#if listed}
         {#each offered as work, i (work.id)}
-          <li role="option" id="{uid}-add-{i}" aria-selected={i === active} onclick={() => add(work)}>{work.title}</li>
+          <li role="option" id="{uid}-add-{i}" aria-selected={i === active} onclick={() => add(work)}>{work.title} <span class="dim">{workMeta(work)}</span></li>
         {/each}
       {/if}
     </ul>
@@ -329,7 +345,8 @@
   .list{position:absolute;z-index:3;top:calc(100% + 4px);left:0;right:0;max-height:232px;overflow-y:auto;list-style:none;margin:0;padding:4px;border:1px solid var(--line);border-radius:calc(var(--r)*.75);background:var(--panel);box-shadow:var(--shade)}
   .list li{display:block;padding:6px 10px;border:0;border-radius:calc(var(--r)*.5);background:none;cursor:pointer;overflow-wrap:anywhere}
   .list li:hover{background:color-mix(in srgb,var(--raise) 60%,transparent)}
-  .list [aria-selected=true]{background:var(--raise)}
+  .list [aria-selected=true]{background:var(--raise);outline:2px solid var(--accent);outline-offset:-2px}
+  .list .dim{font-size:.86em}
   ol{list-style:none;margin:0 0 14px;padding:0;display:grid;gap:8px}
   li{display:flex;align-items:center;gap:12px;padding:8px 12px 8px 8px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);cursor:grab}
   li.over{border-style:dashed}

@@ -46,6 +46,7 @@
     <label for="{uid}-{which}">{name}</label>
     <DateInput
       id="{uid}-{which}"
+      label={name}
       value={shown(which)}
       invalid={error?.which === which}
       describedby="{uid}-error"

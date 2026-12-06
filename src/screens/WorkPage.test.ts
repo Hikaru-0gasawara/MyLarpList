@@ -533,10 +533,10 @@ test("a planned or dropped work shows only the dates that exist", async () => {
   expect(screen.queryByLabelText(t.work.started)).toBeTruthy();
   expect(screen.queryByLabelText(t.work.finished)).toBeNull();
   view.unmount();
-  put({ status: "planned", passes: [{ id: 1, started_on: null, finished_on: "01/01/2020", done: 0 }] });
+  put({ status: "planned", passes: [{ id: 1, started_on: null, finished_on: "2020-01-01", done: 0 }] });
   await open();
   expect(screen.queryByLabelText(t.work.started)).toBeNull();
-  expect(screen.queryByLabelText(t.work.finished)).toBeTruthy();
+  expect((screen.getByLabelText(t.work.finished) as HTMLInputElement).value).toBe("01/01/2020");
 });
 
 // Again

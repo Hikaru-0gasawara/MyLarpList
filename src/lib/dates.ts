@@ -1,6 +1,6 @@
 import type { Settings } from "./types";
 
-/** The first day that can be chosen. While someone types a year, the field passes through 0002, 0020 and 0202. */
+/** The first day that can be accepted. While someone types a year, the field passes through 0002, 0020 and 0202. */
 export const FIRST_DAY = "1900-01-01";
 
 /** The local day, written the way Rust writes it. */

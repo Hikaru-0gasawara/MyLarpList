@@ -62,7 +62,7 @@ test("the calendar button opens the hidden date, and a day picked there fills th
   const showPicker = (hidden.showPicker = vi.fn());
   let seen = "";
   oncommit.mockImplementation(() => void (seen = field.value)); // the parent decides after that what the field shows
-  const button = screen.getByRole("button", { name: t.chooseDate });
+  const button = screen.getByRole("button", { name: t.chooseDate("Day") });
   expect(hidden.getAttribute("aria-hidden")).toBe("true");
   expect(hidden.tabIndex).toBe(-1);
   expect(hidden.min).toBe("1900-01-01");

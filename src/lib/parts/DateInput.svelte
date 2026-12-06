@@ -86,7 +86,7 @@
       oninput?.(read(e.currentTarget.value));
     }}
     onblur={(e) => changed && commit(read(e.currentTarget.value))} />
-  <button type="button" class="pick" aria-label={t.chooseDate} title={t.chooseDate} onclick={open}><Icon name="calendar" /></button>
+  <button type="button" class="pick" aria-label={t.chooseDate(label ?? "")} title={t.chooseDate(label ?? "")} onclick={open}><Icon name="calendar" /></button>
   <!-- Rendered, so that it can open its calendar beside the button; out of sight, of the tab order and of the screen reader. -->
   <input class="hidden" type="date" tabindex="-1" aria-hidden="true" min={FIRST_DAY} max={today()} bind:this={picker} onchange={picked} />
 </span>
@@ -96,8 +96,8 @@
   .field{width:100%;padding-right:36px}
   .pick{position:absolute;top:50%;right:4px;transform:translateY(-50%);display:grid;place-items:center;width:28px;height:28px;padding:0;border:0;border-radius:calc(var(--r)*.5);background:transparent;color:var(--dim)}
   .pick:hover{color:var(--ink);background:var(--raise)}
-  /* The ring of the field already shows that the focus is in it. */
-  .pick:focus-visible{outline:0}
+  /* The field's ring stays while the focus is in the button; the button also gets the hover look. */
+  .pick:focus-visible{outline:0;color:var(--ink);background:var(--raise)}
   .dateinput:focus-within .field{outline:2px solid var(--accent);outline-offset:2px}
   .hidden{position:absolute;right:0;bottom:0;width:1px;height:1px;opacity:0;pointer-events:none;border:0;padding:0}
 </style>
