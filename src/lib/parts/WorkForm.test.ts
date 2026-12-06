@@ -29,7 +29,7 @@ function refusal(text: string) {
   expect(field.getAttribute("aria-invalid")).toBe("true");
   expect(document.activeElement).toBe(field);
   const sentence = document.getElementById(field.getAttribute("aria-describedby")!)!;
-  expect(field.nextElementSibling).toBe(sentence);
+  expect((field.closest(".date") ?? field).nextElementSibling).toBe(sentence);
   return sentence.textContent;
 }
 
@@ -99,18 +99,18 @@ test("a finished work has no date unless the person gives one, and Today leaves 
   await fireEvent.click(label(t.form.today));
   expect(await sent()).toEqual([null, true]);
   await fireEvent.click(label(t.form.another));
-  await write(t.form.date, "2019-05-03");
+  await write(t.form.date, "3/5/2019");
   expect(await sent()).toEqual(["2019-05-03", false]);
   await fireEvent.click(label(t.form.today));
   await choose(t.form.status, "dropped");
   expect(await sent()).toEqual([null, false]);
 });
 
-test("a date that is missing, half typed or in the future is refused next to the field", async () => {
+test("a date that is missing, impossible or in the future is refused next to the field", async () => {
   const { onsave } = await setup({ title: "Dune" });
   await choose(t.form.status, "finished");
   await fireEvent.click(label(t.form.another));
-  for (const bad of ["", "0202-05-03", "2999-01-01"]) {
+  for (const bad of ["", "31/02/2026", "03/05/0202", "01/01/2999"]) {
     await write(t.form.date, bad);
     await save();
     expect(refusal(t.form.date)).toBe(t.badDate);

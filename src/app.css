@@ -17,8 +17,7 @@ body{background:var(--bg);color:var(--ink);font:var(--fs)/1.45 var(--font)}
 button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
 h1,h2,h3,p{margin:0}
-/* A date field has a second stop inside it, its calendar button: the ring stays on the whole field. */
-:focus-visible,:where(input[type=date]):focus-within{outline:2px solid var(--accent);outline-offset:2px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 h1{font:600 30px/1.12 var(--num);letter-spacing:-.01em}
 h2{font:600 19px/1.2 var(--num);margin:0 0 12px}
 h2 .n{color:var(--dim);font-weight:400;margin-left:2px}

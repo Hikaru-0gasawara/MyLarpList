@@ -28,6 +28,7 @@
     up: "M6 14l6-6 6 6",
     down: "M6 10l6 6 6-6",
     back: "M20 12H5M11 6l-6 6 6 6",
+    calendar: "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4",
     close: "M6 6l12 12M18 6L6 18",
     warning: "M12 4l9 16H3zM12 10v4M12 17v.2",
   };

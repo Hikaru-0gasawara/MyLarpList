@@ -82,8 +82,8 @@ test("the page shows the work", async () => {
   expect(document.querySelector(".syn")!.textContent).toBe("A family.\nA house.");
   expect(stub()).toBe("9.2 Awesome");
   expect(label(t.work.status).value).toBe("finished");
-  expect(label(t.work.started).value).toBe("2026-11-20");
-  expect(label(t.work.finished).value).toBe("2026-11-21");
+  expect(label(t.work.started).value).toBe("20/11/2026");
+  expect(label(t.work.finished).value).toBe("21/11/2026");
   expect(review().value).toBe("The car scene.");
 });
 
@@ -156,7 +156,7 @@ test("the status is saved at once, the page shows the answer and the list is rea
   expect(words).toEqual(["Planned", "Watching", "Watched", "Dropped"]);
   expect(screen.queryByLabelText(t.work.started)).toBeNull();
   await fireEvent.change(label(t.work.status), { target: { value: "in_progress" } });
-  await vi.waitFor(() => expect(label(t.work.started).value).toBe("2026-12-04"));
+  await vi.waitFor(() => expect(label(t.work.started).value).toBe("04/12/2026"));
   expect(screen.queryByLabelText(t.work.finished)).toBeNull();
   await vi.waitFor(() => expect(app.works[0].status).toBe("in_progress"));
 });
@@ -355,20 +355,25 @@ test("a review that could not be saved even on leaving is still there when the p
 // Dates
 
 const day = async (text: string, value: string) => fireEvent.input(label(text), { target: { value } });
-// A date that is typed: each piece is a key, and the field tells a change each time the date is whole.
+// A date that is typed, in the order of the settings ("long": day first).
 const typed = async (text: string, ...values: string[]) => {
   for (const value of values) {
     await fireEvent.keyDown(label(text), { key: "0" });
     await day(text, value);
-    await fireEvent.change(label(text));
   }
+};
+// A day chosen in the calendar: the change of the hidden date next to the field.
+const pick = async (text: string, value: string) => {
+  const hidden = label(text).closest(".dateinput")!.querySelector<HTMLInputElement>("input[type=date]")!;
+  hidden.value = value;
+  await fireEvent.change(hidden);
 };
 const dates = () => vi.mocked(api.setPassDates).mock.calls;
 const dateError = () => document.getElementById(label(t.work.started).getAttribute("aria-describedby")!)!.textContent;
 
-test("a date being typed is saved only when the person leaves, with the whole year", async () => {
+test("a date being typed is saved only when the person leaves", async () => {
   await open();
-  await typed(t.work.started, "0002-11-19", "0020-11-19", "0202-11-19", "2025-11-19");
+  await typed(t.work.started, "19/11/0002", "19/11/2025");
   await settle();
   expect(dates()).toEqual([]);
   await fireEvent.blur(label(t.work.started));
@@ -376,9 +381,28 @@ test("a date being typed is saved only when the person leaves, with the whole ye
   expect(dates()).toEqual([[ID, 1, "2025-11-19", "2026-11-21"]]);
 });
 
+test("a date typed in the chosen order is saved as YYYY-MM-DD", async () => {
+  await open();
+  await typed(t.work.started, "5/1/2026");
+  await fireEvent.keyDown(label(t.work.started), { key: "Enter" });
+  await settle();
+  expect(dates()).toEqual([[ID, 1, "2026-01-05", "2026-11-21"]]);
+  expect(label(t.work.started).value).toBe("05/01/2026");
+});
+
+test("a date is typed in the other order when the settings say so", async () => {
+  app.settings = { ...app.settings!, date_format: "month_first" };
+  await open();
+  expect(label(t.work.started).value).toBe("11/20/2026");
+  await typed(t.work.started, "1/5/2026");
+  await fireEvent.keyDown(label(t.work.started), { key: "Enter" });
+  await settle();
+  expect(dates()).toEqual([[ID, 1, "2026-01-05", "2026-11-21"]]);
+});
+
 test("Enter saves a typed date, once", async () => {
   await open();
-  await typed(t.work.finished, "2026-11-25");
+  await typed(t.work.finished, "25/11/2026");
   await fireEvent.keyDown(label(t.work.finished), { key: "Enter" });
   await fireEvent.blur(label(t.work.finished));
   await settle();
@@ -387,24 +411,22 @@ test("Enter saves a typed date, once", async () => {
 
 test("a date chosen in the calendar is saved at once", async () => {
   await open();
-  await typed(t.work.finished, "2026-11-22");
-  await fireEvent.pointerDown(label(t.work.finished));
-  await day(t.work.finished, "2026-11-23");
-  await fireEvent.change(label(t.work.finished));
+  await typed(t.work.finished, "22/11/2026");
+  await pick(t.work.finished, "2026-11-23");
   await settle();
   expect(dates()).toEqual([[ID, 1, "2026-11-20", "2026-11-23"]]);
 });
 
-test("a year half typed and a day in the future are not saved, and the stored date comes back", async () => {
+test("an impossible date is refused with the error and nothing is saved", async () => {
   await open();
-  for (const bad of ["0202-11-19", "2999-01-01"]) {
+  for (const bad of ["31/02/2026", "2026", "19/11/0202", "01/01/2999"]) {
     await typed(t.work.started, bad);
     await fireEvent.blur(label(t.work.started));
-    expect(label(t.work.started).value).toBe("2026-11-20");
+    expect(label(t.work.started).value).toBe("20/11/2026");
     expect(dateError()).toBe(t.badDate);
     expect(label(t.work.started).getAttribute("aria-invalid")).toBe("true");
   }
-  await typed(t.work.started, "2026-11-19");
+  await typed(t.work.started, "19/11/2026");
   expect(dateError()).toBe("");
   expect(dates()).toEqual([]);
 });
@@ -418,24 +440,24 @@ test("a cleared date is saved as nothing, and leaving an untouched field saves n
   expect(dates()).toEqual([[ID, 1, null, "2026-11-21"]]);
 });
 
-test("Esc gives up the date being typed", async () => {
+test("Escape puts the stored date back", async () => {
   await open();
-  await typed(t.work.started, "2025-01-01");
+  await typed(t.work.started, "01/01/2025");
   await fireEvent.keyDown(label(t.work.started), { key: "Escape" });
-  expect(label(t.work.started).value).toBe("2026-11-20");
+  expect(label(t.work.started).value).toBe("20/11/2026");
   await fireEvent.blur(label(t.work.started));
   expect(dates()).toEqual([]);
 });
 
 test("an end before the start is refused next to the fields, and the stored date comes back", async () => {
   await open();
-  await typed(t.work.finished, "2026-11-01");
+  await typed(t.work.finished, "01/11/2026");
   await fireEvent.blur(label(t.work.finished));
   await vi.waitFor(() => expect(dateError()).toBe(REVERSED));
-  expect(label(t.work.finished).value).toBe("2026-11-21");
+  expect(label(t.work.finished).value).toBe("21/11/2026");
   expect(app.toast).toBeNull();
   // Correcting the other one is also a way out.
-  await typed(t.work.started, "2026-10-01");
+  await typed(t.work.started, "01/10/2026");
   await fireEvent.blur(label(t.work.started));
   await settle();
   expect(dateError()).toBe("");
@@ -443,25 +465,25 @@ test("an end before the start is refused next to the fields, and the stored date
 
 test("an answer does not replace a date being typed, nor touch the field that has the focus", async () => {
   await open();
-  await day(t.work.started, "2025-05-05");
+  await day(t.work.started, "05/05/2025");
   await fireEvent.change(label(t.score.label), { target: { value: "5" } });
   await settle();
-  expect(label(t.work.started).value).toBe("2025-05-05");
+  expect(label(t.work.started).value).toBe("05/05/2025");
   // A date half typed into an empty field tells nothing, and is still in the field after an answer.
   label(t.work.finished).focus();
-  label(t.work.finished).value = "2025-06-06";
+  label(t.work.finished).value = "06/06/2025";
   await fireEvent.change(label(t.score.label), { target: { value: "6" } });
   await settle();
-  expect(label(t.work.finished).value).toBe("2025-06-06");
+  expect(label(t.work.finished).value).toBe("06/06/2025");
 });
 
 test("a date refused after Enter comes back to the stored one, even with the focus still in it", async () => {
   await open();
   label(t.work.finished).focus();
-  await typed(t.work.finished, "2026-11-01");
+  await typed(t.work.finished, "01/11/2026");
   await fireEvent.keyDown(label(t.work.finished), { key: "Enter" });
   await vi.waitFor(() => expect(dateError()).toBe(REVERSED));
-  expect(label(t.work.finished).value).toBe("2026-11-21");
+  expect(label(t.work.finished).value).toBe("21/11/2026");
 });
 
 test("a date sent while another is on its way is put together with the answer to that one", async () => {
@@ -471,9 +493,9 @@ test("a date sent while another is on its way is put together with the answer to
     return put({ passes: stored.passes.map((p) => (p.id === pass ? { ...p, started_on, finished_on } : p)) });
   });
   await open();
-  await typed(t.work.started, "2026-11-01");
+  await typed(t.work.started, "01/11/2026");
   await fireEvent.blur(label(t.work.started));
-  await typed(t.work.finished, "2026-11-30");
+  await typed(t.work.finished, "30/11/2026");
   await fireEvent.blur(label(t.work.finished));
   slow.resolve();
   await settle();
@@ -482,13 +504,13 @@ test("a date sent while another is on its way is put together with the answer to
 
 test("two dates changed in a row do not undo each other", async () => {
   await open();
-  await typed(t.work.started, "2026-11-01");
+  await typed(t.work.started, "01/11/2026");
   await fireEvent.blur(label(t.work.started));
-  await typed(t.work.finished, "2026-11-30");
+  await typed(t.work.finished, "30/11/2026");
   await fireEvent.blur(label(t.work.finished));
   await settle();
   expect(stored.passes[0]).toEqual({ id: 1, started_on: "2026-11-01", finished_on: "2026-11-30", done: 0 });
-  expect(label(t.work.started).value).toBe("2026-11-01");
+  expect(label(t.work.started).value).toBe("01/11/2026");
 });
 
 test("a date refused while the person leaves the page is not lost in silence, before or after the answer", async () => {
@@ -496,7 +518,7 @@ test("a date refused while the person leaves the page is not lost in silence, be
     app.toast = null;
     const view = await open();
     fireEvent.keyDown(label(t.work.finished), { key: "1" });
-    fireEvent.input(label(t.work.finished), { target: { value: "2026-11-01" } });
+    fireEvent.input(label(t.work.finished), { target: { value: "01/11/2026" } });
     fireEvent.blur(label(t.work.finished));
     await wait();
     view.unmount();
@@ -511,7 +533,7 @@ test("a planned or dropped work shows only the dates that exist", async () => {
   expect(screen.queryByLabelText(t.work.started)).toBeTruthy();
   expect(screen.queryByLabelText(t.work.finished)).toBeNull();
   view.unmount();
-  put({ status: "planned", passes: [{ id: 1, started_on: null, finished_on: "2020-01-01", done: 0 }] });
+  put({ status: "planned", passes: [{ id: 1, started_on: null, finished_on: "01/01/2020", done: 0 }] });
   await open();
   expect(screen.queryByLabelText(t.work.started)).toBeNull();
   expect(screen.queryByLabelText(t.work.finished)).toBeTruthy();
@@ -528,7 +550,7 @@ test("a finished work can start again, once for each press", async () => {
   expect(api.startAgain).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole("button", { name: t.verbs.watch.again })).toBeNull();
   const mine = within(document.querySelector<HTMLElement>(".mine")!);
-  expect((mine.getByLabelText(t.work.started) as HTMLInputElement).value).toBe("2026-12-04");
+  expect((mine.getByLabelText(t.work.started) as HTMLInputElement).value).toBe("04/12/2026");
   expect(screen.getByRole("region", { name: t.work.earlier })).toBeTruthy();
 });
 
@@ -546,9 +568,9 @@ test("earlier passes come newest first, and their dates can be corrected", async
   expect(groups.map((g) => g.getAttribute("aria-label") ?? document.getElementById(g.getAttribute("aria-labelledby")!)?.textContent)).toEqual(["2nd time", "1st time"]);
   const first = within(groups[1]);
   const finished = first.getByLabelText(t.work.finished) as HTMLInputElement;
-  expect(finished.value).toBe("2021-01-01");
-  await fireEvent.input(finished, { target: { value: "2021-02-02" } });
-  await fireEvent.change(finished);
+  expect(finished.value).toBe("01/01/2021");
+  await fireEvent.input(finished, { target: { value: "02/02/2021" } });
+  await fireEvent.blur(finished);
   await settle();
   expect(dates()).toEqual([[ID, 1, null, "2021-02-02"]]);
 });

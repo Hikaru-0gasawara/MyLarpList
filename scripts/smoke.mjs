@@ -126,7 +126,7 @@ check(healthy, "a work opens from a filtered library, and Alt+Left returns to th
   return until(evaluate, `${shown}.length === 2 && document.querySelector(".chip[aria-pressed=true]").textContent === "Horror"`);
 });
 
-// Tab stops twice in a date field, on the date and then on its calendar button. Only a real window has that button.
+// Tab stops twice in a date field, on the text and then on its calendar button. Only a real window has that button.
 check(healthy, "a date field keeps its focus ring while its calendar button has the focus", async (evaluate, _dir, send) => {
   await call(evaluate, "create_work", {
     new: { media_type: "book", title: "Dated", year: null, creator: "", synopsis: "", topics: [], status: "finished", finished_on: "2026-11-21", finished_now: false },
@@ -135,11 +135,11 @@ check(healthy, "a date field keeps its focus ring while its calendar button has 
   if (!(await until(evaluate, `${shown}.some((t) => t.includes("Dated")) && performance.getEntriesByType("paint").length > 0`))) return false;
   await evaluate(`[...document.querySelectorAll("[data-work]")].find((e) => e.textContent.includes("Dated")).click()`);
   if (!(await until(evaluate, heading("Dated")))) return false;
-  await evaluate("document.querySelector('input[type=date]').focus()");
+  await evaluate("document.querySelector('.dateinput .field').focus()");
   await press(send, "Tab", 9);
   return until(evaluate, `(() => {
-    const e = document.activeElement, s = getComputedStyle(e);
-    return e === document.querySelector("input[type=date]") && s.outlineStyle === "solid" && s.outlineWidth === "2px";
+    const field = document.querySelector(".dateinput .field"), s = getComputedStyle(field);
+    return document.activeElement === document.querySelector(".dateinput .pick") && s.outlineStyle === "solid" && s.outlineWidth === "2px";
   })()`);
 });
 

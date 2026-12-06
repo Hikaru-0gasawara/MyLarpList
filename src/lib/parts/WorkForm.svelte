@@ -1,11 +1,12 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
   import * as api from "../api";
-  import { FIRST_DAY, isPastDay, today } from "../dates";
+  import { isPastDay } from "../dates";
   import { onTypes, sameText, STATUSES, statusName, workMeta } from "../library";
   import { app, fail, go, sentence, shownWorks, type AddFields } from "../state.svelte";
   import { t } from "../strings";
   import type { MediaType, NewWork, Work } from "../types";
+  import DateInput from "./DateInput.svelte";
   import TopicPicker from "./TopicPicker.svelte";
 
   // With `work` it edits that work. Without it, it adds one into `fields`: `title` and `type` come from the search,
@@ -138,7 +139,7 @@
           {/each}
         </div>
         {#if f.when === "another"}
-          <input class="field date" type="date" id="{uid}-date" aria-label={t.form.date} min={FIRST_DAY} max={today()} bind:value={f.date} {...wrong("date")} />
+          <div class="date"><DateInput id="{uid}-date" label={t.form.date} value={f.date} invalid={error?.field === "date"} describedby={error?.field === "date" ? `${uid}-error` : undefined} oninput={(day) => (f.date = day ?? "")} /></div>
           {@render refused("date")}
         {/if}
       </fieldset>

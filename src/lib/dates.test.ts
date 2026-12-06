@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { formatDay, formatTime } from "./dates";
+import { dateOrder, formatDay, formatTime, parseTyped, showTyped } from "./dates";
 import { DEFAULTS } from "./test-settings";
 import type { DateFormat } from "./types";
 
@@ -19,4 +19,28 @@ test("the clock writes 24 hours or 12 with AM and PM", () => {
   expect(formatTime("21:07", { ...DEFAULTS, clock: "h12" })).toBe("9:07 PM");
   expect(formatTime("00:05", { ...DEFAULTS, clock: "h12" })).toBe("12:05 AM");
   expect(formatTime("12:30", { ...DEFAULTS, clock: "h12" })).toBe("12:30 PM");
+});
+
+test("each date format has an order", () => {
+  const order = (date_format: DateFormat) => dateOrder({ ...DEFAULTS, date_format });
+  expect([order("long"), order("day_first"), order("long_month_first"), order("month_first"), order("iso")]).toEqual(["dmy", "dmy", "mdy", "mdy", "ymd"]);
+});
+
+test("a day typed in an order is read, or refused when it is not a real day", () => {
+  expect(parseTyped("6/12/2026", "dmy")).toBe("2026-12-06");
+  expect(parseTyped("12/6/2026", "mdy")).toBe("2026-12-06");
+  expect(parseTyped("2026-12-06", "ymd")).toBe("2026-12-06");
+  expect(parseTyped(" 6 12 2026 ", "dmy")).toBe("2026-12-06");
+  expect(parseTyped("06.12.2026", "dmy")).toBe("2026-12-06");
+  expect(parseTyped("31/02/2026", "dmy")).toBeNull();
+  expect(parseTyped("2026", "dmy")).toBeNull();
+  expect(parseTyped("6/12/26", "dmy")).toBeNull();
+  expect(parseTyped("0/12/2026", "dmy")).toBeNull();
+  expect(parseTyped("a/b/c", "dmy")).toBeNull();
+});
+
+test("a stored day is shown in numbers, in the order", () => {
+  expect(showTyped("2026-12-06", "dmy")).toBe("06/12/2026");
+  expect(showTyped("2026-12-06", "mdy")).toBe("12/06/2026");
+  expect(showTyped("2026-12-06", "ymd")).toBe("2026-12-06");
 });
