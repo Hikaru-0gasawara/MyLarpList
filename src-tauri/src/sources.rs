@@ -52,7 +52,7 @@ pub fn default_order(t: MediaType) -> Vec<&'static str> {
 pub enum SourceError {
     #[error("{0}")]
     DailyCap(&'static str),
-    #[error("The call count could not be read or saved. Details: {0}.")]
+    #[error("The list could not be read or saved. Details: {0}.")]
     Sql(#[from] rusqlite::Error),
     /// Only our own sentences, never the text of a raw error.
     #[error("{0}")]
@@ -89,15 +89,17 @@ pub fn count_call(conn: &Connection, source: &str, today: NaiveDate) -> Result<(
 }
 
 /// The cheapest call that needs the key: its address and headers.
-pub fn probe(source: &str, key: &str) -> (String, Vec<(String, String)>) {
-    match source {
+/// None for a Source with no probe of its own: a key never goes to a host that is not its Source's.
+pub fn probe(source: &str, key: &str) -> Option<(String, Vec<(String, String)>)> {
+    Some(match source {
         // A v3 key is 32 hex digits and goes in the address; a v4 token goes in the Bearer header.
         "tmdb" if key.len() == 32 && key.bytes().all(|b| b.is_ascii_hexdigit()) => (format!("https://api.themoviedb.org/3/configuration?api_key={key}"), vec![]),
         "tmdb" => ("https://api.themoviedb.org/3/configuration".into(), vec![("Authorization".into(), format!("Bearer {key}"))]),
         "myanimelist" => ("https://api.myanimelist.net/v2/anime?q=one&limit=1".into(), vec![("X-MAL-CLIENT-ID".into(), key.into())]),
         // "Get user info": no title data, only the account and its limits.
-        _ => (format!("https://api.mdblist.com/user?apikey={}", percent_encode(key)), vec![]),
-    }
+        "mdblist" => (format!("https://api.mdblist.com/user?apikey={}", percent_encode(key)), vec![]),
+        _ => return None,
+    })
 }
 
 fn percent_encode(text: &str) -> String {
@@ -142,13 +144,20 @@ pub fn begin_key_test(conn: &Connection, source: &str, key: &str, now: NaiveDate
     if !key.bytes().all(|b| b.is_ascii_graphic()) {
         return Err(SourceError::Said("A key has no spaces or special characters. Paste it again."));
     }
+    // Off means nothing is sent to it, the test call included.
+    if crate::settings::load(conn).map_err(|_| SourceError::Said("The settings could not be read."))?.sources_off.iter().any(|o| o == def.id) {
+        return Err(SourceError::Said("Turn this Source on to save its key."));
+    }
+    if probe(def.id, &key).is_none() {
+        return Err(SourceError::Said("This Source has no way to test a key."));
+    }
     count_call(conn, def.id, now.date())?;
     Ok((def.id, key.to_owned()))
 }
 
 /// Step 2 (needs no lock): the one test call.
 pub fn run_key_test(fetch: &dyn Fetch, source: &str, key: &str) -> Result<(), NetError> {
-    let (url, headers) = probe(source, key);
+    let (url, headers) = probe(source, key).ok_or(NetError::Refused)?;
     let headers: Vec<(&str, &str)> = headers.iter().map(|(n, v)| (n.as_str(), v.as_str())).collect();
     fetch.get(&url, &headers).map(|_| ())
 }
@@ -214,7 +223,7 @@ pub fn sources_state(conn: &Connection, vault: &dyn Vault, sources_off: &[String
                 types: def.types,
                 needs_key: def.key == KeyKind::Key,
                 // An unreadable vault shows as no key, so one broken vault does not hide every card.
-                key_saved: vault.get(def.id).ok().flatten().is_some(),
+                key_saved: def.key == KeyKind::Key && vault.get(def.id).ok().flatten().is_some(),
                 on: !sources_off.iter().any(|o| o == def.id),
                 checked_at,
                 problem,
@@ -334,20 +343,20 @@ mod tests {
 
     #[test]
     fn tmdb_token_goes_in_the_bearer_header_and_v3_key_in_api_key() {
-        let (url, headers) = probe("tmdb", V3_KEY);
+        let (url, headers) = probe("tmdb", V3_KEY).unwrap();
         assert_eq!(url, format!("{TMDB_V3}{V3_KEY}"));
         assert!(headers.is_empty());
         let token = "eyJhbGciOi.payload.signature";
-        let (url, headers) = probe("tmdb", token);
+        let (url, headers) = probe("tmdb", token).unwrap();
         assert_eq!(url, TMDB_V4);
         assert_eq!(headers, [("Authorization".to_string(), format!("Bearer {token}"))]);
         // The recorded replies answer the address without a key, as the real call is made.
         let (_d, conn) = setup();
         let (vault, fetch) = (MemoryVault::default(), Recorded::new(&[(TMDB_V4, 200, Some("tmdb-configuration-example.json"))]));
         assert_eq!(save_key(&conn, &fetch, &vault, "tmdb", token, at()).unwrap(), Saved::Ok);
-        let (url, headers) = probe("myanimelist", "ID");
+        let (url, headers) = probe("myanimelist", "ID").unwrap();
         assert_eq!((url.as_str(), headers), ("https://api.myanimelist.net/v2/anime?q=one&limit=1", vec![("X-MAL-CLIENT-ID".to_string(), "ID".to_string())]));
-        assert_eq!(probe("mdblist", "a b").0, "https://api.mdblist.com/user?apikey=a%20b");
+        assert_eq!(probe("mdblist", "a b").unwrap().0, "https://api.mdblist.com/user?apikey=a%20b");
     }
 
     #[test]
@@ -392,6 +401,33 @@ mod tests {
             assert!(err.to_string().contains(said), "{err}");
         }
         assert!(remove_key(&conn, &vault, "kitsu").is_err());
+    }
+
+    #[test]
+    fn a_source_that_is_off_gets_no_test_call_and_keeps_no_trace() {
+        let (_d, conn) = setup();
+        let mut s = crate::settings::load(&conn).unwrap();
+        s.sources_off = vec!["tmdb".into()];
+        crate::settings::save(&conn, &s).unwrap();
+        // Recorded panics on any call it has no reply for, so a call here fails the test.
+        let (vault, fetch) = (MemoryVault::default(), Recorded::new(&[]));
+        let err = save_key(&conn, &fetch, &vault, "tmdb", V3_KEY, at()).unwrap_err();
+        assert!(err.to_string().contains("Turn this Source on"), "{err}");
+        assert!(vault.get("tmdb").unwrap().is_none());
+        let rows: i64 = conn.query_row("SELECT count(*) FROM source_status", [], |r| r.get(0)).unwrap();
+        assert_eq!(rows, 0, "not even the call counter");
+    }
+
+    #[test]
+    fn every_key_source_has_its_own_probe_and_no_other_gets_one() {
+        for def in SOURCES {
+            assert_eq!(probe(def.id, "K").is_some(), def.key == KeyKind::Key, "{}", def.id);
+        }
+        assert!(probe("nope", "K").is_none());
+        // A key is only ever in the address or headers of its own Source's host.
+        for (id, host) in [("tmdb", "https://api.themoviedb.org/"), ("myanimelist", "https://api.myanimelist.net/"), ("mdblist", "https://api.mdblist.com/")] {
+            assert!(probe(id, "K").unwrap().0.starts_with(host), "{id}");
+        }
     }
 
     #[test]

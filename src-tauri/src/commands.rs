@@ -365,7 +365,9 @@ pub async fn sources_state(state: State<'_, AppState>) -> Result<Vec<SourceState
 #[tauri::command]
 pub async fn save_key(state: State<'_, AppState>, source: String, key: String) -> Result<Saved, String> {
     let (id, key) = with(&state, |c| sources::begin_key_test(c, &source, &key, now()).map_err(text))?;
-    let result = sources::run_key_test(state.fetch.as_ref(), id, &key);
+    // The call can wait 30 s: it runs on a thread of its own, so no command thread is held.
+    let (fetch, sent) = (state.fetch.clone(), key.clone());
+    let result = tauri::async_runtime::spawn_blocking(move || sources::run_key_test(fetch.as_ref(), id, &sent)).await.map_err(|_| "The key could not be tested.".to_owned())?;
     with(&state, |c| sources::finish_key_test(c, state.vault.as_ref(), id, &key, now(), result).map_err(text))
 }
 

@@ -119,6 +119,18 @@ test("a_refused_key_shows_the_reason_and_keeps_focus_and_text", async () => {
   expect(badge()).toBe(t.sources.states.needs_key);
 });
 
+test("a_key_for_a_source_that_is_off_shows_the_refusal_and_keeps_the_text", async () => {
+  const OFF = "Turn this Source on to save its key.";
+  stored.sources_off = ["tmdb"];
+  vi.mocked(api.saveKey).mockRejectedValue(OFF);
+  await open("tmdb");
+  await typeKey("some-key");
+  await fireEvent.submit(keyField("TMDB").form!);
+  await vi.waitFor(() => expect(said()).toBe(OFF));
+  expect(keyField("TMDB").value).toBe("some-key");
+  expect(badge()).toBe(t.sources.states.off);
+});
+
 test("a_saved_key_turns_the_card_ready_and_clears_the_field", async () => {
   const answer = deferred<Saved>();
   vi.mocked(api.saveKey).mockReturnValueOnce(answer.promise);

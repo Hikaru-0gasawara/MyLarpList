@@ -709,7 +709,7 @@ mod tests {
 
     #[test]
     fn error_texts_are_whole_sentences() {
-        for e in [SettingsError::TierOrder, SettingsError::TierName, SettingsError::TierColor, SettingsError::TierKeys, SettingsError::OutOfRange { what: "Text size", lo: 12, hi: 18 }, SettingsError::MenuList, SettingsError::NoPage, SettingsError::NoType, SettingsError::UnknownTheme, SettingsError::ThemeName, SettingsError::Color, SettingsError::Sql(rusqlite::Error::QueryReturnedNoRows)] {
+        for e in [SettingsError::TierOrder, SettingsError::TierName, SettingsError::TierColor, SettingsError::TierKeys, SettingsError::OutOfRange { what: "Text size", lo: 12, hi: 18 }, SettingsError::MenuList, SettingsError::SourceList, SettingsError::NoPage, SettingsError::NoType, SettingsError::UnknownTheme, SettingsError::ThemeName, SettingsError::Color, SettingsError::Sql(rusqlite::Error::QueryReturnedNoRows)] {
             whole_sentence(&e);
         }
     }
@@ -738,6 +738,23 @@ mod tests {
         assert_eq!(s.font, Font::Mono);
         assert_eq!(order(&s, MediaType::Movie), ["mdblist", "tmdb", "imdb"]);
         assert_eq!(s.sources_off, ["tmdb"]);
+    }
+
+    #[test]
+    fn save_refuses_a_bad_source_order_and_an_unknown_source_off() {
+        let (_d, conn) = setup();
+        let mut s = Settings::default();
+        s.source_order.get_mut(&MediaType::Movie).unwrap().push("nope".into());
+        assert!(matches!(save(&conn, &s), Err(SettingsError::SourceList)));
+        let mut s = Settings::default();
+        s.source_order.get_mut(&MediaType::Series).unwrap().pop();
+        assert!(matches!(save(&conn, &s), Err(SettingsError::SourceList)));
+        let mut s = Settings::default();
+        s.sources_off = vec!["nope".into()];
+        assert!(matches!(save(&conn, &s), Err(SettingsError::SourceList)));
+        let mut s = Settings::default();
+        s.sources_off = vec!["tmdb".into()];
+        save(&conn, &s).unwrap();
     }
 
     #[test]
