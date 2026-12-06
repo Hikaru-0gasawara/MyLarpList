@@ -51,3 +51,13 @@ test("a_source_with_a_key_has_a_link_and_steps", () => {
     expect(s.keySteps!.length).toBeGreaterThan(1);
   }
 });
+
+test("arrives_follows_one_rule", () => {
+  const arrives = (id: string) => SOURCE_CATALOG.find((c) => c.id === id)!.arrives;
+  for (const id of ["plex", "kodi", "xbox", "kavita", "jellyfin", "wetrakr", "nuvio", "navidrome"]) expect(arrives(id), id).toBeNull();
+  for (const id of ["letterboxd", "goodreads", "storygraph", "trakt", "audiobookshelf", "skoob"]) expect(arrives(id), id).toBe("E");
+  for (const id of ["steam", "igdb", "comicvine", "musicbrainz", "cover-art-archive", "boardgamegeek", "youtube", "podcastindex", "librivox"]) expect(arrives(id), id).toBe("F");
+  for (const id of ["shikimori", "thetvdb", "omdb", "google-books", "hardcover", "clz"]) expect(arrives(id), id).toBeNull();
+  for (const id of ["imdb", "myanimelist", "kitsu", "mangadex"]) expect(SOURCE_CATALOG.find((c) => c.id === id)!.roles).toContain("import");
+  expect(SOURCE_CATALOG.some((c) => /verified|first version/.test(c.blurb))).toBe(false);
+});

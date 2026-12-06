@@ -30,7 +30,7 @@ const data = (id: string, name: string, blurb: string, types: MediaType[], conne
   ({ id, name, blurb, types, roles: ["data"], connect, arrives: null, ...extra });
 
 const imp = (id: string, name: string, blurb: string, types: MediaType[], connect: SourceInfo["connect"], extra: Extra = {}): SourceInfo =>
-  ({ id, name, blurb, types, roles: ["import"], connect, arrives: "E", ...extra });
+  ({ id, name, blurb, types, roles: ["import"], connect, arrives: null, ...extra });
 
 const g = (what: Give["what"], key = false): Give => ({ what, key });
 
@@ -60,6 +60,7 @@ export const SOURCE_CATALOG: SourceInfo[] = [
     credit: { text: "Series data from TVmaze, licensed CC BY-SA 4.0.", link: "https://www.tvmaze.com" },
   }),
   data("imdb", "IMDb data files", "Movie and series titles, episodes and ratings from the free data files.", SCREEN, "none", {
+    roles: ["data", "import"],
     arrives: "B",
     gives: { movie: [g("search"), g("details"), g("score")], series: [g("search"), g("details"), g("score")] },
     credit: { text: "Information courtesy of IMDb (https://www.imdb.com). Used with permission.", link: "https://www.imdb.com" },
@@ -72,6 +73,7 @@ export const SOURCE_CATALOG: SourceInfo[] = [
     keySteps: ["Sign in at mdblist.com.", "Open Preferences and find the API section.", "Generate the key and paste it here."],
   }),
   data("myanimelist", "MyAnimeList", "Anime and manga with official scores, relations and recommendations.", ["anime", "manga"], "key", {
+    roles: ["data", "import"],
     arrives: "B",
     gives: {
       anime: [g("search", true), g("details", true), g("cover", true), g("score", true), g("releases", true)],
@@ -100,6 +102,7 @@ export const SOURCE_CATALOG: SourceInfo[] = [
     gives: { anime: [g("search"), g("details")] },
   }),
   data("mangadex", "MangaDex", "Manga covers, authors, ratings and the latest chapters.", ["manga"], "none", {
+    roles: ["data", "import"],
     arrives: "B",
     gives: { manga: [g("search"), g("details"), g("cover"), g("score"), g("releases")] },
     credit: { text: "Manga data from MangaDex.", link: "https://mangadex.org" },
@@ -116,8 +119,8 @@ export const SOURCE_CATALOG: SourceInfo[] = [
   }),
 
   // Other metadata Sources.
-  data("thetvdb", "TheTVDB", "Series and anime data; planned for after the first version.", ["series", "anime"], "key"),
-  data("shikimori", "Shikimori", "Anime characters, crew and episode calendar; many descriptions are in Russian.", ["anime"], "none", { arrives: "D" }),
+  data("thetvdb", "TheTVDB", "Series and anime data.", ["series", "anime"], "key"),
+  data("shikimori", "Shikimori", "Anime characters, crew and episode calendar; many descriptions are in Russian.", ["anime"], "none"),
   data("anilist", "AniList", "Anime and manga lists and data.", ["anime", "manga"], "account", {
     roles: ["data", "import"],
     unavailable: "Its terms forbid list-tracking apps.",
@@ -130,22 +133,22 @@ export const SOURCE_CATALOG: SourceInfo[] = [
   data("hardcover", "Hardcover", "Book ratings from readers.", ["book"], "account"),
   data("google-books", "Google Books", "Book search used as a backup.", ["book"], "key"),
   data("bookbrainz", "BookBrainz", "A weekly archive of book data.", ["book"], "none"),
-  data("comicvine", "Comic Vine", "Comic covers, characters and creators.", ["comic"], "key"),
-  data("gcd", "Grand Comics Database", "Comic issues, without covers.", ["comic"], "optional"),
+  data("comicvine", "Comic Vine", "Comic covers, characters and creators.", ["comic"], "key", { arrives: "F" }),
+  data("gcd", "Grand Comics Database", "Comic issues, without covers.", ["comic"], "optional", { arrives: "F" }),
   data("metron", "Metron", "Comic data, optional.", ["comic"], "account"),
   data("marvel", "Marvel API", "Marvel comics data.", ["comic"], "none", { unavailable: "The service has shut down." }),
   data("igdb", "IGDB", "Game covers, screenshots, completion times and people.", ["game"], "key", { arrives: "F" }),
   data("steam", "Steam", "Game details, screenshots and images from the Steam store.", ["game"], "none", { arrives: "F" }),
   data("vndb", "VNDB", "Visual novel search, ratings and length.", ["game"], "none", { arrives: "F" }),
-  data("steamgriddb", "SteamGridDB", "Game logos, backdrops and grids.", ["game"], "key"),
+  data("steamgriddb", "SteamGridDB", "Game logos, backdrops and grids.", ["game"], "key", { arrives: "F" }),
   data("thegamesdb", "TheGamesDB", "Game logos and fan art.", ["game"], "key"),
   data("screenscraper", "ScreenScraper", "Retro game logos, fan art and screenshots.", ["game"], "account", {
     unavailable: "It needs a developer credential the app does not have.",
   }),
   data("libretro", "Libretro", "Title screens for retro games.", ["game"], "none"),
-  data("rawg", "RAWG", "Game search, people and screenshots; current limits are not verified.", ["game"], "key"),
-  data("giantbomb", "Giant Bomb", "Game search and people; current limits are not verified.", ["game"], "key"),
-  data("mobygames", "MobyGames", "Game search and screenshots; current limits are not verified.", ["game"], "key"),
+  data("rawg", "RAWG", "Game search, people and screenshots.", ["game"], "key"),
+  data("giantbomb", "Giant Bomb", "Game search and people.", ["game"], "key"),
+  data("mobygames", "MobyGames", "Game search and screenshots.", ["game"], "key"),
   data("pcgamingwiki", "PCGamingWiki", "Maps game ids from Steam.", ["game"], "none", { unavailable: "It blocks automated requests." }),
   data("howlongtobeat", "HowLongToBeat", "Time to finish a game.", ["game"], "none", {
     roles: ["data", "import"],
@@ -153,29 +156,31 @@ export const SOURCE_CATALOG: SourceInfo[] = [
   }),
   data("boardgamegeek", "BoardGameGeek", "Board game covers, designers, ratings and rank.", ["board_game"], "key", { arrives: "F" }),
   data("musicbrainz", "MusicBrainz", "Albums, tracks, genres and cover art for music.", ["music"], "none", { arrives: "F" }),
-  data("deezer", "Deezer", "Artist photos and album covers, with no guarantee of access.", ["music"], "none"),
-  data("itunes", "iTunes", "Album and podcast covers, with no guarantee of access.", ["music", "podcast"], "none"),
+  data("deezer", "Deezer", "Artist photos and album covers, with no guarantee of access.", ["music"], "none", { arrives: "F" }),
+  data("itunes", "iTunes", "Album and podcast covers, with no guarantee of access.", ["music", "podcast"], "none", { arrives: "F" }),
   data("listenbrainz", "ListenBrainz", "Music popularity and listening history.", ["music"], "none", { roles: ["data", "import"] }),
-  data("discogs", "Discogs", "Album community ratings and images.", ["music"], "key"),
+  data("discogs", "Discogs", "Album community ratings and images.", ["music"], "key", { arrives: "F" }),
+  data("cover-art-archive", "Cover Art Archive", "Album cover art for music.", ["music"], "none", { arrives: "F" }),
+  data("steam-web-api", "Steam Web API", "Your Steam library, hours played and the full game list.", ["game"], "key", { arrives: "F" }),
   data("lastfm", "Last.fm", "Artist biographies and listening history.", ["music"], "key"),
-  data("fanart", "fanart.tv", "Logos and backdrops for movies, series and music.", ["movie", "series", "music"], "key"),
+  data("fanart", "fanart.tv", "Logos and backdrops for movies, series and music.", ["movie", "series", "music"], "key", { arrives: "F" }),
   data("spotify", "Spotify", "Music catalog.", ["music"], "account", { unavailable: "It now requires a Premium owner and limits the app to five users." }),
   data("youtube-music", "YouTube Music", "Music through an unofficial client.", ["music"], "none", { unavailable: "No public API." }),
   data("podcastindex", "Podcast Index", "Podcast search and a weekly archive.", ["podcast"], "optional", { arrives: "F" }),
   data("gpodder", "gPodder", "Podcast subscriptions.", ["podcast"], "none"),
   data("pocketcasts", "Pocket Casts", "Podcast subscriptions from your account.", ["podcast"], "account"),
   data("listennotes", "Listen Notes", "Podcast search.", ["podcast"], "key"),
-  data("audiobookshelf", "Audiobookshelf", "Audiobooks and podcasts from your own server.", ["audiobook", "podcast"], "account"),
-  data("audnexus", "Audnexus", "Audiobook data by Audible code; a community service.", ["audiobook"], "none"),
-  data("audible", "Audible", "Audiobook search; its terms are not verified.", ["audiobook"], "none"),
-  data("librivox", "LibriVox", "Public-domain audiobooks.", ["audiobook"], "none"),
+  data("audiobookshelf", "Audiobookshelf", "Audiobooks and podcasts from your own server.", ["audiobook", "podcast"], "account", { roles: ["data", "import"], arrives: "E" }),
+  data("audnexus", "Audnexus", "Audiobook data by Audible code; a community service.", ["audiobook"], "none", { arrives: "F" }),
+  data("audible", "Audible", "Audiobook search.", ["audiobook"], "none"),
+  data("librivox", "LibriVox", "Public-domain audiobooks.", ["audiobook"], "none", { arrives: "F" }),
   data("youtube", "YouTube", "Video title, channel and thumbnail; duration needs a key.", ["video"], "optional", { arrives: "F" }),
   data("wikidata", "Wikidata", "Links ids between Sources.", ["movie", "series", "book"], "none"),
   data("wikipedia", "Wikipedia", "Plain-text summaries.", ["movie", "series", "book"], "none"),
   data("imdb-api", "IMDb API", "The official IMDb service.", SCREEN, "paid", { unavailable: "Paid, and the terms have not been read." }),
   data("omdb", "OMDb", "The IMDb rating of a movie or series.", SCREEN, "key"),
-  data("trakt", "Trakt", "Ratings and lists.", SCREEN, "key"),
-  data("simkl", "SIMKL", "Ratings and lists.", SCREEN, "account", { roles: ["data", "import"], arrives: "E" }),
+  data("trakt", "Trakt", "Ratings and lists.", SCREEN, "key", { roles: ["data", "import"], arrives: "E" }),
+  data("simkl", "SIMKL", "Ratings and lists.", SCREEN, "account", { roles: ["data"] }),
   data("rottentomatoes", "Rotten Tomatoes", "Critic and audience scores.", SCREEN, "none", { unavailable: "Scraping is against its rules; use MDBList instead." }),
   data("justwatch", "JustWatch", "Where to watch.", SCREEN, "none", {
     unavailable: "No public API; reached only through TMDB.",
@@ -184,18 +189,19 @@ export const SOURCE_CATALOG: SourceInfo[] = [
   data("movielens", "MovieLens", "Movie ratings from a research project.", ["movie"], "none", { unavailable: "Research use only, with no redistribution." }),
   data("opencritic", "OpenCritic", "Critic scores for games.", ["game"], "key"),
   data("isbndb", "ISBNdb", "Book data by ISBN.", ["book"], "paid"),
-  data("taddy", "Taddy", "A podcast archive; its terms are not verified.", ["podcast"], "key"),
+  data("taddy", "Taddy", "A podcast archive.", ["podcast"], "key"),
 
-  // Importers and sync targets: stage E, or not planned.
-  imp("letterboxd", "Letterboxd", "Import your Letterboxd export file.", ["movie"], "none"),
-  imp("goodreads", "Goodreads", "Import your Goodreads export file.", ["book"], "none"),
-  imp("storygraph", "StoryGraph", "Import your StoryGraph export file.", ["book"], "none"),
+  // Importers and sync targets: stage E only for the ones the spec names, otherwise not planned.
+  imp("letterboxd", "Letterboxd", "Import your Letterboxd export file.", ["movie"], "none", { arrives: "E" }),
+  imp("goodreads", "Goodreads", "Import your Goodreads export file.", ["book"], "none", { arrives: "E" }),
+  imp("storygraph", "StoryGraph", "Import your StoryGraph export file.", ["book"], "none", { arrives: "E" }),
   imp("clz", "CLZ", "Import your CLZ export file.", ["book", "movie", "game", "music", "comic"], "none"),
   imp("tvtime", "TV Time", "Import your TV Time export file.", SCREEN, "none"),
   imp("playnite", "Playnite", "Import your Playnite export file.", ["game"], "none"),
   imp("grouvee", "Grouvee", "Import your Grouvee export file.", ["game"], "none"),
   imp("youtube-takeout", "YouTube Takeout", "Import your Google Takeout watch history.", ["video"], "none"),
   imp("yamtrack-csv", "Yamtrack CSV", "Import a Yamtrack CSV file.", ["movie", "series", "anime", "manga", "book", "game"], "none"),
+  imp("skoob", "Skoob", "Import from Skoob.", ["book"], "none", { arrives: "E" }),
   imp("wetrakr", "WeTrakr", "Import from your WeTrakr account.", SCREEN, "account"),
   ...[
     ["plex", "Plex", SCREEN, "your Plex server"],
