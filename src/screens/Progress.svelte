@@ -58,7 +58,7 @@
 {:else}
   <div class="empty">
     <Icon name="progress" />
-    <p>{type === "all" ? t.progress.empty : t.progress.emptyType}</p>
+    <p>{chosen === "all" ? t.progress.empty : t.progress.emptyType}</p>
   </div>
 {/if}
 

@@ -37,8 +37,13 @@
 {#if !anyOfType}
   <div class="empty">
     <Icon name={f.type} />
-    <p>{f.type === "all" ? t.library.empty : t.library.emptyType(t.types[f.type].many)}</p>
-    <button class="btn main" onclick={openAdd}>{t.library.addFirst}</button>
+    {#if f.type === "all" && app.works.length}
+      <p>{t.library.allOff}</p>
+      <button class="btn main" onclick={() => go({ screen: "settings", tab: "menu" })}>{t.library.turnOn}</button>
+    {:else}
+      <p>{f.type === "all" ? t.library.empty : t.library.emptyType(t.types[f.type].many)}</p>
+      <button class="btn main" onclick={openAdd}>{t.library.addFirst}</button>
+    {/if}
   </div>
 {:else}
   <div class="tools">

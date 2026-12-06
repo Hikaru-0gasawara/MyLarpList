@@ -795,3 +795,13 @@ test("the brand shows the name, the logo or both", async () => {
   expect(within(screen.getByRole("navigation")).getByText(t.appName)).toBeTruthy();
   expect(container.querySelector("nav .brand svg")).toBeTruthy();
 });
+
+test("works that are all in types turned off do not say the list is empty, and lead to the menu settings", async () => {
+  vi.mocked(api.getSettings).mockResolvedValue({ ...DEFAULTS, menu_types: DEFAULTS.menu_types.map((s) => ({ ...s, shown: s.key === "movie" })) });
+  vi.mocked(api.listWorks).mockResolvedValue([card("A book", { media_type: "book" })]);
+  await open();
+  expect(screen.queryByText(t.library.empty)).toBeNull();
+  expect(screen.getByText(t.library.allOff)).toBeTruthy();
+  await press(t.library.turnOn);
+  expect(app.route).toEqual({ screen: "settings", tab: "menu" });
+});

@@ -23,6 +23,7 @@
   let sure = $state<Confirm>();
   let dragging = $state<number | null>(null);
   let gone = false;
+  let left = false; // the page was closed
   let heading = $state<HTMLElement>();
 
   const byId = $derived(new Map(shownWorks().map((w) => [w.id, w])));
@@ -54,6 +55,7 @@
     } catch (e) {
       error = sentence(e);
       note = "";
+      if (left) fail(e); // the field that would show it is no longer on screen
       throw e;
     }
     saved = mine;
@@ -84,6 +86,7 @@
     unsaved.add(check);
     return () => {
       unsaved.delete(check);
+      left = true;
       void flushNow();
     };
   });

@@ -83,3 +83,11 @@ test("after Remove, focus goes to the next row's Remove, or the heading when non
   await fireEvent.click(document.activeElement!);
   await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: t.collections.order })));
 });
+
+test("leaving with a blank name reports the refusal, since its field is gone", async () => {
+  vi.mocked(api.editCollection).mockRejectedValue("A collection needs a name.");
+  const view = render(Collection, { id: 5 });
+  await fireEvent.input(await screen.findByLabelText(t.collections.name), { target: { value: "" } });
+  view.unmount();
+  await vi.waitFor(() => expect(app.toast?.text).toBe("A collection needs a name."));
+});

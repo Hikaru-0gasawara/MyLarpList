@@ -1,6 +1,6 @@
 # MyLarpList
 
-A private, local tracker for movies, series, anime, manga and books. It runs as a Windows desktop app (Tauri 2 + Svelte 5) and keeps your data on your own computer, in `%APPDATA%\dev.mylarplist.desktop`. It does not use the internet.
+A private, local tracker for 12 kinds of media: movies, series, anime, manga, books and more. It runs as a Windows desktop app (Tauri 2 + Svelte 5) and keeps your data on your own computer, in `%APPDATA%\dev.mylarplist.desktop`. It does not use the internet.
 
 ## What Stage 1 does
 
@@ -18,6 +18,7 @@ A private, local tracker for movies, series, anime, manga and books. It runs as 
 - Tags with colors, and Collections of Works in an order you choose.
 - A Journal of what you finished, dropped, scored and reviewed, day by day, and a Statistics page.
 - Settings in tabs, with themes: Dark, Light, Catppuccin, Dracula, Nord, Gruvbox, your own, and theme files to import and export.
+- Seven more types (such as games and board games) can be stored, and are added by hand for now.
 
 ## Measurements
 

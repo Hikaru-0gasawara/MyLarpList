@@ -56,6 +56,14 @@ test("uniqueName", () => {
   expect(uniqueName(" Fresh ", ["Night"])).toBe("Fresh");
 });
 
+test("uniqueName cuts by characters, not by UTF-16 units", () => {
+  const name = "a".repeat(37) + "😀😀";
+  const cut = uniqueName(name, [name]);
+  expect([...cut].length).toBeLessThanOrEqual(40);
+  expect(cut).not.toMatch(/[\ud800-\udbff](?![\udc00-\udfff])/);
+  expect(uniqueName(name, [])).toBe(name);
+});
+
 test("resolve follows the system between Dark and Light, and falls back from a theme that is gone", () => {
   expect(resolve(DEFAULTS, true).base).toBe("light");
   expect(resolve(DEFAULTS, false).palette.background).toBe("#15171c");

@@ -531,7 +531,7 @@ async function shots(evaluate, send, out) {
       await snap(`settings-${tab.split(" ")[0].toLowerCase()}`, label);
     }
 
-    // Below 720 px the menu is a bar at the top.
+    // Below 720 px the menu is an icon rail.
     await frame(700, 900);
     await reopen({});
     await snap("home", label, "-narrow");

@@ -83,7 +83,7 @@ export function uniqueName(name: string, taken: string[]): string {
   const base = name.trim();
   for (let n = 1; ; n++) {
     const suffix = n === 1 ? "" : ` ${n}`;
-    const candidate = base.slice(0, 40 - suffix.length).trimEnd() + suffix;
+    const candidate = [...base].slice(0, 40 - suffix.length).join("").trimEnd() + suffix;
     if (!used.includes(candidate.toLowerCase())) return candidate;
   }
 }
