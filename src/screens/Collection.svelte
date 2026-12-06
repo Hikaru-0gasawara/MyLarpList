@@ -6,6 +6,7 @@
   import Confirm from "../lib/parts/Confirm.svelte";
   import Cover from "../lib/parts/Cover.svelte";
   import Icon from "../lib/parts/Icon.svelte";
+  import { fold } from "../lib/library";
   import { app, back, dropCollection, fail, go, inOrder, notify, say, sentence, shownWorks, unsaved } from "../lib/state.svelte";
   import { t } from "../lib/strings";
   import type { CollectionCard } from "../lib/types";
@@ -33,6 +34,52 @@
   const works = $derived(full.flatMap((w) => byId.get(w) ?? []));
   const shownIds = $derived(works.map((w) => w.id));
   const hidden = $derived(full.length - works.length);
+
+  let text = $state("");
+  let open = $state(false);
+  let active = $state(0);
+  let adder = $state<HTMLInputElement>();
+  const offered = $derived.by(() => {
+    const wanted = fold(text.trim());
+    return shownWorks().filter((w) => !full.includes(w.id) && fold(w.title).includes(wanted)).slice(0, 8);
+  });
+  const listed = $derived(open && offered.length > 0);
+
+  async function add(work: { id: number; title: string }) {
+    try {
+      await inOrder(() => api.addToCollection(id, work.id));
+      await reread();
+    } catch (e) {
+      return fail(e); // the text stays, so that it can be tried again
+    }
+    text = "";
+    open = false;
+    say(t.collections.addedWork(work.title));
+    adder?.focus();
+  }
+
+  function onAddKey(e: KeyboardEvent) {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      if (listed && offered[active]) void add(offered[active]);
+    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      if (e.altKey) return;
+      e.preventDefault();
+      if (!listed) active = e.key === "ArrowDown" ? -1 : 0;
+      open = true;
+      const n = offered.length;
+      if (n) active = e.key === "ArrowDown" ? (active + 1) % n : (active <= 0 ? n : active) - 1;
+    } else if (e.key === "Escape" && listed) {
+      e.preventDefault();
+      e.stopPropagation();
+      open = false;
+    }
+  }
+
+  function onLeave(e: FocusEvent & { currentTarget: HTMLElement }) {
+    if (document.activeElement === adder || e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+    open = false;
+  }
 
   inOrder(() => api.getCollection(id)).then(
     (card) => {
@@ -189,6 +236,35 @@
   </div>
 
   <h2 tabindex="-1" bind:this={heading}>{t.collections.order}</h2>
+  <div class="add" onfocusout={onLeave}>
+    <input
+      class="field"
+      role="combobox"
+      aria-label={t.collections.addWork}
+      aria-autocomplete="list"
+      aria-expanded={listed}
+      aria-controls="{uid}-add"
+      aria-activedescendant={listed && active >= 0 ? `${uid}-add-${active}` : undefined}
+      placeholder={t.collections.addWork}
+      autocomplete="off"
+      bind:this={adder}
+      bind:value={text}
+      oninput={() => {
+        open = true;
+        active = 0;
+      }}
+      onclick={() => (open = true)}
+      onkeydown={onAddKey} />
+    <!-- The keys are handled in the field, which never loses the focus to this list. -->
+    <!-- svelte-ignore a11y_click_events_have_key_events -->
+    <ul class="list" role="listbox" id="{uid}-add" aria-label={t.collections.addWork} hidden={!listed} onmousedown={(e) => e.preventDefault()}>
+      {#if listed}
+        {#each offered as work, i (work.id)}
+          <li role="option" id="{uid}-add-{i}" aria-selected={i === active} onclick={() => add(work)}>{work.title}</li>
+        {/each}
+      {/if}
+    </ul>
+  </div>
   {#if works.length}
     <ol>
       {#each works as work, i (work.id)}
@@ -248,6 +324,12 @@
   textarea{min-height:84px;field-sizing:content;resize:none;padding:8px 10px}
   .note{min-height:1.4em;margin:-6px 0 -8px;font-size:.86em;color:var(--dim)}
   h2{margin:0 0 10px}
+  .add{position:relative;max-width:640px;margin-bottom:12px}
+  .add .field{width:100%}
+  .list{position:absolute;z-index:3;top:calc(100% + 4px);left:0;right:0;max-height:232px;overflow-y:auto;list-style:none;margin:0;padding:4px;border:1px solid var(--line);border-radius:calc(var(--r)*.75);background:var(--panel);box-shadow:var(--shade)}
+  .list li{display:block;padding:6px 10px;border:0;border-radius:calc(var(--r)*.5);background:none;cursor:pointer;overflow-wrap:anywhere}
+  .list li:hover{background:color-mix(in srgb,var(--raise) 60%,transparent)}
+  .list [aria-selected=true]{background:var(--raise)}
   ol{list-style:none;margin:0 0 14px;padding:0;display:grid;gap:8px}
   li{display:flex;align-items:center;gap:12px;padding:8px 12px 8px 8px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);cursor:grab}
   li.over{border-style:dashed}

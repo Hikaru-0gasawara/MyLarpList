@@ -120,3 +120,49 @@ test("leaving with a blank name reports the refusal, since its field is gone", a
   view.unmount();
   await vi.waitFor(() => expect(app.toast?.text).toBe("A collection needs a name."));
 });
+
+test("the field offers only works not in the collection, of types that are on", async () => {
+  const C = card("Charlie");
+  const D = card("Déjà vu");
+  const OFF = card("Charlie game", { media_type: "game" });
+  vi.mocked(api.listWorks).mockResolvedValue([A, HIDDEN, B, C, D, OFF]);
+  await start();
+  render(Collection, { id: 5 });
+  const field = await screen.findByRole("combobox", { name: t.collections.addWork });
+  await fireEvent.input(field, { target: { value: "" } });
+  await fireEvent.keyDown(field, { key: "ArrowDown" });
+  expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["Charlie", "Déjà vu"]);
+  await fireEvent.input(field, { target: { value: "deja" } });
+  expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["Déjà vu"]);
+});
+
+test("Enter adds the chosen work and keeps focus in the field", async () => {
+  const C = card("Charlie");
+  vi.mocked(api.listWorks).mockResolvedValue([A, HIDDEN, B, C]);
+  vi.mocked(api.addToCollection).mockImplementation(async () => {
+    stored = { ...stored, work_ids: [...stored.work_ids, C.id] };
+  });
+  await start();
+  render(Collection, { id: 5 });
+  const field = await screen.findByRole("combobox", { name: t.collections.addWork });
+  field.focus();
+  await fireEvent.input(field, { target: { value: "char" } });
+  await fireEvent.keyDown(field, { key: "Enter" });
+  expect(api.addToCollection).toHaveBeenCalledWith(5, C.id);
+  await vi.waitFor(() => expect(screen.getAllByRole("listitem")).toHaveLength(3));
+  expect((field as HTMLInputElement).value).toBe("");
+  expect(document.activeElement).toBe(field);
+});
+
+test("a refused add shows the sentence and keeps the text", async () => {
+  const C = card("Charlie");
+  vi.mocked(api.listWorks).mockResolvedValue([A, HIDDEN, B, C]);
+  vi.mocked(api.addToCollection).mockRejectedValue("That work is already in the collection.");
+  await start();
+  render(Collection, { id: 5 });
+  const field = (await screen.findByRole("combobox", { name: t.collections.addWork })) as HTMLInputElement;
+  await fireEvent.input(field, { target: { value: "char" } });
+  await fireEvent.keyDown(field, { key: "Enter" });
+  await vi.waitFor(() => expect(app.toast?.text).toBe("That work is already in the collection."));
+  expect(field.value).toBe("char");
+});
