@@ -98,6 +98,8 @@ pub fn run() {
             commands::backup_now,
             commands::export_list,
             commands::restore_list,
+            commands::delete_type,
+            commands::open_data_folder,
         ])
         .run(tauri::generate_context!())
         .expect("error while running MyLarpList");

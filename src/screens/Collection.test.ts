@@ -19,7 +19,7 @@ let stored: CollectionCard;
 beforeEach(async () => {
   stored = { id: 5, name: "Saga", description: "", work_ids: [A.id, HIDDEN.id, B.id] };
   vi.resetAllMocks();
-  vi.mocked(api.boot).mockResolvedValue({ problem: null, backup_problem: null, covers_dir: "C:\covers" });
+  vi.mocked(api.boot).mockResolvedValue({ problem: null, backup_problem: null, covers_dir: "C:\covers", version: "0.1.0" });
   vi.mocked(api.getSettings).mockResolvedValue(LIBRARY);
   vi.mocked(api.listTags).mockResolvedValue([]);
   vi.mocked(api.listWorks).mockResolvedValue([A, HIDDEN, B]);

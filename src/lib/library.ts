@@ -127,5 +127,5 @@ export const workMeta = (w: Pick<WorkCard, "media_type" | "year">) => [t.types[w
 /** A color from Rust, safe to put in a style only when it is `#rrggbb`. */
 export const colorOf = (c: string | null | undefined) => (c && /^#[0-9a-f]{6}$/.test(c) ? c : undefined);
 
-/** A card shows 3 topics at most. */
-export const workTopics = (w: WorkCard) => w.topics.slice(0, 3).join(", ");
+/** The first topics of a work, as many as the settings ask for (a card takes 3 at most); the table of the library shows 3. */
+export const workTopics = (w: WorkCard, limit = 3) => w.topics.slice(0, limit).join(", ");

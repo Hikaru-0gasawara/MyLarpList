@@ -60,5 +60,5 @@
   section{margin-bottom:26px}
   .head h2{margin:0}
   .head{margin-bottom:10px}
-  .row{display:grid;grid-auto-flow:column;grid-auto-columns:var(--cover);gap:16px;align-items:start;overflow-x:auto;padding:6px 6px 12px;margin:-6px -6px 0}
+  .row{display:grid;grid-auto-flow:column;grid-auto-columns:var(--cover);gap:calc(16px*var(--space));align-items:start;overflow-x:auto;padding:6px 6px 12px;margin:-6px -6px 0}
 </style>

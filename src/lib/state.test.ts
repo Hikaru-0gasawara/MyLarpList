@@ -9,7 +9,7 @@ import type { Settings } from "./types";
 vi.mock("./api");
 
 beforeEach(async () => {
-  vi.mocked(api.boot).mockResolvedValue({ problem: null, backup_problem: null, covers_dir: "C:\\covers" });
+  vi.mocked(api.boot).mockResolvedValue({ problem: null, backup_problem: null, covers_dir: "C:\\covers", version: "0.1.0" });
   vi.mocked(api.listWorks).mockReset().mockResolvedValue(WORKS);
   vi.mocked(api.getSettings).mockResolvedValue(LIBRARY);
   vi.mocked(api.listTags).mockResolvedValue([]);

@@ -23,7 +23,7 @@ beforeEach(() => {
   vi.stubGlobal("matchMedia", () => system);
   system.matches = false;
   app.ready = false;
-  vi.mocked(api.boot).mockResolvedValue({ problem: null, backup_problem: null, covers_dir: "C:\\covers" });
+  vi.mocked(api.boot).mockResolvedValue({ problem: null, backup_problem: null, covers_dir: "C:\\covers", version: "0.1.0" });
   vi.mocked(api.listWorks).mockResolvedValue(WORKS);
   vi.mocked(api.getSettings).mockResolvedValue(LIBRARY);
   vi.mocked(api.listTags).mockResolvedValue([]);
@@ -96,6 +96,7 @@ test("a score format chosen in Settings is the one the library shows", async () 
   vi.mocked(api.saveSettings).mockImplementation(async (s) => s);
   await open();
   await press(t.settings.title);
+  await fireEvent.click(screen.getByRole("tab", { name: t.settings.tabs.scores }));
   await press(t.settings.formats.letters);
   await press(/^Everything/);
   await vi.waitFor(() => expect(button("Hereditary, Movie, 2018. A-, Awesome")).toBeTruthy());
@@ -106,6 +107,7 @@ test("closing the window waits for the tier name that is being typed to be store
   vi.mocked(api.saveSettings).mockReset().mockImplementation((s) => new Promise((r) => (end = () => r(s))));
   await open();
   await press(t.settings.title);
+  await fireEvent.click(screen.getByRole("tab", { name: t.settings.tabs.scores }));
   const name = within(screen.getByRole("group", { name: "Peak Fiction" })).getByLabelText(t.settings.name);
   name.focus();
   await fireEvent.input(name, { target: { value: "Peak" } });
@@ -435,7 +437,7 @@ test("a cover that fails to load gives way to the title", async () => {
 });
 
 test("a list that could not be opened shows the problem and nothing else", async () => {
-  vi.mocked(api.boot).mockResolvedValue({ problem: "The list file is damaged. The file is C:\\data\\mylarplist.db.", backup_problem: null, covers_dir: "" });
+  vi.mocked(api.boot).mockResolvedValue({ problem: "The list file is damaged. The file is C:\\data\\mylarplist.db.", backup_problem: null, covers_dir: "", version: "0.1.0" });
   await open();
   expect(screen.getByText("The list file is damaged. The file is C:\\data\\mylarplist.db.")).toBeTruthy();
   expect(screen.getByText(t.problem.unchanged)).toBeTruthy();
@@ -451,7 +453,7 @@ test("a list that could not be read is a problem, not an empty list", async () =
 });
 
 test("a missed backup copy is told at the top until it is dismissed, even after a restore", async () => {
-  vi.mocked(api.boot).mockResolvedValue({ problem: null, backup_problem: "The folder is gone.", covers_dir: "" });
+  vi.mocked(api.boot).mockResolvedValue({ problem: null, backup_problem: "The folder is gone.", covers_dir: "", version: "0.1.0" });
   await open();
   expect(screen.getByText(/The folder is gone\./).textContent).toContain(t.backupProblem);
   expect(cards()).toHaveLength(4);

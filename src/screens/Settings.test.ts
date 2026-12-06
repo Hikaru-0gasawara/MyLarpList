@@ -1,8 +1,10 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/svelte";
-import { beforeEach, expect, test, vi } from "vitest";
+import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import * as api from "../lib/api";
-import { app, drafts, go, start } from "../lib/state.svelte";
+import App from "../App.svelte";
+import { app, drafts, go, start, type Route } from "../lib/state.svelte";
 import { t } from "../lib/strings";
+import { formatDay, today } from "../lib/dates";
 import { DEFAULTS, LIBRARY } from "../lib/test-settings";
 import { DUNE, WORKS } from "../lib/test-works";
 import type { Settings } from "../lib/types";
@@ -29,7 +31,7 @@ const renamed = (key: string, name: string) => DEFAULTS.tiers.map((x) => (x.key 
 beforeEach(async () => {
   stored = structuredClone(LIBRARY);
   vi.resetAllMocks();
-  vi.mocked(api.boot).mockResolvedValue({ problem: null, backup_problem: null, covers_dir: "C:\\data\\covers" });
+  vi.mocked(api.boot).mockResolvedValue({ problem: null, backup_problem: null, covers_dir: "C:\\data\\covers", version: "1.2.3" });
   vi.mocked(api.backupsDir).mockReturnValue("C:\\data\\backups");
   vi.mocked(api.listWorks).mockResolvedValue(WORKS);
   vi.mocked(api.getSettings).mockImplementation(async () => stored);
@@ -40,12 +42,17 @@ beforeEach(async () => {
   HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   HTMLDialogElement.prototype.close = function () { this.open = false; };
   await start();
-  go({ screen: "settings" });
 });
 
-const open = () => render(SettingsScreen);
+type Tab = Extract<Route, { screen: "settings" }>["tab"];
+/** Opens the screen on a tab, as the menu does. The tests that follow the old single page say which tab holds what they use. */
+const open = (tab: Tab = "scores") => {
+  go({ screen: "settings", tab });
+  return render(SettingsScreen);
+};
+const tabButton = (tab: Tab) => screen.getByRole("tab", { name: t.settings.tabs[tab] });
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
-const press = (name: string | RegExp) => fireEvent.click(button(name));
+const press = (name: string | RegExp) => fireEvent.click(screen.queryByRole("button", { name }) ?? screen.getByRole("tab", { name }));
 const row = (name: string) => within(screen.getByRole("group", { name }));
 const field = (tier: string, label: string) => row(tier).getByLabelText(label) as HTMLInputElement;
 const said = (input: HTMLElement) => document.getElementById(input.getAttribute("aria-describedby")!)!.textContent;
@@ -67,7 +74,6 @@ const enter = (input: HTMLElement) => fireEvent.keyDown(input, { key: "Enter" })
 test("the screen shows what is stored", async () => {
   open();
   expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(t.settings.title);
-  expect(button(t.settings.themes.system).getAttribute("aria-pressed")).toBe("true");
   expect(button(t.settings.formats.ten).getAttribute("aria-pressed")).toBe("true");
   expect(tiers()).toEqual(DEFAULTS.tiers.map((x) => x.name));
   expect(field("Peak Fiction", t.settings.name).value).toBe("Peak Fiction");
@@ -81,13 +87,19 @@ test("the screen shows what is stored", async () => {
     expect(row(tier).getByText(cut, { selector: ".cut" })).toBeTruthy();
   }
   expect(joke().checked).toBe(true);
+});
+
+test("the Appearance and Data tabs show what is stored", async () => {
+  open("appearance");
+  expect(button(t.settings.themes.system).getAttribute("aria-pressed")).toBe("true");
+  await press(t.settings.tabs.data);
   expect(screen.getByText("C:\\data\\backups")).toBeTruthy();
   expect(screen.getByText(t.settings.daily)).toBeTruthy();
 });
 
 test("a chosen folder is the one shown", async () => {
   use({ backup_folder: "D:\\Copies" });
-  open();
+  open("data");
   expect(screen.getByText("D:\\Copies")).toBeTruthy();
   expect(screen.queryByText("C:\\data\\backups")).toBeNull();
 });
@@ -104,7 +116,7 @@ test("Letters is saved at once, and the tiers show their ranges in letters", asy
 
 test("the theme is saved at once, and a refused one leaves the stored one with the sentence", async () => {
   vi.mocked(api.saveSettings).mockRejectedValueOnce(SQL);
-  open();
+  open("appearance");
   await press(t.settings.themes.dark);
   await vi.waitFor(() => expect(app.toast).toEqual({ kind: "error", text: SQL }));
   expect(button(t.settings.themes.system).getAttribute("aria-pressed")).toBe("true");
@@ -284,7 +296,7 @@ test("Reset tiers asks first, then gives back the original tiers", async () => {
 // Backup
 
 test("Restore asks first, and Cancel does not open the file", async () => {
-  open();
+  open("data");
   await press(t.settings.restore);
   const dialog = within(screen.getByRole("dialog"));
   expect(dialog.getByRole("heading").textContent).toBe(t.settings.restoreTitle);
@@ -304,7 +316,7 @@ const COPY = "C:\\data\\backups\\before-restore-2026-12-05-101010.zip";
 
 test("a restored list is read again from the start, and the person is told where the list it replaced went", async () => {
   vi.mocked(api.restoreList).mockResolvedValue(COPY);
-  open();
+  open("data");
   vi.mocked(api.listWorks).mockResolvedValue([DUNE]);
   stored = { ...stored, theme: "light" };
   await restore();
@@ -317,7 +329,7 @@ test("a restored list is read again from the start, and the person is told where
 
 test("giving up in the window of the system changes nothing, and a file that does not work says why", async () => {
   vi.mocked(api.restoreList).mockResolvedValueOnce(null).mockRejectedValueOnce("The file is not a MyLarpList backup.");
-  open();
+  open("data");
   await restore();
   await settle();
   expect(api.boot).toHaveBeenCalledTimes(1);
@@ -333,8 +345,9 @@ test("a change sent before Restore is answered before the file is asked for", as
   const answer = deferred<Settings>();
   vi.mocked(api.saveSettings).mockReturnValueOnce(answer.promise);
   vi.mocked(api.restoreList).mockResolvedValue(null);
-  open();
+  open("appearance");
   await press(t.settings.themes.dark);
+  await press(t.settings.tabs.data);
   await restore();
   await settle();
   expect(api.restoreList).not.toHaveBeenCalled();
@@ -351,9 +364,10 @@ test("a change clicked while the list is restored is made on the restored list",
     stored = structuredClone(file);
     return COPY;
   });
-  open();
+  open("data");
   await restore();
   await settle();
+  await press(t.settings.tabs.appearance);
   await press(t.settings.themes.dark);
   held.resolve();
   await vi.waitFor(() => expect(stored.theme).toBe("dark"));
@@ -366,7 +380,7 @@ test("a review a refused save left behind is sent again before the list is repla
   drafts.set(DUNE.id, "Slow, then great.");
   vi.mocked(api.setReview).mockRejectedValueOnce(SQL);
   vi.mocked(api.restoreList).mockResolvedValue(null);
-  open();
+  open("data");
   await restore();
   await vi.waitFor(() => expect(api.restoreList).toHaveBeenCalled());
   expect(api.setReview).toHaveBeenCalledWith(DUNE.id, "Slow, then great.");
@@ -376,7 +390,7 @@ test("a review a refused save left behind is sent again before the list is repla
 test("after giving up a restore the focus is back on Restore", async () => {
   const picked = deferred<string | null>();
   vi.mocked(api.restoreList).mockReturnValueOnce(picked.promise);
-  open();
+  open("data");
   const restoreButton = button(t.settings.restore) as HTMLButtonElement;
   restoreButton.focus();
   await restore();
@@ -393,8 +407,9 @@ test("a change sent before Change folder is answered before the window of the sy
   const answer = deferred<Settings>();
   vi.mocked(api.saveSettings).mockReturnValueOnce(answer.promise);
   vi.mocked(api.pickBackupFolder).mockResolvedValue(null);
-  open();
+  open("appearance");
   await press(t.settings.themes.dark);
+  await press(t.settings.tabs.data);
   await press(t.settings.changeFolder);
   await settle();
   expect(api.pickBackupFolder).not.toHaveBeenCalled();
@@ -405,7 +420,7 @@ test("a change sent before Change folder is answered before the window of the sy
 test("while the window of the system is open its button is off, and then the focus comes back to it", async () => {
   const picked = deferred<Settings | null>();
   vi.mocked(api.pickBackupFolder).mockReturnValueOnce(picked.promise);
-  open();
+  open("data");
   const change = button(t.settings.changeFolder) as HTMLButtonElement;
   change.focus();
   await fireEvent.click(change);
@@ -421,7 +436,7 @@ test("while the window of the system is open its button is off, and then the foc
 
 test("giving up the folder changes nothing", async () => {
   vi.mocked(api.pickBackupFolder).mockResolvedValueOnce(null);
-  open();
+  open("data");
   await press(t.settings.changeFolder);
   await settle();
   expect(screen.getByText("C:\\data\\backups")).toBeTruthy();
@@ -432,7 +447,7 @@ test("a copy and an export say where the file went; giving up the export says no
   const copy = deferred<string>();
   vi.mocked(api.backupNow).mockReturnValueOnce(copy.promise).mockRejectedValueOnce("The backup folder D:\\gone does not exist.");
   vi.mocked(api.exportList).mockResolvedValueOnce(null).mockResolvedValueOnce("D:\\mine.zip");
-  open();
+  open("data");
   const now = button(t.settings.backUp) as HTMLButtonElement;
   await fireEvent.click(now);
   await fireEvent.click(now);
@@ -450,4 +465,104 @@ test("a copy and an export say where the file went; giving up the export says no
   await settle();
   await press(t.settings.backUp);
   await vi.waitFor(() => expect(app.toast).toEqual({ kind: "error", text: "The backup folder D:\\gone does not exist." }));
+});
+
+// Tabs
+
+test("the tab comes from the route, and a tab button changes it and moves with the arrow keys", async () => {
+  open("dates");
+  expect(tabButton("dates").getAttribute("aria-selected")).toBe("true");
+  expect(tabButton("dates").getAttribute("tabindex")).toBe("0");
+  expect(tabButton("scores").getAttribute("tabindex")).toBe("-1");
+  expect(screen.getByRole("tabpanel").getAttribute("aria-labelledby")).toBe(tabButton("dates").id);
+  expect(button(t.settings.clocks.h24).getAttribute("aria-pressed")).toBe("true");
+  await press(t.settings.tabs.menu);
+  expect(app.route).toEqual({ screen: "settings", tab: "menu" });
+  tabButton("menu").focus();
+  await fireEvent.keyDown(tabButton("menu"), { key: "ArrowRight" });
+  expect(app.route).toEqual({ screen: "settings", tab: "home" });
+  await vi.waitFor(() => expect(document.activeElement).toBe(tabButton("home")));
+  await fireEvent.keyDown(tabButton("home"), { key: "ArrowLeft" });
+  await fireEvent.keyDown(tabButton("menu"), { key: "ArrowLeft" });
+  expect(app.route).toEqual({ screen: "settings", tab: "appearance" });
+  await fireEvent.keyDown(tabButton("appearance"), { key: "ArrowLeft" }); // around to the last
+  expect(app.route).toEqual({ screen: "settings", tab: "about" });
+  expect(screen.getByText(t.settings.version("1.2.3"))).toBeTruthy();
+});
+
+test("a text size is saved at once, and the screen applies it", async () => {
+  vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  onTestFinished(() => void vi.unstubAllGlobals());
+  app.ready = false; // App starts again, and the route it ends on is the first page
+  const view = render(App);
+  await vi.waitFor(() => expect(app.ready).toBe(true));
+  go({ screen: "settings", tab: "appearance" });
+  const size = await screen.findByLabelText(t.settings.textSize);
+  await fireEvent.change(size, { target: { value: "16" } });
+  await vi.waitFor(() => expect(sent()[0].text_size).toBe(16));
+  await vi.waitFor(() => expect(document.documentElement.style.getPropertyValue("--fs")).toBe("16px"));
+  await press(t.settings.densities.compact);
+  await vi.waitFor(() => expect(document.documentElement.dataset.density).toBe("compact"));
+  await press(t.settings.fonts.mono);
+  await vi.waitFor(() => expect(document.documentElement.style.getPropertyValue("--font")).toContain("Consolas"));
+  view.unmount();
+});
+
+test("dates show today in every format, the clock and the first day of the week are saved", async () => {
+  open("dates");
+  expect(screen.getAllByRole("button", { name: new RegExp(`^${t.settings.dateFormats.iso}`) })).toHaveLength(1);
+  expect(button(new RegExp(`^${t.settings.dateFormats.iso}`)).textContent).toContain(formatDay(today(), { ...DEFAULTS, date_format: "iso" }));
+  await press(new RegExp(`^${t.settings.dateFormats.day_first}`));
+  await vi.waitFor(() => expect(stored.date_format).toBe("day_first"));
+  await press(t.settings.clocks.h12);
+  await press(t.stats.when.weekdays[1]);
+  await vi.waitFor(() => expect([stored.clock, stored.week_start]).toEqual(["h12", 1]));
+});
+
+test("the last page of the menu cannot be hidden, and a move is saved at once", async () => {
+  use({ menu_top: LIBRARY.menu_top.map((x) => ({ ...x, shown: x.key === "journal" })) });
+  open("menu");
+  const box = screen.getByRole("checkbox", { name: t.pages.journal }) as HTMLInputElement;
+  expect(box.disabled).toBe(true);
+  await fireEvent.click(box);
+  expect(sent()).toEqual([]);
+  await press(t.collections.moveDown(t.pages.home));
+  await vi.waitFor(() => expect(stored.menu_top.map((x) => x.key).slice(0, 2)).toEqual(["progress", "home"]));
+  await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: t.collections.moveDown(t.pages.home) })));
+});
+
+test("a type of the menu is turned off through Rust's rule, and the last one stays", async () => {
+  use({ menu_types: LIBRARY.menu_types.map((x) => ({ ...x, shown: x.key === "movie" || x.key === "all" })) });
+  open("menu");
+  expect((screen.getByRole("checkbox", { name: t.types.movie.many }) as HTMLInputElement).disabled).toBe(true);
+  expect((screen.getByRole("checkbox", { name: t.types.all.many }) as HTMLInputElement).disabled).toBe(false);
+  expect(screen.getAllByText(t.settings.byHand)).toHaveLength(7);
+});
+
+test("Delete a type's data only asks for the name once it is typed exactly, and then reads the list again", async () => {
+  vi.mocked(api.deleteType).mockResolvedValue(2);
+  open("data");
+  await fireEvent.change(screen.getByLabelText(t.settings.deleteType), { target: { value: "movie" } });
+  await press(t.settings.deleteTypeButton);
+  const dialog = within(screen.getByRole("dialog"));
+  expect(dialog.getByRole("heading").textContent).toBe(t.settings.deleteTypeTitle("Movies"));
+  const yes = dialog.getByRole("button", { name: t.settings.deleteTypeYes }) as HTMLButtonElement;
+  expect(yes.disabled).toBe(true);
+  const typed = dialog.getByLabelText(t.settings.deleteTypeField);
+  await fireEvent.input(typed, { target: { value: "movies" } });
+  expect(yes.disabled).toBe(true);
+  await fireEvent.input(typed, { target: { value: "Movies" } });
+  expect(yes.disabled).toBe(false);
+  vi.mocked(api.listWorks).mockClear();
+  await fireEvent.click(yes);
+  await vi.waitFor(() => expect(api.deleteType).toHaveBeenCalledWith("movie"));
+  await vi.waitFor(() => expect(api.listWorks).toHaveBeenCalled());
+  await vi.waitFor(() => expect(app.toast).toEqual({ kind: "notice", text: t.settings.typeDeleted(2, "Movies") }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("Open data folder asks Rust to open it", async () => {
+  open("data");
+  await press(t.settings.openFolder);
+  expect(api.openDataFolder).toHaveBeenCalled();
 });

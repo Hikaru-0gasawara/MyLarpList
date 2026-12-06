@@ -334,6 +334,21 @@ pub fn delete(conn: &mut Connection, id: i64) -> Result<(), Error> {
     Ok(())
 }
 
+/// Deletes every work of a type with what hangs from it (passes, tags, collection places, journal), in one transaction.
+/// Answers the cover names, so the files go only after the rows.
+pub fn delete_type(conn: &mut Connection, media_type: MediaType) -> Result<Vec<String>, Error> {
+    let kind = to_text(&media_type);
+    let tx = conn.transaction()?;
+    let covers = {
+        let mut ask = tx.prepare("SELECT cover FROM work WHERE media_type = ?1 AND cover IS NOT NULL")?;
+        let rows = ask.query_map([&kind], |r| r.get(0))?.collect::<rusqlite::Result<Vec<String>>>()?;
+        rows
+    };
+    tx.execute("DELETE FROM work WHERE media_type = ?1", [&kind])?;
+    tx.commit()?;
+    Ok(covers)
+}
+
 // Every rule below touches changed_at; a missing work is NotFound.
 fn touch(tx: &rusqlite::Transaction, id: i64, now: NaiveDateTime) -> Result<(), Error> {
     let n = tx.execute("UPDATE work SET changed_at = ?2 WHERE id = ?1", params![id, now.format(STAMP).to_string()])?;
@@ -545,6 +560,26 @@ mod tests {
 
     fn count(conn: &Connection, table: &str) -> i64 {
         conn.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0)).unwrap()
+    }
+
+    #[test]
+    fn delete_type_removes_only_that_type() {
+        let (_d, mut c) = setup();
+        let movie = create(&mut c, &new_work("Movie"), now()).unwrap();
+        let book = create(&mut c, &NewWork { media_type: MediaType::Book, ..new_work("Book") }, now()).unwrap();
+        set_cover(&mut c, movie, Some("own-1-1.png"), now()).unwrap();
+        set_cover(&mut c, book, Some("own-2-1.png"), now()).unwrap();
+        set_tags(&mut c, movie, &["Owned".into()], now()).unwrap();
+        set_tags(&mut c, book, &["Owned".into()], now()).unwrap();
+        let both = crate::collections::create(&c, "Mixed", "", now()).unwrap();
+        crate::collections::add(&c, both, movie).unwrap();
+        crate::collections::add(&c, both, book).unwrap();
+        assert_eq!(delete_type(&mut c, MediaType::Movie).unwrap(), ["own-1-1.png"]);
+        assert_eq!(list(&c).unwrap().iter().map(|w| w.id).collect::<Vec<_>>(), [book]);
+        assert_eq!(count(&c, "pass"), 1);
+        assert_eq!(get(&c, book).unwrap().tags, ["Owned"]);
+        assert_eq!(crate::collections::get(&c, both).unwrap().work_ids, [book]);
+        assert_eq!(delete_type(&mut c, MediaType::Movie).unwrap(), Vec::<String>::new());
     }
 
     #[test]

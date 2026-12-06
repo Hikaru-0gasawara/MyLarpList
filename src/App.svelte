@@ -1,6 +1,7 @@
 <script lang="ts">
   import { MediaQuery } from "svelte/reactivity";
   import * as api from "./lib/api";
+  import { FONTS } from "./lib/fonts";
   import Icon from "./lib/parts/Icon.svelte";
   import SideMenu from "./lib/parts/SideMenu.svelte";
   import TopBar from "./lib/parts/TopBar.svelte";
@@ -44,6 +45,19 @@
     if (!app.ready) return;
     const { theme } = app.settings; // missing when the list could not be opened
     document.documentElement.dataset.theme = theme === "dark" || theme === "light" ? theme : light.current ? "light" : "dark";
+  });
+
+  // The look the person chose: set on the root, where the colors of the theme are.
+  $effect(() => {
+    if (!app.ready || app.problem) return;
+    const { font, text_size, density, corners, cover_size } = app.settings;
+    const root = document.documentElement;
+    root.dataset.density = density;
+    root.style.setProperty("--fs", `${text_size}px`);
+    root.style.setProperty("--r", `${corners}px`);
+    root.style.setProperty("--cover", `${cover_size}px`);
+    root.style.setProperty("--font", FONTS[font].font);
+    root.style.setProperty("--num", FONTS[font].num);
   });
 
   // After each navigation, and after each change in the text of the search, put scroll and focus where they belong.

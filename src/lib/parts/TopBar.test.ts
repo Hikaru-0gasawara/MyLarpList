@@ -13,7 +13,7 @@ const field = () => screen.getByLabelText(t.search.label) as HTMLInputElement;
 const type = (text: string) => fireEvent.input(field(), { target: { value: text } });
 
 beforeEach(async () => {
-  vi.mocked(api.boot).mockResolvedValue({ problem: null, backup_problem: null, covers_dir: "C:\\covers" });
+  vi.mocked(api.boot).mockResolvedValue({ problem: null, backup_problem: null, covers_dir: "C:\\covers", version: "0.1.0" });
   vi.mocked(api.listWorks).mockResolvedValue(WORKS);
   vi.mocked(api.getSettings).mockResolvedValue(LIBRARY);
   vi.mocked(api.listTags).mockResolvedValue([]);

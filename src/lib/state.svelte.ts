@@ -4,7 +4,9 @@ import { firstPage } from "./home";
 import { noFilters, onTypes, type Filters } from "./library";
 import type { MediaType, Settings, Status, Tag, WorkCard } from "./types";
 
-export type Route = { screen: "home" } | { screen: "library" } | { screen: "work"; id: number } | { screen: "search" } | { screen: "settings" } | { screen: "progress" } | { screen: "statistics" } | { screen: "collections" } | { screen: "journal"; day: string | null } | { screen: "collection"; id: number };
+export type SettingsTab = "appearance" | "menu" | "home" | "dates" | "scores" | "data" | "about";
+export const SETTINGS_TABS: SettingsTab[] = ["appearance", "menu", "home", "dates", "scores", "data", "about"];
+export type Route = { screen: "home" } | { screen: "library" } | { screen: "work"; id: number } | { screen: "search" } | { screen: "settings"; tab: SettingsTab } | { screen: "progress" } | { screen: "statistics" } | { screen: "collections" } | { screen: "journal"; day: string | null } | { screen: "collection"; id: number };
 /** What the person wrote in the form to add a work. Without `title` or `type` the form follows the search. */
 export type AddFields = { title?: string; type?: MediaType; year: string; creator: string; synopsis: string; topics: string[]; status: Status; when: "unknown" | "today" | "another"; date: string };
 export const blankAdd = (): AddFields => ({ year: "", creator: "", synopsis: "", topics: [], status: "planned", when: "unknown", date: "" });
@@ -27,6 +29,10 @@ class App {
   /** Every tag with its color: a work card only carries the names. */
   tags = $state.raw<Tag[]>([]);
   route = $state.raw<Route>({ screen: "library" });
+  /** The tab of the settings the person was last on: the menu opens it again. */
+  settingsTab = $state<SettingsTab>("appearance");
+  /** The version of the program, from Rust. */
+  version = $state("");
   filters = $state(noFilters());
   search = $state<Search>({ text: "", type: "all", adding: false, form: blankAdd() });
   toast = $state.raw<Toast | null>(null);
@@ -78,8 +84,9 @@ async function readWorks() {
 /** Reads everything from Rust and shows the library, with nothing to go back to. */
 export async function start() {
   try {
-    const { problem, backup_problem } = await api.boot();
+    const { problem, backup_problem, version } = await api.boot();
     app.problem = problem;
+    app.version = version;
     // The copy of this launch: after a restore, a warning the person dismissed stays dismissed.
     if (!app.ready) app.backupProblem = backup_problem;
     if (!problem) [, app.settings, app.tags] = await Promise.all([readWorks(), api.getSettings(), api.listTags()]);
@@ -143,6 +150,12 @@ export function back() {
   app.scroll = place.scroll;
   app.limit = place.limit; // the works above that scroll are drawn again, so it lands on the same place
   dropOffTypes();
+}
+
+/** Changes the tab of the settings in place: the tabs of one screen are not places to go back to. */
+export function setTab(tab: SettingsTab) {
+  app.settingsTab = tab;
+  app.route = { screen: "settings", tab };
 }
 
 /** Opens the library on a type, without status or topics. Order and view stay as they are. */

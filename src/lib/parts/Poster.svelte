@@ -15,7 +15,7 @@
 {#snippet text()}
   <b>{work.title}</b>
   <span>{workMeta(work)}</span>
-  {#if work.topics.length}<span>{workTopics(work)}</span>{/if}
+  {#if app.settings.card_topics && work.topics.length}<span>{workTopics(work, app.settings.card_topics)}</span>{/if}
 {/snippet}
 
 <button

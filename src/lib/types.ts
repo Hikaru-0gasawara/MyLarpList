@@ -155,6 +155,7 @@ export interface Boot {
   problem: string | null;
   backup_problem: string | null;
   covers_dir: string;
+  version: string;
 }
 
 export type Period = "this_year" | "last_12" | "all" | { year: number };

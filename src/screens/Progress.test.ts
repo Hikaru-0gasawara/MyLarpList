@@ -19,7 +19,7 @@ const WORKS = [
 
 async function open(settings: Settings = LIBRARY) {
   vi.resetAllMocks();
-  vi.mocked(api.boot).mockResolvedValue({ problem: null, backup_problem: null, covers_dir: "C:\covers" });
+  vi.mocked(api.boot).mockResolvedValue({ problem: null, backup_problem: null, covers_dir: "C:\covers", version: "0.1.0" });
   vi.mocked(api.getSettings).mockResolvedValue(settings);
   vi.mocked(api.listTags).mockResolvedValue([]);
   vi.mocked(api.listWorks).mockResolvedValue(WORKS);

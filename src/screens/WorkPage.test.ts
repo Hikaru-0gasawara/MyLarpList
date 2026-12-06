@@ -24,7 +24,7 @@ beforeEach(async () => {
     status: "finished", score: 92, review: "The car scene.", passes: [{ id: 1, started_on: "2026-11-20", finished_on: "2026-11-21", done: 0 }],
   });
   vi.resetAllMocks();
-  vi.mocked(api.boot).mockResolvedValue({ problem: null, backup_problem: null, covers_dir: "C:\\covers" });
+  vi.mocked(api.boot).mockResolvedValue({ problem: null, backup_problem: null, covers_dir: "C:\\covers", version: "0.1.0" });
   vi.mocked(api.getSettings).mockResolvedValue(LIBRARY);
   vi.mocked(api.listTags).mockResolvedValue([]);
   vi.mocked(api.listWorks).mockImplementation(async () => [card(stored.title, { id: ID, score: stored.score, status: stored.status })]);

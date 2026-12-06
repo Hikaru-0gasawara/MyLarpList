@@ -46,7 +46,7 @@ beforeEach(async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(2026, 11, 5, 12, 0));
   vi.resetAllMocks();
-  vi.mocked(api.boot).mockResolvedValue({ problem: null, backup_problem: null, covers_dir: "C:\covers" });
+  vi.mocked(api.boot).mockResolvedValue({ problem: null, backup_problem: null, covers_dir: "C:\covers", version: "0.1.0" });
   vi.mocked(api.getSettings).mockResolvedValue(LIBRARY); // the Journal is hidden in the menu
   vi.mocked(api.listTags).mockResolvedValue([]);
   vi.mocked(api.listWorks).mockResolvedValue([card("Heat", { score: 92 })]);

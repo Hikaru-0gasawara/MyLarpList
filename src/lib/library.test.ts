@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { filterWorks, KINDS, noFilters, onTypes, searchWorks, statusCounts, statusName, tagChoices, topicChoices, topTopics, TYPES, type Filters } from "./library";
+import { filterWorks, KINDS, noFilters, onTypes, searchWorks, statusCounts, statusName, tagChoices, topicChoices, topTopics, TYPES, workTopics, type Filters } from "./library";
 import { PATHS } from "./parts/Icon.svelte";
 import { t } from "./strings";
 import { DEFAULTS } from "./test-settings";
@@ -144,4 +144,9 @@ test("a tier keeps only the works whose score falls in it", () => {
   const list = [hi, work("Mid", { score: 50 }), work("None")];
   expect(filterWorks(list, { ...noFilters(), tier: "awesome" }, DEFAULTS)).toEqual([hi]);
   expect(filterWorks(list, noFilters(), DEFAULTS)).toHaveLength(3);
+});
+
+test("a card shows as many topics as the settings say, from none to three", () => {
+  const w = work("Dune", { topics: ["A", "B", "C", "D"] });
+  expect([0, 1, 2, 3].map((n) => workTopics(w, n))).toEqual(["", "A", "A, B", "A, B, C"]);
 });

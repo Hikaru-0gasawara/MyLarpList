@@ -136,7 +136,7 @@
 
   .sheet{container-type:inline-size}
   table{width:100%;border-collapse:collapse}
-  th,td{padding:6px 10px;border-bottom:1px solid var(--line);text-align:left}
+  th,td{padding:calc(6px*var(--space)) 10px;border-bottom:1px solid var(--line);text-align:left}
   thead th{font-weight:600;color:var(--dim);font-size:.86em}
   tbody tr{position:relative}
   tbody tr:hover{background:var(--panel)}

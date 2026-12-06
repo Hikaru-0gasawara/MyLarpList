@@ -32,7 +32,7 @@
       {#if type !== "all"}<i>{count(type)}</i>{/if}
     </button>
   {/each}
-  <button class="end" aria-current={app.route.screen === "settings" ? "page" : undefined} onclick={() => app.route.screen === "settings" || go({ screen: "settings" })}>
+  <button class="end" aria-current={app.route.screen === "settings" ? "page" : undefined} onclick={() => app.route.screen === "settings" || go({ screen: "settings", tab: app.settingsTab })}>
     <Icon name="settings" />
     <span>{t.settings.title}</span>
   </button>
@@ -44,7 +44,7 @@
   .brand :global(.ic){width:26px;height:26px;color:var(--accent);flex:none}
   hr{width:100%;border:0;border-top:1px solid var(--line);margin:8px 0}
   :global(.app[data-side=right]) nav{order:1;border-right:0;border-left:1px solid var(--line)}
-  button{display:flex;gap:11px;align-items:center;border:0;background:transparent;text-align:left;padding:8px 10px;border-radius:calc(var(--r)*.7);color:var(--dim);transition:background .12s,color .12s}
+  button{display:flex;gap:11px;align-items:center;border:0;background:transparent;text-align:left;padding:calc(8px*var(--space)) 10px;border-radius:calc(var(--r)*.7);color:var(--dim);transition:background .12s,color .12s}
   button:hover{color:var(--ink);background:var(--panel)}
   [aria-current=page]{background:var(--raise);color:var(--ink);font-weight:600}
   [aria-current=page] :global(.ic){color:var(--accent)}
