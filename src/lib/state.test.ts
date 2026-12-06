@@ -2,7 +2,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 import * as api from "./api";
 import { filterWorks, noFilters, searchWorks } from "./library";
 import { app, back, blankAdd, changeSettings, dropWork, go, inOrder, openAdd, openAdded, openTopic, openType, PAGE, refreshWorks, setSearch, settled, shownWorks, start } from "./state.svelte";
-import { DEFAULTS } from "./test-settings";
+import { DEFAULTS, LIBRARY } from "./test-settings";
 import { DUNE, HEREDITARY, POKEMON, SHINING, WORKS } from "./test-works";
 import type { Settings } from "./types";
 
@@ -11,7 +11,7 @@ vi.mock("./api");
 beforeEach(async () => {
   vi.mocked(api.boot).mockResolvedValue({ problem: null, backup_problem: null, covers_dir: "C:\\covers" });
   vi.mocked(api.listWorks).mockReset().mockResolvedValue(WORKS);
-  vi.mocked(api.getSettings).mockResolvedValue(DEFAULTS);
+  vi.mocked(api.getSettings).mockResolvedValue(LIBRARY);
   await start();
 });
 

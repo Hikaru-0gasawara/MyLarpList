@@ -41,6 +41,14 @@ export const t = {
     minute: (n: number) => `${n} ${n === 1 ? "minute" : "minutes"}`,
   },
   menu: "Menu",
+  pages: { home: "Home" } as Record<string, string>,
+  home: {
+    seeAll: (row: string) => `See all: ${row}`,
+    seeAllShort: "See all",
+    pick: "Pick one for me",
+    nothingInProgress: "Nothing in progress.",
+    rows: { in_progress: "In progress", up_next: "Up next", recently_finished: "Recently finished", planned: "Planned", highest: "Your highest scores" } as Record<string, string>,
+  },
   card: (title: string, meta: string, score: string) => `${title}, ${meta}. ${score}`,
   search: {
     label: "Search your list or add something new",

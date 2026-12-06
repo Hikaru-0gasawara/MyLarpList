@@ -1,9 +1,10 @@
 import { tick } from "svelte";
 import * as api from "./api";
+import { firstPage } from "./home";
 import { noFilters, onTypes, type Filters } from "./library";
 import type { MediaType, Settings, Status, WorkCard } from "./types";
 
-export type Route = { screen: "library" } | { screen: "work"; id: number } | { screen: "search" } | { screen: "settings" };
+export type Route = { screen: "home" } | { screen: "library" } | { screen: "work"; id: number } | { screen: "search" } | { screen: "settings" };
 /** What the person wrote in the form to add a work. Without `title` or `type` the form follows the search. */
 export type AddFields = { title?: string; type?: MediaType; year: string; creator: string; synopsis: string; topics: string[]; status: Status; when: "unknown" | "today" | "another"; date: string };
 export const blankAdd = (): AddFields => ({ year: "", creator: "", synopsis: "", topics: [], status: "planned", when: "unknown", date: "" });
@@ -84,7 +85,7 @@ export async function start() {
   }
   past = [];
   drafts.clear();
-  app.route = { screen: "library" };
+  app.route = app.problem ? { screen: "library" } : firstPage(app.settings);
   app.filters = noFilters();
   app.search = { text: "", type: "all", adding: false, form: blankAdd() };
   app.toast = null;
@@ -137,6 +138,13 @@ export function openType(type: Filters["type"]) {
   if (route.screen === "library" && filters.type === type && filters.status === "all" && !filters.topics.length) return;
   go({ screen: "library" });
   app.filters = { ...filters, type, status: "all", topics: [] };
+}
+
+/** Opens the library for a row of the Home: its status for every type, or, for the highest, sorted by score. */
+export function openRow(key: string) {
+  const status = ({ in_progress: "in_progress", recently_finished: "finished", planned: "planned" } as Record<string, Status>)[key] ?? "all";
+  go({ screen: "library" });
+  app.filters = { ...app.filters, type: "all", status, topics: [], sort: key === "highest" ? "score" : app.filters.sort };
 }
 
 /** Opens the library on one topic, of every type. */

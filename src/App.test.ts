@@ -4,7 +4,7 @@ import App from "./App.svelte";
 import * as api from "./lib/api";
 import { app, fail, inOrder, notify, PAGE, start } from "./lib/state.svelte";
 import { t } from "./lib/strings";
-import { DEFAULTS } from "./lib/test-settings";
+import { DEFAULTS, LIBRARY } from "./lib/test-settings";
 import { card, HEREDITARY, work, WORKS } from "./lib/test-works";
 import type { Work } from "./lib/types";
 
@@ -25,7 +25,7 @@ beforeEach(() => {
   app.ready = false;
   vi.mocked(api.boot).mockResolvedValue({ problem: null, backup_problem: null, covers_dir: "C:\\covers" });
   vi.mocked(api.listWorks).mockResolvedValue(WORKS);
-  vi.mocked(api.getSettings).mockResolvedValue(DEFAULTS);
+  vi.mocked(api.getSettings).mockResolvedValue(LIBRARY);
   vi.mocked(api.listTopics).mockResolvedValue(["Grief", "Horror"]);
   vi.mocked(api.getWork).mockImplementation(async (id) => work(WORKS.find((w) => w.id === id) as Partial<Work>));
   vi.mocked(api.createWork).mockReset();
@@ -708,4 +708,51 @@ test("after a close that saved everything, a refusal warns again", async () => {
   const third = { preventDefault: vi.fn() };
   await shut(third);
   expect(third.preventDefault).toHaveBeenCalled();
+});
+
+test("the app opens on the Home, with the rows of the list", async () => {
+  vi.mocked(api.getSettings).mockResolvedValue(DEFAULTS);
+  await open();
+  expect(button(t.pages.home).getAttribute("aria-current")).toBe("page");
+  await heading(t.pages.home);
+  expect(screen.getByRole("heading", { level: 2, name: t.home.rows.planned })).toBeTruthy();
+  expect(screen.getByRole("heading", { level: 2, name: t.home.rows.in_progress })).toBeTruthy();
+  expect(screen.getByText(t.home.nothingInProgress)).toBeTruthy();
+  expect(screen.queryByRole("heading", { name: t.home.rows.highest })).toBeNull();
+});
+
+test("on the Home, See all opens the library on that status, and Pick one opens a planned work", async () => {
+  vi.mocked(api.getSettings).mockResolvedValue(DEFAULTS);
+  await open();
+  await press(t.home.seeAll(t.home.rows.planned));
+  expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Everything");
+  expect(app.filters.status).toBe("planned");
+  await press(t.pages.home);
+  await press(t.home.pick);
+  expect(app.route).toEqual({ screen: "work", id: WORKS[3].id });
+});
+
+test("an empty list shows the Home with only the sentence and the button to add", async () => {
+  vi.mocked(api.getSettings).mockResolvedValue(DEFAULTS);
+  vi.mocked(api.listWorks).mockResolvedValue([]);
+  await open();
+  expect(screen.getByText(t.library.empty)).toBeTruthy();
+  expect(button(t.library.addFirst)).toBeTruthy();
+  expect(screen.queryByRole("heading", { level: 2 })).toBeNull();
+  expect(screen.queryByRole("button", { name: t.home.pick })).toBeNull();
+});
+
+test("the side of the menu goes to the layout, and the brand can be turned off", async () => {
+  vi.mocked(api.getSettings).mockResolvedValue({ ...LIBRARY, menu_side: "left", brand: "off" });
+  const { container } = await open();
+  expect(container.querySelector(".app")?.getAttribute("data-side")).toBe("left");
+  expect(within(screen.getByRole("navigation")).queryByText(t.appName)).toBeNull();
+  expect(container.querySelector("nav .brand")).toBeNull();
+});
+
+test("the brand shows the name, the logo or both", async () => {
+  vi.mocked(api.getSettings).mockResolvedValue({ ...LIBRARY, brand: "both" });
+  const { container } = await open();
+  expect(within(screen.getByRole("navigation")).getByText(t.appName)).toBeTruthy();
+  expect(container.querySelector("nav .brand svg")).toBeTruthy();
 });

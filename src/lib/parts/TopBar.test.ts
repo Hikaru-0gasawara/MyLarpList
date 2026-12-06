@@ -3,7 +3,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 import * as api from "../api";
 import { app, back, go, openType, setSearch, start } from "../state.svelte";
 import { t } from "../strings";
-import { DEFAULTS } from "../test-settings";
+import { DEFAULTS, LIBRARY } from "../test-settings";
 import { HEREDITARY, WORKS } from "../test-works";
 import TopBar from "./TopBar.svelte";
 
@@ -15,7 +15,7 @@ const type = (text: string) => fireEvent.input(field(), { target: { value: text 
 beforeEach(async () => {
   vi.mocked(api.boot).mockResolvedValue({ problem: null, backup_problem: null, covers_dir: "C:\\covers" });
   vi.mocked(api.listWorks).mockResolvedValue(WORKS);
-  vi.mocked(api.getSettings).mockResolvedValue(DEFAULTS);
+  vi.mocked(api.getSettings).mockResolvedValue(LIBRARY);
   await start();
   render(TopBar);
 });

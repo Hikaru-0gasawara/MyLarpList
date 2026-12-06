@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import * as api from "../lib/api";
 import { app, drafts, go, saveAll, start } from "../lib/state.svelte";
 import { t } from "../lib/strings";
-import { DEFAULTS } from "../lib/test-settings";
+import { DEFAULTS, LIBRARY } from "../lib/test-settings";
 import { card, work } from "../lib/test-works";
 import type { Work } from "../lib/types";
 import WorkPage from "./WorkPage.svelte";
@@ -25,7 +25,7 @@ beforeEach(async () => {
   });
   vi.resetAllMocks();
   vi.mocked(api.boot).mockResolvedValue({ problem: null, backup_problem: null, covers_dir: "C:\\covers" });
-  vi.mocked(api.getSettings).mockResolvedValue(DEFAULTS);
+  vi.mocked(api.getSettings).mockResolvedValue(LIBRARY);
   vi.mocked(api.listWorks).mockImplementation(async () => [card(stored.title, { id: ID, score: stored.score, status: stored.status })]);
   vi.mocked(api.listTopics).mockResolvedValue(["Grief", "Horror", "War"]);
   vi.mocked(api.coverUrl).mockImplementation((name) => `asset://${name}`);

@@ -3,7 +3,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 import * as api from "../lib/api";
 import { app, drafts, go, start } from "../lib/state.svelte";
 import { t } from "../lib/strings";
-import { DEFAULTS } from "../lib/test-settings";
+import { DEFAULTS, LIBRARY } from "../lib/test-settings";
 import { DUNE, WORKS } from "../lib/test-works";
 import type { Settings } from "../lib/types";
 import SettingsScreen from "./Settings.svelte";
@@ -27,7 +27,7 @@ const use = (over: Partial<Settings>) => (app.settings = stored = structuredClon
 const renamed = (key: string, name: string) => DEFAULTS.tiers.map((x) => (x.key === key ? { ...x, name } : x));
 
 beforeEach(async () => {
-  stored = structuredClone(DEFAULTS);
+  stored = structuredClone(LIBRARY);
   vi.resetAllMocks();
   vi.mocked(api.boot).mockResolvedValue({ problem: null, backup_problem: null, covers_dir: "C:\\data\\covers" });
   vi.mocked(api.backupsDir).mockReturnValue("C:\\data\\backups");
@@ -344,7 +344,7 @@ test("a change sent before Restore is answered before the file is asked for", as
 test("a change clicked while the list is restored is made on the restored list", async () => {
   const held = deferred<void>();
   // The file has stars and its own name for Peak Fiction. Rust replaces everything with it when the restore ends.
-  const file: Settings = { ...structuredClone(DEFAULTS), score_format: "stars", tiers: renamed("peak", "Restored") };
+  const file: Settings = { ...structuredClone(LIBRARY), score_format: "stars", tiers: renamed("peak", "Restored") };
   vi.mocked(api.restoreList).mockImplementationOnce(async () => {
     await held.promise;
     stored = structuredClone(file);

@@ -3,7 +3,7 @@ import type { Work, WorkCard } from "./types";
 // Test data only: the program always gets its works from Rust.
 let id = 0;
 export const card = (title: string, over: Partial<WorkCard> = {}): WorkCard => ({
-  id: ++id, media_type: "movie", title, year: null, creator: "", cover: null, status: "finished", score: null, topics: [], changed_at: "2026-12-04T10:00:00", ...over,
+  id: ++id, media_type: "movie", title, year: null, creator: "", cover: null, status: "finished", score: null, topics: [], changed_at: "2026-12-04T10:00:00", finished_on: null, ...over,
 });
 
 export const POKEMON = card("Pokémon", { media_type: "anime", topics: ["Adventure"], year: 1997 });

@@ -6,6 +6,7 @@
   import TopBar from "./lib/parts/TopBar.svelte";
   import { app, back, drafts, fail, PAGE, saveAll, start, type Route } from "./lib/state.svelte";
   import { t } from "./lib/strings";
+  import Home from "./screens/Home.svelte";
   import Library from "./screens/Library.svelte";
   import Problem from "./screens/Problem.svelte";
   import Search from "./screens/Search.svelte";
@@ -89,7 +90,7 @@
 {:else}
   <!-- Before the rest: after it, even one pixel makes the whole window scroll. -->
   <p class="sr" role="status">{app.said}</p>
-  <div class="app">
+  <div class="app" data-side={app.settings.menu_side}>
     <SideMenu />
     <div class="col">
       <TopBar />
@@ -105,7 +106,9 @@
           {#key app.route.id}<WorkPage id={app.route.id} />{/key}
         {:else}
           <div class="wrap">
-            {#if app.route.screen === "library"}
+            {#if app.route.screen === "home"}
+              <Home />
+            {:else if app.route.screen === "library"}
               <Library />
             {:else if app.route.screen === "search"}
               <Search />
@@ -136,6 +139,7 @@
 
 <style>
   .app{display:grid;grid-template-columns:216px minmax(0,1fr);height:100%}
+  .app[data-side=right]{grid-template-columns:minmax(0,1fr) 216px}
   .col{display:flex;flex-direction:column;min-width:0;min-height:0}
   main{position:relative;flex:1;min-height:0;overflow:auto;scrollbar-gutter:stable;padding:26px 30px 70px;outline:0}
   .banner,.toast{display:flex;align-items:center;gap:12px;overflow-wrap:anywhere}

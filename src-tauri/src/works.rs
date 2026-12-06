@@ -122,6 +122,8 @@ pub struct WorkCard {
     pub score: Option<u8>,
     pub topics: Vec<String>,
     pub changed_at: String,
+    /// The latest day any pass of the work was finished.
+    pub finished_on: Option<NaiveDate>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -239,7 +241,7 @@ pub fn list(conn: &Connection) -> Result<Vec<WorkCard>, Error> {
         topics.entry(id).or_default().push(name);
     }
     let cards = conn
-        .prepare("SELECT id, media_type, title, year, creator, cover, status, score, changed_at FROM work ORDER BY changed_at DESC, id DESC")?
+        .prepare("SELECT id, media_type, title, year, creator, cover, status, score, changed_at, (SELECT max(finished_on) FROM pass WHERE work_id = work.id) FROM work ORDER BY changed_at DESC, id DESC")?
         .query_map([], |r| {
             let id = r.get(0)?;
             Ok(WorkCard {
@@ -253,6 +255,7 @@ pub fn list(conn: &Connection) -> Result<Vec<WorkCard>, Error> {
                 score: r.get(7)?,
                 topics: topics.remove(&id).unwrap_or_default(),
                 changed_at: r.get(8)?,
+                finished_on: date(r.get(9)?)?,
             })
         })?
         .collect::<rusqlite::Result<_>>()?;
@@ -705,6 +708,17 @@ mod tests {
         set_pass_dates(&mut c, id, pid, Some(d(2026, 5, 1)), Some(d(2026, 5, 1)), day(9)).unwrap();
         let at: String = c.query_row("SELECT changed_at FROM work", [], |r| r.get(0)).unwrap();
         assert_eq!(at, "2026-12-09 10:30:00");
+    }
+
+    #[test]
+    fn card_has_the_latest_finish() {
+        let (_d, mut c) = setup();
+        let id = create(&mut c, &new_work("A"), now()).unwrap();
+        assert_eq!(list(&c).unwrap()[0].finished_on, None);
+        c.execute("UPDATE pass SET finished_on = '2024-01-02' WHERE work_id = ?1", [id]).unwrap();
+        c.execute("INSERT INTO pass (work_id, finished_on) VALUES (?1, '2025-03-04')", [id]).unwrap();
+        c.execute("INSERT INTO pass (work_id) VALUES (?1)", [id]).unwrap();
+        assert_eq!(list(&c).unwrap()[0].finished_on, Some(d(2025, 3, 4)));
     }
 
     #[test]

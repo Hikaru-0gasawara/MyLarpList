@@ -66,6 +66,8 @@ export interface WorkCard {
   score: number | null;
   topics: string[];
   changed_at: string;
+  /** The latest day a pass of the work was finished. */
+  finished_on: string | null;
 }
 
 export interface Tier {

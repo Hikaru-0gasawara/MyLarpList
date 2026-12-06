@@ -36,3 +36,6 @@ export const DEFAULTS: Settings = {
     { key: "juice", name: "Pure Dumpster Juice", min: 0, color: "#48450f" },
   ],
 };
+
+/** The settings of most screen tests: with Home out of the top menu, the app opens on the library. */
+export const LIBRARY: Settings = { ...DEFAULTS, menu_top: slots(["home"], ["home"]) };

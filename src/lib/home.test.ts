@@ -1,0 +1,61 @@
+import { expect, test } from "vitest";
+import { firstPage, homeRows, pageRoute, pickPlanned } from "./home";
+import { DEFAULTS } from "./test-settings";
+import { card } from "./test-works";
+import type { Settings, Slot } from "./types";
+
+const rows = (home_rows: Slot[]): Settings => ({ ...DEFAULTS, home_rows });
+const on = (...keys: string[]): Slot[] => keys.map((key) => ({ key, shown: true }));
+const titles = (list: { works: { title: string }[] }[]) => list.map((r) => r.works.map((w) => w.title));
+
+const A = card("A", { status: "in_progress" });
+const B = card("B", { status: "finished", finished_on: "2025-01-01", score: 70 });
+const C = card("C", { status: "finished", finished_on: "2026-02-01", score: 90 });
+const D = card("D", { status: "finished", score: 90 });
+const E = card("E", { status: "planned" });
+const F = card("F", { status: "planned" });
+const WORKS = [A, B, C, D, E, F];
+
+test("rows follow the order of home_rows and hide the ones turned off", () => {
+  const all = homeRows(WORKS, rows(on("planned", "in_progress", "recently_finished")));
+  expect(all.map((r) => r.key)).toEqual(["planned", "in_progress", "recently_finished"]);
+  const off = homeRows(WORKS, rows([{ key: "planned", shown: false }, ...on("in_progress")]));
+  expect(off.map((r) => r.key)).toEqual(["in_progress"]);
+});
+
+test("highest only appears when it is on, best score first, ties by title", () => {
+  expect(homeRows(WORKS, DEFAULTS).map((r) => r.key)).not.toContain("highest");
+  const [row] = homeRows(WORKS, rows(on("highest")));
+  expect(row.works.map((w) => w.title)).toEqual(["C", "D", "B"]);
+});
+
+test("recently finished skips works without a date, newest first", () => {
+  const [row] = homeRows(WORKS, rows(on("recently_finished")));
+  expect(row.works.map((w) => w.title)).toEqual(["C", "B"]);
+});
+
+test("an empty row disappears, except in progress", () => {
+  const none = [E];
+  expect(homeRows(none, rows(on("in_progress", "up_next", "recently_finished", "planned")))).toEqual([
+    { key: "in_progress", works: [] },
+    { key: "planned", works: [E] },
+  ]);
+  expect(titles(homeRows(WORKS, rows(on("in_progress", "planned"))))).toEqual([["A"], ["E", "F"]]);
+});
+
+test("a row holds 20 works at most", () => {
+  const many = Array.from({ length: 25 }, (_, i) => card(`P${i}`, { status: "planned" }));
+  expect(homeRows(many, rows(on("planned")))[0].works).toHaveLength(20);
+});
+
+test("pickPlanned takes a planned work by the random number, and null without any", () => {
+  expect(pickPlanned(WORKS, () => 0.99)).toBe(F);
+  expect(pickPlanned(WORKS, () => 0)).toBe(E);
+  expect(pickPlanned([A, B])).toBeNull();
+});
+
+test("the first page is the first visible one of menu_top", () => {
+  expect(pageRoute("home")).toEqual({ screen: "home" });
+  expect(firstPage(DEFAULTS)).toEqual({ screen: "home" });
+  expect(firstPage({ ...DEFAULTS, menu_top: [{ key: "home", shown: false }] })).toEqual({ screen: "library" });
+});
