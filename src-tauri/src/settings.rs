@@ -1,7 +1,11 @@
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
+
+use crate::sources::{default_order, is_source};
+use crate::works::MediaType;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -143,6 +147,10 @@ pub struct Settings {
     pub clock: Clock,
     /// 0 is Sunday.
     pub week_start: u8,
+    /// Sources the person turned off.
+    pub sources_off: Vec<String>,
+    /// Every Media Type has an entry: the Sources that serve it, in the order they answer.
+    pub source_order: BTreeMap<MediaType, Vec<String>>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -159,6 +167,8 @@ pub enum SettingsError {
     OutOfRange { what: &'static str, lo: u16, hi: u16 },
     #[error("A menu list must hold each of its entries exactly once.")]
     MenuList,
+    #[error("A source list must hold each source that serves its type exactly once.")]
+    SourceList,
     #[error("At least one page must stay visible in the menu.")]
     NoPage,
     #[error("At least one media type besides All must stay on.")]
@@ -214,8 +224,33 @@ impl Default for Settings {
             date_format: DateFormat::Long,
             clock: Clock::H24,
             week_start: 0,
+            sources_off: vec![],
+            source_order: normalize_order(BTreeMap::new()),
         }
     }
+}
+
+/// Per type: drops unknown, repeated and not-serving ids, and puts each missing id right after the id before it in the default order, or first.
+fn normalize_order(mut saved: BTreeMap<MediaType, Vec<String>>) -> BTreeMap<MediaType, Vec<String>> {
+    MediaType::ALL
+        .into_iter()
+        .map(|t| {
+            let origin = default_order(t);
+            let mut out: Vec<String> = vec![];
+            for id in saved.remove(&t).unwrap_or_default() {
+                if origin.contains(&id.as_str()) && !out.contains(&id) {
+                    out.push(id);
+                }
+            }
+            for (i, &id) in origin.iter().enumerate() {
+                if !out.iter().any(|o| o == id) {
+                    let at = i.checked_sub(1).and_then(|p| out.iter().position(|o| o == origin[p])).map_or(0, |p| p + 1);
+                    out.insert(at, id.into());
+                }
+            }
+            (t, out)
+        })
+        .collect()
 }
 
 /// Drops unknown and repeated keys, and puts each missing key right after the key before it in `origin`, or first.
@@ -244,6 +279,15 @@ fn check_lists(s: &Settings) -> Result<(), SettingsError> {
         if list.len() != origin.len() || !origin.iter().all(|o| list.iter().any(|l| l.key == o.0)) {
             return Err(SettingsError::MenuList);
         }
+    }
+    let order_ok = MediaType::ALL.iter().all(|t| {
+        let (mut have, mut want) = (s.source_order.get(t).cloned().unwrap_or_default(), default_order(*t).iter().map(|i| i.to_string()).collect::<Vec<_>>());
+        have.sort();
+        want.sort();
+        have == want
+    });
+    if !order_ok || s.source_order.len() != MediaType::ALL.len() || !s.sources_off.iter().all(|id| is_source(id)) {
+        return Err(SettingsError::SourceList);
     }
     if !s.menu_top.iter().any(|p| p.shown) {
         return Err(SettingsError::NoPage);
@@ -334,6 +378,14 @@ pub fn load(conn: &Connection) -> Result<Settings, SettingsError> {
             s.menu_top = normalize(s.menu_top, PAGES);
             s.menu_types = normalize(s.menu_types, TYPE_SLOTS);
             s.home_rows = normalize(s.home_rows, ROWS);
+            s.source_order = normalize_order(s.source_order);
+            let mut kept: Vec<String> = vec![];
+            for id in std::mem::take(&mut s.sources_off) {
+                if is_source(&id) && !kept.contains(&id) {
+                    kept.push(id);
+                }
+            }
+            s.sources_off = kept;
             if key == "my_themes" {
                 // One theme that cannot be read goes alone; the others stay.
                 (s.my_themes, dropped) = std::mem::take(&mut s.my_themes).into_iter().partition(theme_ok);
@@ -660,5 +712,40 @@ mod tests {
         for e in [SettingsError::TierOrder, SettingsError::TierName, SettingsError::TierColor, SettingsError::TierKeys, SettingsError::OutOfRange { what: "Text size", lo: 12, hi: 18 }, SettingsError::MenuList, SettingsError::NoPage, SettingsError::NoType, SettingsError::UnknownTheme, SettingsError::ThemeName, SettingsError::Color, SettingsError::Sql(rusqlite::Error::QueryReturnedNoRows)] {
             whole_sentence(&e);
         }
+    }
+
+    fn order(s: &Settings, t: MediaType) -> Vec<&str> {
+        s.source_order[&t].iter().map(String::as_str).collect()
+    }
+
+    #[test]
+    fn settings_from_stage_a_open_with_the_default_source_order() {
+        let (_d, conn) = setup();
+        put(&conn, r#"{"score_format":"stars","menu_side":"left"}"#);
+        let s = load(&conn).unwrap();
+        assert_eq!(s.score_format, ScoreFormat::Stars);
+        assert_eq!(s.source_order.len(), 12);
+        assert_eq!(order(&s, MediaType::Series), ["tvmaze", "tmdb", "imdb", "mdblist"]);
+        assert!(order(&s, MediaType::Game).is_empty());
+        assert!(s.sources_off.is_empty());
+    }
+
+    #[test]
+    fn an_unknown_source_leaves_the_order_and_a_missing_one_comes_back() {
+        let (_d, conn) = setup();
+        put(&conn, r#"{"font":"mono","sources_off":["tmdb","nope","tmdb"],"source_order":{"movie":["mdblist","nope","tmdb"]}}"#);
+        let s = load(&conn).unwrap();
+        assert_eq!(s.font, Font::Mono);
+        assert_eq!(order(&s, MediaType::Movie), ["mdblist", "tmdb", "imdb"]);
+        assert_eq!(s.sources_off, ["tmdb"]);
+    }
+
+    #[test]
+    fn a_source_never_enters_a_type_it_does_not_serve() {
+        let (_d, conn) = setup();
+        put(&conn, r#"{"source_order":{"book":["tmdb","openlibrary"],"game":["tmdb"]}}"#);
+        let s = load(&conn).unwrap();
+        assert_eq!(order(&s, MediaType::Book), ["openlibrary"]);
+        assert!(order(&s, MediaType::Game).is_empty());
     }
 }

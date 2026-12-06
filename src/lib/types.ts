@@ -149,6 +149,10 @@ export interface Settings {
   clock: Clock;
   /** 0 is Sunday. */
   week_start: number;
+  /** Sources turned off. */
+  sources_off: string[];
+  /** Per Media Type, the Sources that serve it, in the order they answer. */
+  source_order: Record<MediaType, string[]>;
 }
 
 export interface Boot {

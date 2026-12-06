@@ -994,6 +994,21 @@ mod tests {
     }
 
     #[test]
+    fn a_stage_a_backup_restores_after_migration_003() {
+        let (dir, mut conn) = setup();
+        let mut old = Connection::open_in_memory().unwrap();
+        db::migrate(&mut old, 2).unwrap();
+        old.execute("INSERT INTO work (media_type, title, status, added_on, changed_at) VALUES ('movie', 'Old one', 'planned', '2026-01-01', '2026-01-01T00:00:00')", []).unwrap();
+        let zip = dir.path().join("stage-a.zip");
+        write_zip(&old, dir.path(), &zip).unwrap();
+        populate(&mut conn);
+        restore(&mut conn, dir.path(), &zip, now()).unwrap();
+        assert_eq!(titles(&conn), ["Old one"]);
+        assert_eq!(db::version(&conn).unwrap(), db::LATEST);
+        assert_eq!(conn.query_row("SELECT count(*) FROM source_status", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+    }
+
+    #[test]
     fn a_new_type_can_be_stored() {
         let (_dir, mut conn) = setup();
         let mut new = new_work("Chess", works::Status::Planned, &[]);

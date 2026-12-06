@@ -7,7 +7,7 @@ use crate::topics::STARTER;
 
 pub const FILE: &str = "mylarplist.db";
 
-pub(crate) const MIGRATIONS: &[&str] = &[include_str!("../migrations/001.sql"), include_str!("../migrations/002.sql")];
+pub(crate) const MIGRATIONS: &[&str] = &[include_str!("../migrations/001.sql"), include_str!("../migrations/002.sql"), include_str!("../migrations/003.sql")];
 pub const LATEST: usize = MIGRATIONS.len();
 
 #[derive(Debug, thiserror::Error)]
@@ -233,7 +233,7 @@ mod tests {
         assert_eq!(before[..4], [2, 3, 3, 2]);
         drop(conn);
         let conn = open(dir.path()).unwrap();
-        assert_eq!(version(&conn).unwrap(), 2);
+        assert_eq!(version(&conn).unwrap(), LATEST);
         assert_eq!(counts(&conn), before);
         assert_eq!(conn.query_row("PRAGMA foreign_keys", [], |r| r.get::<_, i64>(0)).unwrap(), 1);
         let copies: Vec<String> = std::fs::read_dir(dir.path().join("backups")).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();

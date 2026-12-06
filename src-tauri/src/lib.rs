@@ -6,9 +6,11 @@ pub mod covers;
 pub mod db;
 pub mod journal;
 pub mod settings;
+pub mod sources;
 pub mod stats;
 pub mod tags;
 pub mod topics;
+pub mod vault;
 pub mod works;
 
 use std::ffi::OsString;
