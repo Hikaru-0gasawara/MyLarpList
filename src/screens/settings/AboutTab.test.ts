@@ -19,10 +19,22 @@ test("credits_list_only_sources_in_use_and_on", async () => {
   render(AboutTab);
   await screen.findByRole("button", { name: t.settings.openSite("TMDB") });
   // kitsu is not in use at all; tvmaze is in use but off.
-  expect(credits()).toEqual(["tmdb", "imdb"]);
+  expect(credits()).toEqual(["tmdb", "justwatch", "imdb"]);
   expect(screen.getByText(t.settings.creditsText)).toBeTruthy();
   await fireEvent.click(screen.getByRole("button", { name: t.settings.openSite("TMDB") }));
   expect(api.openLink).toHaveBeenCalledWith("https://www.themoviedb.org");
+});
+
+test("the JustWatch credit follows TMDB's, and only while TMDB is on", async () => {
+  vi.mocked(api.sourcesState).mockResolvedValue([row("tmdb", true), row("imdb", true)]);
+  const { unmount } = render(AboutTab);
+  await screen.findByRole("button", { name: t.settings.openSite("TMDB") });
+  expect(credits()).toEqual(["tmdb", "justwatch", "imdb"]);
+  unmount();
+  vi.mocked(api.sourcesState).mockResolvedValue([row("tmdb", false), row("imdb", true)]);
+  render(AboutTab);
+  await screen.findByText(/Information courtesy of IMDb/);
+  expect(credits()).toEqual(["imdb"]);
 });
 
 test("a failed read leaves the palette credit and says so", async () => {

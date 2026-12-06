@@ -9,7 +9,10 @@
   let failed = $state(false);
   api.sourcesState().then((x) => void (on = x.filter((s) => s.on).map((s) => s.id)), () => void (failed = true));
 
-  const credited = $derived(SOURCE_CATALOG.filter((x) => x.credit && on.includes(x.id)));
+  // A Source credited through another follows right after that one.
+  const credited = $derived(
+    SOURCE_CATALOG.filter((x) => x.credit && !x.creditVia && on.includes(x.id)).flatMap((x) => [x, ...SOURCE_CATALOG.filter((y) => y.credit && y.creditVia === x.id)]),
+  );
 </script>
 
 <section class="panel">
@@ -32,4 +35,5 @@
   h2{font-size:17px;margin:20px 0 8px}
   p{max-width:60ch}
   .link{border:0;background:none;padding:0;color:var(--accent);text-decoration:underline;text-underline-offset:3px}
+  .link:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:var(--r)}
 </style>

@@ -20,6 +20,8 @@ export type SourceInfo = {
   keyLink?: string;
   keySteps?: string[];
   credit?: { text: string; link?: string };
+  /** A Source the app cannot use itself, whose data arrives through this one: its credit shows while this one is on. */
+  creditVia?: string;
 };
 
 export type CardState = "ready" | "no_key" | "needs_key" | "attention" | "off" | "unavailable" | "later";
@@ -184,6 +186,7 @@ export const SOURCE_CATALOG: SourceInfo[] = [
   data("rottentomatoes", "Rotten Tomatoes", "Critic and audience scores.", SCREEN, "none", { unavailable: "Scraping is against its rules; use MDBList instead." }),
   data("justwatch", "JustWatch", "Where to watch.", SCREEN, "none", {
     unavailable: "No public API; reached only through TMDB.",
+    creditVia: "tmdb",
     credit: { text: "Where-to-watch data courtesy of JustWatch.", link: "https://www.justwatch.com" },
   }),
   data("movielens", "MovieLens", "Movie ratings from a research project.", ["movie"], "none", { unavailable: "Research use only, with no redistribution." }),
