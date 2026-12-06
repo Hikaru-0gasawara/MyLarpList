@@ -23,6 +23,7 @@ export type SourceInfo = {
 };
 
 export type CardState = "ready" | "no_key" | "needs_key" | "attention" | "off" | "unavailable" | "later";
+export type Mark = "works" | "key" | "failed" | "off" | "none";
 
 type Extra = Partial<Omit<SourceInfo, "id" | "name" | "blurb" | "types" | "connect">>;
 
@@ -38,12 +39,11 @@ const SCREEN: MediaType[] = ["movie", "series"];
 
 export const SOURCE_CATALOG: SourceInfo[] = [
   // The ten the app uses in stage B.
-  data("tmdb", "TMDB", "Movies and series with posters, backdrops, logos and cast.", ["movie", "series", "anime"], "key", {
+  data("tmdb", "TMDB", "Movies and series with posters, backdrops, logos and cast.", SCREEN, "key", {
     arrives: "B",
     gives: {
       movie: [g("search", true), g("details", true), g("cover", true), g("logo", true), g("backdrop", true), g("cast", true), g("releases", true)],
       series: [g("search", true), g("details", true), g("cover", true), g("logo", true), g("backdrop", true), g("cast", true), g("releases", true)],
-      anime: [g("search", true), g("details", true), g("cover", true), g("backdrop", true)],
     },
     keyLink: "https://www.themoviedb.org/settings/api",
     keySteps: [
@@ -235,4 +235,12 @@ export function cardState(info: SourceInfo, live: SourceState | undefined): Card
   if (!live.needs_key) return "no_key";
   if (!live.key_saved) return "needs_key";
   return live.auth_failed ? "attention" : "ready";
+}
+
+/** How one item of "What it gives" reads, given the card's state. A Source the app does not use reads from the catalog alone. */
+export function giveMark(give: Give | undefined, state: CardState): Mark {
+  if (!give) return "none";
+  if (state === "off") return "off";
+  if (!give.key) return "works";
+  return state === "ready" ? "works" : state === "attention" ? "failed" : "key";
 }

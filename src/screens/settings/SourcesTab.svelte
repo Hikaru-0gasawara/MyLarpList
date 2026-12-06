@@ -6,19 +6,17 @@
   import Confirm from "../../lib/parts/Confirm.svelte";
   import Icon, { type IconName } from "../../lib/parts/Icon.svelte";
   import SlotList from "../../lib/parts/SlotList.svelte";
-  import { cardState, SOURCE_CATALOG, type CardState, type Give, type SourceInfo } from "../../lib/sources";
+  import { cardState, giveMark, SOURCE_CATALOG, type CardState, type Give, type Mark, type SourceInfo } from "../../lib/sources";
   import { app, back, changeSettings, fail, go, sentence } from "../../lib/state.svelte";
   import { t } from "../../lib/strings";
   import type { MediaType, Slot, SourceState } from "../../lib/types";
-
-  type Mark = keyof typeof t.sources.marks;
 
   const uid = $props.id();
   const BY_NAME = [...SOURCE_CATALOG].sort((a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" }));
   const ROLES = Object.entries(t.sources.roles) as ["data" | "import", string][];
   const ITEMS = Object.keys(t.sources.items) as Give["what"][];
   const STATE_ICONS: Record<CardState, IconName> = { ready: "check", no_key: "check", needs_key: "key", attention: "warning", off: "power", unavailable: "ban", later: "clock" };
-  const MARK_ICONS: Record<Mark, IconName> = { works: "check", key: "key", none: "dash" };
+  const MARK_ICONS: Record<Mark, IconName> = { works: "check", key: "key", failed: "warning", off: "power", none: "dash" };
 
   // What Rust says about each Source the app uses; nothing is drawn until it answered, so no card shows a state it does not have.
   let live = $state.raw<SourceState[] | null>(null);
@@ -48,7 +46,6 @@
   const typeNames = (info: SourceInfo) => info.types.map((x) => t.types[x].one).join(", ");
   const monogram = (name: string) => name.split(/\s+/).slice(0, 2).map((word) => word[0]).join("").toUpperCase();
   const checked = (stamp: string) => t.sources.checked(formatDay(stamp.slice(0, 10), app.settings), formatTime(stamp.slice(11, 16), app.settings));
-  const markOf = (give: Give | undefined, one: SourceState | undefined): Mark => (!give ? "none" : give.key && !one?.key_saved ? "key" : "works");
 
   /** Turning a Source off is a setting; the card reads its state again from Rust. */
   async function turn(id: string, on: boolean) {
@@ -199,7 +196,7 @@
               <h4>{t.types[kind as MediaType].one}</h4>
               <ul>
                 {#each ITEMS as what (what)}
-                  {@const mark = markOf(list.find((x) => x.what === what), one)}
+                  {@const mark = giveMark(list.find((x) => x.what === what), state)}
                   <li data-mark={mark}><Icon name={MARK_ICONS[mark]} /><span>{t.sources.items[what]}</span><span class="mark">{t.sources.marks[mark]}</span></li>
                 {/each}
               </ul>
@@ -322,7 +319,9 @@
   .gives li{display:grid;grid-template-columns:18px minmax(0,1fr) auto;gap:8px;align-items:center}
   .gives .mark{color:var(--dim);font-size:.86em}
   li[data-mark=works] :global(.ic){color:var(--accent)}
-  li[data-mark=none]{color:var(--dim)}
+  li[data-mark=none],li[data-mark=off]{color:var(--dim)}
+  li[data-mark=failed]{color:#e5604f}
+  :global([data-theme=light]) li[data-mark=failed]{color:#b02a1a}
 
   .order{margin-top:28px}
   .order .hint{margin:-6px 0 16px}

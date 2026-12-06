@@ -491,7 +491,7 @@ export const t = {
     problem: (text: string) => `Last problem: ${text}`,
     gives: "What it gives",
     items: { search: "Search", details: "Details", cover: "Cover", logo: "Logo", backdrop: "Backdrop", cast: "Cast", score: "Score", releases: "Releases" },
-    marks: { works: "Works now", key: "Needs a key", none: "Not provided" },
+    marks: { works: "Works now", key: "Needs a key", failed: "Key failed", off: "Off", none: "Not provided" },
     order: "Source order",
     orderHint: "For each type, the first source that is ready answers a search. The ones after it fill in what is missing.",
   },

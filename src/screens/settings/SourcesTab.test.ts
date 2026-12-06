@@ -16,6 +16,7 @@ const REFUSED = "The site refused the key (status 401). Check it and paste it ag
 // A small Rust: the Sources it uses are the ones in the stored order, and their state follows the settings and the saved keys.
 let stored: Settings;
 let keys: Set<string>;
+let failed: Set<string>;
 const used = () => [...new Set(Object.values(stored.source_order).flat())];
 const state = (): SourceState[] =>
   used().map((id) => ({
@@ -26,12 +27,13 @@ const state = (): SourceState[] =>
     on: !stored.sources_off.includes(id),
     checked_at: null,
     problem: null,
-    auth_failed: false,
+    auth_failed: failed.has(id),
   }));
 
 beforeEach(async () => {
   stored = structuredClone(LIBRARY);
   keys = new Set();
+  failed = new Set();
   vi.resetAllMocks();
   vi.mocked(api.boot).mockResolvedValue({ problem: null, backup_problem: null, covers_dir: "C:\\covers", version: "1.2.3" });
   vi.mocked(api.listWorks).mockResolvedValue([]);
@@ -53,6 +55,9 @@ const open = async (source?: string) => {
 const shown = () => [...document.querySelectorAll<HTMLElement>("[data-source]")].map((e) => e.dataset.source);
 const card = (id: string) => document.querySelector<HTMLElement>(`[data-source="${id}"]`)!;
 const badge = () => document.querySelector(".open .state")!.textContent!.trim();
+/** "What it gives": the type of each column, and the mark of each item, in order. */
+const columns = () => [...document.querySelectorAll(".gives h4")].map((h) => h.textContent);
+const marks = () => [...document.querySelectorAll(".gives .mark")].map((m) => m.textContent);
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const keyField = (name: string) => screen.getByLabelText(t.sources.keyLabel(name)) as HTMLInputElement;
 const said = () => document.getElementById(keyField("TMDB").getAttribute("aria-describedby")!)!.textContent!.trim();
@@ -84,8 +89,11 @@ test("filters_by_type_and_role_and_searches_names", async () => {
   expect(shown()).toEqual(["clz", "kapowarr", "kavita", "komga", "mylar3"]);
   expect(screen.getByText(t.sources.count(5))).toBeTruthy();
 
-  await choose(t.sources.type, "all");
+  // TMDB serves only what Rust asks it for.
   await choose(t.sources.role, "all");
+  await choose(t.sources.type, "anime");
+  expect(shown()).not.toContain("tmdb");
+  await choose(t.sources.type, "all");
   // The search reads names and blurbs, whatever the case.
   await fireEvent.input(screen.getByLabelText(t.sources.search), { target: { value: "ANIDB" } });
   expect(shown()).toEqual(["anidb"]);
@@ -138,6 +146,18 @@ test("a_saved_key_turns_the_card_ready_and_clears_the_field", async () => {
   await vi.waitFor(() => expect(said()).toBe(t.sources.noAnswer("TMDB")));
 });
 
+test("a_failed_key_reads_key_failed_on_what_needs_it", async () => {
+  keys.add("tmdb");
+  failed.add("tmdb");
+  await open("tmdb");
+  expect(badge()).toBe(t.sources.states.attention);
+  expect(screen.getByText("Movie, Series")).toBeTruthy();
+  expect(columns()).toEqual([t.types.movie.one, t.types.series.one]);
+  const { failed: bad, none } = t.sources.marks;
+  // Every item TMDB gives needs the key; it gives no score.
+  expect(marks()).toEqual([bad, bad, bad, bad, bad, bad, none, bad, bad, bad, bad, bad, bad, bad, none, bad]);
+});
+
 test("remove_asks_first", async () => {
   keys.add("tmdb");
   vi.mocked(api.removeKey).mockImplementation(async () => void keys.delete("tmdb"));
@@ -164,8 +184,12 @@ test("turning_a_source_off_saves_sources_off_and_shows_off", async () => {
   const toggle = screen.getByRole("switch", { name: t.sources.use }) as HTMLInputElement;
   expect(toggle.checked).toBe(true);
   expect(badge()).toBe(t.sources.states.no_key);
+  const { works, off, none } = t.sources.marks;
+  // Search, details, cover, logo, backdrop, cast, score, releases: TVmaze gives no logo and no score.
+  expect(marks()).toEqual([works, works, works, none, works, works, none, works]);
   await fireEvent.click(toggle);
   await vi.waitFor(() => expect(badge()).toBe(t.sources.states.off));
+  expect(marks()).toEqual([off, off, off, none, off, off, none, off]);
   expect(vi.mocked(api.saveSettings).mock.lastCall![0].sources_off).toEqual(["tvmaze"]);
   expect(toggle.checked).toBe(false);
   // It stays in the order of its type, marked off.

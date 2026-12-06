@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { SOURCE_CATALOG, cardState, type SourceInfo } from "./sources";
+import { SOURCE_CATALOG, cardState, giveMark, type SourceInfo } from "./sources";
 import type { SourceState } from "./types";
 
 const info = (extra: Partial<SourceInfo> = {}): SourceInfo => ({
@@ -17,6 +17,27 @@ test("every_state_from_the_live_list", () => {
   expect(cardState(info(), live({ auth_failed: true }))).toBe("attention");
   expect(cardState(info(), live())).toBe("ready");
   expect(cardState(info(), live({ needs_key: false, key_saved: false }))).toBe("no_key");
+});
+
+test("a_mark_follows_the_card_state", () => {
+  const free = { what: "search", key: false } as const;
+  const keyed = { what: "cover", key: true } as const;
+  expect(giveMark(undefined, "ready")).toBe("none");
+  for (const give of [free, keyed]) expect(giveMark(give, "off")).toBe("off");
+  expect(giveMark(free, "attention")).toBe("works");
+  expect(giveMark(keyed, "attention")).toBe("failed");
+  expect(giveMark(keyed, "ready")).toBe("works");
+  expect(giveMark(keyed, "needs_key")).toBe("key");
+  expect(giveMark(free, "no_key")).toBe("works");
+  // A Source the app does not use reads from the catalog alone.
+  expect(giveMark(keyed, "later")).toBe("key");
+  expect(giveMark(free, "later")).toBe("works");
+});
+
+test("tmdb_serves_what_rust_serves", () => {
+  const tmdb = SOURCE_CATALOG.find((c) => c.id === "tmdb")!;
+  expect(tmdb.types).toEqual(["movie", "series"]);
+  expect(Object.keys(tmdb.gives!)).toEqual(["movie", "series"]);
 });
 
 test("ids_are_unique_and_types_are_real", () => {
