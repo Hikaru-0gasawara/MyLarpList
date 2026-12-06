@@ -353,7 +353,7 @@ export const t = {
     picker: (name: string) => `${name}, color picker`,
     badColor: "Use a color like #1d2027: a # and three or six hex digits.",
     pairs: { textOnBackground: "Text on the background", textOnPanel: "Text on the panel", mutedOnPanel: "Muted text on the panel", onAccent: "Text on the accent", accentOnPanel: "Accent on the panel" },
-    weak: (pair: string, ratio: number, needed: number) => `${pair}: ${ratio.toFixed(1)} to 1, needs ${needed}.`,
+    weak: (pair: string, ratio: number, needed: number) => `${pair}: ${(Math.floor(ratio * 100) / 100).toFixed(2)} to 1, needs ${needed}.`,
     weakLead: "These pairs are hard to read. Nothing is blocked.",
     import: "Import",
     export: "Export",

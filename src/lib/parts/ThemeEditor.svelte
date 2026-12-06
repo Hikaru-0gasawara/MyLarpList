@@ -35,7 +35,7 @@
 
   /** A color of one of the person's themes changes that theme. A color of any other theme makes a copy of it, which is chosen. */
   function edit(key: keyof Palette, hex: string) {
-    switchTheme((x) => {
+    return switchTheme((x) => {
       const now = lookup(x, app.prefersLight);
       const colors = { ...now.colors, [key]: hex };
       const name = mineName(x.theme);
@@ -51,7 +51,8 @@
     const hex = toHex(input.value);
     input.value = hex ?? palette[key]; // what was typed is not kept when it is not a color
     if (!hex) fail(t.theme.badColor);
-    else if (hex !== palette[key]) edit(key, hex);
+    // Whatever the answer, the field shows what is stored.
+    else if (hex !== palette[key]) edit(key, hex).finally(() => (input.value = palette[key]));
   }
 
   async function pickFile() {
@@ -126,8 +127,9 @@
   </span>
 {/snippet}
 
+<div class="rows" bind:this={box}>
 <span id="{uid}-theme">{t.settings.theme}</span>
-<div class="seg" role="group" aria-labelledby="{uid}-theme" bind:this={box}>
+<div class="seg" role="group" aria-labelledby="{uid}-theme">
   <button aria-pressed={s.theme === "system"} onclick={() => choose("system")}>{@render swatch(system)}{t.settings.themes.system}</button>
   {#each Object.entries(PRESETS) as [key, preset] (key)}
     <button aria-pressed={s.theme === key} onclick={() => choose(key)}>{@render swatch(derive(preset))}{preset.name}</button>
@@ -160,6 +162,7 @@
     </div>
   {/if}
 </div>
+</div>
 
 <span id="{uid}-colors" class="top">{t.theme.colors}</span>
 <div class="colors">
@@ -187,6 +190,7 @@
 <Confirm bind:this={sure} title={t.theme.deleteTitle(mineName(s.theme))} text={t.theme.deleteText} yes={t.theme.deleteYes} onyes={remove} />
 
 <style>
+  .rows{display:contents}
   .sw{display:inline-flex;width:34px;height:14px;border-radius:4px;overflow:hidden;margin-right:8px;vertical-align:-2px;box-shadow:0 0 0 1px color-mix(in srgb,var(--ink) 30%,transparent)}
   .sw>span{flex:1}
   .mine,.colors{display:grid;gap:12px;justify-items:start;min-width:0}

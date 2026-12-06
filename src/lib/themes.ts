@@ -68,7 +68,7 @@ export const toStored = (f: ThemeFile): MyTheme => ({
 export function lookup(s: Settings, prefersLight: boolean): ThemeFile {
   const own = s.theme?.startsWith("my:") ? s.my_themes?.find((m) => m.name.trim() === s.theme.slice(3)) : undefined;
   if (own) return fromStored(own);
-  const key = s.theme in PRESETS ? s.theme : prefersLight ? "light" : "dark";
+  const key = Object.hasOwn(PRESETS, s.theme) ? s.theme : prefersLight ? "light" : "dark";
   return PRESETS[key];
 }
 
@@ -117,7 +117,7 @@ const BASE_KEYS = { base00: "background", base01: "panel", base02: "raised", bas
 function readBase(text: string, fileName: string): ThemeFile | Refused {
   const lines: Record<string, string> = {};
   for (const line of text.split(/\r?\n/)) {
-    const m = /^\s*([\w-]+)\s*:\s*(.*)$/.exec(line);
+    const m = /^\s*["']?([\w-]+)["']?\s*:\s*(.*)$/.exec(line);
     if (!m) continue;
     const value = /^(["'])(.*?)\1/.exec(m[2])?.[2] ?? m[2].replace(/\s+#.*$/, "").trim();
     lines[m[1].toLowerCase()] ??= value;

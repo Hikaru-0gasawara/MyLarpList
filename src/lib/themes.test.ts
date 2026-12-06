@@ -1,6 +1,8 @@
 import { expect, test } from "vitest";
 import { checks, derive, PRESETS, readThemeFile, resolve, uniqueName, writeThemeFile, type ThemeFile } from "./themes";
 import { DEFAULTS } from "./test-settings";
+import { contrast } from "./color";
+import { t } from "./strings";
 
 const night: ThemeFile = { name: "Night", base: "dark", colors: { background: "#101010", panel: "#202020", text: "#f0f0f0", accent: "#88aaff", sidebar: "#050505" } };
 
@@ -60,4 +62,47 @@ test("resolve follows the system between Dark and Light, and falls back from a t
   const mine = { ...DEFAULTS, theme: "my:Night", my_themes: [{ name: "Night", base: "dark" as const, colors: { background: "#101010", panel: "#202020", text: "#f0f0f0", accent: "#88aaff", sidebar: null, raised: null, border: null, text_muted: null, text_on_accent: null } }] };
   expect(resolve(mine, true).palette.background).toBe("#101010");
   expect(resolve({ ...mine, theme: "my:Gone" }, true).base).toBe("light");
+});
+
+test("derive steps the muted text down by 0.02 until it reads on the panel", () => {
+  const p = derive({ name: "Grey", base: "dark", colors: { background: "#000000", panel: "#202020", text: "#a0a0a0", accent: "#9aa0ff" } });
+  expect(p.textMuted).toBe("#8a8a8a"); // 0.32 gives #6d6d6d, 3.1 to 1; 0.14 is the first step that passes
+  expect(contrast(p.textMuted, p.panel)).toBeGreaterThanOrEqual(4.5);
+});
+
+test("derive picks white or near-black text for the accent", () => {
+  const colors = { background: "#15171c", panel: "#1d2027", text: "#eff1f5" };
+  expect(derive({ name: "A", base: "dark", colors: { ...colors, accent: "#4a4fd0" } }).textOnAccent).toBe("#ffffff");
+  expect(derive({ name: "A", base: "dark", colors: { ...colors, accent: "#9aa0ff" } }).textOnAccent).toBe("#171826");
+});
+
+test("checks fail a pair only under its limit", () => {
+  const ok = derive({ name: "W", base: "light", colors: { background: "#ffffff", panel: "#ffffff", text: "#000000", accent: "#000000" } });
+  expect(checks(ok)).toEqual([]);
+  expect(checks({ ...ok, accent: "#909090", textOnAccent: "#000000" })).toEqual([]); // 3.19 to 1 on the panel
+  const [weakAccent] = checks({ ...ok, accent: "#9b9b9b", textOnAccent: "#000000" }); // 2.78 to 1
+  expect(weakAccent).toMatchObject({ pair: t.theme.pairs.accentOnPanel, needed: 3 });
+  expect(weakAccent.ratio).toBeLessThan(3);
+  const text = checks({ ...ok, text: "#787878" }).filter((x) => x.pair === t.theme.pairs.textOnPanel); // 4.4 to 1
+  expect(text).toHaveLength(1);
+  expect(text[0].needed).toBe(4.5);
+});
+
+test("a ratio under the limit never reads as the limit", () => {
+  expect(t.theme.weak("Pair", 4.4999, 4.5)).toBe("Pair: 4.49 to 1, needs 4.5.");
+  expect(t.theme.weak("Pair", 2.8, 3)).toBe("Pair: 2.80 to 1, needs 3.");
+});
+
+test("Base16 keys may be quoted", () => {
+  const text = `"base00": "181818"
+'base01': "282828"
+"base05": "d8d8d8"
+"base0D": "7cafc2"
+`;
+  expect(readThemeFile(text, "q.yaml")).toMatchObject({ colors: { background: "#181818", panel: "#282828", text: "#d8d8d8", accent: "#7cafc2" } });
+});
+
+test("a theme key that only the prototype has is not a preset", () => {
+  expect(resolve({ ...DEFAULTS, theme: "constructor" }, false).palette.background).toBe("#15171c");
+  expect(resolve({ ...DEFAULTS, theme: "toString" }, true).base).toBe("light");
 });

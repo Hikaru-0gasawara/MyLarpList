@@ -39,6 +39,7 @@ test("a preview saves nothing until Apply, and Undo drops it", async () => {
   await vi.waitFor(() => expect(app.preview).not.toBeNull());
   await press(t.theme.apply);
   await vi.waitFor(() => expect(app.settings.theme).toBe("my:Night"));
+  await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Night" })));
   expect(sent()).toHaveLength(1);
   expect(app.settings.my_themes.map((m) => m.name)).toEqual(["Night"]);
   expect(app.preview).toBeNull();
@@ -88,4 +89,38 @@ test.each([["dark", "dark"], ["light", "light"]] as const)("deleting the theme i
   await vi.waitFor(() => expect(app.settings.theme).toBe(preset));
   expect(app.settings.my_themes).toEqual([]);
   expect(sent()).toHaveLength(1);
+});
+
+test("a color of the person's own theme changes that theme, and makes no copy", async () => {
+  const mine = toStored({ name: "Night", base: "dark", colors: { background: "#101010", panel: "#202020", text: "#f0f0f0", accent: "#88aaff" } });
+  use({ theme: "my:Night", my_themes: [mine] });
+  render(ThemeEditor);
+  await fireEvent.change(screen.getByLabelText(t.theme.hex(t.theme.names.accent)), { target: { value: "#ff0000" } });
+  await vi.waitFor(() => expect(app.settings.my_themes[0].colors.accent).toBe("#ff0000"));
+  expect(app.settings.my_themes).toHaveLength(1);
+  expect(app.settings.theme).toBe("my:Night");
+});
+
+test("a refused save puts the stored color back in the field", async () => {
+  vi.mocked(api.saveSettings).mockRejectedValueOnce("No.");
+  render(ThemeEditor);
+  const input = screen.getByLabelText(t.theme.hex(t.theme.names.accent)) as HTMLInputElement;
+  await fireEvent.change(input, { target: { value: "#ff0000" } });
+  await vi.waitFor(() => expect(app.toast?.text).toBe("No."));
+  await vi.waitFor(() => expect(input.value).toBe("#9aa0ff"));
+});
+
+test("Undo of a preview and Undo of a theme leave the focus on the pressed theme", async () => {
+  const mine = toStored({ name: "Night", base: "dark", colors: { background: "#101010", panel: "#202020", text: "#f0f0f0", accent: "#88aaff" } });
+  use({ theme: "my:Night", my_themes: [mine] });
+  vi.mocked(api.readThemeFile).mockResolvedValue(["x.json", FILE]);
+  render(ThemeEditor);
+  await press(t.theme.import);
+  await vi.waitFor(() => expect(app.preview).not.toBeNull());
+  await press(t.theme.undo);
+  await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Night" })));
+  await press(t.settings.themes.nord);
+  await vi.waitFor(() => expect(app.settings.theme).toBe("nord"));
+  await press(t.theme.undo);
+  await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Night" })));
 });
