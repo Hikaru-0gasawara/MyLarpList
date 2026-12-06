@@ -50,6 +50,7 @@
         </div>
       {:else}
         <p class="dim">{t.home.nothingInProgress}</p>
+        {#if hasPlanned}<button class="btn" onclick={pick}>{t.home.pick}</button>{/if}
       {/if}
     </section>
   {/each}

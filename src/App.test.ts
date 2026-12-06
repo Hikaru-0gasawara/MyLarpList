@@ -728,7 +728,16 @@ test("on the Home, See all opens the library on that status, and Pick one opens 
   expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Everything");
   expect(app.filters.status).toBe("planned");
   await press(t.pages.home);
-  await press(t.home.pick);
+  await fireEvent.click(screen.getAllByRole("button", { name: t.home.pick })[0]);
+  expect(app.route).toEqual({ screen: "work", id: WORKS[3].id });
+});
+
+test("an empty In progress row says so and offers Pick one for me, which opens a planned work", async () => {
+  vi.mocked(api.getSettings).mockResolvedValue(DEFAULTS);
+  await open();
+  const row = screen.getByRole("heading", { level: 2, name: t.home.rows.in_progress }).closest("section") as HTMLElement;
+  expect(within(row).getByText(t.home.nothingInProgress)).toBeTruthy();
+  await fireEvent.click(within(row).getByRole("button", { name: t.home.pick }));
   expect(app.route).toEqual({ screen: "work", id: WORKS[3].id });
 });
 
