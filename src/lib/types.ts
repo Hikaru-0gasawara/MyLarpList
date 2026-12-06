@@ -245,3 +245,6 @@ export interface SourceState {
   problem: string | null;
   auth_failed: boolean;
 }
+
+/** How a saved key's test call went: `Odd` carries the code the Source answered with. */
+export type Saved = "Ok" | "NoAnswer" | { Odd: number };

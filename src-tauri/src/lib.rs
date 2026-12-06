@@ -1,10 +1,10 @@
-mod net;
 pub mod backup;
 pub mod collections;
 pub mod commands;
 pub mod covers;
 pub mod db;
 pub mod journal;
+pub mod net;
 pub mod settings;
 pub mod sources;
 pub mod stats;
@@ -15,7 +15,7 @@ pub mod works;
 
 use std::ffi::OsString;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use chrono::Local;
 use tauri::Manager;
@@ -38,6 +38,7 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let data_dir = data_dir_from(std::env::var_os("MYLARPLIST_DATA_DIR"), app.path().app_data_dir()?);
             let mut backup_problem = None;
@@ -57,7 +58,9 @@ pub fn run() {
                 }
                 Err(e) => Err(open_problem(&e, &data_dir)),
             };
-            app.manage(AppState { data_dir, conn: Mutex::new(conn), backup_problem });
+            let fetch = Arc::new(net::Web::new(env!("CARGO_PKG_VERSION")));
+            let vault = Arc::new(vault::WindowsVault::new(&data_dir));
+            app.manage(AppState { data_dir, conn: Mutex::new(conn), backup_problem, fetch, vault });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -105,6 +108,10 @@ pub fn run() {
             commands::save_theme_file,
             commands::delete_type,
             commands::open_data_folder,
+            commands::sources_state,
+            commands::save_key,
+            commands::remove_key,
+            commands::open_link,
         ])
         .run(tauri::generate_context!())
         .expect("error while running MyLarpList");

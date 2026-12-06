@@ -1,6 +1,6 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import type { Boot, CollectionCard, JournalDay, MediaType, NewWork, Period, Settings, Stats, Status, Tag, Work, WorkCard, WorkEdit } from "./types";
+import type { Boot, CollectionCard, JournalDay, MediaType, NewWork, Period, Saved, Settings, SourceState, Stats, Status, Tag, Work, WorkCard, WorkEdit } from "./types";
 
 let coversDir = "";
 
@@ -72,3 +72,10 @@ export const deleteType = (mediaType: MediaType) => invoke<[number, string]>("de
 
 /** Runs `end` when the person closes the window, which goes away after it ends, unless it called `preventDefault`. */
 export const onClose = (end: (event: { preventDefault(): void }) => Promise<void>) => getCurrentWindow().onCloseRequested(end);
+
+export const sourcesState = () => invoke<SourceState[]>("sources_state");
+/** Tests the key with one call. A refused key rejects with a sentence; the key is never sent back. */
+export const saveKey = (source: string, key: string) => invoke<Saved>("save_key", { source, key });
+export const removeKey = (source: string) => invoke<void>("remove_key", { source });
+/** Only https links open. */
+export const openLink = (url: string) => invoke<void>("open_link", { url });

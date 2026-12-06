@@ -1,7 +1,10 @@
 //! The Sources the app uses, which Media Types each serves, and the daily call counter.
-use chrono::NaiveDate;
+use chrono::{NaiveDate, NaiveDateTime};
 use rusqlite::{params, Connection, OptionalExtension};
+use serde::Serialize;
 
+use crate::net::{Fetch, NetError};
+use crate::vault::{Vault, VaultError};
 use crate::works::MediaType::{self, *};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,6 +54,13 @@ pub enum SourceError {
     DailyCap(&'static str),
     #[error("The call count could not be read or saved. Details: {0}.")]
     Sql(#[from] rusqlite::Error),
+    /// Only our own sentences, never the text of a raw error.
+    #[error("{0}")]
+    Said(&'static str),
+    #[error("{0}")]
+    Refused(String),
+    #[error("{0}")]
+    Vault(#[from] VaultError),
 }
 
 // (source, sentence for the call after the last one allowed, calls a day)
@@ -78,6 +88,137 @@ pub fn count_call(conn: &Connection, source: &str, today: NaiveDate) -> Result<(
     Ok(())
 }
 
+/// The cheapest call that needs the key: its address and headers.
+pub fn probe(source: &str, key: &str) -> (String, Vec<(String, String)>) {
+    match source {
+        // A v3 key is 32 hex digits and goes in the address; a v4 token goes in the Bearer header.
+        "tmdb" if key.len() == 32 && key.bytes().all(|b| b.is_ascii_hexdigit()) => (format!("https://api.themoviedb.org/3/configuration?api_key={key}"), vec![]),
+        "tmdb" => ("https://api.themoviedb.org/3/configuration".into(), vec![("Authorization".into(), format!("Bearer {key}"))]),
+        "myanimelist" => ("https://api.myanimelist.net/v2/anime?q=one&limit=1".into(), vec![("X-MAL-CLIENT-ID".into(), key.into())]),
+        // "Get user info": no title data, only the account and its limits.
+        _ => (format!("https://api.mdblist.com/user?apikey={}", percent_encode(key)), vec![]),
+    }
+}
+
+fn percent_encode(text: &str) -> String {
+    text.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub enum Saved {
+    Ok,
+    NoAnswer,
+    Odd(u16),
+}
+
+const STAMP: &str = "%Y-%m-%d %H:%M:%S";
+
+fn key_source(source: &str) -> Result<&'static SourceDef, SourceError> {
+    let def = SOURCES.iter().find(|s| s.id == source).ok_or(SourceError::Said("That is not a Source of MyLarpList."))?;
+    if def.key == KeyKind::None {
+        return Err(SourceError::Said("This Source needs no key."));
+    }
+    Ok(def)
+}
+
+fn record(conn: &Connection, source: &str, now: NaiveDateTime, problem: Option<&str>, auth_failed: bool) -> Result<(), SourceError> {
+    conn.execute(
+        "INSERT INTO source_status (source, checked_at, problem, auth_failed) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(source) DO UPDATE SET checked_at = excluded.checked_at, problem = excluded.problem, auth_failed = excluded.auth_failed",
+        params![source, now.format(STAMP).to_string(), problem, auth_failed],
+    )?;
+    Ok(())
+}
+
+/// Tests the key with one call. A refused key (400, 401, 403) changes nothing in the vault; any other result saves it.
+pub fn save_key(conn: &Connection, fetch: &dyn Fetch, vault: &dyn Vault, source: &str, key: &str, now: NaiveDateTime) -> Result<Saved, SourceError> {
+    let def = key_source(source)?;
+    let key = key.trim();
+    if key.is_empty() {
+        return Err(SourceError::Said("Paste the key first."));
+    }
+    if key.len() > 512 {
+        return Err(SourceError::Said("That is too long to be a key."));
+    }
+    if !key.bytes().all(|b| b.is_ascii_graphic()) {
+        return Err(SourceError::Said("A key has no spaces or special characters. Paste it again."));
+    }
+    count_call(conn, def.id, now.date())?;
+    let (url, headers) = probe(def.id, key);
+    let headers: Vec<(&str, &str)> = headers.iter().map(|(n, v)| (n.as_str(), v.as_str())).collect();
+    match fetch.get(&url, &headers) {
+        Ok(_) => {
+            vault.set(def.id, key)?;
+            record(conn, def.id, now, None, false)?;
+            Ok(Saved::Ok)
+        }
+        Err(NetError::Status(code @ (400 | 401 | 403))) => {
+            let sentence = format!("The site refused the key (status {code}). Check it and paste it again.");
+            record(conn, def.id, now, Some(&sentence), true)?;
+            Err(SourceError::Refused(sentence))
+        }
+        Err(e) => {
+            vault.set(def.id, key)?;
+            record(conn, def.id, now, Some(&e.to_string()), false)?;
+            Ok(match e {
+                NetError::Status(code) => Saved::Odd(code),
+                _ => Saved::NoAnswer,
+            })
+        }
+    }
+}
+
+pub fn remove_key(conn: &Connection, vault: &dyn Vault, source: &str) -> Result<(), SourceError> {
+    let def = key_source(source)?;
+    vault.remove(def.id)?;
+    conn.execute("UPDATE source_status SET checked_at = NULL, problem = NULL, auth_failed = 0 WHERE source = ?1", [def.id])?;
+    Ok(())
+}
+
+/// What the screen reads for each Source. Never the key.
+#[derive(Debug, Serialize)]
+pub struct SourceState {
+    pub id: &'static str,
+    pub types: &'static [MediaType],
+    pub needs_key: bool,
+    pub key_saved: bool,
+    pub on: bool,
+    pub checked_at: Option<String>,
+    pub problem: Option<String>,
+    pub auth_failed: bool,
+}
+
+pub fn sources_state(conn: &Connection, vault: &dyn Vault, sources_off: &[String]) -> Result<Vec<SourceState>, SourceError> {
+    SOURCES
+        .iter()
+        .map(|def| {
+            let (checked_at, problem, auth_failed) = conn
+                .query_row("SELECT checked_at, problem, auth_failed FROM source_status WHERE source = ?1", [def.id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+                .optional()?
+                .unwrap_or((None, None, false));
+            Ok(SourceState {
+                id: def.id,
+                types: def.types,
+                needs_key: def.key == KeyKind::Key,
+                // An unreadable vault shows as no key, so one broken vault does not hide every card.
+                key_saved: vault.get(def.id).ok().flatten().is_some(),
+                on: !sources_off.iter().any(|o| o == def.id),
+                checked_at,
+                problem,
+                auth_failed,
+            })
+        })
+        .collect()
+}
+
+/// Only secure addresses are opened.
+pub fn secure_link(url: &str) -> Result<&str, &'static str> {
+    if url.starts_with("https://") && url.len() > "https://".len() && !url.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        Ok(url)
+    } else {
+        Err("Only secure (https) links can be opened.")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -103,6 +244,144 @@ mod tests {
             for id in default_order(t) {
                 assert!(SOURCES.iter().any(|s| s.id == id && s.types.contains(&t)), "{id} for {t:?}");
             }
+        }
+    }
+
+    use crate::net::Recorded;
+    use crate::vault::MemoryVault;
+
+    const TMDB_V3: &str = "https://api.themoviedb.org/3/configuration?api_key=";
+    const TMDB_V4: &str = "https://api.themoviedb.org/3/configuration";
+
+    fn setup() -> (tempfile::TempDir, Connection) {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = crate::db::open(dir.path()).unwrap();
+        (dir, conn)
+    }
+
+    fn at() -> NaiveDateTime {
+        NaiveDate::from_ymd_opt(2026, 12, 6).unwrap().and_hms_opt(10, 0, 0).unwrap()
+    }
+
+    fn state_of(conn: &Connection, vault: &MemoryVault, id: &str) -> SourceState {
+        sources_state(conn, vault, &[]).unwrap().into_iter().find(|s| s.id == id).unwrap()
+    }
+
+    const V3_KEY: &str = "0123456789abcdef0123456789abcdef";
+
+    #[test]
+    fn a_good_key_is_saved_and_the_card_reads_ready() {
+        let (_d, conn) = setup();
+        let (vault, fetch) = (MemoryVault::default(), Recorded::new(&[(TMDB_V3, 200, Some("tmdb-configuration-example.json"))]));
+        assert_eq!(save_key(&conn, &fetch, &vault, "tmdb", &format!("  {V3_KEY} "), at()).unwrap(), Saved::Ok);
+        assert_eq!(vault.get("tmdb").unwrap().as_deref(), Some(V3_KEY));
+        let card = state_of(&conn, &vault, "tmdb");
+        assert!(card.key_saved && card.on && !card.auth_failed && card.problem.is_none());
+        assert_eq!(card.checked_at.as_deref(), Some("2026-12-06 10:00:00"));
+        remove_key(&conn, &vault, "tmdb").unwrap();
+        assert!(!state_of(&conn, &vault, "tmdb").key_saved);
+    }
+
+    #[test]
+    fn a_401_refuses_the_key_and_keeps_the_old_one() {
+        let (_d, conn) = setup();
+        let vault = MemoryVault::default();
+        vault.set("tmdb", "OLD").unwrap();
+        let fetch = Recorded::new(&[(TMDB_V3, 401, Some("tmdb-invalid-key-example.json"))]);
+        let err = save_key(&conn, &fetch, &vault, "tmdb", V3_KEY, at()).unwrap_err();
+        assert!(matches!(err, SourceError::Refused(_)) && err.to_string().contains("401") && !err.to_string().contains(V3_KEY));
+        assert_eq!(vault.get("tmdb").unwrap().as_deref(), Some("OLD"));
+        let card = state_of(&conn, &vault, "tmdb");
+        assert!(card.auth_failed && card.problem.is_some() && card.checked_at.is_some());
+    }
+
+    #[test]
+    fn no_answer_saves_the_key_with_a_warning_and_no_attention() {
+        let (_d, conn) = setup();
+        let (vault, fetch) = (MemoryVault::default(), Recorded::new(&[(TMDB_V3, 200, None)]));
+        assert_eq!(save_key(&conn, &fetch, &vault, "tmdb", V3_KEY, at()).unwrap(), Saved::NoAnswer);
+        assert!(vault.get("tmdb").unwrap().is_some());
+        let card = state_of(&conn, &vault, "tmdb");
+        assert!(!card.auth_failed && card.problem.unwrap().contains("did not answer"));
+    }
+
+    #[test]
+    fn a_500_saves_the_key_and_names_the_code() {
+        let (_d, conn) = setup();
+        let (vault, fetch) = (MemoryVault::default(), Recorded::new(&[(TMDB_V3, 500, Some("tmdb-invalid-key-example.json"))]));
+        assert_eq!(save_key(&conn, &fetch, &vault, "tmdb", V3_KEY, at()).unwrap(), Saved::Odd(500));
+        assert!(vault.get("tmdb").unwrap().is_some());
+        let card = state_of(&conn, &vault, "tmdb");
+        assert!(!card.auth_failed && card.problem.unwrap().contains("500"));
+    }
+
+    #[test]
+    fn tmdb_token_goes_in_the_bearer_header_and_v3_key_in_api_key() {
+        let (url, headers) = probe("tmdb", V3_KEY);
+        assert_eq!(url, format!("{TMDB_V3}{V3_KEY}"));
+        assert!(headers.is_empty());
+        let token = "eyJhbGciOi.payload.signature";
+        let (url, headers) = probe("tmdb", token);
+        assert_eq!(url, TMDB_V4);
+        assert_eq!(headers, [("Authorization".to_string(), format!("Bearer {token}"))]);
+        // The recorded replies answer the address without a key, as the real call is made.
+        let (_d, conn) = setup();
+        let (vault, fetch) = (MemoryVault::default(), Recorded::new(&[(TMDB_V4, 200, Some("tmdb-configuration-example.json"))]));
+        assert_eq!(save_key(&conn, &fetch, &vault, "tmdb", token, at()).unwrap(), Saved::Ok);
+        let (url, headers) = probe("myanimelist", "ID");
+        assert_eq!((url.as_str(), headers), ("https://api.myanimelist.net/v2/anime?q=one&limit=1", vec![("X-MAL-CLIENT-ID".to_string(), "ID".to_string())]));
+        assert_eq!(probe("mdblist", "a b").0, "https://api.mdblist.com/user?apikey=a%20b");
+    }
+
+    #[test]
+    fn the_key_never_leaves() {
+        const KEY: &str = "SEGREDO-123";
+        let mdb = "https://api.mdblist.com/user?apikey=";
+        for (status, file) in [(200, Some("mdblist-user-example.json")), (401, Some("tmdb-invalid-key-example.json")), (200, None)] {
+            let (dir, conn) = setup();
+            let (vault, fetch) = (MemoryVault::default(), Recorded::new(&[(mdb, status, file)]));
+            let result = save_key(&conn, &fetch, &vault, "mdblist", KEY, at());
+            let mut seen = vec![format!("{result:?}"), result.map(|_| String::new()).unwrap_or_else(|e| e.to_string())];
+            seen.push(serde_json::to_string(&sources_state(&conn, &vault, &[]).unwrap()).unwrap());
+            seen.push(serde_json::to_string(&crate::settings::load(&conn).unwrap()).unwrap());
+            let rows: Vec<String> = conn
+                .prepare("SELECT source || coalesce(checked_at, '') || coalesce(problem, '') || coalesce(calls_on, '') FROM source_status")
+                .unwrap()
+                .query_map([], |r| r.get(0))
+                .unwrap()
+                .collect::<Result<_, _>>()
+                .unwrap();
+            seen.extend(rows);
+            // A backup and an export are the same zip: read every file inside, uncompressed.
+            let zip_path = dir.path().join("copy.zip");
+            crate::backup::write_zip(&conn, dir.path(), &zip_path).unwrap();
+            let mut archive = zip::ZipArchive::new(std::fs::File::open(&zip_path).unwrap()).unwrap();
+            for i in 0..archive.len() {
+                let mut text = Vec::new();
+                std::io::Read::read_to_end(&mut archive.by_index(i).unwrap(), &mut text).unwrap();
+                seen.push(String::from_utf8_lossy(&text).into_owned());
+            }
+            assert!(seen.iter().all(|t| !t.contains(KEY)), "status {status}");
+            assert!(seen.iter().any(|t| t.contains("source_status")), "the backup was read");
+        }
+    }
+
+    #[test]
+    fn a_source_without_a_key_or_unknown_or_an_empty_key_is_refused_with_a_sentence() {
+        let (_d, conn) = setup();
+        let (vault, fetch) = (MemoryVault::default(), Recorded::new(&[]));
+        for (id, key, said) in [("kitsu", "K", "needs no key"), ("nope", "K", "not a Source"), ("tmdb", "  ", "Paste the key first."), ("tmdb", &"k".repeat(513), "too long")] {
+            let err = save_key(&conn, &fetch, &vault, id, key, at()).unwrap_err();
+            assert!(err.to_string().contains(said), "{err}");
+        }
+        assert!(remove_key(&conn, &vault, "kitsu").is_err());
+    }
+
+    #[test]
+    fn open_link_refuses_anything_but_https() {
+        assert_eq!(secure_link("https://www.themoviedb.org/settings/api"), Ok("https://www.themoviedb.org/settings/api"));
+        for bad in ["http://x.test", "file:///C:/Windows/notepad.exe", "javascript:alert(1)", "HTTPS://x.test", "https://", "https://x.test/a b", "", "calc.exe"] {
+            assert!(secure_link(bad).is_err(), "{bad}");
         }
     }
 }

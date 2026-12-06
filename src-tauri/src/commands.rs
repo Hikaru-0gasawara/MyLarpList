@@ -14,6 +14,13 @@ use crate::stats::{self, Period, Stats};
 use crate::works::{self, MediaType, NewWork, Status, Work, WorkCard, WorkEdit};
 use crate::collections::{self, CollectionCard};
 use crate::tags::{self, Tag};
+use std::sync::Arc;
+
+use tauri_plugin_opener::OpenerExt;
+
+use crate::net::Fetch;
+use crate::sources::{self, Saved, SourceState};
+use crate::vault::Vault;
 use crate::{backup, covers, db};
 
 /// The connection, or the sentence that says why the list could not be opened.
@@ -21,6 +28,8 @@ pub struct AppState {
     pub data_dir: PathBuf,
     pub conn: Mutex<Result<Connection, String>>,
     pub backup_problem: Option<String>,
+    pub fetch: Arc<dyn Fetch>,
+    pub vault: Arc<dyn Vault>,
 }
 
 #[derive(Serialize)]
@@ -345,6 +354,31 @@ pub async fn open_data_folder(state: State<'_, AppState>) -> Result<(), String> 
 }
 
 #[tauri::command]
+pub async fn sources_state(state: State<'_, AppState>) -> Result<Vec<SourceState>, String> {
+    with(&state, |c| {
+        let off = settings::load(c).map_err(text)?.sources_off;
+        sources::sources_state(c, state.vault.as_ref(), &off).map_err(text)
+    })
+}
+
+// Holds the list's lock during the test call (30 seconds at most): other commands wait.
+#[tauri::command]
+pub async fn save_key(state: State<'_, AppState>, source: String, key: String) -> Result<Saved, String> {
+    with(&state, |c| sources::save_key(c, state.fetch.as_ref(), state.vault.as_ref(), &source, &key, now()).map_err(text))
+}
+
+#[tauri::command]
+pub async fn remove_key(state: State<'_, AppState>, source: String) -> Result<(), String> {
+    with(&state, |c| sources::remove_key(c, state.vault.as_ref(), &source).map_err(text))
+}
+
+#[tauri::command]
+pub async fn open_link(app: AppHandle, url: String) -> Result<(), String> {
+    let url = sources::secure_link(&url).map_err(text)?;
+    app.opener().open_url(url, None::<&str>).map_err(|_| "The link could not be opened.".to_owned())
+}
+
+#[tauri::command]
 pub async fn get_settings(state: State<'_, AppState>) -> Result<Settings, String> {
     with(&state, |c| settings::load(c).map_err(text))
 }
@@ -655,7 +689,7 @@ mod tests {
     #[test]
     fn a_poisoned_lock_still_works() {
         let (_d, conn) = setup();
-        let state = AppState { data_dir: PathBuf::new(), conn: Mutex::new(Ok(conn)), backup_problem: None };
+        let state = AppState { data_dir: PathBuf::new(), conn: Mutex::new(Ok(conn)), backup_problem: None, fetch: Arc::new(crate::net::Recorded::new(&[])), vault: Arc::new(crate::vault::MemoryVault::default()) };
         let _ = std::thread::scope(|s| s.spawn(|| with(&state, |_| -> Result<(), String> { panic!("boom") })).join());
         assert!(state.conn.is_poisoned());
         assert_eq!(with(&state, |c| works::list(c).map_err(text)).unwrap().len(), 0);
@@ -663,7 +697,7 @@ mod tests {
 
     #[test]
     fn a_failed_open_answers_every_command_with_the_same_text() {
-        let state = AppState { data_dir: PathBuf::new(), conn: Mutex::new(Err("Nope.".into())), backup_problem: None };
+        let state = AppState { data_dir: PathBuf::new(), conn: Mutex::new(Err("Nope.".into())), backup_problem: None, fetch: Arc::new(crate::net::Recorded::new(&[])), vault: Arc::new(crate::vault::MemoryVault::default()) };
         assert_eq!(with(&state, |c| works::list(c).map_err(text)).unwrap_err(), "Nope.");
     }
 

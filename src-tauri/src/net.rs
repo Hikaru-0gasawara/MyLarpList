@@ -1,5 +1,4 @@
 //! The one web client. Only this module talks to the internet.
-#![allow(dead_code)] // Nothing calls it until the Source tasks that follow.
 
 use std::collections::{HashMap, VecDeque};
 use std::fmt;
@@ -55,6 +54,11 @@ pub fn redact(url: &str) -> String {
 
 fn require_https(url: &str) -> Result<(), NetError> {
     if url.starts_with("https://") { Ok(()) } else { Err(NetError::Refused) }
+}
+
+/// A call that carries a key (in a header or in the address) never follows a redirect, so the key cannot reach another host.
+fn may_follow_redirects(url: &str, headers: &[(&str, &str)]) -> bool {
+    headers.is_empty() && redact(url) == url
 }
 
 fn host_of(url: &str) -> &str {
@@ -144,6 +148,10 @@ impl Fetch for Web {
         require_https(url)?;
         self.gate.wait(host_of(url));
         let mut request = self.agent.get(url);
+        if !may_follow_redirects(url, headers) {
+            // A 3xx comes back as an answer (Status), not as an error.
+            request = request.config().max_redirects(0).max_redirects_will_error(false).build();
+        }
         for (name, value) in headers {
             request = request.header(*name, *value);
         }
@@ -230,6 +238,14 @@ mod tests {
     fn refuses_plain_http() {
         let none = Recorded::new(&[]);
         assert_eq!(none.get("http://api.tvmaze.com/search/shows?q=x", &[]).unwrap_err(), NetError::Refused);
+    }
+
+    #[test]
+    fn a_call_with_a_key_never_follows_redirects() {
+        assert!(may_follow_redirects("https://x.test/a?q=cats", &[]));
+        assert!(!may_follow_redirects("https://x.test/a?apikey=K", &[]));
+        assert!(!may_follow_redirects("https://x.test/a?q=1&Token=K", &[]));
+        assert!(!may_follow_redirects("https://x.test/a", &[("X-MAL-CLIENT-ID", "K")]));
     }
 
     #[test]
