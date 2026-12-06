@@ -5,6 +5,7 @@ pub mod covers;
 pub mod db;
 pub mod journal;
 pub mod settings;
+pub mod stats;
 pub mod tags;
 pub mod topics;
 pub mod works;
@@ -88,6 +89,7 @@ pub fn run() {
             commands::collections_of_work,
             commands::journal_page,
             commands::hide_journal_entry,
+            commands::get_stats,
             commands::list_topics,
             commands::get_settings,
             commands::save_settings,

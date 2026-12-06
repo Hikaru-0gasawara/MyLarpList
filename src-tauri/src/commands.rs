@@ -10,6 +10,7 @@ use tauri_plugin_dialog::DialogExt;
 
 use crate::settings::{self, Settings};
 use crate::journal::{self, Day};
+use crate::stats::{self, Period, Stats};
 use crate::works::{self, MediaType, NewWork, Status, Work, WorkCard, WorkEdit};
 use crate::collections::{self, CollectionCard};
 use crate::tags::{self, Tag};
@@ -212,6 +213,11 @@ pub async fn set_review(state: State<'_, AppState>, id: i64, review: String) -> 
 #[tauri::command]
 pub async fn journal_page(state: State<'_, AppState>, types: Vec<MediaType>, until: Option<NaiveDate>, days: usize) -> Result<Vec<Day>, String> {
     with(&state, |c| journal::page(c, &types, until, days).map_err(text))
+}
+
+#[tauri::command]
+pub async fn get_stats(state: State<'_, AppState>, types: Vec<MediaType>, period: Period) -> Result<Stats, String> {
+    with(&state, |c| stats::compute(c, &types, period, now().date()).map_err(text))
 }
 
 #[tauri::command]

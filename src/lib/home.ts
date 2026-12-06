@@ -29,7 +29,7 @@ export function pickPlanned(works: WorkCard[], random = Math.random): WorkCard |
 }
 
 // Later tasks add their pages here.
-const ROUTES: Record<string, Route> = { home: { screen: "home" }, progress: { screen: "progress" }, journal: { screen: "journal", day: null }, collections: { screen: "collections" } };
+const ROUTES: Record<string, Route> = { home: { screen: "home" }, progress: { screen: "progress" }, statistics: { screen: "statistics" }, journal: { screen: "journal", day: null }, collections: { screen: "collections" } };
 
 /** Where each page of the top menu goes. */
 export const pageRoute = (key: string): Route => ROUTES[key] ?? { screen: "library" };

@@ -1,4 +1,5 @@
 import { t } from "./strings";
+import { tierOf } from "./tier";
 import type { MediaType, Settings, Status, WorkCard } from "./types";
 
 export const TYPES: MediaType[] = ["movie", "series", "anime", "manga", "book", "comic", "music", "game", "podcast", "audiobook", "board_game", "video"];
@@ -31,12 +32,14 @@ export type Filters = {
   status: Status | "all";
   topics: string[];
   tags: string[];
+  /** The key of a tier: only the works whose score falls in it. */
+  tier: string | null;
   sort: "recent" | "score" | "title" | "year";
   view: "covers" | "wall" | "table";
 };
 
 /** A new object each time: whoever gets one may change it. */
-export const noFilters = (): Filters => ({ type: "all", status: "all", topics: [], tags: [], sort: "recent", view: "covers" });
+export const noFilters = (): Filters => ({ type: "all", status: "all", topics: [], tags: [], tier: null, sort: "recent", view: "covers" });
 
 // Only the accents of Latin, Greek and Cyrillic: in Japanese the same mark tells two letters apart.
 export const fold = (s: string) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
@@ -70,8 +73,10 @@ const withTopics = (works: WorkCard[], topics: string[]) => (topics.length ? wor
 const withTags = (works: WorkCard[], tags: string[]) => (tags.length ? works.filter((w) => tags.every((x) => w.tags.includes(x))) : works);
 const withStatus = (works: WorkCard[], status: Filters["status"]) => (status === "all" ? works : works.filter((w) => w.status === status));
 
-export function filterWorks(works: WorkCard[], f: Filters): WorkCard[] {
-  const found = withTags(withTopics(withStatus(ofType(works, f.type), f.status), f.topics), f.tags);
+const inTier = (works: WorkCard[], tier: string | null, s?: Settings) => (tier && s ? works.filter((w) => tierOf(w.score, s)?.key === tier) : works);
+
+export function filterWorks(works: WorkCard[], f: Filters, s?: Settings): WorkCard[] {
+  const found = inTier(withTags(withTopics(withStatus(ofType(works, f.type), f.status), f.topics), f.tags), f.tier, s);
   return f.sort === "recent" ? found : [...found].sort(ORDER[f.sort]);
 }
 
@@ -104,8 +109,8 @@ export function tagChoices(works: WorkCard[], f: Filters): string[] {
 }
 
 /** How many works each status would show with this type and these topics. */
-export function statusCounts(works: WorkCard[], f: Filters): Record<Status | "all", number> {
-  const found = withTags(withTopics(ofType(works, f.type), f.topics), f.tags);
+export function statusCounts(works: WorkCard[], f: Filters, s?: Settings): Record<Status | "all", number> {
+  const found = inTier(withTags(withTopics(ofType(works, f.type), f.topics), f.tags), f.tier, s);
   const count = { all: found.length, planned: 0, in_progress: 0, finished: 0, dropped: 0 };
   for (const w of found) count[w.status]++;
   return count;

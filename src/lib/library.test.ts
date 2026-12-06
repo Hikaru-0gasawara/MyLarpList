@@ -138,3 +138,10 @@ test("the types that are on follow the saved order, without Everything or the on
   expect(onTypes({ ...DEFAULTS, menu_types: slots })).toEqual(["book", "game"]);
   expect(onTypes(DEFAULTS)).toEqual(["movie", "series", "anime", "manga", "book"]);
 });
+
+test("a tier keeps only the works whose score falls in it", () => {
+  const hi = work("Hi", { score: 92 });
+  const list = [hi, work("Mid", { score: 50 }), work("None")];
+  expect(filterWorks(list, { ...noFilters(), tier: "awesome" }, DEFAULTS)).toEqual([hi]);
+  expect(filterWorks(list, noFilters(), DEFAULTS)).toHaveLength(3);
+});

@@ -10,6 +10,7 @@
   import Collections from "./screens/Collections.svelte";
   import Home from "./screens/Home.svelte";
   import Journal from "./screens/Journal.svelte";
+  import Statistics from "./screens/Statistics.svelte";
   import Library from "./screens/Library.svelte";
   import Progress from "./screens/Progress.svelte";
   import Problem from "./screens/Problem.svelte";
@@ -120,6 +121,8 @@
               <Library />
             {:else if app.route.screen === "progress"}
               <Progress />
+            {:else if app.route.screen === "statistics"}
+              <Statistics />
             {:else if app.route.screen === "journal"}
               {#key app.route.day}<Journal day={app.route.day} />{/key}
             {:else if app.route.screen === "collections"}

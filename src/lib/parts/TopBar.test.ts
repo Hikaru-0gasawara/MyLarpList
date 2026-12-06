@@ -123,7 +123,7 @@ test("choosing a type in the menu leaves the search and empties the field", asyn
   await type("dune");
   openType("book");
   expect(app.route.screen).toBe("library");
-  expect(app.filters).toEqual({ type: "book", status: "all", topics: [], tags: [], sort: "title", view: "wall" });
+  expect(app.filters).toEqual({ type: "book", status: "all", topics: [], tags: [], tier: null, sort: "title", view: "wall" });
   await vi.waitFor(() => expect(field().value).toBe(""));
 });
 

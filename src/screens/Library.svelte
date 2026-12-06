@@ -11,12 +11,13 @@
 
   const f = $derived(app.filters);
   const shown = $derived(shownWorks());
-  const works = $derived(filterWorks(shown, f));
-  const counts = $derived(statusCounts(shown, f));
+  const works = $derived(filterWorks(shown, f, app.settings));
+  const counts = $derived(statusCounts(shown, f, app.settings));
   const topics = $derived(topicChoices(shown, f));
   const tags = $derived(tagChoices(shown, f));
   const anyOfType = $derived(shown.some((w) => f.type === "all" || w.media_type === f.type));
 
+  const tierName = $derived(app.settings.tiers.find((x) => x.key === f.tier)?.name ?? "");
   const SORTS = Object.entries(t.library.sorts) as [Filters["sort"], string][];
   const VIEWS = Object.entries(t.library.views) as [Filters["view"], string][];
   const columns = t.library.columns;
@@ -59,6 +60,11 @@
       </div>
     </div>
   </div>
+  {#if f.tier}
+    <div class="chips">
+      <button class="chip" aria-pressed="true" aria-label={t.library.removeTier(tierName)} onclick={() => filter({ tier: null })}>{tierName} <Icon name="close" /></button>
+    </div>
+  {/if}
   {#if topics.length}
     <div class="chips" role="group" aria-label={t.library.topics}>
       {#each topics as topic (topic)}
@@ -83,7 +89,7 @@
     <div class="empty">
       <Icon name="search" />
       <p>{t.library.noMatch}</p>
-      <button class="btn" onclick={() => filter({ status: "all", topics: [], tags: [] })}>{t.library.clear}</button>
+      <button class="btn" onclick={() => filter({ status: "all", topics: [], tags: [], tier: null })}>{t.library.clear}</button>
     </div>
   {:else if f.view === "table"}
     <div class="sheet">

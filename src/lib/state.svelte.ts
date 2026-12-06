@@ -4,7 +4,7 @@ import { firstPage } from "./home";
 import { noFilters, onTypes, type Filters } from "./library";
 import type { MediaType, Settings, Status, Tag, WorkCard } from "./types";
 
-export type Route = { screen: "home" } | { screen: "library" } | { screen: "work"; id: number } | { screen: "search" } | { screen: "settings" } | { screen: "progress" } | { screen: "collections" } | { screen: "journal"; day: string | null } | { screen: "collection"; id: number };
+export type Route = { screen: "home" } | { screen: "library" } | { screen: "work"; id: number } | { screen: "search" } | { screen: "settings" } | { screen: "progress" } | { screen: "statistics" } | { screen: "collections" } | { screen: "journal"; day: string | null } | { screen: "collection"; id: number };
 /** What the person wrote in the form to add a work. Without `title` or `type` the form follows the search. */
 export type AddFields = { title?: string; type?: MediaType; year: string; creator: string; synopsis: string; topics: string[]; status: Status; when: "unknown" | "today" | "another"; date: string };
 export const blankAdd = (): AddFields => ({ year: "", creator: "", synopsis: "", topics: [], status: "planned", when: "unknown", date: "" });
@@ -55,7 +55,7 @@ function dropOffTypes() {
 }
 
 // Every place the person left, oldest first. The order and the view of the library are preferences, not places.
-let past: { route: Route; filters: Pick<Filters, "type" | "status" | "topics" | "tags">; search: Search; scroll: number; limit: number }[] = [];
+let past: { route: Route; filters: Pick<Filters, "type" | "status" | "topics" | "tags" | "tier">; search: Search; scroll: number; limit: number }[] = [];
 
 /** Reviews typed and not stored yet, by work: one that could not be saved is still there when the person comes back. */
 export const drafts = new Map<number, string>();
@@ -116,8 +116,8 @@ export async function refreshTags() {
 }
 
 export function go(route: Route) {
-  const { type, status, topics, tags } = $state.snapshot(app.filters);
-  past.push({ route: app.route, filters: { type, status, topics, tags }, search: $state.snapshot(app.search), scroll: app.scroll, limit: app.limit });
+  const { type, status, topics, tags, tier } = $state.snapshot(app.filters);
+  past.push({ route: app.route, filters: { type, status, topics, tags, tier }, search: $state.snapshot(app.search), scroll: app.scroll, limit: app.limit });
   open(route);
 }
 
@@ -148,9 +148,9 @@ export function back() {
 /** Opens the library on a type, without status or topics. Order and view stay as they are. */
 export function openType(type: Filters["type"]) {
   const { filters, route } = app;
-  if (route.screen === "library" && filters.type === type && filters.status === "all" && !filters.topics.length && !filters.tags.length) return;
+  if (route.screen === "library" && filters.type === type && filters.status === "all" && !filters.topics.length && !filters.tags.length && !filters.tier) return;
   go({ screen: "library" });
-  app.filters = { ...filters, type, status: "all", topics: [], tags: [] };
+  app.filters = { ...filters, type, status: "all", topics: [], tags: [], tier: null };
 }
 
 /** Opens the library for a row of the Home: its status for every type, or, for the highest, sorted by score. */
@@ -158,19 +158,25 @@ export function openRow(key: string) {
   if (key === "up_next") return go({ screen: "progress" });
   const status = ({ in_progress: "in_progress", recently_finished: "finished", planned: "planned" } as Record<string, Status>)[key] ?? "all";
   go({ screen: "library" });
-  app.filters = { ...app.filters, type: "all", status, topics: [], tags: [], sort: key === "highest" ? "score" : app.filters.sort };
+  app.filters = { ...app.filters, type: "all", status, topics: [], tags: [], tier: null, sort: key === "highest" ? "score" : app.filters.sort };
 }
 
 /** Opens the library on one topic, of every type. */
 export function openTopic(topic: string) {
   go({ screen: "library" });
-  app.filters = { ...app.filters, type: "all", status: "all", topics: [topic], tags: [] };
+  app.filters = { ...app.filters, type: "all", status: "all", topics: [topic], tags: [], tier: null };
 }
 
 /** Opens the library on one tag, of every type. */
 export function openTag(name: string) {
   go({ screen: "library" });
-  app.filters = { ...app.filters, type: "all", status: "all", topics: [], tags: [name] };
+  app.filters = { ...app.filters, type: "all", status: "all", topics: [], tags: [name], tier: null };
+}
+
+/** Opens the library on the works of one tier, of every type. */
+export function openTier(key: string) {
+  go({ screen: "library" });
+  app.filters = { ...app.filters, type: "all", status: "all", topics: [], tags: [], tier: key };
 }
 
 /** Opens the search with the form to add a work. From a result, the text stays and becomes the title. */

@@ -10,7 +10,7 @@ vi.mock("../api");
 beforeEach(() => {
   vi.resetAllMocks();
   app.tags = [{ name: "DVD", color: "#12ab9f" }, { name: "Gift", color: null }];
-  app.filters = { type: "all", status: "all", topics: [], tags: ["DVD"], sort: "recent", view: "covers" };
+  app.filters = { type: "all", status: "all", topics: [], tags: ["DVD"], tier: null, sort: "recent", view: "covers" };
   vi.mocked(api.listTags).mockImplementation(async () => app.tags);
   vi.mocked(api.listWorks).mockResolvedValue([]);
   vi.mocked(api.setTagColor).mockResolvedValue(undefined);

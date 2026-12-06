@@ -157,6 +157,55 @@ export interface Boot {
   covers_dir: string;
 }
 
+export type Period = "this_year" | "last_12" | "all" | { year: number };
+
+export interface Highlight {
+  work: WorkCard;
+  on: string | null;
+  times: number | null;
+}
+
+export interface Bucket {
+  /** The first day of the month, or of the year when `by_year`. */
+  start: string;
+  /** [id, title, score] of each finish. */
+  works: [number, string, number | null][];
+  last_year: number;
+}
+
+export interface Group {
+  /** A type is its database spelling ("board_game"); a decade reads "1990s". */
+  name: string;
+  scores: number[];
+}
+
+export interface Stats {
+  /** Newest first. */
+  years: number[];
+  finished_by_type: [MediaType, number][];
+  numbers: {
+    finished: number;
+    finished_before: number | null;
+    average: number | null;
+    average_before: number | null;
+    active_days: number;
+    streak: number;
+    best_streak: number;
+    /** 0 is Sunday. */
+    busiest_weekday: number | null;
+  };
+  highlights: { first: Highlight | null; last: Highlight | null; highest: Highlight | null; lowest: Highlight | null; year_ago: Highlight | null; most_times: Highlight | null };
+  days: [string, number][];
+  months: Bucket[];
+  by_year: boolean;
+  /** Weekday (Sunday is 0) by hour. */
+  when: number[][];
+  /** 101 counts: how many works got each score. */
+  scores: number[];
+  groups: { topics: Group[]; creators: Group[]; types: Group[]; decades: Group[] };
+  pile: { planned: number; in_progress: number; finished: number; dropped: number; months_to_clear: number | null; drop_rate: number | null };
+}
+
 export type JournalKind = "finished" | "dropped" | "scored" | "reviewed" | "progress" | "planned";
 
 export interface JournalEntry {

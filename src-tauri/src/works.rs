@@ -55,7 +55,7 @@ pub enum Status {
 }
 
 // The column values are the serde names, so the database and the screen share one spelling.
-fn to_text<T: Serialize>(v: &T) -> String {
+pub(crate) fn to_text<T: Serialize>(v: &T) -> String {
     serde_json::to_value(v).unwrap().as_str().unwrap().to_owned()
 }
 
@@ -273,7 +273,11 @@ pub fn list(conn: &Connection) -> Result<Vec<WorkCard>, Error> {
     }
     tags.values_mut().for_each(|v| v.sort_by_cached_key(|t| t.to_lowercase()));
     let cards = conn
-        .prepare("SELECT id, media_type, title, year, creator, cover, status, score, changed_at, (SELECT max(finished_on) FROM pass WHERE work_id = work.id), (SELECT done FROM pass WHERE work_id = work.id ORDER BY id DESC LIMIT 1), total FROM work ORDER BY changed_at DESC, id DESC")?
+        .prepare("SELECT w.id, w.media_type, w.title, w.year, w.creator, w.cover, w.status, w.score, w.changed_at, g.finished_on, coalesce(p.done, 0), w.total
+             FROM work w
+             LEFT JOIN (SELECT work_id, max(finished_on) AS finished_on, max(id) AS newest FROM pass GROUP BY work_id) g ON g.work_id = w.id
+             LEFT JOIN pass p ON p.id = g.newest
+             ORDER BY w.changed_at DESC, w.id DESC")?
         .query_map([], |r| {
             let id = r.get(0)?;
             Ok(WorkCard {

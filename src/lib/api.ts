@@ -1,6 +1,6 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import type { Boot, CollectionCard, JournalDay, MediaType, NewWork, Settings, Status, Tag, Work, WorkCard, WorkEdit } from "./types";
+import type { Boot, CollectionCard, JournalDay, MediaType, NewWork, Period, Settings, Stats, Status, Tag, Work, WorkCard, WorkEdit } from "./types";
 
 let coversDir = "";
 
@@ -52,6 +52,7 @@ export const moveInCollection = (id: number, workId: number, index: number) => i
 export const collectionsOfWork = (workId: number) => invoke<[number, string][]>("collections_of_work", { workId });
 export const journalPage = (types: MediaType[], until: string | null, days: number) => invoke<JournalDay[]>("journal_page", { types, until, days });
 export const hideJournalEntry = (workId: number, day: string) => invoke<void>("hide_journal_entry", { workId, day });
+export const getStats = (types: MediaType[], period: Period) => invoke<Stats>("get_stats", { types, period });
 export const listTopics = () => invoke<string[]>("list_topics");
 export const getSettings = () => invoke<Settings>("get_settings");
 export const saveSettings = (settings: Settings) => invoke<Settings>("save_settings", { settings });

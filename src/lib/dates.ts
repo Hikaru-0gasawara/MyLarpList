@@ -9,7 +9,7 @@ export const today = () => new Date(Date.now() - new Date().getTimezoneOffset() 
 export const isPastDay = (day: string) => day.length === 10 && day >= FIRST_DAY && day <= today();
 
 // A fixed table, not the machine's locale: the same day reads the same on every computer.
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+export const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /** The day before a day, as `YYYY-MM-DD`. */
 export function dayBefore(day: string): string {
