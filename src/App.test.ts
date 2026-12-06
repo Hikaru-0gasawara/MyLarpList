@@ -68,7 +68,7 @@ test("nothing is drawn until everything was read", async () => {
 test("the menu shows every type with its count, and marks the one that is open", async () => {
   await open();
   const menu = within(screen.getByRole("navigation"));
-  expect(menu.getAllByRole("button").map((b) => b.textContent?.replace(/\s+/g, " ").trim())).toEqual(["Everything 4", "Movies 1", "Series 0", "Anime 1", "Manga 0", "Books 2", "Settings"]);
+  expect(menu.getAllByRole("button").map((b) => b.textContent?.replace(/\s+/g, " ").trim())).toEqual(["Everything", "Movies 1", "Series 0", "Anime 1", "Manga 0", "Books 2", "Settings"]);
   await press(/^Books/);
   expect(button(/^Books/).getAttribute("aria-current")).toBe("page");
   expect(button(/^Everything/).getAttribute("aria-current")).toBeNull();

@@ -3,12 +3,12 @@
   import { searchWorks } from "../lib/library";
   import Poster from "../lib/parts/Poster.svelte";
   import WorkForm from "../lib/parts/WorkForm.svelte";
-  import { app, inOrder, notify, openAdd, openAdded, refreshWorks, say } from "../lib/state.svelte";
+  import { app, inOrder, notify, openAdd, openAdded, refreshWorks, say, shownWorks } from "../lib/state.svelte";
   import { t } from "../lib/strings";
   import type { NewWork } from "../lib/types";
 
   const text = $derived(app.search.text.trim());
-  const found = $derived(searchWorks(app.works, text, app.search.type));
+  const found = $derived(searchWorks(shownWorks(), text, app.search.type));
 
   $effect(() => {
     say(text ? t.search.count(found.length) : "");

@@ -122,7 +122,7 @@ test("the status is saved at once, the page shows the answer and the list is rea
   vi.mocked(api.setStatus).mockImplementation(async (_, status) => put({ status, passes: [{ id: 1, started_on: "2026-12-04", finished_on: null }] }));
   await open();
   const words = [...(label(t.work.status) as unknown as HTMLSelectElement).options].map((o) => o.textContent);
-  expect(words).toEqual(["Planned", "Watching", "Finished", "Dropped"]);
+  expect(words).toEqual(["Planned", "Watching", "Watched", "Dropped"]);
   expect(screen.queryByLabelText(t.work.started)).toBeNull();
   await fireEvent.change(label(t.work.status), { target: { value: "in_progress" } });
   await vi.waitFor(() => expect(label(t.work.started).value).toBe("2026-12-04"));
@@ -490,12 +490,12 @@ test("a planned or dropped work shows only the dates that exist", async () => {
 
 test("a finished work can start again, once for each press", async () => {
   await open();
-  expect(screen.queryByText(t.work.watchedTimes(1))).toBeNull();
-  await Promise.all([press(t.work.watchedAgain), press(t.work.watchedAgain)]);
+  expect(screen.queryByText(t.verbs.watch.times(1))).toBeNull();
+  await Promise.all([press(t.verbs.watch.again), press(t.verbs.watch.again)]);
   await vi.waitFor(() => expect(label(t.work.status).value).toBe("in_progress"));
   await settle();
   expect(api.startAgain).toHaveBeenCalledTimes(1);
-  expect(screen.queryByRole("button", { name: t.work.watchedAgain })).toBeNull();
+  expect(screen.queryByRole("button", { name: t.verbs.watch.again })).toBeNull();
   const mine = within(document.querySelector<HTMLElement>(".mine")!);
   expect((mine.getByLabelText(t.work.started) as HTMLInputElement).value).toBe("2026-12-04");
   expect(screen.getByRole("region", { name: t.work.earlier })).toBeTruthy();
@@ -504,8 +504,8 @@ test("a finished work can start again, once for each press", async () => {
 test("a book is read again, and the page says how many times", async () => {
   put({ media_type: "book", passes: [1, 2, 3].map((id) => ({ id, started_on: null, finished_on: `202${id}-01-01` })) });
   await open();
-  expect(button(t.work.readAgain)).toBeTruthy();
-  expect(screen.getByText(t.work.readTimes(3))).toBeTruthy();
+  expect(button(t.verbs.read.again)).toBeTruthy();
+  expect(screen.getByText(t.verbs.read.times(3))).toBeTruthy();
 });
 
 test("earlier passes come newest first, and their dates can be corrected", async () => {

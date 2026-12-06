@@ -1,7 +1,29 @@
 import { t } from "./strings";
-import type { MediaType, Status, WorkCard } from "./types";
+import type { MediaType, Settings, Status, WorkCard } from "./types";
 
-export const TYPES: MediaType[] = ["movie", "series", "anime", "manga", "book"];
+export const TYPES: MediaType[] = ["movie", "series", "anime", "manga", "book", "comic", "music", "game", "podcast", "audiobook", "board_game", "video"];
+
+export type Verb = "watch" | "read" | "listen" | "play";
+export type Unit = "episode" | "chapter" | "page" | "issue" | "hour" | "minute";
+
+/** How each type is consumed, and what its progress is counted in. */
+export const KINDS: Record<MediaType, { verb: Verb; unit: Unit | null }> = {
+  movie: { verb: "watch", unit: null },
+  series: { verb: "watch", unit: "episode" },
+  anime: { verb: "watch", unit: "episode" },
+  manga: { verb: "read", unit: "chapter" },
+  book: { verb: "read", unit: "page" },
+  comic: { verb: "read", unit: "issue" },
+  music: { verb: "listen", unit: null },
+  game: { verb: "play", unit: "hour" },
+  podcast: { verb: "listen", unit: "episode" },
+  audiobook: { verb: "listen", unit: "minute" },
+  board_game: { verb: "play", unit: null },
+  video: { verb: "watch", unit: null },
+};
+
+/** The types that are on, in the saved order. */
+export const onTypes = (s: Settings): MediaType[] => s.menu_types.filter((x) => x.shown && x.key !== "all").map((x) => x.key as MediaType);
 export const STATUSES: Status[] = ["planned", "in_progress", "finished", "dropped"];
 
 export type Filters = {
@@ -79,11 +101,9 @@ export function statusCounts(works: WorkCard[], f: Filters): Record<Status | "al
   return count;
 }
 
-export const isRead = (type: MediaType | "all") => type === "manga" || type === "book";
-
 export function statusName(s: Status, type: MediaType | "all"): string {
-  if (s !== "in_progress" || type === "all") return t.status[s];
-  return isRead(type) ? t.status.reading : t.status.watching;
+  if (type === "all" || (s !== "in_progress" && s !== "finished")) return t.status[s];
+  return t.verbs[KINDS[type].verb][s === "finished" ? "done" : "doing"];
 }
 
 /** "Movie, 2018", or only "Movie" without a year. */

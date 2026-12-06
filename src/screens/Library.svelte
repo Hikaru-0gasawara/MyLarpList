@@ -4,15 +4,16 @@
   import Icon from "../lib/parts/Icon.svelte";
   import Plate from "../lib/parts/Plate.svelte";
   import Poster from "../lib/parts/Poster.svelte";
-  import { app, go, openAdd, PAGE } from "../lib/state.svelte";
+  import { app, go, openAdd, PAGE, shownWorks } from "../lib/state.svelte";
   import { t } from "../lib/strings";
   import { tierOf } from "../lib/tier";
 
   const f = $derived(app.filters);
-  const works = $derived(filterWorks(app.works, f));
-  const counts = $derived(statusCounts(app.works, f));
-  const topics = $derived(topicChoices(app.works, f));
-  const anyOfType = $derived(app.works.some((w) => f.type === "all" || w.media_type === f.type));
+  const shown = $derived(shownWorks());
+  const works = $derived(filterWorks(shown, f));
+  const counts = $derived(statusCounts(shown, f));
+  const topics = $derived(topicChoices(shown, f));
+  const anyOfType = $derived(shown.some((w) => f.type === "all" || w.media_type === f.type));
 
   const SORTS = Object.entries(t.library.sorts) as [Filters["sort"], string][];
   const VIEWS = Object.entries(t.library.views) as [Filters["view"], string][];

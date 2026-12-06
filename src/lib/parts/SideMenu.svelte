@@ -1,20 +1,21 @@
 <script lang="ts">
-  import { TYPES } from "../library";
-  import { app, go, openType } from "../state.svelte";
+  import { app, go, openType, shownWorks } from "../state.svelte";
   import { t } from "../strings";
   import type { MediaType } from "../types";
   import Icon from "./Icon.svelte";
 
-  const count = (type: "all" | MediaType) => (type === "all" ? app.works : app.works.filter((w) => w.media_type === type)).length;
+  const slots = $derived(app.settings.menu_types.filter((x) => x.shown).map((x) => x.key as MediaType | "all"));
+  const shown = $derived(shownWorks());
+  const count = (type: MediaType) => shown.filter((w) => w.media_type === type).length;
 </script>
 
 <nav aria-label={t.menu}>
   <div class="brand">{t.appName}</div>
-  {#each ["all", ...TYPES] as const as type (type)}
+  {#each slots as type (type)}
     <button aria-current={app.route.screen === "library" && app.filters.type === type ? "page" : undefined} onclick={() => openType(type)}>
       <Icon name={type} />
       <span>{t.types[type].many}</span>
-      <i>{count(type)}</i>
+      {#if type !== "all"}<i>{count(type)}</i>{/if}
     </button>
   {/each}
   <button class="end" aria-current={app.route.screen === "settings" ? "page" : undefined} onclick={() => app.route.screen === "settings" || go({ screen: "settings" })}>

@@ -1,6 +1,6 @@
 import { tick } from "svelte";
 import * as api from "./api";
-import { noFilters, type Filters } from "./library";
+import { noFilters, onTypes, type Filters } from "./library";
 import type { MediaType, Settings, Status, WorkCard } from "./types";
 
 export type Route = { screen: "library" } | { screen: "work"; id: number } | { screen: "search" } | { screen: "settings" };
@@ -35,6 +35,19 @@ class App {
   limit = $state(PAGE);
 }
 export const app = new App();
+
+/** The works of the types that are on. Turning a type off hides its works, never deletes them. */
+export function shownWorks(): WorkCard[] {
+  const on = new Set<string>(onTypes(app.settings));
+  return app.works.filter((w) => on.has(w.media_type));
+}
+
+/** A type that was turned off cannot stay chosen: the library and the search show everything instead. */
+function dropOffTypes() {
+  const on: string[] = onTypes(app.settings);
+  if (app.filters.type !== "all" && !on.includes(app.filters.type)) app.filters.type = "all";
+  if (app.search.type !== "all" && !on.includes(app.search.type)) app.search.type = "all";
+}
 
 // Every place the person left, oldest first. The order and the view of the library are preferences, not places.
 let past: { route: Route; filters: Pick<Filters, "type" | "status" | "topics">; search: Search; scroll: number; limit: number }[] = [];
@@ -115,6 +128,7 @@ export function back() {
   if (place.route.screen === "search") app.search.type = place.search.type;
   app.scroll = place.scroll;
   app.limit = place.limit; // the works above that scroll are drawn again, so it lands on the same place
+  dropOffTypes();
 }
 
 /** Opens the library on a type, without status or topics. Order and view stay as they are. */
@@ -190,6 +204,7 @@ export function inOrder<T>(send: () => Promise<T>): Promise<T> {
 export const changeSettings = (change: (s: Settings) => Settings) =>
   inOrder(async () => {
     app.settings = await api.saveSettings(change(app.settings));
+    dropOffTypes();
   });
 
 /** Ends when everything sent with `inOrder` was answered. */

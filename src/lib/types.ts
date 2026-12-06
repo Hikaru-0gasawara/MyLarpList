@@ -1,8 +1,7 @@
 // Mirrors the structs that cross the bridge. Field names and spellings are the Rust ones (snake_case).
 // Dates are local days written "YYYY-MM-DD". Option<T> is T | null.
 
-// Task 3 widens this to the twelve Rust values together with the screen names and icons.
-export type MediaType = "movie" | "series" | "anime" | "manga" | "book";
+export type MediaType = "movie" | "series" | "anime" | "manga" | "book" | "comic" | "music" | "game" | "podcast" | "audiobook" | "board_game" | "video";
 export type Status = "planned" | "in_progress" | "finished" | "dropped";
 export type ScoreFormat = "ten" | "hundred" | "percent" | "letters" | "stars";
 export type Base = "dark" | "light";

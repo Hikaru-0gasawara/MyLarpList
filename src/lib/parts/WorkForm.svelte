@@ -2,8 +2,8 @@
   import { tick, untrack } from "svelte";
   import * as api from "../api";
   import { FIRST_DAY, isPastDay, today } from "../dates";
-  import { sameText, STATUSES, statusName, TYPES, workMeta } from "../library";
-  import { app, fail, go, sentence, type AddFields } from "../state.svelte";
+  import { onTypes, sameText, STATUSES, statusName, workMeta } from "../library";
+  import { app, fail, go, sentence, shownWorks, type AddFields } from "../state.svelte";
   import { t } from "../strings";
   import type { MediaType, NewWork, Work } from "../types";
   import TopicPicker from "./TopicPicker.svelte";
@@ -33,8 +33,9 @@
   let saving = false;
 
   const titleNow = $derived(f.title ?? title.trim());
-  const typeNow = $derived(f.type ?? (type === "all" ? "movie" : type));
-  const twins = $derived(work ? [] : app.works.filter((w) => w.media_type === typeNow && sameText(w.title, titleNow)));
+  const types = $derived(onTypes(app.settings));
+  const typeNow = $derived(f.type ?? (type === "all" ? (types[0] ?? "movie") : type));
+  const twins = $derived(work ? [] : shownWorks().filter((w) => w.media_type === typeNow && sameText(w.title, titleNow)));
   const twin = $derived(twins.find((w) => `${w.year}` === f.year.trim()) ?? twins[0]);
 
   api.listTopics().then((topics) => (all = topics), fail);
@@ -89,7 +90,7 @@
   {#if !work}
     <label for="{uid}-type">{t.form.type}</label>
     <select id="{uid}-type" bind:value={() => typeNow, (v) => (f.type = v)}>
-      {#each TYPES as type (type)}<option value={type}>{t.types[type].one}</option>{/each}
+      {#each types as type (type)}<option value={type}>{t.types[type].one}</option>{/each}
     </select>
   {/if}
 

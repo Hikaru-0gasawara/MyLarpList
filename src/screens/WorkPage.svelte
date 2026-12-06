@@ -2,7 +2,7 @@
   import { tick, untrack } from "svelte";
   import * as api from "../lib/api";
   import { autosave } from "../lib/autosave";
-  import { isRead, STATUSES, statusName, workMeta } from "../lib/library";
+  import { KINDS, STATUSES, statusName, workMeta } from "../lib/library";
   import Confirm from "../lib/parts/Confirm.svelte";
   import Cover, { hueOf } from "../lib/parts/Cover.svelte";
   import Icon from "../lib/parts/Icon.svelte";
@@ -220,9 +220,9 @@
           {/if}
           {#if status === "finished"}
             <div class="again">
-              <button class="btn" onclick={again}>{isRead(media_type) ? t.work.readAgain : t.work.watchedAgain}</button>
+              <button class="btn" onclick={again}>{t.verbs[KINDS[media_type].verb].again}</button>
               {#if earlier.length}
-                <p class="dim">{(isRead(media_type) ? t.work.readTimes : t.work.watchedTimes)(earlier.length + 1)}</p>
+                <p class="dim">{t.verbs[KINDS[media_type].verb].times(earlier.length + 1)}</p>
               {/if}
             </div>
           {/if}

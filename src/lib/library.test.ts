@@ -1,5 +1,8 @@
 import { expect, test } from "vitest";
-import { filterWorks, noFilters, searchWorks, statusCounts, statusName, topicChoices, topTopics, type Filters } from "./library";
+import { filterWorks, KINDS, noFilters, onTypes, searchWorks, statusCounts, statusName, topicChoices, topTopics, TYPES, type Filters } from "./library";
+import { PATHS } from "./parts/Icon.svelte";
+import { t } from "./strings";
+import { DEFAULTS } from "./test-settings";
 import { card as work, DUNE as dune, WORKS as works } from "./test-works";
 import type { WorkCard } from "./types";
 
@@ -94,4 +97,25 @@ test("in progress reads as the type does it", () => {
   expect(statusName("in_progress", "anime")).toBe("Watching");
   expect(statusName("in_progress", "all")).toBe("In progress");
   expect(statusName("planned", "book")).toBe("Planned");
+  expect(statusName("in_progress", "board_game")).toBe("Playing");
+});
+
+test("finished reads as the type does it, and as plain Finished for everything", () => {
+  expect(statusName("finished", "podcast")).toBe("Listened");
+  expect(statusName("finished", "all")).toBe("Finished");
+});
+
+test("every type has a name, a verb and an icon", () => {
+  expect(TYPES).toHaveLength(12);
+  for (const type of TYPES) {
+    expect(t.types[type].one).toBeTruthy();
+    expect(t.verbs[KINDS[type].verb].doing).toBeTruthy();
+    expect(PATHS[type]).toBeTruthy();
+  }
+});
+
+test("the types that are on follow the saved order, without Everything or the ones turned off", () => {
+  const slots = [{ key: "book", shown: true }, { key: "all", shown: true }, { key: "movie", shown: false }, { key: "game", shown: true }];
+  expect(onTypes({ ...DEFAULTS, menu_types: slots })).toEqual(["book", "game"]);
+  expect(onTypes(DEFAULTS)).toEqual(["movie", "series", "anime", "manga", "book"]);
 });

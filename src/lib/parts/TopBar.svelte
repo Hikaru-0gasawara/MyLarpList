@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { TYPES } from "../library";
+  import { onTypes } from "../library";
   import { app, openAdd, setSearch } from "../state.svelte";
   import { t } from "../strings";
   import Icon from "./Icon.svelte";
@@ -40,7 +40,7 @@
     <kbd aria-hidden="true">{t.search.keys}</kbd>
     <select bind:value={app.search.type} aria-label={t.search.type}>
       <option value="all">{t.types.all.one}</option>
-      {#each TYPES as type (type)}
+      {#each onTypes(app.settings) as type (type)}
         <option value={type}>{t.types[type].many}</option>
       {/each}
     </select>

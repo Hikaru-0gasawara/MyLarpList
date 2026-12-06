@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import * as api from "../api";
 import { app } from "../state.svelte";
 import { t } from "../strings";
+import { DEFAULTS } from "../test-settings";
 import { card, HEREDITARY, work, WORKS } from "../test-works";
 import type { NewWork } from "../types";
 import WorkForm from "./WorkForm.svelte";
@@ -12,6 +13,7 @@ vi.mock("../api");
 beforeEach(() => {
   vi.mocked(api.listTopics).mockResolvedValue(["Grief", "Horror", "War"]);
   app.works = WORKS;
+  app.settings = DEFAULTS;
   app.route = { screen: "search" };
 });
 afterEach(() => void vi.useRealTimers());
@@ -81,9 +83,9 @@ test("what is saved is what was written, and what was left empty is nothing", as
 test("the words of the status follow the type", async () => {
   await setup();
   const words = () => [...(label(t.form.status) as unknown as HTMLSelectElement).options].map((o) => o.textContent);
-  expect(words()).toEqual(["Planned", "Watching", "Finished", "Dropped"]);
+  expect(words()).toEqual(["Planned", "Watching", "Watched", "Dropped"]);
   await choose(t.form.type, "manga");
-  expect(words()).toEqual(["Planned", "Reading", "Finished", "Dropped"]);
+  expect(words()).toEqual(["Planned", "Reading", "Read", "Dropped"]);
 });
 
 test("a finished work has no date unless the person gives one, and Today leaves the day and the time to Rust", async () => {
@@ -211,4 +213,11 @@ test("Esc leaves the edit only while nothing changed; Cancel always does", async
   expect(oncancel).toHaveBeenCalledTimes(1);
   await fireEvent.click(screen.getByRole("button", { name: t.form.cancel }));
   expect(oncancel).toHaveBeenCalledTimes(2);
+});
+
+test("the type list shows only the types that are on, in the saved order", async () => {
+  app.settings = { ...DEFAULTS, menu_types: DEFAULTS.menu_types.map((x) => (x.key === "anime" ? { ...x, shown: false } : x.key === "game" ? { ...x, shown: true } : x)) };
+  await setup();
+  const names = [...(label(t.form.type) as unknown as HTMLSelectElement).options].map((o) => o.textContent);
+  expect(names).toEqual(["Movie", "Series", "Manga", "Book", "Game"]);
 });

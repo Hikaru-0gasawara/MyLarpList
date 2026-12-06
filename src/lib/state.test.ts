@@ -1,9 +1,9 @@
 import { beforeEach, expect, test, vi } from "vitest";
 import * as api from "./api";
-import { noFilters } from "./library";
-import { app, back, blankAdd, changeSettings, dropWork, go, inOrder, openAdd, openAdded, openTopic, openType, PAGE, refreshWorks, setSearch, settled, start } from "./state.svelte";
+import { filterWorks, noFilters, searchWorks } from "./library";
+import { app, back, blankAdd, changeSettings, dropWork, go, inOrder, openAdd, openAdded, openTopic, openType, PAGE, refreshWorks, setSearch, settled, shownWorks, start } from "./state.svelte";
 import { DEFAULTS } from "./test-settings";
-import { DUNE, HEREDITARY, SHINING, WORKS } from "./test-works";
+import { DUNE, HEREDITARY, POKEMON, SHINING, WORKS } from "./test-works";
 import type { Settings } from "./types";
 
 vi.mock("./api");
@@ -190,4 +190,37 @@ test("two quick changes to the settings never undo each other, and nothing shows
   await Promise.all([one, two]);
   expect(vi.mocked(api.saveSettings).mock.lastCall![0]).toMatchObject({ theme: "dark", score_format: "letters" });
   expect(app.settings).toMatchObject({ theme: "dark", score_format: "letters" });
+});
+
+// Turning a type off
+
+const turn = (key: string, shown: boolean) => (s: Settings): Settings => ({ ...s, menu_types: s.menu_types.map((x) => (x.key === key ? { ...x, shown } : x)) });
+
+test("turning a type off hides it everywhere and deletes nothing", async () => {
+  vi.mocked(api.saveSettings).mockImplementation(async (s) => s);
+  const everything = () => filterWorks(shownWorks(), noFilters()).map((w) => w.title);
+  const found = () => searchWorks(shownWorks(), "pok", "all").map((w) => w.title);
+  expect(shownWorks()).toContain(POKEMON);
+  expect(found()).toEqual(["Pokémon"]);
+
+  await changeSettings(turn("anime", false));
+  expect(shownWorks()).not.toContain(POKEMON);
+  expect(shownWorks()).toHaveLength(WORKS.length - 1);
+  expect(everything()).not.toContain("Pokémon");
+  expect(found()).toEqual([]);
+  expect(app.works).toEqual(WORKS);
+  expect(api.deleteWork).not.toHaveBeenCalled();
+
+  await changeSettings(turn("anime", true));
+  expect(shownWorks()).toEqual(WORKS);
+  expect(found()).toEqual(["Pokémon"]);
+});
+
+test("the open type turned off shows everything", async () => {
+  vi.mocked(api.saveSettings).mockImplementation(async (s) => s);
+  openType("anime");
+  app.search.type = "anime";
+  await changeSettings(turn("anime", false));
+  expect(app.filters.type).toBe("all");
+  expect(app.search.type).toBe("all");
 });
