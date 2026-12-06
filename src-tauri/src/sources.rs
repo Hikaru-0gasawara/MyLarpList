@@ -129,8 +129,8 @@ fn record(conn: &Connection, source: &str, now: NaiveDateTime, problem: Option<&
     Ok(())
 }
 
-/// Tests the key with one call. A refused key (400, 401, 403) changes nothing in the vault; any other result saves it.
-pub fn save_key(conn: &Connection, fetch: &dyn Fetch, vault: &dyn Vault, source: &str, key: &str, now: NaiveDateTime) -> Result<Saved, SourceError> {
+/// Step 1 (needs the list): checks the key and counts the call. Answers the Source's id and the trimmed key.
+pub fn begin_key_test(conn: &Connection, source: &str, key: &str, now: NaiveDateTime) -> Result<(&'static str, String), SourceError> {
     let def = key_source(source)?;
     let key = key.trim();
     if key.is_empty() {
@@ -143,28 +143,42 @@ pub fn save_key(conn: &Connection, fetch: &dyn Fetch, vault: &dyn Vault, source:
         return Err(SourceError::Said("A key has no spaces or special characters. Paste it again."));
     }
     count_call(conn, def.id, now.date())?;
-    let (url, headers) = probe(def.id, key);
+    Ok((def.id, key.to_owned()))
+}
+
+/// Step 2 (needs no lock): the one test call.
+pub fn run_key_test(fetch: &dyn Fetch, source: &str, key: &str) -> Result<(), NetError> {
+    let (url, headers) = probe(source, key);
     let headers: Vec<(&str, &str)> = headers.iter().map(|(n, v)| (n.as_str(), v.as_str())).collect();
-    match fetch.get(&url, &headers) {
-        Ok(_) => {
-            vault.set(def.id, key)?;
-            record(conn, def.id, now, None, false)?;
+    fetch.get(&url, &headers).map(|_| ())
+}
+
+/// Step 3 (needs the list): a refused key (400, 401, 403) changes nothing at all; any other result saves it.
+pub fn finish_key_test(conn: &Connection, vault: &dyn Vault, source: &str, key: &str, now: NaiveDateTime, result: Result<(), NetError>) -> Result<Saved, SourceError> {
+    match result {
+        Ok(()) => {
+            vault.set(source, key)?;
+            record(conn, source, now, None, false)?;
             Ok(Saved::Ok)
         }
         Err(NetError::Status(code @ (400 | 401 | 403))) => {
-            let sentence = format!("The site refused the key (status {code}). Check it and paste it again.");
-            record(conn, def.id, now, Some(&sentence), true)?;
-            Err(SourceError::Refused(sentence))
+            Err(SourceError::Refused(format!("The site refused the key (status {code}). Check it and paste it again.")))
         }
         Err(e) => {
-            vault.set(def.id, key)?;
-            record(conn, def.id, now, Some(&e.to_string()), false)?;
+            vault.set(source, key)?;
+            record(conn, source, now, Some(&e.to_string()), false)?;
             Ok(match e {
                 NetError::Status(code) => Saved::Odd(code),
                 _ => Saved::NoAnswer,
             })
         }
     }
+}
+
+/// All three steps in a row, for callers that hold the list the whole time.
+pub fn save_key(conn: &Connection, fetch: &dyn Fetch, vault: &dyn Vault, source: &str, key: &str, now: NaiveDateTime) -> Result<Saved, SourceError> {
+    let (id, key) = begin_key_test(conn, source, key, now)?;
+    finish_key_test(conn, vault, id, &key, now, run_key_test(fetch, id, &key))
 }
 
 pub fn remove_key(conn: &Connection, vault: &dyn Vault, source: &str) -> Result<(), SourceError> {
@@ -291,8 +305,11 @@ mod tests {
         let err = save_key(&conn, &fetch, &vault, "tmdb", V3_KEY, at()).unwrap_err();
         assert!(matches!(err, SourceError::Refused(_)) && err.to_string().contains("401") && !err.to_string().contains(V3_KEY));
         assert_eq!(vault.get("tmdb").unwrap().as_deref(), Some("OLD"));
+        // The card stays as it was: no row at all, so no problem and no attention.
         let card = state_of(&conn, &vault, "tmdb");
-        assert!(card.auth_failed && card.problem.is_some() && card.checked_at.is_some());
+        assert!(card.key_saved && !card.auth_failed && card.problem.is_none() && card.checked_at.is_none());
+        let rows: i64 = conn.query_row("SELECT count(*) FROM source_status WHERE checked_at IS NOT NULL OR problem IS NOT NULL OR auth_failed != 0", [], |r| r.get(0)).unwrap();
+        assert_eq!(rows, 0);
     }
 
     #[test]

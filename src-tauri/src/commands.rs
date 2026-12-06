@@ -361,10 +361,12 @@ pub async fn sources_state(state: State<'_, AppState>) -> Result<Vec<SourceState
     })
 }
 
-// Holds the list's lock during the test call (30 seconds at most): other commands wait.
+// The list is locked only before and after the test call, never during it.
 #[tauri::command]
 pub async fn save_key(state: State<'_, AppState>, source: String, key: String) -> Result<Saved, String> {
-    with(&state, |c| sources::save_key(c, state.fetch.as_ref(), state.vault.as_ref(), &source, &key, now()).map_err(text))
+    let (id, key) = with(&state, |c| sources::begin_key_test(c, &source, &key, now()).map_err(text))?;
+    let result = sources::run_key_test(state.fetch.as_ref(), id, &key);
+    with(&state, |c| sources::finish_key_test(c, state.vault.as_ref(), id, &key, now(), result).map_err(text))
 }
 
 #[tauri::command]
