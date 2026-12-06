@@ -20,8 +20,9 @@
   // A column is one mark: the arrows go from month to month, and its label has the count and the year before.
   let cur = $state(0);
 
-  // The second level: Down (or Up) from a column goes into its works, Up from the first goes back, and Left and Right from a work
-  // go to the next column. The columns themselves are handled by `rove`, which ignores what is not a column.
+  // The second level follows the picture: the works stack up from the month's name, so Up from the name goes into them, Up and Down
+  // move along the stack, and Down from the lowest goes back to the name. Left and Right from a work go to the next column.
+  // The columns themselves are handled by `rove`, which ignores what is not a column.
   function levels(node: HTMLElement) {
     const keydown = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement;
@@ -31,9 +32,9 @@
       const head = col.querySelector<HTMLElement>("[data-i]");
       const at = blocks.indexOf(el);
       let to: HTMLElement | undefined;
-      if (at < 0 && (e.key === "ArrowDown" || e.key === "ArrowUp")) to = blocks[0];
-      else if (at >= 0 && e.key === "ArrowDown") to = blocks[at + 1];
-      else if (at >= 0 && e.key === "ArrowUp") to = at ? blocks[at - 1] : head ?? undefined;
+      if (at < 0 && e.key === "ArrowUp") to = blocks[0];
+      else if (at >= 0 && e.key === "ArrowUp") to = blocks[at + 1];
+      else if (at >= 0 && e.key === "ArrowDown") to = at ? blocks[at - 1] : head ?? undefined;
       else if (at >= 0 && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
         const cols = [...node.querySelectorAll<HTMLElement>(".col")];
         to = cols[cols.indexOf(col) + (e.key === "ArrowLeft" ? -1 : 1)]?.querySelector<HTMLElement>("[data-i]") ?? undefined;

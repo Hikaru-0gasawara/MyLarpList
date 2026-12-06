@@ -182,19 +182,21 @@ test("the tooltip is gone when the page is", async () => {
   expect(tip.text).toBe("");
 });
 
-test("in Months, Down from a column reaches its works by name and score, and Enter opens one", async () => {
+test("in Months, Up from a column reaches its works by name and score, and Enter opens one", async () => {
   render(Statistics);
   const group = await screen.findByRole("group", { name: t.stats.months.title });
   const column = group.querySelector("[tabindex='0']") as HTMLElement;
   column.focus();
-  await fireEvent.keyDown(column, { key: "ArrowDown" });
+  await fireEvent.keyDown(column, { key: "ArrowDown" }); // the works sit above the name: Down goes nowhere
+  expect(document.activeElement).toBe(column);
+  await fireEvent.keyDown(column, { key: "ArrowUp" });
   const block = document.activeElement as HTMLElement;
   expect(block.getAttribute("aria-label")).toBe("Heat, 9.2, Awesome");
   expect(block.getAttribute("aria-hidden")).toBeNull();
   expect(group.querySelectorAll("[tabindex='0']")).toHaveLength(1);
-  await fireEvent.keyDown(block, { key: "ArrowUp" }); // the first block returns to its column
+  await fireEvent.keyDown(block, { key: "ArrowDown" }); // the lowest work returns to its column
   expect(document.activeElement).toBe(column);
-  await fireEvent.keyDown(column, { key: "ArrowDown" });
+  await fireEvent.keyDown(column, { key: "ArrowUp" });
   await fireEvent.keyDown(document.activeElement as HTMLElement, { key: "ArrowRight" }); // no next column here: stays
   await fireEvent.click(document.activeElement as HTMLElement); // what Enter does on a button
   expect(app.route).toEqual({ screen: "work", id: 1 });
