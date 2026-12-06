@@ -1,5 +1,11 @@
 <script lang="ts">
   import { tip } from "./tip.svelte";
+
+  // The tooltip is shared: one left over from a page that went away would stay on the next one.
+  $effect(() => {
+    tip.text = "";
+    return () => (tip.text = "");
+  });
 </script>
 
 <!-- Hidden from screen readers: every mark already says the same thing in its own label. -->

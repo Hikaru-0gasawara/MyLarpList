@@ -3,9 +3,10 @@
   import { colorOf } from "../../lib/library";
   import { tipOf } from "./tip.svelte";
 
-  // A mark that only shows its name and value. `focusable` is off for the many empty ones.
-  let { label, color, focusable = true, at, class: cls = "", children }: { label: string; color?: string | null; focusable?: boolean; at?: number; class?: string; children?: Snippet } = $props();
+  // A mark that shows its name and value. `tab` is its tabindex: 0 for the one stop of a chart, -1 for the rest it reaches by arrow, null for none.
+  // `i` is its place in the chart (see roving.ts).
+  let { label, color, tab = 0, i, at, class: cls = "", children }: { label: string; color?: string | null; tab?: number | null; i?: number; at?: number; class?: string; children?: Snippet } = $props();
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-<span role="img" aria-label={label} tabindex={focusable ? 0 : undefined} class="m {cls}" style:--c={colorOf(color)} style:left={at === undefined ? undefined : `${at}%`} {...tipOf(label)}>{@render children?.()}</span>
+<span role="img" aria-label={label} tabindex={tab ?? undefined} data-i={i} class="m {cls}" style:--c={colorOf(color)} style:left={at === undefined ? undefined : `${at}%`} {...tipOf(label)}>{@render children?.()}</span>

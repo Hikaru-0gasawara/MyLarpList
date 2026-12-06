@@ -81,6 +81,7 @@ export const t = {
     periods: { this_year: "This year", last_12: "Last 12 months", all: "All time" },
     nothing: "Nothing was finished or scored in this period.",
     loading: "Reading your list…",
+    failed: "The statistics could not be read. Try again in a moment.",
     // "You finished 12 movies, 5 anime and 3 books in 2026." Three types at most; the rest are counted.
     opening: (byType: [string, number][], when: string, names: Record<string, { one: string; many: string }>) => {
       const shown = byType.slice(0, 3).map(([type, n]) => `${n} ${(n === 1 ? names[type].one : names[type].many).toLowerCase()}`);
@@ -102,7 +103,8 @@ export const t = {
       bestStreak: "Best streak",
       busiest: "Busiest weekday",
       days: (n: number) => `${n} ${n === 1 ? "day" : "days"}`,
-      before: (value: string) => `A year before: ${value}`,
+      change: (sign: number, amount: string, against: string) => (sign > 0 ? `+${amount} from ${against}` : sign < 0 ? `−${amount} from ${against}` : `same as ${against}`),
+      yearBefore: "the year before",
     },
     highlights: {
       title: "Highlights",
@@ -121,7 +123,7 @@ export const t = {
       hintAll: "The last 365 days. One square for each day. Darker means more works. Select a day to open it in the Journal.",
       tip: (day: string, n: number) => `${day}: ${n} ${n === 1 ? "work" : "works"}`,
       none: (day: string) => `${day}: nothing`,
-      summary: (active: number, total: number) => `${active} of the last ${total} days have something in the Journal.`,
+      summary: (active: number, total: number) => `Activity on ${active} of the ${total} days shown.`,
     },
     months: {
       title: "Finished each month",
@@ -150,6 +152,7 @@ export const t = {
       hint: "Each mark is one score, colored by its tier. Rows with few scores are left out.",
       by: "Group by",
       groups: { topics: "Topic", creators: "Creator", types: "Type", decades: "Decade" },
+      decade: (year: number) => `${year}s`,
       order: "Order",
       orders: { high: "Highest first", low: "Lowest first", split: "Most divided" },
       tip: (name: string, n: number, average: string) => `${name}: ${n} scores, average ${average}`,

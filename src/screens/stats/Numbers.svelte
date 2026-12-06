@@ -5,14 +5,18 @@
   import type { Stats } from "../../lib/types";
   import Panel from "./Panel.svelte";
 
-  let { stats }: { stats: Stats } = $props();
+  // `against` names the year before: "2025".
+  let { stats, against }: { stats: Stats; against: string } = $props();
   const n = $derived(stats.numbers);
   const s = t.stats.numbers;
   const score = (v: number) => scoreText(Math.round(v), app.settings);
+  const change = (now: number, before: number | null, amount = (d: number) => String(d)) => (before === null ? null : s.change(Math.sign(now - before), amount(Math.abs(now - before)), against));
+  // The average moves in points of 100; in tens it is written with a decimal.
+  const points = (d: number) => (app.settings.score_format === "ten" ? (d / 10).toFixed(1) : String(d));
   const tiles = $derived(
     [
-      { name: s.finished, value: String(n.finished), before: n.finished_before === null ? null : s.before(String(n.finished_before)) },
-      { name: s.average, value: n.average === null ? null : score(n.average), before: n.average_before === null ? null : s.before(score(n.average_before)) },
+      { name: s.finished, value: String(n.finished), before: change(n.finished, n.finished_before) },
+      { name: s.average, value: n.average === null ? null : score(n.average), before: n.average === null ? null : change(Math.round(n.average), n.average_before === null ? null : Math.round(n.average_before), points) },
       { name: s.activeDays, value: String(n.active_days), before: null },
       { name: s.streak, value: s.days(n.streak), before: null },
       { name: s.bestStreak, value: s.days(n.best_streak), before: null },

@@ -5,6 +5,7 @@
   import type { Stats } from "../../lib/types";
   import Mark from "./Mark.svelte";
   import Panel from "./Panel.svelte";
+  import { byStep, rove } from "./roving";
 
   let { stats }: { stats: Stats } = $props();
   const w = t.stats.when;
@@ -15,17 +16,19 @@
     stats.when.forEach((row, day) => row.forEach((n, hour) => n > best.n && (best = { day, hour, n })));
     return best;
   });
+  // Left and right are the hour before and after, up and down the same hour of the day before and after.
+  let cur = $state(0);
 </script>
 
 <Panel title={w.title} hint={w.hint} summary={w.summary(w.weekdays[top.day], top.hour, top.n)}>
   <div class="scroll">
-    <div class="grid">
+    <div class="grid" role="group" aria-label={w.title} use:rove={{ move: byStep(1, 24), set: (i) => (cur = i) }}>
       <span></span>
       {#each Array.from({ length: 24 }, (_, h) => h) as h (h)}<span class="h dim">{h % 6 === 0 ? h : ""}</span>{/each}
-      {#each order as day (day)}
+      {#each order as day, row (day)}
         <span class="d dim">{w.weekdays[day].slice(0, 3)}</span>
         {#each stats.when[day] as n, hour (hour)}
-          <Mark label={w.tip(w.weekdays[day], hour, n)} focusable={n > 0} class={n ? `l${heat(n, max)}` : "z"} />
+          <Mark label={w.tip(w.weekdays[day], hour, n)} tab={row * 24 + hour === cur ? 0 : -1} i={row * 24 + hour} class={n ? `l${heat(n, max)}` : "z"} />
         {/each}
       {/each}
     </div>
@@ -33,13 +36,12 @@
 </Panel>
 
 <style>
-  .scroll{overflow-x:auto;padding-bottom:6px}
-  .grid{display:grid;grid-template-columns:34px repeat(24,16px);gap:3px;width:max-content;align-items:center;--a1:35%;--a2:55%;--a3:78%;--a4:100%}
-  :global([data-theme=light]) .grid{--a1:50%;--a2:67%;--a3:83%}
+  .scroll{overflow-x:auto;padding:3px 3px 6px}
+  .grid{display:grid;grid-template-columns:34px repeat(24,16px);gap:3px;width:max-content;align-items:center}
   .h,.d{font-size:.78em}
   .grid :global(.m){display:block;width:16px;height:16px;border-radius:3px;background:var(--raise)}
-  .grid :global(.l1){background:color-mix(in srgb,var(--accent) var(--a1),var(--panel))}
-  .grid :global(.l2){background:color-mix(in srgb,var(--accent) var(--a2),var(--panel))}
-  .grid :global(.l3){background:color-mix(in srgb,var(--accent) var(--a3),var(--panel))}
-  .grid :global(.l4){background:color-mix(in srgb,var(--accent) var(--a4),var(--panel))}
+  .grid :global(.l1){background:var(--ramp-1)}
+  .grid :global(.l2){background:var(--ramp-2)}
+  .grid :global(.l3){background:var(--ramp-3)}
+  .grid :global(.l4){background:var(--ramp-4)}
 </style>

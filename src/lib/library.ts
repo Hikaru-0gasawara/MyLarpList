@@ -73,9 +73,9 @@ const withTopics = (works: WorkCard[], topics: string[]) => (topics.length ? wor
 const withTags = (works: WorkCard[], tags: string[]) => (tags.length ? works.filter((w) => tags.every((x) => w.tags.includes(x))) : works);
 const withStatus = (works: WorkCard[], status: Filters["status"]) => (status === "all" ? works : works.filter((w) => w.status === status));
 
-const inTier = (works: WorkCard[], tier: string | null, s?: Settings) => (tier && s ? works.filter((w) => tierOf(w.score, s)?.key === tier) : works);
+const inTier = (works: WorkCard[], tier: string | null, s: Settings) => (tier ? works.filter((w) => tierOf(w.score, s)?.key === tier) : works);
 
-export function filterWorks(works: WorkCard[], f: Filters, s?: Settings): WorkCard[] {
+export function filterWorks(works: WorkCard[], f: Filters, s: Settings): WorkCard[] {
   const found = inTier(withTags(withTopics(withStatus(ofType(works, f.type), f.status), f.topics), f.tags), f.tier, s);
   return f.sort === "recent" ? found : [...found].sort(ORDER[f.sort]);
 }
@@ -109,7 +109,7 @@ export function tagChoices(works: WorkCard[], f: Filters): string[] {
 }
 
 /** How many works each status would show with this type and these topics. */
-export function statusCounts(works: WorkCard[], f: Filters, s?: Settings): Record<Status | "all", number> {
+export function statusCounts(works: WorkCard[], f: Filters, s: Settings): Record<Status | "all", number> {
   const found = inTier(withTags(withTopics(ofType(works, f.type), f.topics), f.tags), f.tier, s);
   const count = { all: found.length, planned: 0, in_progress: 0, finished: 0, dropped: 0 };
   for (const w of found) count[w.status]++;

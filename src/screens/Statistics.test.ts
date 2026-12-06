@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
-import { beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import * as api from "../lib/api";
 import { formatDay } from "../lib/dates";
 import { app, start } from "../lib/state.svelte";
@@ -8,6 +8,7 @@ import { LIBRARY } from "../lib/test-settings";
 import { card } from "../lib/test-works";
 import type { Stats } from "../lib/types";
 import Statistics from "./Statistics.svelte";
+import { tip } from "./stats/tip.svelte";
 
 vi.mock("../lib/api");
 
@@ -31,14 +32,19 @@ const STATS: Stats = {
   ...NOTHING,
   years: [2026, 2025],
   finished_by_type: [["movie", 12], ["anime", 5], ["book", 3]],
-  numbers: { ...NOTHING.numbers, finished: 20, average: 78, active_days: 2, streak: 1, best_streak: 2, busiest_weekday: 5 },
+  numbers: { ...NOTHING.numbers, finished: 20, finished_before: 17, average: 78, average_before: 70, active_days: 2, streak: 1, best_streak: 2, busiest_weekday: 5 },
   days: [["2026-12-04", 1], ["2026-12-05", 3]],
   months: [{ start: "2026-12-01", works: [[1, "Heat", 92]], last_year: 0 }],
+  when: NOTHING.when.map((row, day) => row.map((n, hour) => (day === 5 && hour === 21 ? 2 : n))),
   scores,
+  groups: { ...NOTHING.groups, topics: [{ name: "Horror", scores: [90, 92, 95] }, { name: "Grief", scores: [70, 80, 85] }] },
   pile: { planned: 4, in_progress: 1, finished: 20, dropped: 2, months_to_clear: 2.4, drop_rate: 0.09 },
 };
 
+// The fixture days are in December 2026: the squares are drawn only inside "this year" on the clock.
 beforeEach(async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(2026, 11, 5, 12, 0));
   vi.resetAllMocks();
   vi.mocked(api.boot).mockResolvedValue({ problem: null, backup_problem: null, covers_dir: "C:\covers" });
   vi.mocked(api.getSettings).mockResolvedValue(LIBRARY); // the Journal is hidden in the menu
@@ -47,11 +53,11 @@ beforeEach(async () => {
   vi.mocked(api.getStats).mockResolvedValue(structuredClone(STATS));
   await start();
 });
+afterEach(() => vi.useRealTimers());
 
 test("it asks for the types that are on, this year, and opens with a sentence", async () => {
   render(Statistics);
-  const year = new Date().getFullYear();
-  expect(await screen.findByText(`You finished 12 movies, 5 anime and 3 books in ${year}.`)).toBeTruthy();
+  expect(await screen.findByText("You finished 12 movies, 5 anime and 3 books in 2026.")).toBeTruthy();
   expect(api.getStats).toHaveBeenCalledWith(["movie", "series", "anime", "manga", "book"], "this_year");
   expect(screen.getByRole("heading", { name: t.stats.days.title })).toBeTruthy();
   expect(screen.getByRole("heading", { name: t.stats.pile.title })).toBeTruthy();
@@ -108,4 +114,70 @@ test("a chart names its marks in words for a screen reader", async () => {
   expect(screen.getByText(t.stats.tiers.summary(3, "Awesome"))).toBeTruthy();
   expect(screen.getByText(t.stats.months.summary("Dec 26", 1))).toBeTruthy();
   cleanup();
+});
+
+test("the numbers say how much they changed from the year before", async () => {
+  render(Statistics);
+  await screen.findByRole("heading", { name: t.stats.numbers.title });
+  expect(screen.getByText("+3 from 2025")).toBeTruthy();
+  expect(screen.getByText("+0.8 from 2025")).toBeTruthy();
+});
+
+test("a failed load says so instead of staying on Reading", async () => {
+  vi.mocked(api.getStats).mockRejectedValue(new Error("The list could not be read."));
+  render(Statistics);
+  expect(await screen.findByText(t.stats.failed)).toBeTruthy();
+  expect(screen.queryByText(t.stats.loading)).toBeNull();
+});
+
+test("the Every day summary says what it counts, for the days shown", async () => {
+  render(Statistics);
+  expect(await screen.findByText(t.stats.days.summary(2, 339))).toBeTruthy(); // 1 Jan to 5 Dec
+});
+
+test("the Every day chart is one tab stop, and the arrows move between its days", async () => {
+  render(Statistics);
+  const group = await screen.findByRole("group", { name: t.stats.days.title });
+  expect(group.querySelectorAll("[tabindex='0']")).toHaveLength(1);
+  const name = (day: string, n: number) => (n ? t.stats.days.tip(formatDay(day, app.settings), n) : t.stats.days.none(formatDay(day, app.settings)));
+  const first = group.querySelector("[tabindex='0']") as HTMLElement;
+  expect(first.getAttribute("aria-label")).toBe(name("2026-01-01", 0));
+  first.focus();
+  await fireEvent.keyDown(first, { key: "End" });
+  const last = document.activeElement as HTMLElement;
+  expect(last.getAttribute("aria-label")).toBe(name("2026-12-05", 3));
+  expect(screen.getAllByText(name("2026-12-05", 3)).length).toBeGreaterThan(0);
+  await fireEvent.keyDown(last, { key: "ArrowUp" }); // the day before, in the same week column
+  expect((document.activeElement as HTMLElement).getAttribute("aria-label")).toBe(name("2026-12-04", 1));
+  await fireEvent.keyDown(document.activeElement as HTMLElement, { key: "ArrowLeft" }); // a week before
+  expect((document.activeElement as HTMLElement).getAttribute("aria-label")).toBe(name("2026-11-27", 0));
+  expect(group.querySelectorAll("[tabindex='0']")).toHaveLength(1);
+  await fireEvent.keyDown(document.activeElement as HTMLElement, { key: "Home" });
+  expect((document.activeElement as HTMLElement).getAttribute("aria-label")).toBe(name("2026-01-01", 0));
+  await fireEvent.keyDown(document.activeElement as HTMLElement, { key: "End" });
+  await fireEvent.keyDown(document.activeElement as HTMLElement, { key: "ArrowUp" });
+  await fireEvent.click(document.activeElement as HTMLElement);
+  expect(app.route).toEqual({ screen: "journal", day: "2026-12-04" });
+});
+
+test("every other chart is one tab stop too, and its empty marks can be reached", async () => {
+  render(Statistics);
+  for (const title of [t.stats.when.title, t.stats.months.title, t.stats.scores.title]) {
+    const group = await screen.findByRole("group", { name: title });
+    expect(group.querySelectorAll("[tabindex='0']")).toHaveLength(1);
+  }
+  const when = screen.getByRole("group", { name: t.stats.when.title });
+  const first = when.querySelector("[tabindex='0']") as HTMLElement;
+  first.focus();
+  await fireEvent.keyDown(first, { key: "ArrowRight" });
+  expect((document.activeElement as HTMLElement).getAttribute("aria-label")).toBe(t.stats.when.tip("Sunday", 1, 0));
+});
+
+test("the tooltip is gone when the page is", async () => {
+  const view = render(Statistics);
+  const square = await screen.findByRole("button", { name: t.stats.days.tip(formatDay("2026-12-05", app.settings), 3) });
+  await fireEvent.focus(square);
+  expect(tip.text).not.toBe("");
+  view.unmount();
+  expect(tip.text).toBe("");
 });

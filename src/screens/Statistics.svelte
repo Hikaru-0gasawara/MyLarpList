@@ -21,6 +21,7 @@
   let type = $state<MediaType | "all">("all");
   // Raw: replaced whole by each answer. The old one stays on screen until the next arrives.
   let stats = $state.raw<Stats | null>(null);
+  let failed = $state(false);
 
   const types = $derived(onTypes(app.settings));
   // A type turned off while this page is open cannot stay chosen.
@@ -31,7 +32,10 @@
   $effect(() => {
     const sent = chosen === "all" ? [...types] : [chosen];
     const mine = ++asked;
-    api.getStats(sent, periodOf(choice)).then((s) => mine === asked && (stats = s), (e) => mine === asked && fail(e));
+    api.getStats(sent, periodOf(choice)).then(
+      (s) => mine === asked && ((stats = s), (failed = false)),
+      (e) => mine === asked && ((failed = true), fail(e)),
+    );
   });
 
   // A chosen year stays in the list even when the type chosen has nothing in it.
@@ -42,6 +46,8 @@
   });
   const when = $derived(choice === "this_year" ? t.stats.whenIn(Number(day.slice(0, 4))) : choice === "last_12" ? t.stats.whenLast12 : choice === "all" ? t.stats.whenAll : t.stats.whenIn(Number(choice.slice(2))));
 
+  // What the numbers are compared with: the year before the one shown.
+  const against = $derived(choice === "this_year" ? String(Number(day.slice(0, 4)) - 1) : choice.startsWith("y:") ? String(Number(choice.slice(2)) - 1) : t.stats.numbers.yearBefore);
   const empty = $derived(!!stats && !stats.numbers.finished && !stats.numbers.active_days && !stats.scores.some(Boolean));
 </script>
 
@@ -59,7 +65,7 @@
   </label>
   <label>
     <span>{t.stats.type}</span>
-    <select bind:value={type}>
+    <select bind:value={() => chosen, (v) => (type = v)}>
       <option value="all">{t.types.all.many}</option>
       {#each types as x (x)}<option value={x}>{t.types[x].many}</option>{/each}
     </select>
@@ -67,14 +73,14 @@
 </div>
 
 {#if !stats}
-  <p class="dim" role="status">{t.stats.loading}</p>
+  <p class="dim" role="status">{failed ? t.stats.failed : t.stats.loading}</p>
 {:else}
   <div class="blocks">
     {#if empty}
       <p class="empty-line">{t.stats.nothing}</p>
     {:else}
       {#if stats.finished_by_type.length}<p class="opening">{t.stats.opening(stats.finished_by_type, when, t.types)}</p>{/if}
-      <Numbers {stats} />
+      <Numbers {stats} {against} />
       {#if Object.values(stats.highlights).some(Boolean)}<Highlights {stats} />{/if}
       {#if stats.days.length}<Days {stats} range={gridRange(choice, day)} last365={choice === "all"} />{/if}
       {#if stats.months.some((b) => b.works.length)}<Months {stats} />{/if}

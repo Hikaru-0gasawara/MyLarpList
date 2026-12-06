@@ -4,8 +4,10 @@
   --font:'Segoe UI Variable Text','Segoe UI',system-ui,sans-serif;
   --num:Bahnschrift,'Segoe UI Variable Display','Segoe UI',sans-serif;
   --fs:14px;--cover:148px;--r:12px;color-scheme:dark;
+  /* The accent in four steps over the panel, for quantity (checked with the dataviz validator, dark). */
+  --ramp-1:color-mix(in srgb,var(--accent) 35%,var(--panel));--ramp-2:color-mix(in srgb,var(--accent) 55%,var(--panel));--ramp-3:color-mix(in srgb,var(--accent) 78%,var(--panel));--ramp-4:var(--accent);
 }
-[data-theme=light]{color-scheme:light;--side:#fbfbfd;--bg:#f2f3f7;--panel:#fff;--raise:#e7e9f0;--line:#d8dbe4;--ink:#16181e;--dim:#565d6c;--accent:#4a4fd0;--on-accent:#fff;--shade:0 1px 2px #1a1d2b14,0 10px 24px -16px #1a1d2b59}
+[data-theme=light]{--ramp-1:color-mix(in srgb,var(--accent) 50%,var(--panel));--ramp-2:color-mix(in srgb,var(--accent) 67%,var(--panel));--ramp-3:color-mix(in srgb,var(--accent) 83%,var(--panel));color-scheme:light;--side:#fbfbfd;--bg:#f2f3f7;--panel:#fff;--raise:#e7e9f0;--line:#d8dbe4;--ink:#16181e;--dim:#565d6c;--accent:#4a4fd0;--on-accent:#fff;--shade:0 1px 2px #1a1d2b14,0 10px 24px -16px #1a1d2b59}
 *{box-sizing:border-box;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
 html,body,#app{height:100%;margin:0}
 body{background:var(--bg);color:var(--ink);font:var(--fs)/1.45 var(--font)}

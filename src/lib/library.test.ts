@@ -8,7 +8,7 @@ import type { WorkCard } from "./types";
 
 const titles = (list: WorkCard[]) => list.map((w) => w.title);
 const search = (text: string, type: Filters["type"] = "all", list = works) => titles(searchWorks(list, text, type));
-const filter = (f: Partial<Filters>, list = works) => titles(filterWorks(list, { ...noFilters(), ...f }));
+const filter = (f: Partial<Filters>, list = works) => titles(filterWorks(list, { ...noFilters(), ...f }, DEFAULTS));
 
 test("search looks at title, creator and topics, and ignores case and accents", () => {
   expect(search("pokemon")).toEqual(["Pokémon"]);
@@ -55,7 +55,7 @@ test("a work needs every chosen tag, and tags and topics combine with and", () =
   expect(filter({ tags: ["DVD", "Gift"] }, list)).toEqual(["Owned"]);
   expect(filter({ tags: ["Gift"], topics: ["Horror"] }, list)).toEqual(["Owned"]);
   expect(filter({ tags: ["DVD"], topics: ["Grief"] }, list)).toEqual([]);
-  expect(statusCounts(list, { ...noFilters(), tags: ["DVD", "Gift"] }).all).toBe(1);
+  expect(statusCounts(list, { ...noFilters(), tags: ["DVD", "Gift"] }, DEFAULTS).all).toBe(1);
 });
 
 test("tag choices follow the same rule as topic choices", () => {
@@ -106,8 +106,8 @@ test("topic choices follow type and status, and a chosen one never disappears", 
 });
 
 test("the count of each status respects type and chosen topics, not the chosen status", () => {
-  expect(statusCounts(works, noFilters())).toEqual({ all: 4, planned: 1, in_progress: 0, finished: 3, dropped: 0 });
-  expect(statusCounts(works, { ...noFilters(), type: "book", status: "planned", topics: ["Horror"] })).toEqual({ all: 1, planned: 0, in_progress: 0, finished: 1, dropped: 0 });
+  expect(statusCounts(works, noFilters(), DEFAULTS)).toEqual({ all: 4, planned: 1, in_progress: 0, finished: 3, dropped: 0 });
+  expect(statusCounts(works, { ...noFilters(), type: "book", status: "planned", topics: ["Horror"] }, DEFAULTS)).toEqual({ all: 1, planned: 0, in_progress: 0, finished: 1, dropped: 0 });
 });
 
 test("in progress reads as the type does it", () => {

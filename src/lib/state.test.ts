@@ -223,7 +223,7 @@ const turn = (key: string, shown: boolean) => (s: Settings): Settings => ({ ...s
 
 test("turning a type off hides it everywhere and deletes nothing", async () => {
   vi.mocked(api.saveSettings).mockImplementation(async (s) => s);
-  const everything = () => filterWorks(shownWorks(), noFilters()).map((w) => w.title);
+  const everything = () => filterWorks(shownWorks(), noFilters(), app.settings).map((w) => w.title);
   const found = () => searchWorks(shownWorks(), "pok", "all").map((w) => w.title);
   expect(shownWorks()).toContain(POKEMON);
   expect(found()).toEqual(["Pokémon"]);
