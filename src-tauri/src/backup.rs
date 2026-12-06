@@ -574,7 +574,7 @@ mod tests {
         add("score_50_5", with(&|j| j["tables"]["work"][0]["score"] = json!(50.5)));
         add("bad_date_text", with(&|j| j["tables"]["pass"][0]["started_on"] = json!("banana")));
         add("bad_date_13_45", with(&|j| j["tables"]["work"][0]["added_on"] = json!("2026-13-45")));
-        add("bad_media_type", with(&|j| j["tables"]["work"][0]["media_type"] = json!("podcast")));
+        add("bad_media_type", with(&|j| j["tables"]["work"][0]["media_type"] = json!("painting")));
         add("orphan_work_topic", with(&|j| j["tables"]["work_topic"].as_array_mut().unwrap().push(json!({ "work_id": 999, "topic_id": 1, "position": 0 }))));
         add("orphan_pass", with(&|j| j["tables"]["pass"].as_array_mut().unwrap().push(json!({ "id": 999, "work_id": 12345 }))));
         add("duplicate_id", with(&|j| { let r = j["tables"]["work"][0].clone(); j["tables"]["work"].as_array_mut().unwrap().push(r) }));
@@ -917,6 +917,41 @@ mod tests {
         std::fs::write(dir.path().join(db::FILE), v1).unwrap();
         drop(db::open_with(dir.path(), &[m1, "CREATE TABLE extra (id INTEGER)"]).unwrap());
         assert_eq!(files(&dir.path().join("backups")).len(), 2);
+    }
+
+    #[test]
+    fn restores_a_version_1_backup() {
+        let fixture = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/v1-backup.zip"));
+        let (dir, mut conn) = setup();
+        restore(&mut conn, dir.path(), fixture, now()).unwrap();
+        assert_eq!(titles(&conn), ["Book 📚 <b>bold</b>", "Dropped one", "Pokémon: O Filme", "進撃の巨人"]);
+        let id_of = |title: &str| -> i64 { conn.query_row("SELECT id FROM work WHERE title = ?1", [title], |r| r.get(0)).unwrap() };
+        let passes: i64 = conn.query_row("SELECT count(*) FROM pass WHERE work_id = ?1", [id_of("Pokémon: O Filme")], |r| r.get(0)).unwrap();
+        assert_eq!(passes, 2);
+        let cover = works::get(&conn, id_of("Pokémon: O Filme")).unwrap().cover.unwrap();
+        let mut archive = zip::ZipArchive::new(std::fs::File::open(fixture).unwrap()).unwrap();
+        let mut original = vec![];
+        archive.by_name(&format!("covers/{cover}")).unwrap().read_to_end(&mut original).unwrap();
+        assert_eq!(std::fs::read(dir.path().join("covers").join(&cover)).unwrap(), original);
+        assert_eq!(works::get(&conn, id_of("進撃の巨人")).unwrap().topics.len(), 2);
+        let dropped: i64 = conn.query_row("SELECT count(*) FROM event WHERE kind = 'dropped' AND work_id = ?1", [id_of("Dropped one")], |r| r.get(0)).unwrap();
+        assert_eq!(dropped, 1);
+        let s = settings::load(&conn).unwrap();
+        assert_eq!(s.score_format, settings::ScoreFormat::Letters);
+        assert_eq!(s.tiers.iter().find(|t| t.key == "great").unwrap().name, "Very good");
+        assert_eq!(db::version(&conn).unwrap(), db::LATEST);
+    }
+
+    #[test]
+    fn a_new_type_can_be_stored() {
+        let (_dir, mut conn) = setup();
+        let mut new = new_work("Chess", works::Status::Planned, &[]);
+        new.media_type = works::MediaType::BoardGame;
+        let id = works::create(&mut conn, &new, now()).unwrap();
+        assert_eq!(works::get(&conn, id).unwrap().media_type, works::MediaType::BoardGame);
+        let text: String = conn.query_row("SELECT media_type FROM work WHERE id = ?1", [id], |r| r.get(0)).unwrap();
+        assert_eq!(text, "board_game");
+        assert_eq!(works::MediaType::ALL.len(), 12);
     }
 
     #[test]

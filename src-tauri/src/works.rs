@@ -14,6 +14,30 @@ pub enum MediaType {
     Anime,
     Manga,
     Book,
+    Comic,
+    Music,
+    Game,
+    Podcast,
+    Audiobook,
+    BoardGame,
+    Video,
+}
+
+impl MediaType {
+    pub const ALL: [MediaType; 12] = [
+        MediaType::Movie,
+        MediaType::Series,
+        MediaType::Anime,
+        MediaType::Manga,
+        MediaType::Book,
+        MediaType::Comic,
+        MediaType::Music,
+        MediaType::Game,
+        MediaType::Podcast,
+        MediaType::Audiobook,
+        MediaType::BoardGame,
+        MediaType::Video,
+    ];
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

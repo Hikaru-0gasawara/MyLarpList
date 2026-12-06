@@ -7,7 +7,7 @@ use crate::topics::STARTER;
 
 pub const FILE: &str = "mylarplist.db";
 
-pub(crate) const MIGRATIONS: &[&str] = &[include_str!("../migrations/001.sql")];
+pub(crate) const MIGRATIONS: &[&str] = &[include_str!("../migrations/001.sql"), include_str!("../migrations/002.sql")];
 pub const LATEST: usize = MIGRATIONS.len();
 
 #[derive(Debug, thiserror::Error)]
@@ -53,12 +53,26 @@ pub fn migrate(conn: &mut Connection, to: usize) -> rusqlite::Result<()> {
 }
 
 fn migrate_with(conn: &mut Connection, to: usize, migrations: &[&str]) -> rusqlite::Result<()> {
-    for v in version(conn)?..to.min(migrations.len()) {
-        let tx = conn.transaction()?;
-        apply(&tx, v, v + 1, migrations)?;
-        tx.commit()?;
-    }
-    Ok(())
+    // PRAGMA foreign_keys does nothing inside a transaction, so it is switched here, around them.
+    // Rebuilding a table with foreign keys on would delete the rows that point at it.
+    let was_on: bool = conn.query_row("PRAGMA foreign_keys", [], |r| r.get(0))?;
+    conn.pragma_update(None, "foreign_keys", false)?;
+    let result = (|| {
+        for v in version(conn)?..to.min(migrations.len()) {
+            let tx = conn.transaction()?;
+            apply(&tx, v, v + 1, migrations)?;
+            if tx.prepare("PRAGMA foreign_key_check")?.query([])?.next()?.is_some() {
+                return Err(rusqlite::Error::SqliteFailure(
+                    rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CONSTRAINT_FOREIGNKEY),
+                    Some("the update would leave rows pointing at rows that do not exist".into()),
+                ));
+            }
+            tx.commit()?;
+        }
+        Ok(())
+    })();
+    let restored = conn.pragma_update(None, "foreign_keys", was_on);
+    result.and(restored)
 }
 
 /// Looks at an existing file without any chance of writing to it.
@@ -87,7 +101,6 @@ pub(crate) fn open_with(data_dir: &Path, migrations: &[&str]) -> Result<Connecti
     let found = if path.exists() { inspect(&path, latest)? } else { 0 };
     let mut conn = Connection::open(&path)?;
     conn.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
-    conn.pragma_update(None, "foreign_keys", true)?;
     if found == 0 {
         // One transaction, so a crash cannot leave a new file without its starter topics.
         let tx = conn.transaction()?;
@@ -104,6 +117,8 @@ pub(crate) fn open_with(data_dir: &Path, migrations: &[&str]) -> Result<Connecti
         }
         migrate_with(&mut conn, latest, migrations)?;
     }
+    // Only now: the migrations ran with foreign keys off.
+    conn.pragma_update(None, "foreign_keys", true)?;
     Ok(conn)
 }
 
@@ -196,6 +211,49 @@ mod tests {
         let copy = open(dir.path()).unwrap();
         let n: i64 = copy.query_row("SELECT count(*) FROM topic WHERE name = 'Last write'", [], |r| r.get(0)).unwrap();
         assert_eq!(n, 1);
+    }
+
+    #[test]
+    fn upgrade_keeps_every_row() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = open_with(dir.path(), &MIGRATIONS[..1]).unwrap();
+        conn.execute_batch(
+            "INSERT INTO work (id, media_type, title, status, added_on, changed_at) VALUES
+               (1, 'movie', 'One', 'finished', '2026-12-01', '2026-12-01 10:00:00'),
+               (2, 'anime', 'Two', 'planned', '2026-12-01', '2026-12-01 10:00:00');
+             INSERT INTO pass (work_id, finished_on) VALUES (1, '2026-12-01'), (1, NULL), (2, NULL);
+             INSERT INTO event (work_id, kind, on_date, score) VALUES (1, 'scored', '2026-12-01', 90), (1, 'planned', '2026-12-01', NULL), (2, 'planned', '2026-12-01', NULL);
+             INSERT INTO work_topic (work_id, topic_id, position) VALUES (1, 1, 0), (2, 2, 0);",
+        )
+        .unwrap();
+        let counts = |c: &Connection| -> Vec<i64> {
+            ["work", "pass", "event", "work_topic", "topic"].map(|t| c.query_row(&format!("SELECT count(*) FROM {t}"), [], |r| r.get(0)).unwrap()).to_vec()
+        };
+        let before = counts(&conn);
+        assert_eq!(before[..4], [2, 3, 3, 2]);
+        drop(conn);
+        let conn = open(dir.path()).unwrap();
+        assert_eq!(version(&conn).unwrap(), 2);
+        assert_eq!(counts(&conn), before);
+        assert_eq!(conn.query_row("PRAGMA foreign_keys", [], |r| r.get::<_, i64>(0)).unwrap(), 1);
+        let copies: Vec<String> = std::fs::read_dir(dir.path().join("backups")).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        assert!(copies.len() == 1 && copies[0].starts_with("before-update-v1-"), "{copies:?}");
+        let (done, journal): (i64, i64) = conn.query_row("SELECT min(done), min(in_journal) FROM pass", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        assert_eq!((done, journal), (0, 1));
+        let totals: i64 = conn.query_row("SELECT count(*) FROM work WHERE total IS NULL", [], |r| r.get(0)).unwrap();
+        assert_eq!(totals, 2);
+    }
+
+    #[test]
+    fn migration_refuses_broken_links() {
+        let dir = tempfile::tempdir().unwrap();
+        drop(open_with(dir.path(), &MIGRATIONS[..1]).unwrap());
+        let broken = [MIGRATIONS[0], "INSERT INTO pass (work_id) VALUES (999)"];
+        let err = open_with(dir.path(), &broken).unwrap_err();
+        assert!(matches!(&err, OpenError::Sql(e) if e.sqlite_error().is_some_and(|s| s.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_FOREIGNKEY)), "{err:?}");
+        let conn = open_with(dir.path(), &MIGRATIONS[..1]).unwrap();
+        assert_eq!(version(&conn).unwrap(), 1);
+        assert_eq!(conn.query_row("SELECT count(*) FROM pass", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
     }
 
     fn whole_sentence(e: &dyn std::error::Error) {
