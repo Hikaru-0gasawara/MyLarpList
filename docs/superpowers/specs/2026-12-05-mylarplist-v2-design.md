@@ -1,0 +1,471 @@
+# MyLarpList: documento do projeto (versão 2)
+
+Data: 2026-12-05. Estado: rascunho para aprovação.
+
+Este documento **amplia** a [versão 1](2026-12-04-mylarplist-design.md). Tudo o que está lá continua valendo, exceto o que a seção "O que muda" lista. Marcas: **(você)** é decisão da pessoa dona do projeto; **(minha)** é decisão de quem escreveu, aberta a correção; o que não tem marca decorre das duas.
+
+Leitura de apoio:
+
+- [Versão 1](2026-12-04-mylarplist-design.md), [GLOSSARY.md](../../../GLOSSARY.md), [ADR 0003](../../adr/0003-anime-and-manga-from-myanimelist-not-anilist.md).
+- [Fontes, ajustes e cores dos concorrentes](../../research/2026-12-05-providers-and-settings.md), [o código dos concorrentes, desejo por desejo](../../research/2026-12-05-competitors-inside.md) e [dados sem chave e provedores](../../research/2026-12-05-keyless-metadata-and-providers.md).
+- [Protótipo da versão 1](../../mockups/2026-12-04-prototype.html): continua sendo a referência de estilo, menos na página da obra, que muda.
+
+## Por que existe uma versão 2
+
+A etapa 1 ficou pronta e a pessoa testou. Gostou do conjunto, mas sentiu falta de polimento e de funções que os concorrentes têm, e de algumas que nenhum tem. A versão 2 transforma o MyLarpList no lugar único de **tudo** o que a pessoa vê, lê, ouve e joga, com um menu que ela monta do jeito dela.
+
+**Deu certo quando**, além do que a versão 1 já pede:
+
+- a pessoa deixa no menu só o que usa (por exemplo, só anime e mangá) e o resto some
+- ela traz o histórico do Letterboxd, MyAnimeList, Goodreads e outros sem redigitar nada
+- ela sabe quanto falta de cada obra e quanto tempo já gastou com tudo, mesmo que seja uma estimativa
+- ela acompanha o que sai toda semana num calendário que ela mesma monta
+- quase todos os tipos funcionam sem chave nenhuma, com título, capa e pessoas, e cada chave mostra o que destrava
+- ela vê os lançamentos de todos os tipos, e o que sai toda semana aparece sem ela pedir
+
+**Daria errado, mesmo funcionando, se** (somam-se aos da versão 1):
+
+- o menu virasse o do Floppy: páginas importantes escondidas atrás de um clique extra
+- uma estimativa de tempo aparecesse como se fosse medida
+- uma importação apagasse ou sobrescrevesse algo que a pessoa já registrou
+- ligar um tipo novo obrigasse a pessoa a criar contas que ela não quer
+- um catálogo de gigabytes fosse baixado sem a pessoa pedir
+- o app dependesse de um arquivo parado para saber o que saiu nesta semana
+
+## O que muda da versão 1
+
+| Versão 1 | Versão 2 |
+|---|---|
+| Cinco tipos; jogo, quadrinho e música "para depois" | Doze tipos, cada um opcional **(você)** |
+| Anime e mangá pelo AniList, sem chave | Sem chave pelo Kitsu, MangaDex e MangaUpdates; com a chave da pessoa, o MyAnimeList oficial dá a nota oficial e as relações ([ADR 0003](../../adr/0003-anime-and-manga-from-myanimelist-not-anilist.md)) |
+| Toda busca vai a uma fonte ao vivo | Catálogos baixados para o acervo antigo, com busca no computador; fontes ao vivo para o que sai na semana e para os lançamentos **(você)** |
+| Chaves numa lista de ajustes | Página de provedores com um cartão para cada fonte conhecida, como a do Floppy, inclusive as que não funcionam **(você)** |
+| Notas do IMDb e Rotten Tomatoes pela OMDb | IMDb pelos arquivos oficiais do IMDb; Rotten Tomatoes, Metacritic e Letterboxd pelo MDBList; OMDb opcional |
+| Menu ao lado ou no topo | Menu em duas ilhas, à esquerda ou à direita, começando à direita **(você)**; a opção "topo" sai **(minha)** |
+| Página "Suggestions" | Página "Discover", com as sugestões e o "New for you" **(você)** |
+| Etiquetas, listas próprias, calendário e importação "para depois" | Tags, coleções, calendário montado pela pessoa e importação entram **(você)** |
+| Horas e páginas nunca se somam | Continua valendo para unidades. Mas toda obra passa a ter um **tempo gasto**, medido ou estimado, e os tempos se somam, sempre com o selo de estimativa quando houver estimativa **(você)** |
+| Cor de destaque nos ajustes | Todas as cores da interface, com temas prontos e importação de paleta **(você)** |
+| Página da obra parecida com a do Floppy | Página nova, misturando IMDb, Metacritic, Letterboxd e MyAnimeList **(você)** |
+
+## O menu
+
+O menu lateral tem **duas ilhas** e um pé fixo **(você)**.
+
+| Parte | Itens, na ordem inicial | O que a pessoa pode mudar |
+|---|---|---|
+| Ilha de cima | Home, Discover, Progress, Calendar, Statistics, Journal, Collections | esconder e reordenar cada item |
+| Ilha de baixo | Everything e os doze tipos | esconder e reordenar cada item |
+| Pé | Settings | nada |
+
+- O menu fica à esquerda ou à direita. Começa à direita **(você)**.
+- Pelo menos um item da ilha de cima fica visível **(você)**. Pelo menos um tipo fica ligado **(minha)**: sem tipo nenhum, o app não tem o que mostrar.
+- Esconder um item da ilha de cima só tira o atalho; a página continua existindo e os links internos levam a ela **(minha)**.
+- **Desligar um tipo** tira esse tipo de todo lugar: menu, busca, Everything, Home, Discover, Progress, Journal, calendário, estatísticas, tags e coleções. Nada é apagado: as obras continuam nas coleções, só escondidas, e ligar de novo traz tudo de volta. Esta regra vem do Floppy.
+- A ordem e a visibilidade se mudam nos ajustes, com uma lista de arrastar. Arrastar no próprio menu é desejável, mas não obrigatório **(minha)**.
+- Cada item mostra ícone e nome, como hoje. A contagem de obras aparece só nos tipos.
+
+## Os doze tipos
+
+Os cinco da versão 1 começam ligados. Os sete novos começam desligados; ao ligar um que precisa de chave, o app explica qual é e onde criar **(você)**.
+
+| Tipo | Uma obra é | Partes com nota própria | Progresso | Palavras da situação "em andamento" e "terminado" |
+|---|---|---|---|---|
+| Filme | um filme | nenhuma | nada | Watching / Watched |
+| Série | uma série | temporadas e episódios | episódios vistos | Watching / Watched |
+| Anime | uma entrada do MyAnimeList ([ADR 0002](../../adr/0002-anime-follow-myanimelist-entries.md)) | episódios | episódios vistos | Watching / Watched |
+| Mangá | uma série | volumes | capítulos lidos | Reading / Read |
+| Livro | um livro | nenhuma | páginas lidas | Reading / Read |
+| Quadrinho | uma série, ou uma graphic novel avulsa (obra de uma parte só) | edições **(minha)** | edições lidas | Reading / Read |
+| Música | um álbum, EP ou single; o artista é o criador | faixas | nenhum | Listening / Listened |
+| Jogo | um jogo; DLC e expansões ficam em Related **(minha)** | nenhuma | horas jogadas, ao lado do tempo médio para zerar | Playing / Played |
+| Podcast | o programa | episódios | episódios ouvidos | Listening / Listened |
+| Audiolivro | uma edição em áudio, ligada ao livro impresso em Related | nenhuma | minutos ouvidos | Listening / Listened |
+| Jogo de tabuleiro | um jogo | nenhuma | partidas jogadas; cada partida é uma passada com data **(minha)** | Playing / Played |
+| Vídeo | um vídeo do YouTube, adicionado colando o link | nenhuma | nada | Watching / Watched |
+
+- As quatro situações da versão 1 valem para todos os tipos.
+- Um quadrinho, um mangá ou um podcast em publicação podem não ter total. O progresso então aparece sem total, nunca como "0 restantes".
+- A migração 002, na etapa A, já aceita os doze tipos, para a lista mudar uma vez só. Antes da etapa F, um tipo novo que a pessoa ligar só aceita cadastro manual **(minha)**.
+- O vídeo é o único tipo sem busca: a pessoa cola o link, e o app lê título, canal e miniatura pelo oEmbed do YouTube, que não pede chave **(minha)**.
+
+## Fontes e provedores
+
+Substitui a tabela de fontes da versão 1. Limites, termos e passo a passo de cada fonte estão no [relatório de dados sem chave](../../research/2026-12-05-keyless-metadata-and-providers.md) e no [relatório de fontes](../../research/2026-12-05-providers-and-settings.md).
+
+**A regra (você):** o máximo possível funciona sem chave. Para cada caso, o app usa o melhor caminho:
+
+- **o acervo antigo** vem de um **catálogo baixado** no computador da pessoa, quando a fonte oferece arquivo para isso;
+- **o que muda toda semana** (capítulo de mangá, episódio de anime, temporada nova) e **os lançamentos** vêm de uma **fonte ao vivo**;
+- **a chave** entra só onde não há fonte aberta, e o app diz o que cada chave destrava.
+
+### Tipo por tipo
+
+| Tipo | Sem chave | O que uma chave acrescenta | Catálogo baixado | Semana e lançamentos | Nota do público |
+|---|---|---|---|---|---|
+| Filme | arquivos do IMDb: título, ano, duração, gêneros, elenco por nome, nota. Sem imagem nem sinopse | **TMDB**: pôster, fundo, logo, elenco com foto, sinopse em português, onde assistir. **MDBList**: Rotten Tomatoes, Metacritic, Letterboxd | IMDb | TMDB: em breve e em cartaz (chave) | IMDb; crítica pelo MDBList |
+| Série | **TVmaze**: episódios com resumo, elenco com foto, pôster, fundo, agenda. IMDb: nota por título e por episódio | TMDB: logo e sinopse em português. MDBList | IMDb | TVmaze: agenda e lista do que mudou | IMDb |
+| Anime | **Kitsu**: busca, sinopse, capa, personagens, dubladores, temporadas. Arquivo do manami, parado desde julho de 2026: busca de títulos antigos e códigos cruzados | **MyAnimeList**: nota oficial, relações, recomendações, dia e hora de exibição | manami | Kitsu; MyAnimeList com chave | MyAnimeList com chave; sem ela, a do Kitsu, marcada como tal |
+| Mangá | **MangaDex**: capa, autores, últimos capítulos, nota. **MangaUpdates**: busca, nota, lançamentos | MyAnimeList: nota oficial e relações | nenhum existe | MangaDex e MangaUpdates | MyAnimeList com chave; sem ela, a do MangaUpdates |
+| Livro | **Open Library**: busca, capa, autores, nota | Google Books e Hardcover, opcionais | Open Library | Open Library "em alta"; não existe lista de livros futuros | Open Library |
+| Quadrinho | GCD: edições, sem capas, poucas consultas por hora | **Comic Vine**: capas, personagens, criadores | nenhum | nenhuma lista | nenhuma |
+| Música | **MusicBrainz** e **Cover Art Archive**: álbum, faixas, gêneros, capa. **Deezer**: foto do artista e discos novos de um artista | fanart.tv (logo do artista), Discogs (nota) | nenhum: o do MusicBrainz exige um banco de 7 GB | Deezer, pelos artistas da lista | Discogs com chave |
+| Jogo | **Steam**: tudo dos jogos da Steam, com capa, logo, fundo e capturas. **VNDB** para visual novels | **IGDB**: jogos fora da Steam, pessoas, tempo para zerar. SteamGridDB: logos fora da Steam. Steam Web API: biblioteca, horas jogadas, lista completa | VNDB | Steam: novos e "em breve"; IGDB com chave | avaliações da Steam; IGDB com chave |
+| Podcast | iTunes Search e o feed RSS do programa | Podcast Index (opcional) | Podcast Index | o RSS de cada programa | nenhuma |
+| Audiolivro | Audnexus (por código da Audible), LibriVox, Open Library | nenhuma | nenhum | LibriVox; os comerciais não têm lista | nenhuma |
+| Jogo de tabuleiro | só cadastro manual | **BoardGameGeek** (token): tudo | nenhum | nenhuma lista | BoardGameGeek |
+| Vídeo | oEmbed do YouTube: título, canal, miniatura | YouTube Data API: duração e data | nenhum | não se aplica | nenhuma |
+
+- **Sem chave nenhuma** já funcionam série (sem logo), anime, mangá, livro, música, jogo da Steam, visual novel, podcast, audiolivro e vídeo. Filme funciona com o esqueleto do IMDb, sem imagem. Tabuleiro só por cadastro manual.
+- Cada tipo tem uma **ordem de fontes** que a pessoa pode mudar arrastando. A primeira que estiver pronta responde à busca; as seguintes só completam o que faltar, como o logo do TMDB sobre os dados do TVmaze **(minha)**.
+- Onde não existe lista de lançamentos (livros futuros, quadrinhos, audiolivros comerciais, tabuleiro), a pessoa digita a data de lançamento na obra, e a data vai para o calendário.
+- Audiolivro ainda não tem busca por título sem chave: o Audnexus só acha pelo código da Audible, e os termos da busca da Audible não foram lidos. Isso se resolve na etapa F.
+- O app não usa endereço não oficial que os termos proíbem: a busca escondida do IMDb, a raspagem do Rotten Tomatoes e do HowLongToBeat. A busca da Audible também fica de fora até os termos dela serem lidos.
+- **Sinopses em português** quando a fonte tiver (TMDB tem); senão, em inglês **(você)**.
+- Toda nota externa guarda a fonte e a data, e mostra "via MDBList" quando vier de lá.
+- Toda consulta se identifica com o nome e a versão do app e, como contato, o endereço do repositório, nunca o e-mail da pessoa. Cada fonte tem seu freio: 1 por segundo no MusicBrainz, 20 a cada 10 segundos no TVmaze, 4 por segundo no IGDB, e controle diário no MDBList e na OMDb.
+- Chaves e segredos ficam no cofre de credenciais do Windows **(minha)**. Nenhuma chave aparece em cópia de segurança, exportação ou registro de erro, como na versão 1.
+- Continua valendo da versão 1: só o Rust fala com as fontes, e só envia texto de busca, temas e códigos de obras.
+
+### Catálogos baixados
+
+Um catálogo é a cópia de uma fonte guardada no computador. Com ele, a busca daquele tipo roda na máquina, e nada do que a pessoa digita sai dela.
+
+| Catálogo | Serve para | Tamanho baixado | A fonte renova |
+|---|---|---|---|
+| IMDb | filme e série: títulos, episódios, notas | cerca de 300 MB; o elenco por nome acrescenta cerca de 1,1 GB | todo dia |
+| Open Library | livro: obras, autores, notas | cerca de 3,4 GB | todo mês |
+| VNDB | visual novel | a medir | todo dia |
+| Podcast Index | podcast | cerca de 1,85 GB | toda semana |
+| manami | anime antigo | cerca de 6 MB | parado desde julho de 2026 |
+
+- **Nada é baixado sem a pessoa pedir.** O cartão da fonte mostra o tamanho e um botão de baixar. Ao ligar um tipo pela primeira vez, o app oferece o catálogo daquele tipo **(minha)**. O IMDb permite a cópia para uso pessoal; baixar só quando a pessoa pede é a leitura mais prudente dos termos dele.
+- O app guarda só os campos que usa, num arquivo SQLite próprio dentro da pasta de dados. Esse arquivo fica **fora da cópia de segurança**, porque dá para baixar de novo **(minha)**.
+- A busca olha primeiro o catálogo. A fonte ao vivo só é chamada para os detalhes da obra escolhida (imagens, sinopse) ou quando o catálogo não acha nada **(minha)**.
+- Renovação ao abrir o app, em segundo plano, com o andamento visível no cartão: no máximo uma vez por semana para IMDb, VNDB e Podcast Index, e uma vez por mês para a Open Library. A pessoa pode desligar a renovação **(minha)**.
+- Nada tirado de um catálogo sai do computador ou entra no repositório.
+
+### Manter em dia
+
+O app confere as obras que a pessoa acompanha **ao abrir**, em segundo plano; nada roda com o app fechado. Isto substitui o agendamento de atualização da versão 1. A regra vem do MediaTracker **(minha)**: uma obra é conferida de novo quando a última checagem passou de
+
+- **1 dia** para o que sai toda semana: anime e mangá em andamento, série em exibição, podcast;
+- **3 dias** para filme e jogo que ainda não saíram;
+- **7 dias** para livro, quadrinho, música e audiolivro;
+- **30 dias** para obra terminada e para jogo de tabuleiro.
+
+Mais regras:
+
+- Onde a fonte tem uma lista do que mudou (TVmaze, TMDB), o app pergunta primeiro o que mudou e só busca as obras da lista. Se o app ficou fechado mais tempo do que essa lista cobre, ele confere todas.
+- Vale a mesma regra do botão de sincronizar: nunca mexe no que a pessoa registrou. Temporada nova de obra terminada vai para "New for you". Capítulo novo atualiza o total provisório.
+- A checagem também cumpre os prazos de guarda das fontes: o que veio do TMDB é renovado antes de 6 meses, e a duração vinda da API do YouTube antes de 30 dias.
+- Um ajuste desliga a checagem ao abrir; o botão de sincronizar continua funcionando.
+
+### Lançamentos
+
+O Discover ganha uma aba **"New releases"** com listas por tipo. A pessoa quer ver os lançamentos de todos os tipos **(você)**; o lugar da aba é decisão minha **(minha)**. As listas:
+
+- filmes em breve e em cartaz, pelo TMDB (com chave);
+- a agenda de séries, pelo TVmaze;
+- a temporada de anime, pelo Kitsu ou pelo MyAnimeList;
+- capítulos recentes de mangá, pelo MangaDex;
+- jogos novos e "em breve", pela Steam;
+- livros em alta, pela Open Library;
+- discos novos dos artistas que estão na lista, pelo Deezer.
+
+Essas listas são iguais para todo mundo, então pedi-las não revela nada sobre a pessoa. Cada item tem "Add" e "Not interested", como as sugestões.
+
+### Página de provedores
+
+Fica em Settings, na aba Sources, e se inspira na do Floppy, que a pessoa testou e aprovou **(você)**.
+
+- **Um cartão para cada fonte conhecida**, inclusive as que não funcionam: todas as dos cinco concorrentes e as da pesquisa, cerca de 60 **(você)**.
+- O cartão mostra logo, nome, uma frase do que faz, os tipos que serve e um destes estados:
+  - **Ready**: funciona;
+  - **No key needed**: funciona sem chave;
+  - **Needs key**: a chave falta;
+  - **Needs attention**: a chave falhou;
+  - **Not available**: não dá para usar, com o motivo, por exemplo "os termos proíbem apps de lista", "o serviço acabou" ou "sem API pública";
+  - **Not yet supported**: o app ainda não fala com ela; o cartão diz em que etapa chega, ou que não está previsto.
+- No topo há busca e dois filtros: tipo de mídia, e papel (dados ou importação).
+- Ao abrir um cartão, aparece **o que a fonte dá para cada tipo**: busca, detalhes, capa, logo, fundo, elenco, nota, lançamentos. Cada item vem marcado como ativo ou como dependente da chave. A ideia vem do Floppy.
+- Ao abrir um cartão também aparece **a conexão**:
+  - o campo da chave, mascarado;
+  - um link para criar a chave e o passo a passo;
+  - **Save**, que faz uma consulta de prova; erro 400, 401 ou 403 recusa a chave e mostra o motivo, e sem resposta da fonte a chave é salva com um aviso;
+  - **Remove**;
+  - a data da última checagem e o último erro.
+- Cada fonte que funciona tem um **interruptor**. Ele serve para quem não quer que nada vá a um certo site. Desligar não apaga obras: elas ficam com os dados que já têm **(minha)**. O Floppy não tem esse interruptor.
+- O cartão de uma fonte com catálogo mostra o tamanho, a data e os botões de baixar, atualizar e apagar.
+- A ordem de fontes de cada tipo se muda na mesma aba **(minha)**.
+- Os importadores (Letterboxd, Goodreads e os outros da seção Importar) aparecem na mesma página, no filtro de importação, e levam à tela de importação.
+- Servidores de mídia e plataformas que o Floppy liga aparecem como "Not yet supported": Plex, Jellyfin, Kodi, Xbox, PlayStation, Kavita, Komga e outros. Cada um é um trabalho próprio, para conversar depois **(minha)**.
+
+**Créditos.** Uma tela em Settings reúne os créditos que as fontes exigem:
+
+- o logo e a frase do TMDB;
+- JustWatch, para "onde assistir";
+- a frase do IMDb;
+- o link do TVmaze;
+- o crédito do MangaDex;
+- MyAnimeList, Kitsu, MangaUpdates, Open Library, MusicBrainz, Steam, IGDB e as outras que estiverem ligadas.
+
+O Comic Vine pede ainda "Data: Comic Vine", com link, em cada página de quadrinho.
+
+## Página da obra
+
+Substitui a página da versão 1, que lembrava demais o Floppy **(você)**. Mistura IMDb, Metacritic, Letterboxd e MyAnimeList. De cima para baixo:
+
+1. **Faixa de topo:** a capa desfocada ao fundo, a capa à esquerda, o título, o tipo, o ano, o criador e até 3 temas.
+2. **A sua parte:** situação, progresso, nota e o botão de sincronizar. Fica sempre aqui.
+3. **Três números lado a lado**, como no IMDb: a sua nota, a nota do público e a popularidade na fonte (posição ou número de membros). Abaixo, a frase de comparação da versão 1. A crítica (Rotten Tomatoes, Metacritic) fica numa linha própria, como no Metacritic.
+4. Sinopse, com a sua resenha ao lado.
+5. **Ficha de fatos**, como no MyAnimeList: formato (TV, filme, OVA, capa dura…), episódios ou páginas, situação de publicação, datas, estúdio ou editora, **obra de origem** (mangá, light novel, original…), gêneros e títulos alternativos.
+6. Onde assistir.
+7. O bloco do tipo: grade de episódios, quadrados de capítulos, faixas do álbum, partidas do jogo de tabuleiro.
+8. Pessoas, trailer (abre no navegador) e histórico de passadas.
+9. **Related** e **Recommendations**, em blocos separados.
+10. Suas tags e coleções.
+
+- As partes 1 e 2 são fixas. As outras podem ser escondidas e reordenadas nos ajustes, numa lista só, que vale para todos os tipos **(minha)**.
+- Seção sem dado não aparece.
+- Uma maquete clicável é mostrada à pessoa antes de construir a página.
+
+## Progress
+
+Uma página com tudo o que está em andamento, de todos os tipos ligados **(você)**.
+
+- Cada linha mostra a capa, o feito sobre o total, a porcentagem, quanto falta na unidade do tipo e quanto tempo falta.
+- Ordem: menos tempo restante, menos unidades restantes, mais perto do fim, ou atividade mais recente. Filtro por tipo.
+- O tempo restante soma a duração de cada parte não vista. Sem duração de algumas, usa a média das que têm; sem nenhuma, usa 30 minutos por episódio, ou 23 para anime. A cadeia vem do Floppy.
+- Para leitura, o tempo restante usa as regras de "Tempo gasto".
+- Sem total conhecido, a linha diz "no total yet" e não mostra porcentagem. Se a sincronização souber o último capítulo disponível, a linha usa esse número como total provisório, marcado como tal.
+- **Na etapa A** ainda não existem partes nem durações. Por isso a migração 002 dá a cada passada um número "feito" e a cada obra um "total", que a pessoa digita. A Progress da etapa A mostra feito, total, porcentagem e quanto falta na unidade, sem tempo restante. Na etapa C, os episódios marcados passam a preencher o feito, e o +1 soma um a ele **(minha)**.
+
+## Calendário
+
+Na versão 2, o calendário montado pela pessoa é a forma principal de acompanhar anime semanal e mangá, porque nenhuma fonte informa a data de cada capítulo e as fontes de anime estão fechando **(você)**.
+
+**Agenda da pessoa.** Ela cria uma regra com:
+
+- título;
+- repetição: dias da semana, a cada N dias, ou uma data só;
+- hora e fuso;
+- data de começo e, se quiser, de fim;
+- pausa até uma data, para hiato;
+- obra ligada, opcional.
+
+Exemplo: "One Piece, todo domingo, 00:00 de Tóquio". As datas seguintes são calculadas na hora, sem guardar uma por uma **(minha)**. "A cada N dias" conta a partir da data de começo. Cada regra guarda o próprio fuso, e a conversão para o fuso da pessoa respeita o horário de verão dos dois lados **(minha)**.
+
+**Datas das fontes.** As obras da lista ganham datas automáticas, que aparecem como "esperadas":
+
+- próximos episódios de série, pelo TMDB ou TVmaze;
+- dia e hora de exibição de anime, pelo MyAnimeList (com chave) ou pelo calendário do Shikimori (sem chave, que pode atrasar), convertidos do horário do Japão para o fuso da pessoa **(minha)**;
+- lançamento de filmes, jogos e livros planejados, e as datas que a pessoa digitou nas obras.
+
+**Tela.** Visão de mês e visão em lista, filtro por tipo. Clicar numa data abre a obra. A pessoa pode exportar um arquivo `.ics` para o Google Calendar ou o Outlook; é um arquivo salvo uma vez, não um endereço que fica no ar. Aviso do Windows na hora de um lançamento fica para depois **(minha)**.
+
+## Sincronizar
+
+Um botão na página de cada obra que veio de uma fonte **(você)**.
+
+- Busca de novo os dados da obra, ignorando o agendamento de atualização da versão 1.
+- Conta o que mudou: "2 new chapters, latest is 1,131", "status: finished airing", ou "Nothing new".
+- **Nunca mexe** em nota, resenha, situação, progresso, datas ou temas da pessoa, como já vale para a atualização na versão 1.
+- Série usa o último episódio já exibido. Mangá usa o último capítulo disponível no MangaDex ou no MangaUpdates, guardado como texto (existem capítulos como "12.5"), com a fonte e a data da checagem. O total do MyAnimeList só vale quando a obra termina.
+- Um segundo clique na mesma obra em menos de 10 segundos é ignorado **(minha)**.
+- Obra terminada que ganha continuação ou temporada nova aparece em "New for you"; a situação dela não muda sozinha, como na versão 1.
+- Obras de cadastro manual não têm o botão.
+
+## Tempo gasto
+
+Cada passada guarda até três números, e a tela mostra o melhor que houver **(você)**:
+
+1. **o tempo real** que a pessoa digitou, por exemplo "47 min" em O Hobbit; sempre vence;
+2. **a duração da fonte**, como a duração de um filme ou de cada episódio visto;
+3. **uma estimativa**, feita pelo app.
+
+Estimativas iniciais. São suposições, editáveis nos ajustes **(minha, aceita por você)**:
+
+| Tipo | Estimativa |
+|---|---|
+| Livro | páginas × 275 palavras por página ÷ 250 palavras por minuto (a média de leitura de adultos fica entre 238 e 260) |
+| Mangá | 6 minutos por capítulo |
+| Quadrinho | 12 minutos por edição |
+| Jogo | o tempo médio para zerar do IGDB, se a pessoa não digitar horas |
+| Audiolivro | a duração da edição |
+| Podcast, música | a duração de cada episódio ou faixa |
+| Jogo de tabuleiro | a duração média de uma partida no BoardGameGeek |
+| Vídeo | a duração do vídeo, se o oEmbed não der, nada |
+
+- Toda estimativa aparece com "about" e uma faixa de 80% a 120% do valor, por exemplo "about 7–9 h" **(minha)**. Duração da fonte e tempo real aparecem como número exato.
+- O tempo entra nas estatísticas por tipo, por tema e no total geral. Uma obra conta inteira em cada tema que tem, e a tela avisa que a soma dos temas passa do total.
+- Páginas, capítulos e edições continuam contados à parte, como na versão 1.
+- Tempo real é por passada, porque reler custa outro tempo; na página da obra aparece somado **(minha)**.
+- O tempo gasto não existe na etapa A. Ele começa na etapa C, com as durações das partes e o campo de tempo real, e fica completo na etapa G **(minha)**.
+
+## Tags e coleções
+
+**Tag** é uma etiqueta livre da pessoa, como "DVD" ou "terror muito foda" **(você)**.
+
+- Não diferencia maiúscula de minúscula. Cor opcional. É criada ao digitar.
+- Clicar numa tag abre a biblioteca filtrada por ela.
+- Tag não é tema: tema vem da lista do app e alimenta as sugestões; tag é só da pessoa e não alimenta nada **(minha)**.
+- Tags se põem em obras, não em temporadas ou episódios. Filtrar por várias tags mostra as obras que têm todas, como os temas. O filtro de tags fica na mesma barra de filtros da biblioteca **(minha)**.
+
+**Coleção** é um grupo com nome e descrição, que mistura tipos e aceita ordem manual **(você)**. A página "Collections" lista todas. Coleção automática por regra e tier list ficam para depois.
+
+- Uma obra pode estar em várias coleções. A ordem é de cada coleção. Uma coleção pode ficar vazia. Apagar uma obra a tira das coleções **(minha)**.
+
+## Discover
+
+É a página "Suggestions" da versão 1, com o "New for you" junto e sem um motor novo **(você)**. Mantém todas as regras de sugestão, motivo e aviso da versão 1. Também ganha:
+
+- abas por tipo, só dos tipos ligados;
+- "Not interested" com uma prateleira para desfazer, que vem do Floppy;
+- a aba "New releases", descrita em [Lançamentos](#lançamentos).
+
+## Importar
+
+Traz o histórico de outros serviços sem redigitar **(você)**. A ordem de construção é a da lista:
+
+| Serviço | Como | Notas |
+|---|---|---|
+| Letterboxd | arquivo zip exportado pelo site | sem código de obra: casa por título e ano |
+| MyAnimeList | arquivo XML exportado | traz o código MAL; casa exato. O mesmo formato serve para Kitsu e MangaDex |
+| Goodreads | arquivo CSV | casa por ISBN, depois por título |
+| StoryGraph | arquivo CSV | casa por ISBN, depois por título |
+| IMDb | arquivo CSV de notas, de "watchlist" e de listas | traz o código IMDb |
+| Trakt | arquivo zip exportado | traz códigos TMDB e IMDb |
+| Audiobookshelf | endereço e token do servidor da pessoa | o servidor é dela; nada sai da rede dela |
+| Skoob | a pesquisar | só entra se houver um jeito sem a senha da pessoa |
+
+**Regras de toda importação (minhas):**
+
+- O arquivo é lido no computador. Para achar a obra nas fontes, só o título, o ano e os códigos saem dele, como em qualquer busca.
+- O app faz uma cópia de segurança antes de importar.
+- Antes de gravar, uma tela de revisão mostra três grupos: casadas, em dúvida (a pessoa escolhe entre candidatas) e não achadas (a pessoa adiciona à mão ou pula).
+- **Nunca cria uma segunda cópia** de uma obra que já está na lista, e **nunca sobrescreve** o que a pessoa registrou. Só preenche o que está vazio.
+- Conta como casada só a obra achada por código (MAL, IMDb, TMDB), por ISBN, ou por título e ano exatos. Todo o resto vai para "em dúvida" **(minha)**.
+- Nota é convertida para 0 a 100: escalas de 5 estrelas vezes 20, escalas de 10 vezes 10. Vazio ou zero significa "sem nota", não nota zero.
+- Situação, datas, revisões (como passadas novas) e resenhas são trazidas. Listas do serviço viram coleções e "shelves" viram tags, se a pessoa quiser.
+- No fim, um relatório diz o que entrou, o que foi pulado e por quê.
+
+## Cores e aparência
+
+A cor de faixa continua só nas notas, como na versão 1. Esta seção trata das outras cores da interface.
+
+- A pessoa escolhe **4 cores**: fundo, painéis, texto e destaque. O app calcula as outras 5: menu, realce, linhas, texto secundário e texto sobre o destaque. Um modo avançado deixa editar as 9 **(você)**.
+- Cada cor tem campo em hexadecimal, como nas faixas. Aceita `#rgb` e `#rrggbb`, com ou sem `#`.
+- **Temas prontos:** Dark (o atual), Light, Catppuccin Mocha, Catppuccin Latte, Dracula, Nord e Gruvbox Dark. Todos têm licença livre (MIT).
+- **Contraste:** o app confere texto sobre fundo e sobre painel, texto secundário sobre painel e texto sobre destaque, pelas regras do WCAG 2 (4,5:1 para texto, 3:1 para partes da interface). Contraste ruim gera um aviso, **sem bloquear**.
+- **Importar e exportar:** um JSON próprio, mais paletas Base16 e Base24. Ao importar, aparece uma prévia com "Apply" e "Undo". O app nunca aceita CSS, porque CSS pode carregar coisas da internet.
+- Temas importados ou criados ficam numa lista "My themes", ao lado dos prontos, e podem ser apagados. Depois de aplicar um tema, "Undo" volta ao anterior uma vez, até o app fechar **(minha)**.
+
+O JSON próprio **(minha)**, em que só as 4 primeiras cores são obrigatórias:
+
+```json
+{
+  "name": "My theme",
+  "base": "dark",
+  "colors": {
+    "background": "#15171c",
+    "panel": "#1d2027",
+    "text": "#eff1f5",
+    "accent": "#9aa0ff",
+    "sidebar": "#101216",
+    "raised": "#292d36",
+    "border": "#2f343e",
+    "textMuted": "#a3a9b6",
+    "textOnAccent": "#12142b"
+  }
+}
+```
+
+Base16 e Base24 viram esse formato assim: `base00` vira background, `base01` panel, `base02` raised, `base04` textMuted, `base05` text e `base0D` accent. O sidebar vem de `base10` no Base24; no Base16, é calculado. O campo `variant` vira `base`.
+
+## Ajustes
+
+Continuam todos os da versão 1, menos "menu no topo". Entram estes, agrupados em abas **(minha)**:
+
+| Aba | Ajustes |
+|---|---|
+| Appearance | tema e cores; fonte; tamanho do texto; densidade; cantos; tamanho das capas; temas por cartão |
+| Menu | lado (esquerda ou direita); ordem e visibilidade das duas ilhas; nome e logo no topo (logo, nome, os dois ou nenhum) |
+| Library | tipos ligados; título original, em inglês ou romaji; esconder nomes de episódios não vistos; esconder a sinopse de temporadas não vistas |
+| Work page | ordem e visibilidade das seções |
+| Dates and time | formato de data; hora em 12 ou 24 h; primeiro dia da semana; formato de duração ("1h 30m" ou "90 min") |
+| Time spent | palavras por página; palavras por minuto; minutos por capítulo; minutos por edição |
+| Home | fileiras, como na versão 1 |
+| Discover | sugestões ligadas ou não; mostrar as com aviso; prateleira de "Not interested" |
+| Scores | formato e faixas, como na versão 1 |
+| Sources | a [página de provedores](#página-de-provedores), com as chaves, os catálogos e a ordem de fontes de cada tipo; checagem ao abrir o app ligada ou não; país para "onde assistir"; sinopse em português; conteúdo adulto |
+| Data | pasta da cópia de segurança; exportar e restaurar; importar; abrir a pasta de dados; limpar cache de capas; apagar os dados de um tipo, com confirmação escrita |
+| About | versão e créditos |
+
+Tudo vale na hora, sem botão de salvar, como na versão 1. Cada aba mostra só os ajustes que já funcionam na etapa em que o app está; Settings fica sempre no pé do menu, mesmo com tudo o mais escondido **(minha)**.
+
+## Home, Journal e Statistics
+
+- **Home** continua como na versão 1, com uma fileira nova, "Up next", que mostra as obras da Progress que estão mais perto do fim **(minha)**.
+- **Journal** continua como na versão 1.
+- **Statistics** ganha os blocos de tempo gasto: o total, por tipo e por tema, com o selo de estimativa, e quanto do total é medido e quanto é estimado. Os outros blocos da versão 1 continuam, aplicados aos tipos novos quando fizer sentido.
+- Na etapa A, essas três páginas funcionam com o que o app já guarda: situação, nota, passadas e eventos. Os blocos que dependem de partes ou de fontes aparecem quando elas chegam.
+
+## Dados
+
+- A migração 002 amplia a lista de tipos de obra (no SQLite isso exige recriar a tabela `work`) e cria as tabelas de tags e coleções, mais o "feito" de cada passada e o "total" de cada obra. Agenda do calendário, códigos externos, notas externas e tempo gasto ganham tabelas nas etapas que os usam **(minha)**.
+- Uma cópia de segurança da versão 1 tem de ser restaurável na versão 2, com capas. Um teste permanente cobre isso, como já pede a nota de pendências da etapa 1.
+- Chaves ficam fora das cópias de segurança. Cópia de segurança e restauração usam a mesma lista de tabelas.
+- Tags, coleções, agenda e tempo real entram na cópia de segurança e na exportação.
+- Os catálogos baixados ficam num arquivo SQLite separado, fora da cópia de segurança e da exportação **(minha)**.
+- Toda informação vinda de fonte guarda a data em que veio, para a checagem cumprir os prazos de guarda (6 meses no TMDB, 30 dias na API do YouTube).
+
+## Construção
+
+Cada etapa termina utilizável e testada, e ganha o próprio plano antes de começar.
+
+| Etapa | O que entra | Internet |
+|---|---|---|
+| A | menu em duas ilhas; Home, Journal, Statistics e Progress com o que já existe; cores e paletas; ajustes pequenos; tags e coleções; migração 002 | não |
+| B | página de provedores com todos os cartões; busca e adição de filme, série, anime, mangá e livro, sem chave onde der; TMDB, MyAnimeList e MDBList para quem colar a chave; catálogos do IMDb, da Open Library e do manami, com busca local; página da obra nova (maquete primeiro); créditos; sincronizar e checagem ao abrir; lista de testes com umas 100 obras conhecidas | sim |
+| C | temporadas, episódios e volumes com nota; +1; grade de episódios; Progress completo; calendário | sim |
+| D | Discover: sugestões, avisos, "New for you" e "New releases" | sim |
+| E | importação | só para casar obras |
+| F | os sete tipos novos, com as fontes deles e os catálogos do VNDB e do Podcast Index | sim |
+| G | estatísticas completas com tempo gasto; polimento, logo e animações | não |
+
+O polimento visual acontece em cada tela à medida que ela é feita, com as skills de design do projeto. A etapa G é a passada final.
+
+**Testes automáticos, no mínimo** (além dos da versão 1):
+
+- esconder e reordenar as ilhas, incluindo a regra de "pelo menos um";
+- desligar um tipo o tira de todo lugar sem apagar nada;
+- as estimativas de tempo, a faixa de 80% a 120% e "o real vence";
+- a cadeia de tempo restante da Progress, incluindo obra sem total;
+- as datas geradas pela agenda, com fuso, pausa e data de fim;
+- a conversão de horário do Japão;
+- a leitura de cada arquivo de importação a partir de exemplos salvos, e as regras de "nunca duplicar, nunca sobrescrever";
+- a conversão de Base16 e do JSON próprio, e o cálculo de contraste;
+- restaurar uma cópia da versão 1 na versão 2;
+- o estado de cada cartão de provedor, e a consulta de prova ao salvar uma chave (com respostas gravadas, sem internet);
+- a busca local num catálogo pequeno de exemplo;
+- a regra de checagem ao abrir: 1, 3, 7 e 30 dias, e conferir tudo quando o app ficou fechado demais;
+- a ordem de fontes: a primeira pronta responde, as seguintes só completam.
+
+## Fica com quem constrói
+
+- Estrutura das tabelas e dos módulos novos.
+- As fórmulas das 5 cores calculadas.
+- O desenho dos estados que a maquete não mostrar.
+- O ícone de cada tipo novo.
+- Os textos de erro e os textos de ajuda de cada chave.
+- O limite exato de consultas de cada fonte, dentro das regras de cada uma.
+
+## O que a pessoa precisa fazer
+
+- Nenhuma chave é obrigatória. Antes da etapa B, vale criar a do **TMDB**, a única que dá imagens a filmes. A do MyAnimeList (nota oficial de anime e mangá) e a do MDBList (Rotten Tomatoes e Metacritic) melhoram o que já funciona.
+- Antes da etapa F, só para os tipos que for ligar: IGDB pela Twitch (jogos fora da Steam), token do BoardGameGeek (tabuleiro), Comic Vine (capas de quadrinho). YouTube, Steam Web API, fanart.tv, SteamGridDB, Discogs, Google Books e OMDb são opcionais.
+- O passo a passo de cada chave, na ordem sugerida, está no [relatório de dados sem chave](../../research/2026-12-05-keyless-metadata-and-providers.md); a página de provedores do app repete cada um.
+- Exportar os arquivos dos serviços de que quiser importar, quando a etapa E chegar.
+- Colar as chaves direto nos ajustes do app, nunca no chat.
