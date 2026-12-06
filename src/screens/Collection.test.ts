@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/svelte";
 import { beforeEach, expect, test, vi } from "vitest";
 import * as api from "../lib/api";
-import { app, start } from "../lib/state.svelte";
+import { app, saveAll, start } from "../lib/state.svelte";
 import { t } from "../lib/strings";
 import { LIBRARY } from "../lib/test-settings";
 import { card } from "../lib/test-works";
@@ -43,4 +43,43 @@ test("Move up acts on the shown works: Bravo goes before Alpha, and the hidden o
   render(Collection, { id: 5 });
   await fireEvent.click(await screen.findByRole("button", { name: t.collections.moveUp("Bravo") }));
   expect(api.moveInCollection).toHaveBeenCalledWith(5, B.id, 0);
+});
+
+test("closing right after typing saves the text, and a refusal stops the close", async () => {
+  vi.mocked(api.editCollection).mockResolvedValue(undefined);
+  render(Collection, { id: 5 });
+  const box = await screen.findByLabelText(t.collections.description);
+  await fireEvent.input(box, { target: { value: "New words" } });
+  expect(await saveAll()).toBe(false);
+  expect(api.editCollection).toHaveBeenCalledWith(5, "Saga", "New words");
+
+  vi.mocked(api.editCollection).mockRejectedValue("Another collection already has that name.");
+  await fireEvent.input(box, { target: { value: "More words" } });
+  expect(await saveAll()).toBe(true);
+  expect(await screen.findByText(/Another collection already has that name/)).toBeTruthy();
+});
+
+test("a blank name is not sent while typing, only when the field is left", async () => {
+  vi.useFakeTimers();
+  vi.mocked(api.editCollection).mockRejectedValue("A collection needs a name.");
+  render(Collection, { id: 5 });
+  const name = await screen.findByLabelText(t.collections.name);
+  await fireEvent.input(name, { target: { value: "" } });
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(api.editCollection).not.toHaveBeenCalled();
+  await fireEvent.blur(name);
+  await vi.advanceTimersByTimeAsync(10);
+  expect(api.editCollection).toHaveBeenCalledWith(5, "", "");
+  vi.useRealTimers();
+});
+
+test("after Remove, focus goes to the next row's Remove, or the heading when none is left", async () => {
+  stored.work_ids = [A.id, B.id];
+  vi.mocked(api.removeFromCollection).mockImplementation(async (_, w) => void (stored.work_ids = stored.work_ids.filter((x) => x !== w)));
+  render(Collection, { id: 5 });
+  (await screen.findByRole("button", { name: t.collections.removeFrom("Alpha") })).focus();
+  await fireEvent.click(document.activeElement!);
+  await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: t.collections.removeFrom("Bravo") })));
+  await fireEvent.click(document.activeElement!);
+  await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: t.collections.order })));
 });

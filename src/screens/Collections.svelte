@@ -79,7 +79,7 @@
     {#each cards as c (c.id)}
       {@const works = shown(c)}
       <li>
-        <button onclick={() => go({ screen: "collection", id: c.id })} aria-label={t.collections.cover(c.name)}>
+        <button onclick={() => go({ screen: "collection", id: c.id })}>
           <span class="covers" aria-hidden="true">
             {#each works.slice(0, 4) as work (work.id)}<span class="art"><Cover {work} thumb /></span>{/each}
           </span>

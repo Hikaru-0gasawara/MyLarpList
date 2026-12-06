@@ -240,6 +240,9 @@ export const changeSettings = (change: (s: Settings) => Settings) =>
 /** Ends when everything sent with `inOrder` was answered. */
 export const settled = () => line;
 
+/** Pages with text typed and not stored yet register here: each answers true when something is still unsaved after it tried. */
+export const unsaved = new Set<() => Promise<boolean>>();
+
 /** Sends every review not stored yet and waits for every answer. True when something was refused meanwhile. */
 export async function saveAll() {
   const before = refused;
@@ -251,6 +254,7 @@ export async function saveAll() {
       if (drafts.get(id) === text) drafts.delete(id);
     }).catch(fail);
   }
+  const left = await Promise.all([...unsaved].map((flush) => flush()));
   await settled();
-  return refused > before;
+  return refused > before || left.some(Boolean);
 }

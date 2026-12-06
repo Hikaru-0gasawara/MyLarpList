@@ -6,7 +6,7 @@
   import Confirm from "../lib/parts/Confirm.svelte";
   import Cover from "../lib/parts/Cover.svelte";
   import Icon from "../lib/parts/Icon.svelte";
-  import { app, back, dropCollection, fail, go, inOrder, notify, say, sentence, shownWorks } from "../lib/state.svelte";
+  import { app, back, dropCollection, fail, go, inOrder, notify, say, sentence, shownWorks, unsaved } from "../lib/state.svelte";
   import { t } from "../lib/strings";
   import type { CollectionCard } from "../lib/types";
 
@@ -23,6 +23,7 @@
   let sure = $state<Confirm>();
   let dragging = $state<number | null>(null);
   let gone = false;
+  let heading = $state<HTMLElement>();
 
   const byId = $derived(new Map(shownWorks().map((w) => [w.id, w])));
   const full = $derived(found?.work_ids ?? []);
@@ -42,8 +43,12 @@
     },
   );
 
+  let edits = 0; // changes typed so far
+  let saved = 0; // the last of them that Rust stored
+
   const saver = autosave(async () => {
     if (gone) return;
+    const mine = edits;
     try {
       await inOrder(() => api.editCollection(id, name, description));
     } catch (e) {
@@ -51,17 +56,37 @@
       note = "";
       throw e;
     }
+    saved = mine;
     error = "";
     note = t.work.saved;
   });
 
   function onInput() {
+    edits++;
+    // A blank name is only sent when the field is left: while retyping it is not a mistake yet.
+    if (!name.trim()) return void (note = "");
     note = t.work.saving;
     saver.input(name);
   }
 
-  // What is typed and not saved when the person leaves is sent now.
-  $effect(() => () => void saver.flush());
+  /** Leaving a field sends what is missing, a blank name included, so that Rust's refusal is shown. */
+  function flushNow() {
+    if (edits > saved && !name.trim()) saver.input(name);
+    return saver.flush();
+  }
+
+  // What is typed and not saved when the person leaves, or closes the window, is sent now.
+  $effect(() => {
+    const check = async () => {
+      await flushNow();
+      return !gone && edits > saved;
+    };
+    unsaved.add(check);
+    return () => {
+      unsaved.delete(check);
+      void flushNow();
+    };
+  });
 
   async function reread() {
     found = await inOrder(() => api.getCollection(id));
@@ -86,6 +111,7 @@
 
   async function take(work: number) {
     const title = byId.get(work)?.title ?? "";
+    const near = works[works.findIndex((w) => w.id === work) + 1] ?? works.at(-2);
     try {
       await inOrder(() => api.removeFromCollection(id, work));
       await reread();
@@ -93,6 +119,8 @@
       return fail(e);
     }
     notify(t.collections.removedWork(title));
+    await tick(); // the button that was used went away: the keyboard goes to its neighbour
+    ((near && document.querySelector<HTMLElement>(`[data-take="${near.id}"]`)) || heading)?.focus();
   }
 
   function drop(target: number) {
@@ -116,18 +144,18 @@
   }
 </script>
 
-<svelte:document onvisibilitychange={() => void saver.flush()} />
+<svelte:document onvisibilitychange={() => void flushNow()} />
 
 {#if found}
   <button class="btn ghost" onclick={back}><Icon name="back" />{t.back}</button>
   <div class="panel top">
     <label>
       <span>{t.collections.name}</span>
-      <input class="field title" bind:value={name} maxlength="80" oninput={onInput} onblur={() => void saver.flush()} aria-invalid={error ? "true" : undefined} aria-describedby="{uid}-error" />
+      <input class="field title" bind:value={name} maxlength="80" oninput={onInput} onblur={() => void flushNow()} aria-invalid={error ? "true" : undefined} aria-describedby="{uid}-error" />
     </label>
     <label>
       <span>{t.collections.description}</span>
-      <textarea class="field" bind:value={description} placeholder={t.collections.descriptionHint} oninput={onInput} onblur={() => void saver.flush()}></textarea>
+      <textarea class="field" bind:value={description} placeholder={t.collections.descriptionHint} oninput={onInput} onblur={() => void flushNow()}></textarea>
     </label>
     <div>
       <p class="note" role="status">{note}</p>
@@ -135,7 +163,7 @@
     </div>
   </div>
 
-  <h2>{t.collections.order}</h2>
+  <h2 tabindex="-1" bind:this={heading}>{t.collections.order}</h2>
   {#if works.length}
     <ol>
       {#each works as work, i (work.id)}
@@ -160,7 +188,7 @@
           <span class="acts">
             <button class="btn" data-move="{work.id}-up" disabled={i === 0} aria-label={t.collections.moveUp(work.title)} title={t.collections.moveUpShort} onclick={() => move(work.id, moveIndex(full, shownIds, work.id, -1), "up")}>{t.collections.moveUpShort}</button>
             <button class="btn" data-move="{work.id}-down" disabled={i === works.length - 1} aria-label={t.collections.moveDown(work.title)} title={t.collections.moveDownShort} onclick={() => move(work.id, moveIndex(full, shownIds, work.id, 1), "down")}>{t.collections.moveDownShort}</button>
-            <button class="btn" aria-label={t.collections.removeFrom(work.title)} onclick={() => take(work.id)}>{t.collections.remove}</button>
+            <button class="btn" data-take={work.id} aria-label={t.collections.removeFrom(work.title)} onclick={() => take(work.id)}>{t.collections.remove}</button>
           </span>
         </li>
       {/each}

@@ -160,7 +160,6 @@ export const t = {
     create: "Create",
     empty: "No collections yet.",
     count: (n: number) => `${n} ${n === 1 ? "work" : "works"}`,
-    cover: (name: string) => `Collection ${name}`,
     emptyList: "No works here yet. Open a work and add it to this collection.",
     hidden: (n: number) => `${n} ${n === 1 ? "work" : "works"} of a type that is turned off ${n === 1 ? "is" : "are"} not shown, and stay${n === 1 ? "s" : ""} in the collection.`,
     order: "Works, in order",

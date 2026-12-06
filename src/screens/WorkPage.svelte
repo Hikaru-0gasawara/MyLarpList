@@ -99,6 +99,7 @@
   let newName = $state("");
   let collectionError = $state("");
   let newField = $state<HTMLInputElement>();
+  let collectionsHeading = $state<HTMLElement>();
   const offered = $derived(every.filter((c) => !mine.some(([cid]) => cid === c.id)));
 
   async function readCollections() {
@@ -115,6 +116,13 @@
     } catch (e) {
       collectionError = sentence(e);
     }
+  }
+
+  async function leave(cid: number) {
+    const near = mine[mine.findIndex(([x]) => x === cid) + 1] ?? mine.at(-2);
+    await inCollection(() => api.removeFromCollection(cid, id));
+    await tick(); // the button that was used went away: the keyboard goes to its neighbour
+    ((near && document.querySelector<HTMLElement>(`[data-leave="${near[0]}"]`)) || collectionsHeading)?.focus();
   }
 
   async function onPick() {
@@ -145,9 +153,9 @@
   /** Shows the tags at once and saves them in order. Rust answers with the spelling it keeps. */
   async function setTags(next: string[]) {
     tags = next;
-    const mine = ++sentTags;
+    const seq = ++sentTags;
     await tell(() => api.setTags(id, next));
-    if (mine === sentTags) tags = work?.tags ?? tags; // the newest change decides what is shown
+    if (seq === sentTags) tags = work?.tags ?? tags; // the newest change decides what is shown
     await refreshTags();
   }
 
@@ -360,14 +368,14 @@
       </section>
 
       <section aria-labelledby="{uid}-collections">
-        <h2 id="{uid}-collections">{t.collections.ofWork}</h2>
+        <h2 id="{uid}-collections" tabindex="-1" bind:this={collectionsHeading}>{t.collections.ofWork}</h2>
         <div class="panel mycollections">
           {#if mine.length}
             <ul>
               {#each mine as [cid, cname] (cid)}
                 <li>
                   <button class="chip" onclick={() => go({ screen: "collection", id: cid })}>{cname}</button>
-                  <button class="quiet" aria-label={t.collections.removeFrom(cname)} onclick={() => inCollection(() => api.removeFromCollection(cid, id))}>{t.collections.remove}</button>
+                  <button class="quiet" data-leave={cid} aria-label={t.collections.removeFrom(cname)} onclick={() => leave(cid)}>{t.collections.remove}</button>
                 </li>
               {/each}
             </ul>
