@@ -1,0 +1,722 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MyLarpList mockup: the work page</title>
+<style>
+/* The app's tokens, from src/app.css */
+:root{
+  --side:#101216;--bg:#15171c;--panel:#1d2027;--raise:#292d36;--line:#2f343e;--ink:#eff1f5;--dim:#a3a9b6;
+  --accent:#9aa0ff;--on-accent:#12142b;--shade:0 1px 2px #0006,0 10px 28px -14px #000c;
+  --font:'Segoe UI Variable Text','Segoe UI',system-ui,sans-serif;
+  --num:Bahnschrift,'Segoe UI Variable Display','Segoe UI',sans-serif;
+  --fs:14px;--r:12px;--space:1;color-scheme:dark;
+}
+[data-theme=light]{color-scheme:light;--side:#fbfbfd;--bg:#f2f3f7;--panel:#fff;--raise:#e7e9f0;--line:#d8dbe4;--ink:#16181e;--dim:#565d6c;--accent:#4a4fd0;--on-accent:#fff;--shade:0 1px 2px #1a1d2b14,0 10px 24px -16px #1a1d2b59}
+*{box-sizing:border-box;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:var(--fs)/1.45 var(--font);caret-color:var(--accent)}
+::selection{background:color-mix(in srgb,var(--accent) 40%,transparent);color:var(--ink)}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+h1,h2,h3,p,dl,dd,ul,ol{margin:0}
+ul,ol{padding:0;list-style:none}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.dim{color:var(--dim)}
+.small{font-size:.86em}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+svg.ic{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+h1{font:600 42px/1.08 var(--num);letter-spacing:-.01em;overflow-wrap:anywhere;text-wrap:balance}
+h2{font:600 19px/1.2 var(--num)}
+h3{font:600 15px/1.25 var(--num)}
+
+/* The bar of the mockup: not part of the app */
+.mock{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:8px 14px;background:#f5d547;color:#1d1a05;font:13px/1.3 'Segoe UI',sans-serif}
+.mock b{font-weight:700}
+.mock .grp{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+.mock button{border:1px solid #1d1a0566;background:transparent;border-radius:5px;padding:4px 10px;color:#1d1a05}
+.mock button:hover{background:#1d1a0514}
+.mock button[aria-pressed=true],.mock button[aria-expanded=true]{background:#1d1a05;color:#f5d547}
+.mock .mnote{flex:1 1 300px;max-width:72ch}
+.mock :focus-visible{outline-color:#1d1a05}
+
+/* The app around the page: the menu on the right, only so the page gets its real width */
+.app{display:grid;grid-template-columns:minmax(0,1fr) 216px}
+main{position:relative;min-width:0;padding:26px 30px 80px;overflow:hidden}
+.side{background:var(--side);border-left:1px solid var(--line);color:var(--dim)}
+.side>div{position:sticky;top:0;display:flex;flex-direction:column;gap:2px;padding:0 12px 14px;height:100vh;overflow:hidden}
+.brand{font:600 20px/1 var(--num);letter-spacing:-.01em;height:64px;display:flex;align-items:center;gap:9px;padding:0 10px;color:var(--ink);flex:none}
+.brand .ic{width:26px;height:26px;color:var(--accent)}
+.side span{display:flex;gap:11px;align-items:center;padding:8px 10px;border-radius:calc(var(--r)*.7)}
+.side i{font-style:normal;font-family:var(--num);font-size:.9em;margin-left:auto}
+.side .on{background:var(--raise);color:var(--ink);font-weight:600}.side .on .ic{color:var(--accent)}
+.side hr{width:100%;border:0;border-top:1px solid var(--line);margin:10px 0}
+.side .end{margin-top:auto}
+.wrap{position:relative;max-width:1240px;margin:0 auto}
+
+/* Controls, as in the app */
+.btn{display:inline-flex;gap:7px;align-items:center;justify-content:center;border:1px solid var(--line);background:var(--panel);border-radius:calc(var(--r)*.7);padding:7px 13px;white-space:nowrap;transition:background .12s}
+.btn:hover{background:var(--raise)}
+.btn:disabled{opacity:.55;cursor:default}
+.btn:disabled:hover{background:var(--panel)}
+.btn.sm{padding:4px 10px;font-size:.92em}
+.seg{display:inline-flex;flex-wrap:wrap;gap:2px;background:var(--raise);border-radius:calc(var(--r)*.75);padding:2px}
+.seg button{border:0;background:transparent;border-radius:calc(var(--r)*.6);padding:5px 11px;color:var(--dim);white-space:nowrap}
+.seg button:hover{color:var(--ink)}
+.seg button[aria-pressed=true]{background:var(--panel);color:var(--ink);font-weight:600}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{display:inline-flex;align-items:center;gap:2px;border:1px solid var(--line);background:transparent;border-radius:99px;padding:3px 11px;color:var(--dim)}
+button.chip:hover{color:var(--ink);border-color:var(--dim)}
+.chip .x{display:grid;place-items:center;border:0;background:none;padding:2px;margin:-2px -6px -2px 2px;border-radius:50%;color:var(--dim)}
+.chip .x:hover{color:var(--ink);background:var(--raise)}
+.chip .x .ic{width:14px;height:14px}
+select,.field{border:1px solid var(--line);background:var(--panel);border-radius:calc(var(--r)*.75);padding:6px 10px}
+.field::placeholder{color:var(--dim)}
+.field[aria-invalid=true]{border-color:#d8412f;outline-color:#d8412f}
+.err{color:#e5604f;font-size:.88em;min-height:1.3em}
+[data-theme=light] .err{color:#b02a1a}
+input[type=range],input[type=checkbox]{accent-color:var(--accent)}
+.via{font-size:12px;color:var(--dim);white-space:nowrap}
+
+/* Scores: a plate takes the color of its tier */
+.plate{display:inline-grid;place-items:center;align-content:center;text-align:center;font-family:var(--num);font-weight:600;background-color:var(--t,transparent);color:var(--tk,var(--dim));border-radius:calc(var(--r)*.5);font-variant-numeric:tabular-nums}
+.plate.s{min-width:36px;height:24px;padding:0 6px;font-size:14px}
+.plate.m{min-width:62px;height:42px;padding:0 10px;font-size:25px;border-radius:calc(var(--r)*.6)}
+.plate.l{width:88px;height:72px;font-size:33px;border-radius:calc(var(--r)*.75)}
+.plate.none{border:1px dashed var(--line)}
+.t-cinema{background-image:radial-gradient(120% 90% at 50% 0,#fff 0,#a9efff 45%,#54c4e6 100%)}
+
+/* 1. The top: the cover blurred behind, the cover, the title */
+.back{position:absolute;inset:0 0 auto;height:520px;overflow:hidden;pointer-events:none;mask:linear-gradient(#000 25%,transparent)}
+.back::before{content:"";position:absolute;inset:-60px;background:var(--art);filter:blur(46px) saturate(1.6);opacity:.42}
+[data-theme=light] .back::before{opacity:.3}
+.top{display:grid;grid-template-columns:200px minmax(0,1fr);grid-template-rows:auto 1fr;gap:0 30px;margin-bottom:8px}
+.cover{grid-row:1/3;position:relative;aspect-ratio:2/3;border-radius:var(--r);overflow:hidden;background:var(--art);box-shadow:var(--shade);color:var(--cink,#fff);display:flex;flex-direction:column;justify-content:flex-end;padding:14px;isolation:isolate}
+.cover::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1px #ffffff1f;pointer-events:none}
+.cover svg{position:absolute;inset:0;width:100%;height:100%;z-index:-1}
+.cover b{font:600 22px/1.05 var(--num);letter-spacing:-.01em;overflow-wrap:anywhere}
+.cover small{font-size:11px;letter-spacing:.06em;text-transform:uppercase;opacity:.8;margin-top:6px}
+.about{padding-top:6px;min-width:0}
+.about .meta{color:color-mix(in srgb,var(--ink) 62%,var(--dim))}
+.about h1{margin:4px 0 6px}
+.about .meta{margin-bottom:14px}
+.about .chip{border-color:color-mix(in srgb,var(--ink) 22%,transparent);color:color-mix(in srgb,var(--ink) 62%,var(--dim))}
+.about .via{display:block;margin-top:10px}
+
+/* 2. Your part: a ticket, with the score on its stub */
+.ticket{align-self:end;margin-top:22px;display:grid;grid-template-columns:minmax(0,1fr) 128px;background:var(--panel);border-radius:var(--r);box-shadow:var(--shade);overflow:hidden}
+.tb{display:grid;grid-template-columns:minmax(150px,.8fr) minmax(200px,1.1fr) minmax(220px,1.1fr);gap:14px 22px;padding:16px 18px 0;min-width:0}
+.f{display:grid;gap:5px;align-content:start;min-width:0}
+.f>label,.lab{font-size:.86em;color:var(--dim)}
+.f select,.f input[type=date]{width:100%}
+.f .sub,.sync .sub{font-size:.86em;color:var(--dim)}
+.prog{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.prog .field{width:62px;text-align:center;font:600 15px/1.2 var(--num);padding:6px 4px}
+.plus{font:600 14px/1 var(--num);padding:8px 11px;background:color-mix(in srgb,var(--accent) 18%,var(--panel));border-color:color-mix(in srgb,var(--accent) 45%,transparent)}
+.plus:hover:not(:disabled){background:var(--accent);color:var(--on-accent)}
+.bar{height:5px;border-radius:9px;background:var(--raise);overflow:hidden;margin-top:3px}
+.bar i{display:block;height:100%;background:var(--accent)}
+.si{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 16px;align-items:center}
+.si.solo{grid-template-columns:minmax(0,1fr)}
+.si .tn{grid-column:1/-1;font-weight:600}
+.num{display:flex;gap:12px;align-items:center}
+.num input[type=range]{flex:1;min-width:0}
+.num .field{width:64px;text-align:center;font:600 17px/1.2 var(--num)}
+.remove{justify-self:start;border:0;background:none;padding:0;font-size:.86em;color:var(--dim)}
+.remove:hover{text-decoration:underline;color:var(--ink)}
+.sync{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;border-top:1px solid var(--line);margin:2px -18px 0;padding:12px 18px 14px}
+.sync .sub{flex:1 1 300px}
+.said{flex-basis:100%;display:flex;gap:8px;align-items:start;background:var(--raise);border-radius:calc(var(--r)*.7);padding:8px 12px}
+.said .ic{color:var(--accent);margin-top:1px}
+.stub{position:relative;border-left:2px dashed var(--bg);display:grid;place-items:center;align-content:center;gap:4px;background-color:var(--t,var(--raise));color:var(--tk,var(--dim));text-align:center;padding:10px 6px}
+.stub::before,.stub::after{content:"";position:absolute;left:-8px;width:14px;height:14px;border-radius:50%;background:var(--bg)}
+.stub::before{top:-7px}.stub::after{bottom:-7px}
+.stub strong{font:600 50px/1 var(--num);font-variant-numeric:tabular-nums}
+.stub span{font-size:13px;line-height:1.2;font-weight:600}
+
+/* 3 to 10: the sections the person can hide and reorder */
+.sec{border-top:1px solid var(--line);padding-top:20px;margin-top:28px;display:grid;grid-template-columns:minmax(0,1fr);gap:22px 34px}
+.sh{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;margin-bottom:12px}
+.sh h2{margin-right:auto}
+.cols2{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr)}
+
+.nums{display:inline-grid;grid-auto-flow:column;grid-auto-columns:minmax(150px,236px);background:var(--panel);border:1px solid var(--line);border-radius:var(--r);max-width:100%}
+.nums>div{display:grid;gap:3px;align-content:start;padding:13px 18px 14px}
+.nums>div+div{border-left:1px solid var(--line)}
+.nums .lab{font-size:.9em}
+.nums .val{display:flex;align-items:baseline;gap:3px;min-height:44px;align-items:center}
+.nums strong{font:600 32px/1 var(--num);font-variant-numeric:tabular-nums}
+.nums .of{color:var(--dim);font:500 16px/1 var(--num);align-self:end;margin-bottom:5px}
+.nums .sub{font-size:.86em;color:var(--dim)}
+.versus{margin-top:14px;max-width:66ch;display:grid;gap:8px}
+.versus>p:first-child{font-weight:600;font-size:1.05em}
+.track{position:relative;height:22px;margin:0 8px;max-width:520px}
+.track::before{content:"";position:absolute;left:0;right:0;top:9px;height:4px;border-radius:9px;background:var(--raise)}
+.track i{position:absolute;top:3px;width:16px;height:16px;border-radius:50%;transform:translateX(-50%);border:2px solid var(--bg);background:var(--t,var(--dim))}
+.track .gap{top:9px;height:4px;width:auto;border:0;border-radius:0;transform:none;background:var(--dim)}
+.key{display:flex;flex-wrap:wrap;gap:4px 18px}
+.key span::before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;background:var(--t,var(--dim))}
+.critics{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 18px;margin-top:16px;padding-top:12px;border-top:1px dashed var(--line);max-width:820px}
+.critics b{font:600 18px/1 var(--num);margin-left:6px;font-variant-numeric:tabular-nums}
+
+.syn{max-width:68ch;white-space:pre-line}
+textarea{width:100%;min-height:110px;resize:vertical;line-height:1.5}
+.note{min-height:1.3em;font-size:.86em;color:var(--dim);margin-top:4px}
+.story.solo{grid-template-columns:minmax(0,640px)}
+
+.facts{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px 26px;max-width:1000px}
+.facts>div{min-width:0}
+.facts dt{font-size:.86em;color:var(--dim)}
+.facts dd{overflow-wrap:anywhere}
+.facts .wide{grid-column:1/-1}
+.facts .wide dd{display:flex;flex-wrap:wrap;gap:2px 22px}
+.facts .wide dd span{color:var(--dim)}
+
+.where{display:flex;flex-wrap:wrap;gap:16px 44px}
+.where h3{font:400 .86em/1.3 var(--font);color:var(--dim);margin-bottom:8px}
+.where ul{display:flex;flex-wrap:wrap;gap:10px 18px}
+.where li{display:flex;align-items:center;gap:10px}
+.logo{display:grid;place-items:center;width:40px;height:40px;border-radius:calc(var(--r)*.7);background:oklch(.5 .13 var(--h));color:#fff;font:700 15px/1 var(--num);flex:none}
+
+.gridbox{overflow-x:auto;max-width:100%;padding:3px}
+.grid{border-collapse:separate;border-spacing:3px;font-family:var(--num)}
+.grid th{font-weight:600;color:var(--dim);font-size:13px;padding:0 6px;text-align:center}
+.cell{border:0;width:50px;height:28px;border-radius:5px;background:var(--t,var(--raise));color:var(--tk,var(--dim));font:600 14.5px/1 var(--num);padding:0;font-variant-numeric:tabular-nums}
+.cell.none{background:transparent;border:1px dashed var(--line)}
+.cell[aria-pressed=true]{outline:2px solid var(--ink);outline-offset:1px}
+.cell.duo{width:80px;display:grid;grid-template-columns:1fr 1fr;align-items:center}
+.cell.duo em{font-style:normal;font-weight:400;font-size:12.5px;background:var(--panel);color:var(--ink);height:100%;display:grid;place-items:center;border-radius:0 5px 5px 0;box-shadow:inset 0 0 0 1px var(--line)}
+.avg td{color:var(--dim);text-align:center;font-size:13px;padding-top:4px}
+.parts{display:grid;grid-template-columns:repeat(auto-fill,52px);gap:4px}
+.parts .cell{width:52px;height:42px;display:grid;place-items:center;align-content:center;gap:3px}
+.parts .cell small{font:400 10.5px/1 var(--font);opacity:.85}
+.scores{display:grid;grid-template-columns:max-content minmax(280px,380px);gap:16px 30px;align-items:start}
+.edit{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:16px;display:grid;gap:12px;min-width:0}
+.edit .ext{display:flex;flex-wrap:wrap;gap:6px 22px}
+.edit .ext strong{font:600 19px/1.2 var(--num)}
+
+.people{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px 18px}
+.people li{display:grid;grid-template-columns:44px minmax(0,1fr);gap:2px 12px;align-items:center}
+.face{grid-row:1/3;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:oklch(.62 .08 var(--h));color:#fff;font:600 15px/1 var(--num)}
+.people b{font-weight:600;line-height:1.25;align-self:end}
+.people span:last-child{font-size:.86em;color:var(--dim);align-self:start}
+.trailer{position:relative;display:flex;align-items:flex-end;gap:12px;width:100%;max-width:360px;aspect-ratio:16/9;border:0;border-radius:var(--r);padding:14px;text-align:left;color:#fff;background:linear-gradient(transparent 30%,#000a),var(--art);box-shadow:var(--shade)}
+.trailer .pl{display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:#fff;color:#111;flex:none}
+.trailer .pl .ic{fill:currentColor;stroke:none;margin-left:3px}
+.trailer b{display:block;font:600 16px/1.2 var(--num)}
+.trailer:hover .pl{transform:scale(1.06)}
+.pl{transition:transform .16s cubic-bezier(.2,.8,.2,1)}
+.times{display:grid;gap:0}
+.times li{display:grid;grid-template-columns:76px minmax(0,1fr);gap:1px 12px;padding:9px 0;border-top:1px solid var(--line)}
+.times li:first-child{border:0;padding-top:0}
+.times b{grid-row:1/3;font-family:var(--num)}
+
+.rel{display:grid;gap:0;max-width:760px}
+.rel li{display:grid;grid-template-columns:42px minmax(0,1fr) auto;gap:2px 14px;align-items:center;padding:9px 0;border-top:1px solid var(--line)}
+.rel li:first-child{border:0;padding-top:0}
+.mini{display:flex;align-items:flex-end;aspect-ratio:2/3;border-radius:calc(var(--r)*.5);background:linear-gradient(165deg,oklch(.58 .11 var(--h)),oklch(.32 .08 calc(var(--h) + 40)));color:#fff;font:600 7px/1.1 var(--num);padding:4px;overflow:hidden;box-shadow:var(--shade)}
+.rel .mini{grid-row:1/3;width:42px}
+.rel b{line-height:1.25}
+.rel .end{grid-row:1/3;grid-column:3;display:flex;align-items:center;gap:10px}
+.recs{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(120px,148px);gap:16px;overflow-x:auto;padding:2px 2px 8px}
+.recs li{display:grid;gap:3px;align-content:start;min-width:0}
+.recs .mini{font-size:11px;padding:8px;margin-bottom:6px}
+.recs b{line-height:1.25}
+.recs .btn{justify-self:start;margin-top:5px}
+
+.mine2 .chips{margin-bottom:12px}
+.addrow{display:flex;gap:8px;flex-wrap:wrap}
+.addrow .field{width:220px;max-width:100%}
+
+/* The panel that stands in for Settings › Work page */
+.sheet{position:fixed;z-index:5;top:12px;right:12px;width:400px;max-width:calc(100vw - 24px);max-height:calc(100vh - 24px);overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);box-shadow:0 2px 6px #0005,0 24px 60px -18px #000d;padding:16px 16px 18px}
+[data-theme=light] .sheet{box-shadow:0 2px 6px #1a1d2b1f,0 24px 60px -18px #1a1d2b66}
+.sheet .sh{margin-bottom:6px}
+.sheet .x{display:grid;place-items:center;width:32px;height:32px;border:0;border-radius:calc(var(--r)*.6);background:none;color:var(--dim);padding:0}
+.sheet .x:hover{background:var(--raise);color:var(--ink)}
+.fixed{display:flex;gap:10px;align-items:center;padding:8px 10px;border:1px dashed var(--line);border-radius:calc(var(--r)*.7);color:var(--dim);margin:14px 0 6px}
+.slots{display:grid;gap:4px;margin-bottom:14px}
+.slots li{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;padding:4px 6px 4px 10px;border:1px solid var(--line);border-radius:calc(var(--r)*.7);background:var(--panel)}
+.slots li.off label{color:var(--dim)}
+.slots label{display:flex;gap:9px;align-items:center;flex:1;min-width:150px;padding:4px 0}
+.slots input{width:17px;height:17px;margin:0}
+.slots .why{flex-basis:100%;order:3;font-size:.86em;color:var(--dim);padding:0 0 4px 26px;margin-top:-4px}
+.mv{display:grid;place-items:center;width:30px;height:30px;padding:0;border:0;border-radius:calc(var(--r)*.5);background:none;color:var(--dim)}
+.mv:hover:not(:disabled){background:var(--raise);color:var(--ink)}
+.mv:disabled{cursor:default;color:var(--line)}
+
+@media (max-width:1100px){
+  .top{grid-template-columns:170px minmax(0,1fr)}
+  .cover{grid-row:auto}
+  .ticket{grid-column:1/-1}
+  .scores{grid-template-columns:minmax(0,1fr)}
+}
+@media (max-width:860px){
+  .cols2{grid-template-columns:minmax(0,1fr)}
+  .tb{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .tb .score{grid-column:1/-1}
+}
+@media (max-width:720px){
+  .app{grid-template-columns:minmax(0,1fr) 56px}
+  .side>div{padding:8px 8px 14px}
+  .brand,.side i,.side b{display:none}
+  .side span{justify-content:center;padding:10px 0}
+  main{padding:16px 14px 60px}
+  h1{font-size:30px}
+  .top{grid-template-columns:116px minmax(0,1fr);gap:0 16px}
+  .cover{padding:9px}.cover b{font-size:15px}.cover small{font-size:9px}
+  .ticket{grid-template-columns:minmax(0,1fr) 96px}
+  .tb{gap:12px 14px;padding:14px 14px 0}
+  .sync{margin:2px -14px 0;padding:12px 14px}
+  .stub strong{font-size:36px}
+  .nums{grid-auto-columns:minmax(0,1fr);display:grid;width:100%}
+  .nums>div{padding:11px 12px}
+  .nums strong{font-size:26px}
+  .plate.m{min-width:52px;height:36px;font-size:21px}
+  .critics{gap:4px 14px}
+}
+@media (max-width:560px){
+  .tb{grid-template-columns:minmax(0,1fr)}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header class="mock" id="mock"></header>
+<div class="app">
+  <main id="main"></main>
+  <div class="side" aria-hidden="true"><div id="menu"></div></div>
+</div>
+<div id="sheet"></div>
+<p class="sr" role="status" id="say"></p>
+
+<script>
+// Everything below is invented for the mockup: titles, synopses, people, studios, services and numbers.
+const IC={
+  logo:'M4 7.5a1.5 1.5 0 011.5-1.5h13A1.5 1.5 0 0120 7.5v3a1.5 1.5 0 000 3v3a1.5 1.5 0 01-1.5 1.5h-13A1.5 1.5 0 014 16.5v-3a1.5 1.5 0 000-3zM15 8v8',
+  home:'M4 11l8-7 8 7v9h-5v-6H9v6H4z',progress:'M4 9h16v6H4zM13 9v6',journal:'M5 3h14v18H5zM9 8h6M9 12h6M9 16h3',statistics:'M4 20V10M10 20V4M16 20v-7M22 20H2',collections:'M7 4h13v13H7zM4 7v13h13',
+  all:'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',movie:'M4 5h16v14H4zM8 5v14M16 5v14M4 12h16M4 8.5h4M4 15.5h4M16 8.5h4M16 15.5h4',series:'M3 7h18v12H3zM8 3l4 4 4-4',anime:'M12 3a9 9 0 100 18 9 9 0 000-18zM10 8.5l6 3.5-6 3.5z',manga:'M3 5l7 2v13l-7-2zM21 5l-7 2v13l7-2zM10 7l4 0M10 20l4 0',book:'M6 3h13v18H6a2 2 0 01-2-2V5a2 2 0 012-2zM4 18a2 2 0 012-2h13',
+  settings:'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5',up:'M6 14l6-6 6 6',down:'M6 10l6 6 6-6',close:'M6 6l12 12M18 6L6 18',
+  sync:'M4 12a8 8 0 0113.7-5.6L20 9M20 4v5h-5M20 12a8 8 0 01-13.7 5.6L4 15M4 20v-5h5',info:'M12 3a9 9 0 100 18 9 9 0 000-18zM12 11v5M12 7.6v.2',play:'M7 4.5v15l12-7.5z',
+};
+const ic=k=>`<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${IC[k]}"/></svg>`;
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const TODAY='2026-12-06';
+const day=s=>s?`${MON[+s.slice(5,7)-1]} ${+s.slice(8)}, ${s.slice(0,4)}`:'';
+const weekly=(start,n)=>Array.from({length:n},(_,i)=>new Date(Date.parse(start)+i*7*864e5).toISOString().slice(0,10));
+const nth=n=>n+(n%10===1&&n!==11?'st':n%10===2&&n!==12?'nd':n%10===3&&n!==13?'rd':'th');
+const hue=s=>[...s].reduce((a,c)=>(a*31+c.charCodeAt(0))%360,7);
+const initials=s=>s.split(' ').filter(x=>/^[A-Z]/.test(x)).map(x=>x[0]).slice(0,2).join('');
+
+// The default tiers of the app (src-tauri/src/settings.rs), with the ink that reads on each.
+const TIERS=[
+ {k:'cinema',n:'Absolute Cinema',min:100,c:'#a9efff',i:'#06222b'},
+ {k:'peak',n:'Peak Fiction',min:97,c:'#2273b5',i:'#fff'},
+ {k:'awesome',n:'Awesome',min:90,c:'#1d7a45',i:'#fff'},
+ {k:'great',n:'Great',min:80,c:'#55b56f',i:'#06210f'},
+ {k:'good',n:'Good',min:70,c:'#e3bf3f',i:'#2a2103'},
+ {k:'average',n:'Average',min:60,c:'#e08a3c',i:'#2b1503'},
+ {k:'six',n:'Six Seven',min:67,only:1,c:'#ff6bb0',i:'#36041d'},
+ {k:'bad',n:'Bad',min:40,c:'#c23b2b',i:'#fff'},
+ {k:'garbage',n:'Garbage',min:1,c:'#7a3d9e',i:'#fff'},
+ {k:'juice',n:'Pure Dumpster Juice',min:0,c:'#48450f',i:'#dfe66a'},
+];
+const tierOf=v=>v==null?null:v===67?TIERS[6]:TIERS.find(t=>!t.only&&v>=t.min);
+const tv=v=>{const t=tierOf(v);return t?`--t:${t.c};--tk:${t.i}`:''};
+const tc=v=>v===100?' t-cinema':'';
+// A Score is kept from 0 to 100 and shown in the format chosen in Settings. This mockup uses 0 to 10, one decimal.
+const fmt=v=>v==null?'–':v===100?'10':v===0?'0':(v/10).toFixed(1);
+const parseTen=s=>/^(10([.,]0)?|\d([.,]\d)?)$/.test(s.trim())?Math.round(parseFloat(s.trim().replace(',','.'))*10):null;
+const plate=(v,size='s')=>`<span class="plate ${size}${v==null?' none':''}${tc(v)}" style="${tv(v)}">${fmt(v)}</span>`;
+
+const ART={
+  series:'radial-gradient(circle at 70% 30%,#f4c97c 0 8%,#f4c97c00 8.6%),repeating-linear-gradient(180deg,#0000 0 13px,#ffffff16 13px 15px),linear-gradient(172deg,#3d7f8c 0%,#1d4655 52%,#0d2330 100%)',
+  anime:'radial-gradient(circle at 74% 22%,#fff4d0 0 6%,#fff4d000 6.6%),radial-gradient(1.6px 1.6px at 18% 16%,#fff 60%,#0000),radial-gradient(1.4px 1.4px at 38% 34%,#fffd 60%,#0000),radial-gradient(1.8px 1.8px at 58% 12%,#fff 60%,#0000),radial-gradient(1.3px 1.3px at 86% 46%,#fffc 60%,#0000),radial-gradient(1.5px 1.5px at 26% 52%,#fffb 60%,#0000),radial-gradient(1.2px 1.2px at 66% 58%,#fffa 60%,#0000),linear-gradient(165deg,#4a3a96 0%,#241c58 55%,#140f33 100%)',
+  book:'linear-gradient(175deg,#efe7d6 0%,#e2d6bd 100%)',
+};
+const DRAW={
+  series:'<svg viewBox="0 0 200 300" aria-hidden="true"><path d="M0 214 Q50 204 100 214 T200 214 V300 H0z" fill="#0a1c26" opacity=".7"/><path d="M118 214 v-46 h10 v-12 h8 v12 h10 v46" fill="#0a1c26" opacity=".85"/></svg>',
+  anime:'<svg viewBox="0 0 200 300" aria-hidden="true"><path d="M30 250 C70 200 120 236 170 170" stroke="#ffe9a8" stroke-width="2" fill="none" stroke-dasharray="3 6" opacity=".8"/><circle cx="170" cy="170" r="4" fill="#ffe9a8"/></svg>',
+  book:'<svg viewBox="0 0 200 300" aria-hidden="true"><path d="M62 112 q18 -14 36 0 q18 -14 36 0" stroke="#2c2a26" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M96 150 q10 -8 20 0 q10 -8 20 0" stroke="#2c2a26" stroke-width="2.2" fill="none" stroke-linecap="round" opacity=".7"/></svg>',
+};
+
+const W={
+series:{
+  key:'series',kind:'Series',kindWord:'series',year:'2021',title:'Saltmarsh Exchange',by:'Created by Odile Faranza',topics:['Crime','Family','Small town'],
+  coverVia:'Cover and details via TVmaze',src:'TVmaze',verb:['Watching','Watched','watch','Times watched'],
+  status:'progress',unit:['episode','episodes'],done:17,total:22,score:84,started:'2026-11-02',finished:'',passN:2,synced:'Nov 25',
+  pub:{label:'IMDb rating',name:'IMDb',v:'7.9',of:10,pct:79,count:'',src:'IMDb',who:'IMDb voters'},
+  pop:{v:'61,204',sub:'votes',src:'IMDb'},
+  critics:{list:[['Rotten Tomatoes','91%'],['Metacritic','74']],src:'MDBList'},
+  syn:'When the old fish exchange in Saltmarsh burns down, Mara Venn inherits its debts, its ledgers and the reason her father never left town. Every tide brings something back that the town had agreed to forget.',synSrc:'TVmaze',
+  review:'Season two sags in the middle, but the auction episode is the best hour of television I saw this year. Rewatching before season three ends.',
+  facts:[['Format','TV series'],['Episodes','24 in 3 seasons'],['Status','Running'],['Premiered','Mar 14, 2021'],['Schedule','Thursdays at 21:00'],['Network','Northlight One'],['Runtime','52 min'],['Language','English'],['Genres','Crime, Drama, Mystery'],['Also known as',[['Brazil','Troca do Sal'],['France','La Criée']],1]],factsSrc:'TVmaze',
+  watch:{country:'Brazil',groups:[['Stream',[['Harbor+'],['Vesper']]],['Buy',[['Quayside Store']]]]},
+  eps:{view:'mine',sel:[2,0],aired:[8,8,6],
+    names:[['Low Water','The Ledger','Brine','Sandbar','Spring Tide','Cold Storage','The Weigh House','High Water Mark'],['Undertow','Salt in the Wound','The Auction','Ebb','Moorings','Fog Bell','Dredge','Flood Warning'],['Slack Tide','The Second Ledger','Wreckers','Lighter','Breakwater','Neap','Inventory','The Exchange']],
+    dates:[weekly('2021-03-14',8),weekly('2023-09-07',8),weekly('2026-10-15',8)],
+    imdb:[[78,80,77,74,82,79,81,86],[80,83,94,76,75,81,79,88],[82,79,84,80,85,83,87,91]],
+    mine:[[80,82,76,70,85,78,80,88],[79,84,97,72,68,80,81,90],[86,null,null,null,null,null,null,null]]},
+  people:{title:'Cast',src:'TVmaze',list:[['Ines Calloway','Mara Venn'],['Tobias Rehn','Aldo Venn'],['Priya Lakeworth','Detective Noor Haddad'],['Grant Oyelaran','Fitz Morrow'],['Linnea Sorvik','Edie Venn'],['Marcus Tolle','Harbourmaster Croft']]},
+  trailer:{src:'TMDB',label:'Season 3 trailer',len:'2:14'},
+  passes:[{from:'2024-03-03',to:'2024-04-20',status:'finished',done:16,total:16}],
+  tags:['Rewatch','Winter 2026'],cols:['Comfort crime','Watch with Dad'],
+},
+anime:{
+  key:'anime',kind:'Anime',kindWord:'anime',year:'2025',title:'Hoshiyomi no Hakobiya',by:'Studio Kōgetsu',topics:['Fantasy','Adventure','Found family'],
+  coverVia:'Cover and details via Kitsu',src:'MyAnimeList',verb:['Watching','Watched','watch','Times watched'],
+  status:'finished',unit:['episode','episodes'],done:13,total:13,score:94,started:'2025-04-06',finished:'2025-07-02',passN:1,synced:'Dec 2',
+  pub:{label:'MyAnimeList score',name:'MyAnimeList',v:'7.48',of:10,pct:75,count:'Scored by 98,412 users',src:'MyAnimeList',who:'MyAnimeList members'},
+  pop:{v:'#1,284',sub:'241,530 members',src:'MyAnimeList'},
+  syn:'In a port city where letters are sorted by the stars they were written under, Suzu takes the one job nobody wants: carrying the mail that has no address. She cannot read the night sky, and her route keeps changing anyway.',synSrc:'Kitsu',
+  review:'Quiet and patient, and episode 8 wrecked me. The last two episodes earn every slow minute before them.',
+  facts:[['Type','TV'],['Episodes','13'],['Status','Finished airing'],['Aired','Apr 6, 2025 to Jun 29, 2025'],['Premiered','Spring 2025'],['Broadcast','Sundays at 00:30 (JST)'],['Studio','Studio Kōgetsu'],['Based on','Light novel'],['Genres','Adventure, Fantasy, Slice of Life'],['Theme','Mythology'],['Duration','24 min per episode'],['Rating','PG-13'],['Alternative titles',[['English','The Star-Reading Courier'],['Japanese','星読みの運び屋'],['Also','Hoshihako']],1]],factsSrc:'MyAnimeList',
+  parts:{sel:7,src:'Kitsu',names:['The Courier Who Could Not Read the Sky','A Letter for the Lighthouse','Postage Due','Wind from the West Gate','The Map That Lied','Two Stamps, One Name','Night Market Sorting','Return to Sender','The Long Route','Undeliverable','Starlight Postmark','The Last Satchel','Everything Arrives'],
+    dates:weekly('2025-04-06',13),mine:[88,90,84,86,92,85,89,99,93,90,95,97,98]},
+  people:{title:'Characters and voice actors',src:'Kitsu',list:[['Suzu Amane','Haruka Ishigami (Japanese)'],['Old Toraji','Kenta Morishima (Japanese)'],['Ilo','Mio Tachibana (Japanese)'],['Captain Wren Okabe','Daigo Hinoue (Japanese)'],['Pell','Yui Kanzawa (Japanese)'],['The Night Clerk','Shōma Ariyoshi (Japanese)']],roleFirst:1},
+  trailer:{src:'MyAnimeList',label:'Announcement trailer',len:'1:32'},
+  passes:[],
+  related:{src:'MyAnimeList',list:[
+    {id:'r1',rel:'Adapted from',title:'Hoshiyomi no Hakobiya',sub:'Light novel, 2021'},
+    {id:'r2',rel:'Sequel',title:'Hoshiyomi no Hakobiya: Second Route',sub:'TV, 2027 · Not yet aired'},
+    {id:'r3',rel:'Side story',title:'Hoshiyomi no Hakobiya: Postcards',sub:'ONA, 2025 · 3 episodes',mine:{status:'Watched',score:80}},
+  ]},
+  recs:{src:'MyAnimeList',list:[
+    {id:'c1',title:'Lamplighter Garden',sub:'TV, 2022',n:41},
+    {id:'c2',title:'Kumo no Ue no Yūbinkyoku',sub:'TV, 2019',n:33,mine:{status:'Planned'}},
+    {id:'c3',title:'Wandering Ferry Tales',sub:'TV, 2021',n:27},
+    {id:'c4',title:'Tsuki to Kitsune no Ryokan',sub:'TV, 2023',n:18},
+    {id:'c5',title:'The Cartographer of Nowhere',sub:'Movie, 2020',n:12},
+  ]},
+  tags:['Comfy'],cols:['Slow and lovely'],
+},
+book:{
+  key:'book',kind:'Book',kindWord:'book',year:'2019',title:'A Quiet Inventory of Gulls',by:'Maren Holtz',topics:['Grief','Seaside'],
+  coverVia:'Cover and details via Open Library',src:'Open Library',verb:['Reading','Read','read','Times read'],cink:'#2c2a26',
+  status:'progress',unit:['page','pages'],done:112,total:288,score:null,started:'2026-11-20',finished:'',passN:1,synced:'Nov 20',
+  pub:{label:'Open Library rating',name:'Open Library',v:'3.7',of:5,pct:74,count:'From 19 ratings',src:'Open Library',who:'Open Library readers'},
+  review:'',
+  facts:[['Pages','288'],['First published','2019'],['Publisher','Fenwick & Lowe'],['Language','English']],factsSrc:'Open Library',
+  passes:[],tags:[],cols:[],
+},
+};
+const COLLECTIONS=['Comfort crime','Watch with Dad','Slow and lovely','Best of 2025','Books by the sea'];
+
+// Parts 3 to 10, in the order of the spec. Parts 1 and 2 are fixed and never in this list.
+const SECTIONS={
+  numbers:{name:'Scores side by side',has:w=>!!w.pub},
+  story:{name:'Synopsis and review',has:()=>true},
+  facts:{name:'Details',has:w=>!!w.facts},
+  watch:{name:'Where to watch',has:w=>!!w.watch},
+  parts:{name:'Episodes and other parts',has:w=>!!(w.eps||w.parts)},
+  people:{name:'People, trailer and times',has:w=>!!(w.people||w.trailer||w.passes.length)},
+  links:{name:'Related and recommendations',has:w=>!!(w.related||w.recs)},
+  mine2:{name:'Tags and collections',has:()=>true},
+};
+const ORDER=Object.keys(SECTIONS);
+const S={work:'series',theme:'dark',order:[...ORDER],hidden:new Set,sheet:false,said:{},syncedAt:{},progErr:''};
+{const q=new URLSearchParams(location.search);if(W[q.get('work')])S.work=q.get('work');if(q.get('theme')==='light')S.theme='light';if(q.get('sheet'))S.sheet=true}
+const cur=()=>W[S.work];
+const statusName=(s,w)=>({planned:'Planned',progress:w.verb[0],finished:w.verb[1],dropped:'Dropped'})[s];
+const say=t=>{const e=document.getElementById('say');e.textContent='';setTimeout(()=>e.textContent=t,30)};
+
+/* ---------- 1. The top ---------- */
+function head(w){
+  return `<div class="top">
+    <div class="cover" style="--art:${ART[w.key]};${w.cink?`--cink:${w.cink}`:''}" role="img" aria-label="Cover of ${esc(w.title)}">${DRAW[w.key]}<b aria-hidden="true">${esc(w.title)}</b><small aria-hidden="true">${esc(w.key==='book'?w.by:w.kind)}</small></div>
+    <div class="about">
+      <h1>${esc(w.title)}</h1>
+      <p class="meta">${w.kind} · ${w.year} · ${esc(w.by)}</p>
+      <div class="chips">${w.topics.slice(0,3).map(t=>`<button class="chip" data-a="topic" data-v="${esc(t)}">${esc(t)}</button>`).join('')}</div>
+      <span class="via">${w.coverVia}</span>
+    </div>
+    ${ticket(w)}
+  </div>`;
+}
+
+/* ---------- 2. Your part ---------- */
+function stub(w){
+  const t=tierOf(w.score);
+  return `<div class="stub${tc(w.score)}" id="stub" style="${tv(w.score)}" aria-hidden="true">${w.score==null?'<strong>–</strong><span>No score yet</span>':`<strong>${fmt(w.score)}</strong><span>${t.n}</span>`}</div>`;
+}
+function scoreInput(k,v,solo,hint=''){
+  const t=tierOf(v);
+  return `<div class="si${solo?' solo':''}" data-si="${k}">${solo?'':plate(v,'l')}
+    <div><div class="num"><input type="range" id="${k}-r" data-k="${k}" data-slide min="0" max="10" step="0.1" value="${v==null?5:v/10}" aria-label="Score" aria-valuetext="${v==null?'No score yet':`${fmt(v)}, ${t.n}`}"><input class="field" id="${k}-n" data-k="${k}" data-type value="${v==null?'':fmt(v)}" placeholder="–" inputmode="decimal" autocomplete="off" aria-label="Type the score" aria-describedby="${k}-e"></div>
+    <p class="err" id="${k}-e" role="status"></p></div>${solo?'':`<span class="tn">${t?t.n:'No score yet'}</span>`}</div>${hint}${v==null?'':`<button class="remove" id="${k}-x" data-a="give" data-k="${k}">Remove score</button>`}`;
+}
+function ticket(w){
+  // A number that could not be used stays in its field, marked, until it is corrected.
+  const val=(k,v)=>S.progBad?.k===k?`value="${esc(S.progBad.text)}" aria-invalid="true"`:`value="${v}"`;
+  const left=w.total!=null?w.total-w.done:null,u=n=>n===1?w.unit[0]:w.unit[1];
+  const dates=`${w.status==='planned'?'':`<label for="d1">Started</label><input class="field" type="date" id="d1" data-date="started" value="${w.started}">`}${w.status==='finished'?`<label for="d2">Finished</label><input class="field" type="date" id="d2" data-date="finished" value="${w.finished}"><button class="btn sm" id="again" data-a="again" style="justify-self:start;margin-top:4px">${w.verb[2][0].toUpperCase()+w.verb[2].slice(1)} again</button>`:''}`;
+  return `<section class="ticket" aria-labelledby="mine-h">
+    <h2 class="sr" id="mine-h">Your status, progress and score</h2>
+    <div class="tb">
+      <div class="f"><label for="st">Status${w.passN>1?` · ${nth(w.passN)} time`:''}</label>
+        <select id="st" data-status>${['planned','progress','finished','dropped'].map(s=>`<option value="${s}"${s===w.status?' selected':''}>${statusName(s,w)}</option>`).join('')}</select>${dates}</div>
+      <div class="f" role="group" aria-labelledby="pg-h"><span class="lab" id="pg-h">Progress</span>
+        <div class="prog"><input class="field" id="done" data-prog="done" inputmode="numeric" ${val('done',w.done)} aria-label="Done, in ${w.unit[1]}" aria-describedby="pg-e"><span class="dim">of</span><input class="field" id="total" data-prog="total" inputmode="numeric" ${val('total',w.total??'')} placeholder="?" aria-label="Total ${w.unit[1]}" aria-describedby="pg-e">${w.unit[0]==='episode'?`<button class="btn plus" id="plus" data-a="plus" aria-label="Add one episode" ${w.total!=null&&w.done>=w.total?'disabled':''}>+1</button>`:''}</div>
+        ${w.total?`<div class="bar" aria-hidden="true"><i style="width:${Math.min(100,w.done/w.total*100)}%"></i></div>`:''}
+        <p class="sub">${left==null?`${w.done} ${u(w.done)}, no total yet`:left<=0?`All ${w.total} ${u(w.total)}`:`${left} ${u(left)} left`}</p>
+        <p class="err" id="pg-e" role="alert">${S.progErr}</p></div>
+      <div class="f score"><span class="lab">Score</span>${scoreInput('work',w.score,true,'<p class="sub">0 to 10, one decimal. Change the format in Settings › Scores.</p>')}</div>
+      <div class="sync"><button class="btn" id="sync" data-a="sync">${ic('sync')}Sync</button>
+        <p class="sub">Last synced ${w.synced}, from ${w.src}. Sync brings in what came out since. It never changes your status, progress, score or review.</p>
+        ${S.said[w.key]?`<p class="said">${ic('info')}<span>${S.said[w.key]}</span></p>`:''}</div>
+    </div>
+    ${stub(w)}
+  </section>`;
+}
+
+/* ---------- 3. Scores side by side ---------- */
+const said=v=>v>=90?'loved it':v>=80?'liked it':v>=60?'thought it was fine':v>=40?'did not like it':'hated it';
+const they=v=>v>=80?'love it':v>=70?'like it':v>=60?'find it fine':v>=40?'do not like it':'hate it';
+const SAME={'loved it':'love it','liked it':'like it','thought it was fine':'find it fine','did not like it':'do not like it','hated it':'hate it'};
+function versus(w){
+  const p=w.pub,me=w.score;
+  if(me==null)return `<p class="dim">Give it a score to see how you compare with ${p.who}.</p>`;
+  const agree=Math.abs(me-p.pct)<=5||SAME[said(me)]===they(p.pct),g=me-p.pct,lo=Math.min(me,p.pct),hi=Math.max(me,p.pct);
+  return `<p>${agree?'You and most people agree.':`You ${said(me)}. Most people ${they(p.pct)}.`}</p>
+    <div class="track" aria-hidden="true"><i class="gap" style="left:${lo}%;right:${100-hi}%"></i><i style="left:${p.pct}%"></i><i style="left:${me}%;${tv(me)}"></i></div>
+    <div class="key small"><span style="${tv(me)}">You ${fmt(me)}</span><span>${p.name} ${p.v}${g===0?', the same as yours':`, you gave ${(Math.abs(g)/10).toFixed(1)} ${g>0?'more':'less'}`}</span></div>`;
+}
+function yourNumber(w){
+  const t=tierOf(w.score);
+  return `<span class="lab">Your score</span><span class="val">${plate(w.score,'m')}</span><span class="sub">${t?t.n:'No score yet'}</span>`;
+}
+function numbers(w){
+  const p=w.pub;
+  return `<div><div class="sh"><h2>Scores</h2></div>
+    <div class="nums"><div id="n-you">${yourNumber(w)}</div>
+      <div><span class="lab">${p.label}</span><span class="val"><strong>${p.v}</strong><span class="of">/${p.of}</span></span><span class="sub">${p.count?p.count+'<br>':''}<span class="via">via ${p.src}</span></span></div>
+      ${w.pop?`<div><span class="lab">Popularity</span><span class="val"><strong>${w.pop.v}</strong></span><span class="sub">${w.pop.sub}<br><span class="via">via ${w.pop.src}</span></span></div>`:''}</div>
+    <div class="versus" id="vs">${versus(w)}</div>
+    ${w.critics?`<p class="critics"><span class="dim">Critics</span>${w.critics.list.map(([n,v])=>`<span>${n}<b>${v}</b></span>`).join('')}<span class="via">via ${w.critics.src}</span><span class="small dim">Kept apart from the comparison above.</span></p>`:''}</div>`;
+}
+
+/* ---------- 4. Synopsis and review ---------- */
+function story(w){
+  const rev=`<div><div class="sh"><h2><label for="rv">Your review</label></h2></div><textarea class="field" id="rv" data-review placeholder="Why did you like it, or not? Optional." aria-describedby="rv-note">${esc(w.review)}</textarea><p class="note" id="rv-note">${S.saved?'Saved':''}</p></div>`;
+  return w.syn?`<div class="cols2" style="display:grid;gap:22px 34px"><div><div class="sh"><h2>Synopsis</h2><span class="via">via ${w.synSrc}</span></div><p class="syn">${esc(w.syn)}</p></div>${rev}</div>`
+    :`<div class="story solo" style="display:grid">${rev}</div>`;
+}
+
+/* ---------- 5. Details ---------- */
+function facts(w){
+  return `<div><div class="sh"><h2>Details</h2><span class="via">via ${w.factsSrc}</span></div>
+    <dl class="facts">${w.facts.map(([k,v,wide])=>`<div${wide?' class="wide"':''}><dt>${k}</dt><dd>${wide?v.map(([a,b])=>`<p><span>${a}</span> ${esc(b)}</p>`).join(''):esc(v)}</dd></div>`).join('')}</dl></div>`;
+}
+
+/* ---------- 6. Where to watch ---------- */
+function watch(w){
+  return `<div><div class="sh"><h2>Where to watch</h2><span class="via">In ${w.watch.country} · via TMDB, data from JustWatch</span></div>
+    <div class="where">${w.watch.groups.map(([g,l])=>`<div><h3>${g}</h3><ul>${l.map(([n])=>`<li><span class="logo" style="--h:${hue(n)}" aria-hidden="true">${n.slice(0,2)}</span>${n}</li>`).join('')}</ul></div>`).join('')}</div></div>`;
+}
+
+/* ---------- 7. The block of the type ---------- */
+const avg=a=>{const l=a.filter(v=>v!=null);return l.length?Math.round(l.reduce((x,y)=>x+y)/l.length):null};
+function seasons(w){
+  const E=w.eps,[s,e]=E.sel,at=(i,j)=>E.aired.slice(0,i).reduce((a,b)=>a+b,0)+j;
+  const watched=(i,j)=>at(i,j)<w.done,seen=(i,j)=>watched(i,j)||E.mine[i][j]!=null,rows=Math.max(...E.aired);
+  const cell=(i,j)=>{
+    if(j>=E.aired[i])return '<td></td>';
+    const m=E.mine[i][j],d=E.imdb[i][j],v=E.view==='imdb'?d:m;
+    const label=`Season ${i+1}, episode ${j+1}, ${m==null?(watched(i,j)?'watched, no score':'not watched'):'your score '+fmt(m)}`;
+    return `<td><button class="cell${v==null&&E.view!=='duo'?' none':''}${E.view==='duo'?' duo':''}${E.view==='imdb'?'':tc(m)}" style="${E.view==='imdb'?'':tv(m)}" id="c${i}-${j}" data-a="cell" data-v="${i}-${j}" aria-pressed="${i===s&&j===e}" aria-label="${label}">${E.view==='duo'?`<span>${fmt(m)}</span><em>${fmt(d)}</em>`:fmt(v)}</button></td>`;
+  };
+  const m=E.mine[s][e];
+  return `<div><div class="sh"><h2>Seasons and episodes</h2><span class="via">Names and dates via TVmaze · episode ratings via IMDb</span></div>
+    <div class="seg" style="margin-bottom:12px" role="group" aria-label="Show in the grid">${[['mine','My scores'],['imdb','IMDb'],['duo','Side by side']].map(([k,l])=>`<button id="g-${k}" data-a="grid" data-v="${k}" aria-pressed="${E.view===k}">${l}</button>`).join('')}</div>
+    <div class="scores"><div class="gridbox"><table class="grid"><thead><tr><th></th>${E.aired.map((_,i)=>`<th scope="col">S${i+1}</th>`).join('')}</tr></thead><tbody>
+      ${Array.from({length:rows},(_,j)=>`<tr><th scope="row">E${j+1}</th>${E.aired.map((_,i)=>cell(i,j)).join('')}</tr>`).join('')}
+      <tr class="avg"><th scope="row">Average</th>${E.aired.map((n,i)=>`<td>${fmt(avg((E.view==='imdb'?E.imdb:E.mine)[i].slice(0,n)))}</td>`).join('')}</tr></tbody></table></div>
+    <div class="edit"><div><h3 style="font-size:18px">${seen(s,e)?esc(E.names[s][e]):'Name hidden until you watch it'}</h3><p class="small dim">Season ${s+1}, episode ${e+1} · Aired ${day(E.dates[s][e])} · 52 min${watched(s,e)?'':' · Not watched yet'}</p></div>
+      <div class="ext"><div><span class="small dim">IMDb</span> <strong>${fmt(E.imdb[s][e])}/10</strong> <span class="via">via IMDb</span></div></div>
+      ${scoreInput('ep',m)}</div></div></div>`;
+}
+function episodes(w){
+  const P=w.parts,i=P.sel,v=P.mine[i];
+  return `<div><div class="sh"><h2>Episodes</h2><span class="via">Names and dates via ${P.src}</span></div>
+    <div class="scores"><div><div class="parts">${P.mine.map((x,j)=>`<button class="cell${x==null?' none':''}${tc(x)}" style="${tv(x)}" id="p${j}" data-a="part" data-v="${j}" aria-pressed="${j===i}" aria-label="Episode ${j+1}, ${x==null?'no score':'your score '+fmt(x)}"><small>${j+1}</small>${fmt(x)}</button>`).join('')}</div>
+      <p class="small dim" style="margin-top:10px">Average of your episodes: ${fmt(avg(P.mine))}. Your score for the anime is its own, not this average.</p></div>
+    <div class="edit"><div><h3 style="font-size:18px">${esc(P.names[i])}</h3><p class="small dim">Episode ${i+1} · Aired ${day(P.dates[i])} · 24 min</p></div>${scoreInput('ep',v)}</div></div></div>`;
+}
+const parts=w=>w.eps?seasons(w):episodes(w);
+
+/* ---------- 8. People, trailer and times ---------- */
+function times(w){
+  const all=[...w.passes,{from:w.started,to:w.finished,status:w.status,done:w.done,total:w.total,now:1}];
+  return `<div><div class="sh"><h2>${w.verb[3]}</h2></div><ol class="times">${all.map((p,i)=>`<li><b>${nth(i+1)} time</b><span>${p.now&&!p.to?`Since ${day(p.from)}`:`${day(p.from)} to ${day(p.to)}`}</span><span class="small dim">${statusName(p.status,w)}, ${p.done}${p.total?` of ${p.total}`:''} ${w.unit[1]}</span></li>`).join('')}</ol></div>`;
+}
+function people(w){
+  const P=w.people;
+  const ppl=P?`<div><div class="sh"><h2>${P.title}</h2><span class="via">via ${P.src}</span></div><ul class="people">${P.list.map(([a,b])=>`<li><span class="face" style="--h:${hue(a)}" aria-hidden="true">${initials(a)}</span><b>${esc(a)}</b><span>${P.roleFirst?'':'as '}${esc(b)}</span></li>`).join('')}</ul></div>`:'';
+  const side=[w.trailer?`<div><div class="sh"><h2>Trailer</h2><span class="via">via ${w.trailer.src}</span></div><button class="trailer" id="trailer" data-a="trailer" style="--art:${ART[w.key]}"><span class="pl">${ic('play')}</span><span><b>${w.trailer.label}</b><span class="small">${w.trailer.len} · Opens in your browser</span></span></button></div>`:'',w.passes.length?times(w):''].join('');
+  return `<div class="cols2" style="display:grid;gap:26px 34px">${ppl}${side?`<div style="display:grid;grid-template-columns:minmax(0,1fr);gap:26px;align-content:start">${side}</div>`:''}</div>`;
+}
+
+/* ---------- 9. Related and recommendations ---------- */
+function addBtn(x){
+  return x.mine?.added?`<span class="small dim">Planned</span><button class="btn sm" id="add-${x.id}" data-a="add" data-v="${x.id}">Undo</button>`
+    :x.mine?`<span class="small dim">${x.mine.status}</span>${x.mine.score!=null?plate(x.mine.score):''}`
+    :`<button class="btn sm" id="add-${x.id}" data-a="add" data-v="${x.id}" aria-label="Add ${esc(x.title)} to planned">Add to planned</button>`;
+}
+function links(w){
+  const R=w.related,C=w.recs;
+  return `<div style="display:grid;grid-template-columns:minmax(0,1fr);gap:30px">
+    ${R?`<div><div class="sh"><h2>Related</h2><span class="via">via ${R.src}</span></div><ul class="rel">${R.list.map(x=>`<li><span class="mini" style="--h:${hue(x.title)}" aria-hidden="true"></span><span class="small dim">${x.rel}</span><span><b>${esc(x.title)}</b> <span class="small dim">${x.sub}</span></span><span class="end">${addBtn(x)}</span></li>`).join('')}</ul></div>`:''}
+    ${C?`<div><div class="sh"><h2>Recommendations</h2><span class="via">via ${C.src}</span></div><ul class="recs">${C.list.map(x=>`<li><span class="mini" style="--h:${hue(x.title)}" aria-hidden="true">${esc(x.title)}</span><b>${esc(x.title)}</b><span class="small dim">${x.sub}</span><span class="small dim">${x.n} users recommend it</span><span style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">${addBtn(x)}</span></li>`).join('')}</ul></div>`:''}
+  </div>`;
+}
+
+/* ---------- 10. Tags and collections ---------- */
+function mine2(w){
+  const free=COLLECTIONS.filter(c=>!w.cols.includes(c));
+  return `<div class="cols2 mine2" style="display:grid;gap:26px 34px">
+    <div><div class="sh"><h2>Tags</h2></div>${w.tags.length?`<ul class="chips">${w.tags.map((t,i)=>`<li class="chip">${esc(t)}<button class="x" id="untag-${i}" data-a="untag" data-v="${i}" aria-label="Remove the tag ${esc(t)}">${ic('close')}</button></li>`).join('')}</ul>`:'<p class="dim" style="margin-bottom:12px">No tags yet.</p>'}
+      <div class="addrow"><input class="field" id="tag-in" data-tag placeholder="Add a tag, then Enter" aria-label="Add a tag" autocomplete="off"></div></div>
+    <div><div class="sh"><h2>Collections</h2></div>${w.cols.length?`<ul class="chips">${w.cols.map((c,i)=>`<li class="chip">${esc(c)}<button class="x" id="uncol-${i}" data-a="uncol" data-v="${i}" aria-label="Take it out of ${esc(c)}">${ic('close')}</button></li>`).join('')}</ul>`:'<p class="dim" style="margin-bottom:12px">Not in any collection.</p>'}
+      <div class="addrow"><select id="col-in" data-col aria-label="Add to a collection"><option value="">Add to a collection</option>${free.map(c=>`<option>${esc(c)}</option>`).join('')}</select></div></div>
+  </div>`;
+}
+
+const DRAWN={numbers,story,facts,watch,parts,people,links,mine2};
+
+function page(){
+  const w=cur();
+  const secs=S.order.filter(k=>!S.hidden.has(k)&&SECTIONS[k].has(w)).map(k=>`<section class="sec" data-sec="${k}" aria-label="${SECTIONS[k].name}">${DRAWN[k](w)}</section>`).join('');
+  return `<div class="back" style="--art:${ART[w.key]}"></div><div class="wrap">${head(w)}${secs}</div>`;
+}
+
+function menu(){
+  const w=cur(),it=(k,l,n)=>`<span class="${k===w.key?'on':''}">${ic(k)}<b style="font-weight:inherit">${l}</b>${n?`<i>${n}</i>`:''}</span>`;
+  return `<div class="brand">${ic('logo')}MyLarpList</div>${it('home','Home')}${it('progress','Progress')}${it('journal','Journal')}${it('statistics','Statistics')}${it('collections','Collections')}<hr>${it('all','Everything',212)}${it('movie','Movies',38)}${it('series','Series',41)}${it('anime','Anime',52)}${it('manga','Manga',23)}${it('book','Books',58)}<span class="end">${ic('settings')}<b style="font-weight:inherit">Settings</b></span>`;
+}
+
+function mock(){
+  const b=(a,v,on,l)=>`<button id="m-${a}-${v}" data-a="${a}" data-v="${v}" aria-pressed="${on}">${l}</button>`;
+  return `<b>Mockup: the work page</b>
+    <span class="grp" role="group" aria-label="Work">${b('work','series',S.work==='series','Series')}${b('work','anime',S.work==='anime','Anime')}${b('work','book',S.work==='book','Book with little data')}</span>
+    <span class="grp" role="group" aria-label="Theme">${b('theme','dark',S.theme==='dark','Dark')}${b('theme','light',S.theme==='light','Light')}</span>
+    <button id="m-sheet" data-a="sheet" aria-expanded="${S.sheet}" aria-controls="sheet">Hide and reorder sections</button>
+    <span class="mnote">Works, people, services and numbers are invented. Nothing is saved. Scores are kept from 0 to 100 and shown in the chosen format: here, 0 to 10.</span>`;
+}
+
+function sheet(){
+  if(!S.sheet)return '';
+  const w=cur(),n=S.order.length;
+  return `<section class="sheet" aria-labelledby="sheet-h">
+    <div class="sh"><h2 id="sheet-h" tabindex="-1">Work page sections</h2><button class="x" id="sheet-x" data-a="sheet" aria-label="Close">${ic('close')}</button></div>
+    <p class="small dim">Stands in for Settings › Work page. One list for every media type. Changes show on the page at once.</p>
+    <p class="fixed small">The cover, the title and your status, progress and score always stay on top.</p>
+    <ul class="slots">${S.order.map((k,i)=>{const s=SECTIONS[k],on=!S.hidden.has(k),none=!s.has(w);return `<li class="${on?'':'off'}" data-row="${k}"><label><input type="checkbox" id="show-${k}" data-show="${k}" ${on?'checked':''} ${none?`aria-describedby="why-${k}"`:''}>${s.name}</label>${none?`<span class="why" id="why-${k}">Nothing to show for this ${w.kindWord}</span>`:''}<button class="mv" id="mv-${k}-up" data-a="move" data-v="${k}" data-d="-1" ${i?'':'disabled'} aria-label="Move ${s.name} up" title="Move up">${ic('up')}</button><button class="mv" id="mv-${k}-down" data-a="move" data-v="${k}" data-d="1" ${i<n-1?'':'disabled'} aria-label="Move ${s.name} down" title="Move down">${ic('down')}</button></li>`}).join('')}</ul>
+    <button class="btn" id="sheet-reset" data-a="reset">Back to the usual order</button>
+  </section>`;
+}
+
+function render(focus){
+  const f=focus||document.activeElement?.id;
+  document.documentElement.dataset.theme=S.theme;
+  document.getElementById('mock').innerHTML=mock();
+  document.getElementById('menu').innerHTML=menu();
+  document.getElementById('main').innerHTML=page();
+  document.getElementById('sheet').innerHTML=sheet();
+  const el=f&&document.getElementById(f);
+  if(el&&!el.disabled)el.focus({preventScroll:true});
+}
+
+/* ---------- What the page answers ---------- */
+function give(k,v){
+  const w=cur();
+  if(k==='work')w.score=v;
+  else if(w.eps){const [s,e]=w.eps.sel;w.eps.mine[s][e]=v}
+  else w.parts.mine[w.parts.sel]=v;
+}
+// While a score is being tried, only what shows it is redrawn, so the field keeps its caret.
+function live(k,v){
+  const box=document.querySelector(`[data-si="${k}"]`),t=tierOf(v);
+  document.getElementById(k+'-r').setAttribute('aria-valuetext',v==null?'No score yet':`${fmt(v)}, ${t.n}`);
+  if(k!=='work'){box.querySelector('.plate').outerHTML=plate(v,'l');box.querySelector('.tn').textContent=t?t.n:'No score yet';return}
+  const w=cur();
+  document.getElementById('stub').outerHTML=stub(w);
+  const you=document.getElementById('n-you');if(you)you.innerHTML=yourNumber(w);
+  const vs=document.getElementById('vs');if(vs)vs.innerHTML=versus(w);
+}
+function move(k,d,focus){
+  const i=S.order.indexOf(k),j=i+d;
+  if(j<0||j>=S.order.length)return;
+  S.order.splice(i,1);S.order.splice(j,0,k);
+  render(focus);
+  if(document.activeElement?.disabled||!document.activeElement||document.activeElement===document.body)document.getElementById(`mv-${k}-${d<0?'down':'up'}`)?.focus();
+  say(`${SECTIONS[k].name} is now ${j+1} of ${S.order.length}.`);
+}
+function sync(){
+  const w=cur(),now=Date.now();
+  if(now-(S.syncedAt[w.key]||0)<10000){S.said[w.key]='Synced a moment ago. Try again in a few seconds.'}
+  else{
+    S.syncedAt[w.key]=now;w.synced='just now';
+    if(w.key==='series'&&w.eps.aired[2]<8){w.eps.aired[2]=8;w.total=24;S.said.series='2 new episodes since Nov 25: season 3, episodes 7 and 8. The total is now 24. Your status, progress, score and review stay as they were.'}
+    else S.said[w.key]=w.key==='anime'?'Nothing new. MyAnimeList lists it as finished airing.':w.key==='book'?'Nothing new from Open Library.':'Nothing new since you last synced.';
+  }
+  render('sync');say(S.said[w.key]);
+}
+
+document.addEventListener('click',ev=>{
+  const b=ev.target.closest('[data-a]');if(!b)return;
+  const a=b.dataset.a,v=b.dataset.v,w=cur();
+  if(a==='work'){S.work=v;S.progErr='';S.progBad=null;S.saved=0;render();scrollTo(0,0);return}
+  if(a==='theme')S.theme=v;
+  else if(a==='sheet'){S.sheet=!S.sheet;render(S.sheet?'sheet-h':'m-sheet');return}
+  else if(a==='move'){move(v,+b.dataset.d,b.id);return}
+  else if(a==='reset'){S.order=[...ORDER];S.hidden.clear();say('Every section is shown, in the usual order.')}
+  else if(a==='plus'){w.done++;S.progErr='';S.progBad=null;render(w.done>=w.total?'done':'plus');say(`${w.done} of ${w.total} ${w.unit[1]}.`);return}
+  else if(a==='sync'){sync();return}
+  else if(a==='again'){w.passes.push({from:w.started,to:w.finished,status:'finished',done:w.done,total:w.total});w.passN++;w.status='progress';w.done=0;w.started=TODAY;w.finished='';render('st');say(`${nth(w.passN)} time started.`);return}
+  else if(a==='give'){give(b.dataset.k,null);render(b.dataset.k+'-n');return}
+  else if(a==='cell'){w.eps.sel=v.split('-').map(Number)}
+  else if(a==='part'){w.parts.sel=+v}
+  else if(a==='grid'){w.eps.view=v}
+  else if(a==='add'){const x=[...(w.related?.list||[]),...(w.recs?.list||[])].find(x=>x.id===v);x.mine=x.mine?.added?undefined:{added:1};render(b.id);say(x.mine?`${x.title} added to planned.`:`${x.title} taken out of planned.`);return}
+  else if(a==='untag'||a==='uncol'){const l=a==='untag'?w.tags:w.cols,i=+v,[gone]=l.splice(i,1);render(l.length?`${a}-${Math.min(i,l.length-1)}`:a==='untag'?'tag-in':'col-in');say(`${gone} removed.`);return}
+  else if(a==='trailer'){say('The trailer opens in your browser.');return}
+  else if(a==='topic'){say(`Opens the library filtered by ${v}.`);return}
+  render();
+});
+document.addEventListener('input',ev=>{
+  const e=ev.target,d=e.dataset,w=cur();
+  if('slide' in d){const v=Math.round(e.value*10);give(d.k,v);live(d.k,v);const n=document.getElementById(d.k+'-n');n.value=fmt(v);n.removeAttribute('aria-invalid');document.getElementById(d.k+'-e').textContent=''}
+  else if('type' in d){const v=parseTen(e.value),er=document.getElementById(d.k+'-e');
+    if(v==null&&e.value.trim()){e.setAttribute('aria-invalid','true');er.textContent='Use 0 to 10, with one decimal at most. Example: 8.7'}
+    else if(v!=null){e.removeAttribute('aria-invalid');er.textContent='';give(d.k,v);live(d.k,v);document.getElementById(d.k+'-r').value=v/10}}
+  else if('review' in d){w.review=e.value;S.saved=1;document.getElementById('rv-note').textContent='Saved'}
+});
+// `change` also fires when a field is left with Tab: the page is drawn again once the focus has landed, so it stays there.
+const later=()=>setTimeout(()=>render());
+document.addEventListener('change',ev=>{
+  const e=ev.target,d=e.dataset,w=cur();
+  if('slide' in d||'type' in d)later();
+  else if('status' in d){w.status=e.value;if(e.value==='finished'){w.finished||=TODAY;if(w.total!=null)w.done=w.total}if(e.value!=='planned')w.started||=TODAY;later();say(`Status: ${statusName(e.value,w)}.`)}
+  else if('prog' in d){const t=e.value.trim(),n=Number(t);
+    if(d.prog==='total'&&t===''){w.total=null;S.progErr='';S.progBad=null}
+    else if(t===''||!Number.isInteger(n)||n<0){S.progErr='Use a whole number from 0 up.';S.progBad={k:d.prog,text:t}}
+    else{w[d.prog]=n;S.progErr='';S.progBad=null}
+    later()}
+  else if('date' in d)w[d.date]=e.value;
+  else if('show' in d){e.checked?S.hidden.delete(d.show):S.hidden.add(d.show);later();say(`${SECTIONS[d.show].name} ${e.checked?'shown':'hidden'}.`)}
+  else if('col' in d&&e.value){w.cols.push(e.value);say(`Added to ${e.value}.`);render('col-in')}
+});
+document.addEventListener('keydown',ev=>{
+  const e=ev.target;
+  if(ev.key==='Escape'&&S.sheet){S.sheet=false;render('m-sheet');return}
+  if(ev.altKey&&(ev.key==='ArrowUp'||ev.key==='ArrowDown')){const row=e.closest?.('[data-row]');if(row){ev.preventDefault();move(row.dataset.row,ev.key==='ArrowUp'?-1:1,e.id)}}
+  if(ev.key==='Enter'&&'tag' in e.dataset){const t=e.value.trim(),w=cur();if(!t)return;
+    if(w.tags.some(x=>x.toLowerCase()===t.toLowerCase()))say(`${t} is already there.`);else{w.tags.push(t);say(`${t} added.`)}
+    render('tag-in')}
+});
+render();
+</script>
+</body>
+</html>
