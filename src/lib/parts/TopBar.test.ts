@@ -152,3 +152,11 @@ test("Enter asks the Sources once there is text, and does nothing on spaces", as
   await fireEvent.keyDown(field(), { key: "Enter" });
   expect(app.asked).toBe(1);
 });
+
+test("a held Enter asks the Sources once", async () => {
+  await type("dune");
+  const before = app.asked;
+  await fireEvent.keyDown(field(), { key: "Enter" });
+  await fireEvent.keyDown(field(), { key: "Enter", repeat: true });
+  expect(app.asked).toBe(before + 1);
+});

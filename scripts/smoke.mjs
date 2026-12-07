@@ -542,6 +542,17 @@ async function shots(evaluate, send, out) {
     if (!(await until(evaluate, `document.querySelector(".found")?.textContent.includes("Press Enter to search your Sources too.")`))) throw new Error("the hint did not show");
     await snap("search-hint", label);
 
+    // The program is offline here (MYLARPLIST_OFFLINE), so Enter in the search field sends nothing out: that is the only reason it is pressed.
+    for (const [kind, name, done] of [["movie", "search-no-ready", "No Source for movies is ready."], ["series", "search-no-answer", "could not be searched"]]) {
+      await evaluate(`(() => { const s = document.querySelector("header select"); s.value = ${JSON.stringify(kind)}; s.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+      await press(send, "k", 75, CTRL);
+      await type(send, "salt");
+      await enter(send);
+      if (!(await until(evaluate, `!document.querySelector(".found [aria-busy=true]") && document.querySelector(".found [role=status]")?.textContent.includes(${JSON.stringify(done)})`))) throw new Error(`${name} did not show`);
+      await snap(name, label);
+    }
+    await evaluate(`(() => { const s = document.querySelector("header select"); s.value = "all"; s.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+
     for (const page of ["Progress", "Statistics", "Journal", "Collections"]) {
       await open(page);
       await snap(page.toLowerCase(), label);

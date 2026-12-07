@@ -15,7 +15,7 @@
   }
 
   function onKey(e: KeyboardEvent) {
-    if (e.key === "Enter" && !e.isComposing) return askSources();
+    if (e.key === "Enter" && !e.isComposing) return e.repeat || askSources(); // a held key must not send the same search again
     if (e.key !== "Escape" || !app.search.text) return;
     e.preventDefault();
     setSearch("");

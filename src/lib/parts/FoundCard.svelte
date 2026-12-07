@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import * as api from "../api";
   import { sourceName } from "../sources";
   import { app, fail, inOrder, notify, openAdded, refreshWorks } from "../state.svelte";
@@ -11,6 +12,7 @@
   let card: HTMLElement;
   let url = $state<string | null>(null);
   let busy = $state(false);
+  let button: HTMLButtonElement;
 
   // The thumbnail is downloaded only for a card that reaches the screen; until then, and if it fails, the cover is drawn.
   $effect(() => {
@@ -38,9 +40,12 @@
       else if (!here) notify(t.add.added(found.title)); // the person did not wait, and is somewhere else now
     } catch (error) {
       fail(error);
-    } finally {
       busy = false;
+      await tick();
+      button?.focus(); // the button was disabled, and the focus went away with it
+      return;
     }
+    busy = false;
   }
 </script>
 
@@ -56,7 +61,7 @@
     <b>{found.title}</b>
     {#if found.year !== null || found.creator}<span class="dim">{[found.year, found.creator].filter((x) => x !== null && x !== "").join(" · ")}</span>{/if}
   </span>
-  <button class="btn" disabled={busy} aria-label={t.found.addLabel(found.title, found.year)} onclick={add}>{t.found.add}</button>
+  <button bind:this={button} class="btn" disabled={busy} aria-label={t.found.addLabel(found.title, found.year)} onclick={add}>{t.found.add}</button>
 </li>
 
 <style>

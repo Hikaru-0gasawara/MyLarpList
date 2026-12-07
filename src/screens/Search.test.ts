@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from "@testing-library/svelte";
 import { beforeEach, expect, test, vi } from "vitest";
 import * as api from "../lib/api";
 import TopBar from "../lib/parts/TopBar.svelte";
+import { card } from "../lib/test-works";
 import { app, start } from "../lib/state.svelte";
 import { t } from "../lib/strings";
 import { LIBRARY } from "../lib/test-settings";
@@ -154,5 +155,75 @@ test("each section tells how many results came, politely", async () => {
   await typeText("x");
   await enter();
   const section = await screen.findByRole("region", { name: new RegExp(t.types.movie.many) });
-  await vi.waitFor(() => expect(within(section).getByText(t.found.count(2, "TMDB")).getAttribute("aria-live")).toBe("polite"));
+  await vi.waitFor(() => expect(within(section).getByText(t.found.count(2, "TMDB")).closest("[role=status]")).toBeTruthy());
+});
+
+test("try again puts the focus on the heading of that section", async () => {
+  vi.mocked(api.searchSources).mockRejectedValueOnce(new Error("TMDB could not be searched. The site did not answer."));
+  app.search.type = "movie";
+  await typeText("x");
+  await enter();
+  vi.mocked(api.searchSources).mockResolvedValue(reply("tmdb", found("movie", "tmdb", "Hereditary")));
+  await fireEvent.click(await screen.findByRole("button", { name: t.found.retry }));
+  await screen.findByText("Hereditary", { selector: "b" });
+  await vi.waitFor(() => expect(document.activeElement?.tagName).toBe("H3"));
+  expect(document.activeElement?.textContent).toContain("TMDB");
+});
+
+test("the error and the no-source sentences are in a live region that was there before them", async () => {
+  vi.mocked(api.searchSources).mockImplementation(async (type) => {
+    if (type === "movie") throw new Error("TMDB could not be searched. The site did not answer.");
+    return reply(null);
+  });
+  await typeText("x");
+  await enter();
+  expect((await screen.findByText("TMDB could not be searched. The site did not answer.")).closest("[role=status]")).toBeTruthy();
+  expect(screen.getAllByText(t.found.noSource("books"))[0].closest("[role=status]")).toBeTruthy();
+});
+
+test("a failed add puts the focus back on its button", async () => {
+  vi.mocked(api.searchSources).mockResolvedValue(reply("tmdb", found("movie", "tmdb", "Hereditary")));
+  vi.mocked(api.addFromSource).mockRejectedValue(new Error("TMDB did not answer."));
+  app.search.type = "movie";
+  await typeText("h");
+  await enter();
+  const add = await screen.findByRole("button", { name: t.found.addLabel("Hereditary", 2018) });
+  await fireEvent.click(add);
+  await vi.waitFor(() => expect(document.activeElement).toBe(add));
+  expect((add as HTMLButtonElement).disabled).toBe(false);
+});
+
+test("in All, the old results go away at once and nothing serving a type says so", async () => {
+  vi.mocked(api.searchSources).mockResolvedValue(reply("tmdb", found("movie", "tmdb", "Hereditary")));
+  await typeText("old");
+  await enter();
+  await screen.findAllByText("Hereditary", { selector: "b" });
+  await typeText("new");
+  vi.mocked(api.sourcesState).mockReturnValue(new Promise(() => {}));
+  await enter();
+  expect(screen.queryAllByText("Hereditary", { selector: "b" })).toEqual([]);
+  vi.mocked(api.sourcesState).mockResolvedValue([]);
+  await enter();
+  expect(await screen.findByText(t.found.noneServed)).toBeTruthy();
+});
+
+test("while the Sources are asked, the list shows six works and Show all reveals the rest", async () => {
+  vi.mocked(api.listWorks).mockResolvedValue(Array.from({ length: 8 }, (_, i) => card(`Dune ${i}`)));
+  await start();
+  app.search.type = "movie";
+  await typeText("dune");
+  expect(document.querySelectorAll("[data-work]").length).toBe(8);
+  await enter();
+  await screen.findByText(t.found.nothing("TMDB"));
+  expect(document.querySelectorAll("[data-work]").length).toBe(6);
+  await fireEvent.click(screen.getByRole("button", { name: t.found.showAll(8) }));
+  expect(document.querySelectorAll("[data-work]").length).toBe(8);
+});
+
+test("two results with the same code do not break the list", async () => {
+  vi.mocked(api.searchSources).mockResolvedValue(reply("tmdb", found("movie", "tmdb", "Twin"), found("movie", "tmdb", "Twin")));
+  app.search.type = "movie";
+  await typeText("twin");
+  await enter();
+  await vi.waitFor(() => expect(screen.getAllByText("Twin", { selector: "b" }).length).toBe(2));
 });

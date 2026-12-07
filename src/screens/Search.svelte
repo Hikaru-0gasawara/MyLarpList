@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import * as api from "../lib/api";
   import { onTypes, searchWorks } from "../lib/library";
   import { sourceName } from "../lib/sources";
@@ -12,6 +13,8 @@
 
   const text = $derived(app.search.text.trim());
   const found = $derived(searchWorks(shownWorks(), text, app.search.type));
+  const FIRST = 6; // while the Sources are asked, the list gives way so that both parts are within reach
+  let showAll = $state(false);
 
   $effect(() => {
     say(text ? t.search.count(found.length) : "");
@@ -36,7 +39,10 @@
 
   async function search() {
     const mine = ++gen;
-    ran = { text, type: app.search.type };
+    ran = null; // nothing of an older search stays on screen while this one starts
+    sections = [];
+    showAll = false;
+    const asked = { text, type: app.search.type };
     let types: MediaType[] = onTypes(app.settings);
     if (app.search.type !== "all") types = [app.search.type];
     else {
@@ -44,6 +50,7 @@
       if (mine !== gen) return;
       if (served) types = types.filter((type) => served.has(type));
     }
+    ran = asked;
     sections = types.map((type) => ({ type, id: 0, state: "busy", source: null, found: [], error: "" }));
     await Promise.all(types.map((type) => ask(type, mine)));
   }
@@ -52,7 +59,7 @@
     const section = sections.find((s) => s.type === type);
     if (!section) return;
     const id = (section.id = ++ids);
-    section.state = "busy";
+    Object.assign(section, { state: "busy", found: [], error: "" });
     try {
       const reply = await api.searchSources(type, ran!.text);
       if (mine !== gen || section.id !== id) return;
@@ -61,6 +68,12 @@
       if (mine !== gen || section.id !== id) return;
       Object.assign(section, { state: "error", error: sentence(error) });
     }
+  }
+
+  async function retry(type: MediaType) {
+    await ask(type, gen);
+    await tick();
+    document.getElementById(`found-${type}`)?.focus(); // the button is gone: the heading of the section takes the focus
   }
 
   const sourcesTab = () => go({ screen: "settings", tab: "sources" });
@@ -77,8 +90,11 @@
   <h2>{t.search.inList} <span class="n">{found.length}</span></h2>
   {#if found.length}
     <div class="posters">
-      {#each found.slice(0, app.limit) as work (work.id)}<Poster {work} />{/each}
+      {#each found.slice(0, current && !showAll ? FIRST : app.limit) as work (work.id)}<Poster {work} />{/each}
     </div>
+    {#if current && !showAll && found.length > FIRST}
+      <button class="btn more" onclick={() => (showAll = true)}>{t.found.showAll(found.length)}</button>
+    {/if}
   {:else}
     <p class="dim">{t.search.none(text)}</p>
   {/if}
@@ -97,22 +113,37 @@
       {#each sections as section (section.type)}
         {@const kind = t.types[section.type].many}
         <section class="type" aria-label={kind} aria-busy={section.state === "busy"}>
-          <h3>{section.source ? t.found.section(kind, sourceName(section.source)) : kind}</h3>
+          <h3 id="found-{section.type}" tabindex="-1">{section.source ? t.found.section(kind, sourceName(section.source)) : kind}</h3>
           {#if section.state === "busy"}
             <p class="dim">{t.found.busy(kind.toLowerCase())}</p>
-          {:else if section.state === "error"}
-            <p>{section.error}</p>
-            <button class="btn" onclick={() => ask(section.type, gen)}>{t.found.retry}</button>
-          {:else if section.state === "none"}
-            <p class="dim">{t.found.noSource(kind.toLowerCase())}</p>
-            <button class="btn" onclick={sourcesTab}>{t.found.openSources}</button>
-          {:else if section.found.length}
-            <ul>{#each section.found as one (one.source + one.code)}<FoundCard found={one} />{/each}</ul>
-          {:else}
-            <p class="dim">{t.found.nothing(sourceName(section.source!))}</p>
           {/if}
-          <p class="sr" aria-live="polite">{section.state === "found" ? t.found.count(section.found.length, sourceName(section.source!)) : ""}</p>
+          <!-- Always there, so that what arrives in it is read out. -->
+          <div role="status">
+            {#if section.state === "error"}
+              <p>{section.error}</p>
+            {:else if section.state === "none"}
+              <p class="dim">{t.found.noSource(kind.toLowerCase())}</p>
+            {:else if section.state === "found"}
+              {#if section.found.length}
+                <p class="sr">{t.found.count(section.found.length, sourceName(section.source!))}</p>
+              {:else}
+                <p class="dim">{t.found.nothing(sourceName(section.source!))}</p>
+              {/if}
+            {/if}
+          </div>
+          {#if section.state === "error"}
+            <button class="btn" onclick={() => retry(section.type)}>{t.found.retry}</button>
+          {:else if section.state === "none"}
+            <button class="btn" onclick={sourcesTab}>{t.found.openSources}</button>
+          {:else if section.state === "found" && section.found.length}
+            <ul>{#each section.found as one, i (`${one.source}/${one.code}/${i}`)}<FoundCard found={one} />{/each}</ul>
+          {/if}
         </section>
+      {:else}
+        <div role="status">
+          <p class="dim">{t.found.noneServed}</p>
+        </div>
+        <button class="btn" onclick={sourcesTab}>{t.found.openSources}</button>
       {/each}
     {/if}
   </section>
@@ -138,4 +169,5 @@
   p{overflow-wrap:anywhere}
   .panel{container-type:inline-size;max-width:640px;margin-top:22px}
   .btn{margin-top:26px}
+  .more{margin-top:12px}
 </style>

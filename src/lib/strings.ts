@@ -195,6 +195,8 @@ export const t = {
     retry: "Try again",
     noSource: (type: string) => `No Source for ${type} is ready.`,
     openSources: "Open Sources",
+    noneServed: "No Source is ready for the types you have turned on.",
+    showAll: (n: number) => `Show all ${n}`,
     add: "Add",
     addLabel: (title: string, year: number | null) => (year === null ? `Add ${title}` : `Add ${title} (${year})`),
     already: (title: string) => `${title} is already in your list.`,
