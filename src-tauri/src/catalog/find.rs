@@ -1,0 +1,348 @@
+//! Searching a Catalog on this computer. Nothing here leaves it.
+
+use rusqlite::{params, Connection, OpenFlags};
+
+use super::{imdb, openlibrary, CatalogDef, CatalogError, Catalogs};
+use crate::found::{Details, Found};
+use crate::sources::text::{fold, rating};
+use crate::works::MediaType;
+
+/// How many Works the list shows, and how many are read to order them.
+const SHOWN: usize = 20;
+const CANDIDATES: usize = 200;
+/// Words past these are not searched for.
+const WORDS: usize = 10;
+const WORD_LEN: usize = 64;
+
+#[derive(Debug)]
+pub struct Hit {
+    pub found: Found,
+    /// The MyAnimeList and Kitsu codes of the Work, from the manami Catalog.
+    pub codes: Vec<(String, String)>,
+}
+
+/// Opens the Catalog read-only and runs `f`. The read lock is held until the connection is closed, because a swap renames over the file under the write lock.
+fn read<T>(catalogs: &Catalogs, def: &CatalogDef, f: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T, CatalogError> {
+    let _read = catalogs.files.read().unwrap_or_else(|e| e.into_inner());
+    let unreadable = |_| CatalogError::Unreadable(def.id);
+    let conn = Connection::open_with_flags(catalogs.path(def.id), OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(unreadable)?;
+    let out = f(&conn).map_err(unreadable);
+    drop(conn);
+    out
+}
+
+fn type_name(t: MediaType) -> String {
+    serde_json::to_value(t).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default()
+}
+
+/// Only words reach the expression, each in quotes; the last one also matches as a start when it has three letters.
+fn expression(text: &str) -> Option<String> {
+    let words: Vec<String> = text.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).take(WORDS).map(|w| w.chars().take(WORD_LEN).collect()).collect();
+    let last = words.len().checked_sub(1)?;
+    let parts: Vec<String> = words.iter().enumerate().map(|(i, w)| format!("\"{w}\"{}", if i == last && w.chars().count() >= 3 { "*" } else { "" })).collect();
+    Some(parts.join(" "))
+}
+
+fn codes_of(conn: &Connection, id: i64) -> rusqlite::Result<Vec<(String, String)>> {
+    conn.prepare_cached("SELECT source, code FROM code WHERE work = ?1 AND source IN ('myanimelist', 'kitsu') ORDER BY source")?
+        .query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect()
+}
+
+fn code_for(def: &CatalogDef, id: i64) -> String {
+    match def.id {
+        "imdb" => imdb::code_of(id),
+        "openlibrary" => openlibrary::code_of(id),
+        _ => id.to_string(),
+    }
+}
+
+fn id_for(def: &CatalogDef, code: &str) -> Option<i64> {
+    match def.id {
+        "imdb" => imdb::id_of(code),
+        "openlibrary" => openlibrary::id_of(code),
+        _ => code.parse().ok(),
+    }
+}
+
+pub fn search(catalogs: &Catalogs, def: &CatalogDef, t: MediaType, text: &str, adult: bool) -> Result<Vec<Hit>, CatalogError> {
+    let Some(expr) = expression(text) else { return Ok(vec![]) };
+    let wanted = fold(text);
+    read(catalogs, def, |conn| {
+        let mut q = conn.prepare(
+            "SELECT w.id, w.title, w.year, w.creator, w.adult FROM work_text JOIN work w ON w.id = work_text.rowid
+             WHERE work_text MATCH ?1 AND w.media_type = ?2 AND (?3 OR w.adult = 0)
+             ORDER BY (w.title = ?4 COLLATE NOCASE) DESC, w.votes IS NULL, w.votes DESC, w.id LIMIT ?5",
+        )?;
+        let rows = q.query_map(params![expr, type_name(t), adult, text.trim(), CANDIDATES as i64], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?;
+        let mut found = Vec::new();
+        for row in rows {
+            let (id, title, year, creator, is_adult) = row?;
+            found.push((id, Found { source: def.id.to_string(), code: code_for(def, id), media_type: t, title, year, creator, thumb: None, adult: is_adult, anime_like: false }));
+        }
+        // Stable, so what the query put first (by votes) stays first inside each group. Accents and punctuation do not count here.
+        found.sort_by_key(|(_, f)| fold(&f.title) != wanted);
+        found.truncate(SHOWN);
+        found.into_iter().map(|(id, found)| Ok(Hit { codes: codes_of(conn, id)?, found })).collect()
+    })
+}
+
+fn read_details(conn: &Connection, def: &CatalogDef, t: MediaType, id: i64) -> rusqlite::Result<Option<Details>> {
+    let row = conn.query_row(
+        "SELECT title, original_title, year, creator, genres, total, rating, votes FROM work WHERE id = ?1 AND media_type = ?2",
+        params![id, type_name(t)],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get::<_, String>(4)?, r.get(5)?, r.get::<_, Option<f64>>(6)?, r.get::<_, Option<u32>>(7)?)),
+    );
+    let (title, original_title, year, creator, genres, total, score, votes) = match row {
+        Ok(row) => row,
+        Err(rusqlite::Error::QueryReturnedNoRows) => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    let out_of = if def.id == "openlibrary" { 5 } else { 10 };
+    // manami's own score is not a rating from the Source, and its rows have none.
+    let ratings = score.map(|s| rating(def.id, s, out_of, votes, None)).into_iter().collect();
+    Ok(Some(Details {
+        source: def.id.to_string(),
+        code: code_for(def, id),
+        media_type: t,
+        title,
+        original_title,
+        year,
+        creator,
+        synopsis: String::new(),
+        synopsis_pt: false,
+        cover: None,
+        genres: genres.lines().map(str::to_string).collect(),
+        total,
+        codes: codes_of(conn, id)?,
+        ratings,
+    }))
+}
+
+pub fn details(catalogs: &Catalogs, def: &CatalogDef, t: MediaType, code: &str) -> Result<Option<Details>, CatalogError> {
+    let Some(id) = id_for(def, code) else { return Ok(None) };
+    read(catalogs, def, |conn| read_details(conn, def, t, id))
+}
+
+pub fn lookup(catalogs: &Catalogs, def: &CatalogDef, t: MediaType, codes: &[(String, String)]) -> Result<Option<Details>, CatalogError> {
+    let wanted: &[&str] = match def.id {
+        "imdb" => &["imdb"],
+        "openlibrary" => &["openlibrary"],
+        _ => &["myanimelist", "kitsu"],
+    };
+    read(catalogs, def, |conn| {
+        for (source, code) in codes.iter().filter(|(s, _)| wanted.contains(&s.as_str())) {
+            let id = match def.id {
+                "manami" => conn.query_row("SELECT work FROM code WHERE source = ?1 AND code = ?2", [source, code], |r| r.get(0)).ok(),
+                _ => id_for(def, code),
+            };
+            if let Some(found) = id.map(|id| read_details(conn, def, t, id)).transpose()?.flatten() {
+                return Ok(Some(found));
+            }
+        }
+        Ok(None)
+    })
+}
+
+/// Catalogs of `ids` built by the importers from the fixtures, in a folder that goes away with the first value.
+#[cfg(test)]
+pub fn catalogs_with(ids: &[&str]) -> (tempfile::TempDir, Catalogs) {
+    use super::build::{finish, gz_file, Build, Ctx};
+    use super::{manami, Step};
+    use std::collections::HashMap;
+    use std::sync::atomic::AtomicBool;
+
+    fn no_progress(_: Step, _: u64, _: Option<u64>) {}
+    let d = tempfile::tempdir().unwrap();
+    let cat = Catalogs::new(d.path().join("catalogs"));
+    let stop = AtomicBool::new(false);
+    let ctx = Ctx { stop: &stop, progress: &no_progress };
+    let now = chrono::NaiveDate::from_ymd_opt(2026, 12, 7).unwrap().and_hms_opt(10, 30, 0).unwrap();
+    for id in ids {
+        let def = super::def(id).unwrap();
+        let src = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/catalogs").join(id);
+        let files: HashMap<&'static str, std::path::PathBuf> = def
+            .files
+            .iter()
+            .map(|f| {
+                let to = cat.downloads().join(f.name);
+                let bytes = std::fs::read(src.join(f.name.replace("_latest.txt.gz", ".txt").trim_end_matches(".gz"))).unwrap();
+                if f.name.ends_with(".gz") {
+                    gz_file(&to, &bytes);
+                } else {
+                    std::fs::write(&to, bytes).unwrap();
+                }
+                (f.name, to)
+            })
+            .collect();
+        let build = Build::begin(&cat.dir, def.id).unwrap();
+        match def.id {
+            "imdb" => imdb::import(&build, &files, true, &ctx).unwrap(),
+            "openlibrary" => openlibrary::import(&build, &files, &ctx).unwrap(),
+            _ => manami::import(&build, &files, &ctx).unwrap(),
+        }
+        finish(build, &cat, &[("cast", if def.id == "imdb" { "1" } else { "0" })], now).unwrap();
+    }
+    (d, cat)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{build::SCHEMA, def};
+    use super::*;
+    use MediaType::*;
+
+    fn titles(hits: &[Hit]) -> Vec<&str> {
+        hits.iter().map(|h| h.found.title.as_str()).collect()
+    }
+
+    fn find(c: &Catalogs, id: &str, t: MediaType, text: &str, adult: bool) -> Vec<Hit> {
+        search(c, def(id).unwrap(), t, text, adult).unwrap()
+    }
+
+    /// An IMDb Catalog with only these (title, votes) movies.
+    fn small(rows: &[(&str, Option<i64>)]) -> (tempfile::TempDir, Catalogs) {
+        let d = tempfile::tempdir().unwrap();
+        let cat = Catalogs::new(d.path().join("catalogs"));
+        let conn = Connection::open(cat.path("imdb")).unwrap();
+        conn.execute_batch(SCHEMA).unwrap();
+        for (i, (title, votes)) in rows.iter().enumerate() {
+            conn.execute("INSERT INTO work (id, media_type, title, votes) VALUES (?1, 'movie', ?2, ?3)", params![i as i64 + 1, title, votes]).unwrap();
+        }
+        conn.execute_batch("INSERT INTO work_text(work_text) VALUES('rebuild')").unwrap();
+        (d, cat)
+    }
+
+    #[test]
+    fn search_ignores_case_and_accents() {
+        let (_d, c) = catalogs_with(&["imdb", "openlibrary"]);
+        assert_eq!(titles(&find(&c, "imdb", Movie, "amelie", false)), ["Amelie"]);
+        assert_eq!(titles(&find(&c, "imdb", Movie, "AMÉLIE", false)), ["Amelie"], "the original title is indexed too");
+        assert_eq!(titles(&find(&c, "openlibrary", Book, "FRANK herbert", false)), ["Dune"], "the creator is indexed");
+    }
+
+    #[test]
+    fn the_last_word_is_also_a_prefix_when_it_has_three_letters() {
+        let (_d, c) = small(&[("Star Wars", Some(5))]);
+        assert_eq!(find(&c, "imdb", Movie, "star war", false).len(), 1);
+        assert_eq!(find(&c, "imdb", Movie, "sta", false).len(), 1);
+        assert!(find(&c, "imdb", Movie, "st", false).is_empty(), "two letters are a whole word");
+        assert!(find(&c, "imdb", Movie, "wars star", false).len() == 1, "any order");
+        assert!(find(&c, "imdb", Movie, "war star", false).is_empty(), "only the last word is a start");
+    }
+
+    #[test]
+    fn the_exact_title_comes_first_then_the_most_voted() {
+        let (_d, c) = small(&[("Star Trek", Some(50)), ("The Star", Some(9999)), ("Star Wars", Some(100)), ("Star!", Some(1)), ("Star Unrated", None)]);
+        assert_eq!(titles(&find(&c, "imdb", Movie, "star", false)), ["Star!", "The Star", "Star Wars", "Star Trek", "Star Unrated"]);
+    }
+
+    #[test]
+    fn adult_works_stay_hidden_unless_asked() {
+        let (_d, c) = catalogs_with(&["imdb", "manami"]);
+        assert!(find(&c, "imdb", Movie, "adults only", false).is_empty());
+        let shown = find(&c, "imdb", Movie, "adults only", true);
+        assert_eq!(titles(&shown), ["Adults Only Example"]);
+        assert!(shown[0].found.adult);
+        assert!(find(&c, "manami", Anime, "adults only", false).is_empty());
+        assert_eq!(find(&c, "manami", Anime, "adults only", true).len(), 1);
+    }
+
+    #[test]
+    fn only_the_asked_type_is_found() {
+        let (_d, c) = catalogs_with(&["imdb"]);
+        assert_eq!(titles(&find(&c, "imdb", Series, "winter", false)), ["The Long Winter"]);
+        assert!(find(&c, "imdb", Movie, "winter", false).is_empty());
+    }
+
+    #[test]
+    fn odd_text_never_breaks_the_query() {
+        let (_d, c) = catalogs_with(&["imdb"]);
+        let d = def("imdb").unwrap();
+        for text in ["\"", "\"\"", "*", "NEAR", "NEAR(a b)", "-", "-amelie", "^", ":", "title:amelie", "(", ")", "(amelie", "a OR b", "AND", "🙂", "   ", "", "He Said \"Stop\"", &"palavra ".repeat(5000), &"x".repeat(200_000)] {
+            let r = search(&c, d, Movie, text, true);
+            assert!(r.is_ok(), "{:?}: {r:?}", text.chars().take(20).collect::<String>());
+        }
+        for empty in ["", "   ", "\"", "*", "-", "^", ":", "()", "🙂"] {
+            assert!(find(&c, "imdb", Movie, empty, true).is_empty(), "{empty:?}");
+        }
+        assert_eq!(titles(&find(&c, "imdb", Movie, "He Said \"Stop\"", false)), ["He Said \"Stop\""]);
+    }
+
+    #[test]
+    fn details_read_a_row_with_its_rating_and_codes() {
+        let (_d, c) = catalogs_with(&["imdb", "openlibrary", "manami"]);
+        let get = |id: &str, t, code: &str| details(&c, def(id).unwrap(), t, code).unwrap();
+        let bb = get("imdb", Series, "tt0903747").unwrap();
+        assert_eq!((bb.title.as_str(), bb.year, bb.total, bb.source.as_str(), bb.code.as_str()), ("Breaking Bad", Some(2008), Some(3), "imdb", "tt0903747"));
+        assert_eq!(bb.genres, ["Crime", "Drama", "Thriller"]);
+        assert_eq!((bb.ratings[0].origin.as_str(), bb.ratings[0].value, bb.ratings[0].out_of, bb.ratings[0].votes), ("imdb", 9.5, 10, Some(2_300_000)));
+        assert_eq!((bb.synopsis.as_str(), bb.cover), ("", None));
+        assert!(get("imdb", Movie, "tt0903747").is_none(), "the type has to match");
+        assert!(get("imdb", Series, "nope").is_none() && get("imdb", Series, "tt9999999").is_none());
+        assert_eq!(get("imdb", Movie, "tt0100001").unwrap().original_title.as_deref(), Some("Le Fabuleux Destin d’Amélie Poulain"));
+        let dune = get("openlibrary", Book, "OL893414W").unwrap();
+        assert_eq!((dune.creator.as_str(), dune.ratings[0].origin.as_str(), dune.ratings[0].out_of, dune.ratings[0].votes), ("Frank Herbert", "openlibrary", 5, Some(3)));
+        let hit = &find(&c, "manami", Anime, "one piece", false)[0];
+        let op = get("manami", Anime, &hit.found.code).unwrap();
+        assert_eq!((op.title.as_str(), op.total, op.year, op.ratings.len()), ("One Piece", Some(1100), Some(1999), 0));
+        assert_eq!(op.codes, [("kitsu".to_string(), "12".to_string()), ("myanimelist".to_string(), "21".to_string())]);
+        assert_eq!(hit.codes, op.codes);
+    }
+
+    #[test]
+    fn lookup_finds_imdb_by_its_code_and_manami_by_mal_or_kitsu() {
+        let (_d, c) = catalogs_with(&["imdb", "manami"]);
+        let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
+        let look = |id: &str, t, codes: &[(String, String)]| lookup(&c, def(id).unwrap(), t, codes).unwrap();
+        assert_eq!(look("imdb", Series, &[pair("tmdb", "1"), pair("imdb", "tt0903747")]).unwrap().title, "Breaking Bad");
+        assert!(look("imdb", Movie, &[pair("imdb", "tt0903747")]).is_none());
+        assert!(look("imdb", Series, &[pair("myanimelist", "21")]).is_none());
+        assert_eq!(look("manami", Anime, &[pair("myanimelist", "21")]).unwrap().title, "One Piece");
+        assert_eq!(look("manami", Anime, &[pair("kitsu", "12")]).unwrap().title, "One Piece");
+        assert_eq!(look("manami", Anime, &[pair("imdb", "x"), pair("kitsu", "777")]).unwrap().title, "Unknown Length");
+        assert!(look("manami", Anime, &[pair("kitsu", "cowboy-bebop"), pair("myanimelist", "424242")]).is_none());
+        assert!(look("manami", Anime, &[]).is_none());
+    }
+
+    #[test]
+    fn results_carry_no_thumbnail() {
+        let (_d, c) = catalogs_with(&["manami", "imdb"]);
+        let hits: Vec<Hit> = find(&c, "manami", Anime, "one", false).into_iter().chain(find(&c, "imdb", Movie, "amelie", false)).collect();
+        assert_eq!(hits.len(), 2);
+        assert!(hits.iter().all(|h| h.found.thumb.is_none() && !h.found.anime_like));
+        assert_eq!((hits[0].found.source.as_str(), hits[1].found.source.as_str(), hits[1].found.code.as_str()), ("manami", "imdb", "tt0100001"));
+    }
+
+    #[test]
+    fn a_catalog_that_is_not_there_is_an_error_not_a_panic() {
+        let d = tempfile::tempdir().unwrap();
+        let c = Catalogs::new(d.path().join("catalogs"));
+        let imdb = def("imdb").unwrap();
+        let bad = |r: Result<Vec<Hit>, CatalogError>| matches!(r, Err(CatalogError::Unreadable("imdb")));
+        assert!(bad(search(&c, imdb, Movie, "amelie", false)));
+        assert!(matches!(details(&c, imdb, Movie, "tt0100001"), Err(CatalogError::Unreadable("imdb"))));
+        assert!(matches!(lookup(&c, imdb, Movie, &[("imdb".into(), "tt0100001".into())]), Err(CatalogError::Unreadable("imdb"))));
+        std::fs::write(c.path("imdb"), b"not sqlite at all").unwrap();
+        assert!(bad(search(&c, imdb, Movie, "amelie", false)));
+    }
+
+    #[test]
+    fn a_search_waits_for_a_swap_and_then_answers() {
+        let (_d, c) = catalogs_with(&["imdb"]);
+        let held = std::time::Duration::from_millis(250);
+        let waited = std::thread::scope(|s| {
+            let write = c.files.write().unwrap();
+            let t = s.spawn(|| {
+                let start = std::time::Instant::now();
+                let r = search(&c, def("imdb").unwrap(), Movie, "amelie", false).unwrap();
+                (start.elapsed(), r.len())
+            });
+            std::thread::sleep(held);
+            drop(write);
+            t.join().unwrap()
+        });
+        assert!(waited.0 >= held / 2, "the search did not wait: {:?}", waited.0);
+        assert_eq!(waited.1, 1);
+    }
+}

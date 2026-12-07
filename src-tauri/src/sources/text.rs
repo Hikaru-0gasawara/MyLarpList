@@ -101,6 +101,24 @@ pub fn rating(origin: &str, value: f64, out_of: u16, votes: Option<u32>, via: Op
     Rating { origin: origin.to_string(), value, out_of, shown, votes, via: via.map(str::to_string) }
 }
 
+/// Lowercase, no accents of the Latin alphabet and no punctuation: "Amélie" is "amelie", "Steins;Gate" is "steinsgate".
+pub fn fold(text: &str) -> String {
+    text.to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'á' | 'à' | 'â' | 'ã' | 'ä' | 'å' => 'a',
+            'é' | 'è' | 'ê' | 'ë' => 'e',
+            'í' | 'ì' | 'î' | 'ï' => 'i',
+            'ó' | 'ò' | 'ô' | 'õ' | 'ö' => 'o',
+            'ú' | 'ù' | 'û' | 'ü' => 'u',
+            'ç' => 'c',
+            'ñ' => 'n',
+            c => c,
+        })
+        .filter(|c| c.is_alphanumeric())
+        .collect()
+}
+
 /// Percent-encodes everything but letters, digits and `-_.~`.
 pub fn encode(text: &str) -> String {
     text.bytes()

@@ -660,24 +660,6 @@ mod tests {
         }
     }
 
-    /// Lowercase, no accents of the Latin alphabet and no punctuation: "Amélie" is "amelie", "Steins;Gate" is "steinsgate".
-    fn fold(text: &str) -> String {
-        text.to_lowercase()
-            .chars()
-            .map(|c| match c {
-                'á' | 'à' | 'â' | 'ã' | 'ä' | 'å' => 'a',
-                'é' | 'è' | 'ê' | 'ë' => 'e',
-                'í' | 'ì' | 'î' | 'ï' => 'i',
-                'ó' | 'ò' | 'ô' | 'õ' | 'ö' => 'o',
-                'ú' | 'ù' | 'û' | 'ü' => 'u',
-                'ç' => 'c',
-                'ñ' => 'n',
-                c => c,
-            })
-            .filter(|c| c.is_alphanumeric())
-            .collect()
-    }
-
     /// Uses the internet, so it never runs with the normal suite. The person runs it on purpose:
     ///   cargo test --manifest-path src-tauri/Cargo.toml known_works_are_found_live -- --ignored --nocapture
     /// Movies need TMDB: set MYLARPLIST_TMDB_KEY in the same terminal first, or they are skipped. The Windows vault is never read.
@@ -698,7 +680,7 @@ mod tests {
             };
             checked += 1;
             let found = match source(&web, key, k.r#type, &k.title, false) {
-                Ok(list) => list.iter().take(5).any(|f| fold(&f.title) == fold(&k.title) && f.year.is_some_and(|y| (y - k.year).abs() <= 1)),
+                Ok(list) => list.iter().take(5).any(|f| crate::sources::text::fold(&f.title) == crate::sources::text::fold(&k.title) && f.year.is_some_and(|y| (y - k.year).abs() <= 1)),
                 Err(e) => {
                     println!("{:?} {}: {e}", k.r#type, k.title);
                     false

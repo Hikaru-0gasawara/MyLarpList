@@ -3,6 +3,7 @@
 pub mod build;
 pub mod fetch;
 pub mod imdb;
+pub mod find;
 pub mod manami;
 pub mod openlibrary;
 
