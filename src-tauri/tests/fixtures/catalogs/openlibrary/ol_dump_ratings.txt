@@ -1,0 +1,8 @@
+/works/OL893414W	/books/OL1M	5	2022-01-01
+/works/OL893414W		4	2022-01-02
+/works/OL893414W	5	2022-01-03
+/works/OL1W	/books/OL2M	3	2022-02-01
+/works/OL1W		4	2022-02-02
+/works/OL2W		5	2022-03-01
+/works/OL77W		4	2022-03-02
+not a rating

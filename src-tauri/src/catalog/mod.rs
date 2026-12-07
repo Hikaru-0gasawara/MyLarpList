@@ -3,6 +3,8 @@
 pub mod build;
 pub mod fetch;
 pub mod imdb;
+pub mod manami;
+pub mod openlibrary;
 
 use std::path::PathBuf;
 use std::sync::{Mutex, RwLock};

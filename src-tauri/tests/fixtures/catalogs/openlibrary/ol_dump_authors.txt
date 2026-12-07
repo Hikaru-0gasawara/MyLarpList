@@ -1,0 +1,3 @@
+/type/author	/authors/OL79034A	3	2008-04-01T03:28:50.625462	{"name": "Frank Herbert", "key": "/authors/OL79034A", "type": {"key": "/type/author"}}
+/type/author	/authors/OL2A	2	2009-01-01T00:00:00.000000	{"name": "Ursula K. Le Guin", "key": "/authors/OL2A", "type": {"key": "/type/author"}}
+/type/author	/authors/OL3A	1	2010-01-01T00:00:00.000000	{"name": "Ana Maria Machado", "key": "/authors/OL3A", "type": {"key": "/type/author"}}

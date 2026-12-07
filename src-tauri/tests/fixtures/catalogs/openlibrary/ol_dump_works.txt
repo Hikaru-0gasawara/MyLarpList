@@ -1,0 +1,6 @@
+/type/work	/works/OL893414W	5	2021-05-01T00:00:00.000000	{"title": "Dune", "key": "/works/OL893414W", "authors": [{"author": {"key": "/authors/OL79034A"}, "type": {"key": "/type/author_role"}}], "first_publish_date": "1965", "type": {"key": "/type/work"}}
+/type/work	/works/OL1W	2	2021-05-01T00:00:00.000000	{"title": "The Left Hand of Darkness", "key": "/works/OL1W", "authors": [{"key": "/authors/OL2A"}], "first_publish_date": "June 1969", "type": {"key": "/type/work"}}
+/type/work	/works/OL2W	1	2021-05-01T00:00:00.000000	{"title": "Bisa Bia, Bisa Bel", "key": "/works/OL2W", "authors": [{"author": {"key": "/authors/OL3A"}}, {"author": {"key": "/authors/OL999A"}}], "type": {"key": "/type/work"}}
+/type/redirect	/works/OL5W	1	2021-05-01T00:00:00.000000	{"location": "/works/OL893414W", "key": "/works/OL5W", "type": {"key": "/type/redirect"}}
+/type/work	/works/OL6W	1	2021-05-01T00:00:00.000000	{"title": "Cut short", "authors": [
+/type/work	/works/OL7W	1	2021-05-01T00:00:00.000000	{"key": "/works/OL7W", "type": {"key": "/type/work"}}
