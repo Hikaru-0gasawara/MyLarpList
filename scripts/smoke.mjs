@@ -575,6 +575,13 @@ async function shots(evaluate, send, out) {
     await click(evaluate, send, "[data-work]", "Static River");
     await until(evaluate, heading("Static River"));
     await snap("work", label, "-narrow");
+    // The IMDb card with its Catalog section, in both themes (nothing is downloaded: the smoke is offline).
+    await frame(1280, 800);
+    if (!(await settings(evaluate, send, "Sources"))) throw new Error("the Sources tab did not open");
+    await until(evaluate, "!!document.querySelector('[data-source]')");
+    await click(evaluate, send, '[data-source="imdb"]');
+    if (!(await until(evaluate, `document.querySelector(".open h2")?.textContent === "IMDb" && !!document.querySelector(".open section [role=status]")`))) throw new Error("the IMDb card did not open");
+    await snap("settings-sources-imdb", label);
     if (theme === "dark") {
       // The Sources tab, the grid and the TMDB card, at both widths. Nothing is typed or saved.
       for (const [width, height, narrow] of [[1280, 800, ""], [700, 900, "-narrow"]]) {

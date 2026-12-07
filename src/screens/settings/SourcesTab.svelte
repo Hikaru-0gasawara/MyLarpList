@@ -6,10 +6,12 @@
   import Confirm from "../../lib/parts/Confirm.svelte";
   import Icon, { type IconName } from "../../lib/parts/Icon.svelte";
   import SlotList from "../../lib/parts/SlotList.svelte";
+  import CatalogSection from "./CatalogSection.svelte";
+  import { set } from "./set";
   import { cardState, giveMark, SOURCE_CATALOG, type CardState, type Give, type Mark, type SourceInfo } from "../../lib/sources";
   import { app, back, changeSettings, fail, go, sentence } from "../../lib/state.svelte";
   import { t } from "../../lib/strings";
-  import type { MediaType, Slot, SourceState } from "../../lib/types";
+  import type { CatalogState, MediaType, Slot, SourceState } from "../../lib/types";
 
   const uid = $props.id();
   const BY_NAME = [...SOURCE_CATALOG].sort((a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" }));
@@ -33,6 +35,23 @@
 
   const refresh = () => api.sourcesState().then((x) => void (live = x), fail);
   void refresh();
+
+  // The Catalogs on this computer; asked again every second while one of them has a job.
+  let catalogs = $state.raw<CatalogState[]>([]);
+  void api.catalogsState().then((x) => void (catalogs = x), fail);
+  const busy = $derived(catalogs.some((x) => x.job));
+  $effect(() => {
+    if (!busy) return;
+    const timer = setInterval(() => void api.catalogsState().then((x) => void (catalogs = x), fail), 1000);
+    return () => clearInterval(timer);
+  });
+  const catalogLine = (id: string) => {
+    const c = catalogs.find((x) => x.id === id);
+    if (!c) return "";
+    const line = t.sources.catalog.line;
+    if (c.job) return c.job.step === "waiting" ? line.waiting : c.job.step === "download" && c.job.total ? t.sources.catalog.percent(Math.floor((100 * c.job.done) / c.job.total)) : line.downloading;
+    return c.problem ? line.attention : c.installed ? line.on : "";
+  };
 
   const opened = $derived.by(() => {
     const route = app.route;
@@ -142,6 +161,8 @@
       </section>
     {/if}
 
+    {#if one}<CatalogSection {info} catalog={catalogs.find((x) => x.id === info.id)} onstates={(x) => (catalogs = x)} />{/if}
+
     {#if one?.needs_key}
       <section aria-labelledby="{uid}-key">
         <h3 id="{uid}-key">{t.sources.key}</h3>
@@ -221,6 +242,11 @@
       {t.sources.adult}
     </label>
     <p class="dim hint" id="{uid}-adult">{t.sources.adultHint}</p>
+    <label class="switch">
+      <input type="checkbox" role="switch" checked={app.settings.catalog_refresh} aria-describedby="{uid}-refresh" onchange={(e) => void set({ catalog_refresh: e.currentTarget.checked })} />
+      {t.sources.catalog.refresh}
+    </label>
+    <p class="dim hint" id="{uid}-refresh">{t.sources.catalog.refreshHint}</p>
   </section>
 
   <search class="tools">
@@ -254,6 +280,7 @@
             <span class="name">{info.name}</span>
             <span class="blurb">{info.blurb}</span>
             <span class="foot"><span class="dim">{typeNames(info)}</span>{@render badge(cardState(info, liveOf(info.id)))}</span>
+            <span class="line dim" data-catalog-line>{catalogLine(info.id)}</span>
           </button>
         </li>
       {/each}
@@ -286,7 +313,8 @@
 {/if}
 
 <style>
-  .adult{margin-bottom:18px}
+  .adult{margin-bottom:18px;display:grid;gap:4px;justify-items:start}
+  .adult .switch:not(:first-child){margin-top:12px}
   .tools{display:flex;flex-wrap:wrap;gap:12px 16px;align-items:end;margin-bottom:16px}
   .tools label{display:grid;gap:4px}
   .tools label span{font-size:.86em;color:var(--dim)}
@@ -295,7 +323,7 @@
   .none{display:grid;justify-items:start;gap:12px;padding:32px 0;color:var(--dim)}
 
   .grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:calc(10px*var(--space))}
-  .card{display:grid;grid-template-columns:40px minmax(0,1fr);grid-template-rows:auto 1fr auto;grid-template-areas:"mono name" "mono blurb" "foot foot";gap:2px 12px;width:100%;height:100%;text-align:left;padding:calc(12px*var(--space)) calc(14px*var(--space));border:1px solid var(--line);border-radius:var(--r);background:var(--panel);color:var(--ink);transition:border-color .12s,background .12s}
+  .card{display:grid;grid-template-columns:40px minmax(0,1fr);grid-template-rows:auto 1fr auto auto;grid-template-areas:"mono name" "mono blurb" "foot foot" "line line";gap:2px 12px;width:100%;height:100%;text-align:left;padding:calc(12px*var(--space)) calc(14px*var(--space));border:1px solid var(--line);border-radius:var(--r);background:var(--panel);color:var(--ink);transition:border-color .12s,background .12s}
   .card:hover{border-color:color-mix(in srgb,var(--dim) 60%,var(--line));background:color-mix(in srgb,var(--raise) 45%,var(--panel))}
   .mono{display:grid;place-items:center;width:40px;height:40px;border-radius:calc(var(--r)*.6);background:var(--raise);color:var(--ink);font:600 15px/1 var(--num);letter-spacing:.02em}
   .card .mono{grid-area:mono}
@@ -303,6 +331,8 @@
   .blurb{grid-area:blurb;color:var(--dim);font-size:.92em}
   .foot{grid-area:foot;display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin-top:10px;font-size:.86em}
   .foot .state{margin-left:auto}
+  .line{grid-area:line;font-size:.86em}
+  .line:empty{display:none}
 
   .state{display:inline-flex;align-items:center;gap:5px;font-weight:600;white-space:nowrap}
   .state :global(.ic){width:15px;height:15px}

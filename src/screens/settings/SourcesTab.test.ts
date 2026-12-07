@@ -6,7 +6,7 @@ import { SOURCE_CATALOG } from "../../lib/sources";
 import { app, go, start } from "../../lib/state.svelte";
 import { t } from "../../lib/strings";
 import { LIBRARY } from "../../lib/test-settings";
-import type { MediaType, Saved, Settings, SourceState } from "../../lib/types";
+import type { CatalogState, MediaType, Saved, Settings, SourceState } from "../../lib/types";
 import SourcesTab from "./SourcesTab.svelte";
 
 vi.mock("../../lib/api");
@@ -41,6 +41,7 @@ beforeEach(async () => {
   vi.mocked(api.listTags).mockResolvedValue([]);
   vi.mocked(api.saveSettings).mockImplementation(async (s) => (stored = structuredClone(s)));
   vi.mocked(api.sourcesState).mockImplementation(async () => state());
+  vi.mocked(api.catalogsState).mockResolvedValue([]);
   // jsdom does not open dialogs.
   HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   HTMLDialogElement.prototype.close = function () { this.open = false; };
@@ -221,12 +222,12 @@ test("reordering_saves_source_order", async () => {
   for (const type of ["movie", "series", "anime", "manga"] as const) expect(screen.getByRole("group", { name: t.types[type].many })).toBeTruthy();
   expect(screen.queryByRole("group", { name: t.types.book.many })).toBeNull();
   const movies = within(screen.getByRole("group", { name: t.types.movie.many }));
-  expect(movies.getAllByRole("listitem").map((x) => x.textContent!.trim())).toEqual(["TMDB", "IMDb data files", "MDBList"]);
+  expect(movies.getAllByRole("listitem").map((x) => x.textContent!.trim())).toEqual(["TMDB", "IMDb", "MDBList"]);
   await fireEvent.click(movies.getByRole("button", { name: t.collections.moveDown("TMDB") }));
   await vi.waitFor(() => expect(stored.source_order.movie).toEqual(["imdb", "tmdb", "mdblist"]));
   expect(stored.source_order.series).toEqual(LIBRARY.source_order.series);
   expect(app.said).toBe(t.settings.moved("TMDB", 2, 3));
-  await vi.waitFor(() => expect(movies.getAllByRole("listitem").map((x) => x.textContent!.trim())).toEqual(["IMDb data files", "TMDB", "MDBList"]));
+  await vi.waitFor(() => expect(movies.getAllByRole("listitem").map((x) => x.textContent!.trim())).toEqual(["IMDb", "TMDB", "MDBList"]));
 });
 
 test("back_from_an_open_card_returns_to_the_grid", async () => {
@@ -264,4 +265,43 @@ test("the_adult_switch_saves_show_adult", async () => {
   expect(toggle.checked).toBe(true);
   await fireEvent.click(toggle);
   await vi.waitFor(() => expect(stored.show_adult).toBe(false));
+});
+
+const catalog = (id: string, extra: Partial<CatalogState> = {}): CatalogState => ({ id, installed: null, partial_bytes: 0, download_bytes: 59_000_000, need_bytes: 100_000_000, job: null, problem: null, refresh_days: 7, ...extra });
+
+test("the_refresh_switch_saves_catalog_refresh", async () => {
+  await open();
+  const box = screen.getByRole("switch", { name: t.sources.catalog.refresh }) as HTMLInputElement;
+  expect(box.checked).toBe(stored.catalog_refresh);
+  await fireEvent.click(box);
+  await vi.waitFor(() => expect(stored.catalog_refresh).toBe(!LIBRARY.catalog_refresh));
+});
+
+test("the_grid_card_shows_the_catalog_line", async () => {
+  const { line } = t.sources.catalog;
+  vi.mocked(api.catalogsState).mockResolvedValue([
+    catalog("imdb", { installed: { bytes: 1, built_at: "2026-12-01T10:00:00", cast: false } }),
+    catalog("openlibrary", { job: { step: "download", done: 45, total: 100 } }),
+    catalog("manami", { job: { step: "waiting", done: 0, total: null } }),
+  ]);
+  await open();
+  const lineOf = (id: string) => card(id).querySelector("[data-catalog-line]")!.textContent;
+  await vi.waitFor(() => expect(lineOf("imdb")).toBe(line.on));
+  expect(lineOf("openlibrary")).toBe(t.sources.catalog.percent(45));
+  expect(lineOf("manami")).toBe(line.waiting);
+  expect(lineOf("tmdb")).toBe("");
+});
+
+test("asking_stops_when_no_job_runs", async () => {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  onTestFinished(() => void vi.useRealTimers());
+  const answers = [[catalog("manami", { job: { step: "download", done: 1, total: 10 } })], [catalog("manami", { job: { step: "download", done: 5, total: 10 } })], [catalog("manami")]];
+  vi.mocked(api.catalogsState).mockImplementation(async () => answers.shift() ?? [catalog("manami")]);
+  await open();
+  await vi.waitFor(() => expect(api.catalogsState).toHaveBeenCalledTimes(1));
+  await vi.advanceTimersByTimeAsync(1000);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(api.catalogsState).toHaveBeenCalledTimes(3);
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(api.catalogsState).toHaveBeenCalledTimes(3);
 });

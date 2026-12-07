@@ -61,7 +61,7 @@ export const SOURCE_CATALOG: SourceInfo[] = [
     gives: { series: [g("search"), g("details"), g("cover"), g("backdrop"), g("cast"), g("releases")] },
     credit: { text: "Series data from TVmaze, licensed CC BY-SA 4.0.", link: "https://www.tvmaze.com" },
   }),
-  data("imdb", "IMDb data files", "Movie and series titles, episodes and ratings from the free data files.", SCREEN, "none", {
+  data("imdb", "IMDb", "Movie and series titles, episodes and ratings from the free data files.", SCREEN, "none", {
     roles: ["data", "import"],
     arrives: "B",
     gives: { movie: [g("search"), g("details"), g("score")], series: [g("search"), g("details"), g("score")] },
@@ -99,9 +99,10 @@ export const SOURCE_CATALOG: SourceInfo[] = [
     },
     credit: { text: "Anime and manga data from Kitsu.", link: "https://kitsu.app" },
   }),
-  data("manami", "manami anime database", "An offline list of anime titles, frozen in July 2026.", ["anime"], "none", {
+  data("manami", "manami", "An offline list of anime titles, frozen in July 2026.", ["anime"], "none", {
     arrives: "B",
     gives: { anime: [g("search"), g("details")] },
+    credit: { text: "Anime data from the manami anime database, licensed ODbL 1.0", link: "https://github.com/manami-project/anime-offline-database" },
   }),
   data("mangadex", "MangaDex", "Manga covers, authors, ratings and the latest chapters.", ["manga"], "none", {
     roles: ["data", "import"],
