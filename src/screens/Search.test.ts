@@ -13,7 +13,7 @@ vi.mock("../lib/api");
 
 const live = (id: string, types: MediaType[]): SourceState => ({ id, types, needs_key: false, key_saved: false, on: true, checked_at: null, problem: null, auth_failed: false });
 const found = (media_type: MediaType, source: string, title: string, year: number | null = 2018): Found => ({ source, code: `${source}-${title}`, media_type, title, year, creator: "", thumb: null, adult: false, anime_like: false });
-const reply = (source: string | null, ...list: Found[]): SearchReply => ({ source, found: list });
+const reply = (source: string | null, ...list: Found[]): SearchReply => ({ source, catalog: false, found: list });
 
 const field = () => screen.getByLabelText(t.search.label) as HTMLInputElement;
 const typeText = (text: string) => fireEvent.input(field(), { target: { value: text } });

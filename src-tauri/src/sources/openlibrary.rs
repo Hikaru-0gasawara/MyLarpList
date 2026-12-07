@@ -74,6 +74,12 @@ pub fn details(f: &dyn Fetch, _key: Option<&str>, t: MediaType, code: &str) -> R
     })
 }
 
+/// By its own code: completes a book from the Open Library Catalog.
+pub fn lookup(f: &dyn Fetch, key: Option<&str>, t: MediaType, codes: &[(String, String)]) -> Result<Option<Details>, NetError> {
+    let Some((_, code)) = codes.iter().find(|(source, _)| source == "openlibrary") else { return Ok(None) };
+    details(f, key, t, code).map(Some)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

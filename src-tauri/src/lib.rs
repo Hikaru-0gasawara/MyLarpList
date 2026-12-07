@@ -66,7 +66,10 @@ pub fn run() {
             };
             let fetch = Arc::new(net::Web::new(env!("CARGO_PKG_VERSION"), std::env::var_os("MYLARPLIST_OFFLINE").is_some()));
             let vault = Arc::new(vault::WindowsVault::new(&data_dir));
-            app.manage(AppState { data_dir, conn: Mutex::new(conn), backup_problem, fetch, vault });
+            let catalogs = Arc::new(catalog::Catalogs::new(data_dir.join("catalogs")));
+            // Nothing is being built at start: what a build left half-done goes.
+            catalogs.tidy();
+            app.manage(AppState { data_dir, conn: Mutex::new(conn), backup_problem, fetch, vault, catalogs });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

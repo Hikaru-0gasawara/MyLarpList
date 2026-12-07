@@ -280,6 +280,8 @@ export interface Found {
 /** `source` is the Source that answered; null when no Source of the type is ready. */
 export interface SearchReply {
   source: string | null;
+  /** The Source's Catalog, on this computer, answered. */
+  catalog: boolean;
   found: Found[];
 }
 

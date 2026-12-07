@@ -84,6 +84,13 @@ pub fn details(f: &dyn Fetch, _key: Option<&str>, t: MediaType, code: &str) -> R
     })
 }
 
+/// By its own code, of the same kind as `t`, as the manami Catalog gives it.
+pub fn lookup(f: &dyn Fetch, key: Option<&str>, t: MediaType, codes: &[(String, String)]) -> Result<Option<Details>, NetError> {
+    let kind = format!("{}/", kind(t));
+    let Some((_, code)) = codes.iter().find(|(source, code)| source == "kitsu" && code.starts_with(&kind)) else { return Ok(None) };
+    details(f, key, t, code).map(Some)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

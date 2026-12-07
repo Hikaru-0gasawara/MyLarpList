@@ -1,5 +1,5 @@
-//! The Source order of each Media Type: the first ready Source answers a search, and the ready Sources after it only fill what is missing when a work is added.
-//! Like the key test, each operation has three steps: plan with the list locked, ask the Sources with no lock, write with the list locked.
+//! The Source order of each Media Type: a downloaded Catalog answers a search first, then the first ready Source; the ready Sources after it only fill what is missing when a work is added.
+//! Like the key test, each operation has three steps: plan with the list locked, ask the Catalog and the Sources with no lock, write with the list locked.
 use std::path::Path;
 
 use chrono::{NaiveDate, NaiveDateTime};
@@ -7,6 +7,8 @@ use rusqlite::{Connection, OptionalExtension};
 use serde::Serialize;
 
 use super::{count_call, kitsu, mangadex, mangaupdates, mdblist, myanimelist, openlibrary, record, tmdb, tvmaze, KeyKind, SourceDef, SourceError, SOURCES};
+use crate::catalog::find::{self, Hit};
+use crate::catalog::{self, CatalogDef, Catalogs};
 use crate::covers;
 use crate::found::{Details, Found};
 use crate::net::{fetch_image, Fetch, NetError};
@@ -18,7 +20,7 @@ type Search = fn(&dyn Fetch, Option<&str>, MediaType, &str, bool) -> Result<Vec<
 type Read = fn(&dyn Fetch, Option<&str>, MediaType, &str) -> Result<Details, NetError>;
 type Lookup = fn(&dyn Fetch, Option<&str>, MediaType, &[(String, String)]) -> Result<Option<Details>, NetError>;
 
-// The roles. `imdb` and `manami` are Catalogs: they arrive in B3, and the order skips them.
+// The roles. `imdb` and `manami` are only Catalogs: neither answers live.
 /// The Sources that answer a search and read the whole record of a result.
 static ANSWER: [(&str, Search, Read); 7] = [
     ("tmdb", tmdb::search, tmdb::details),
@@ -30,7 +32,14 @@ static ANSWER: [(&str, Search, Read); 7] = [
     ("openlibrary", openlibrary::search, openlibrary::details),
 ];
 /// The Sources that fill gaps: they find the work by a code another Source gave.
-static COMPLETE: [(&str, Lookup); 4] = [("tmdb", tmdb::lookup), ("tvmaze", tvmaze::lookup), ("myanimelist", myanimelist::lookup), ("mdblist", mdblist::lookup)];
+static COMPLETE: [(&str, Lookup); 6] = [
+    ("tmdb", tmdb::lookup),
+    ("tvmaze", tvmaze::lookup),
+    ("myanimelist", myanimelist::lookup),
+    ("mdblist", mdblist::lookup),
+    ("kitsu", kitsu::lookup),
+    ("openlibrary", openlibrary::lookup),
+];
 
 fn answering(id: &str) -> Option<(Search, Read)> {
     ANSWER.iter().find(|a| a.0 == id).map(|a| (a.1, a.2))
@@ -52,15 +61,41 @@ impl Asked {
     }
 }
 
-/// What an add asks: the Source of the result, the ready Sources after it that fill gaps, and those over their daily cap. Holds keys: never serialized.
+/// Where the record of the result comes from: its Source live, or a Catalog on this computer.
+pub enum Base {
+    Live(Asked, Read),
+    Catalog(&'static CatalogDef),
+}
+
+/// Who fills the gaps: a ready Source by a code, or a downloaded Catalog by a code.
+pub enum Fill {
+    Live(Asked, Lookup),
+    Catalog(&'static CatalogDef),
+}
+
+/// What an add asks: the base, then who fills gaps (those over their daily cap are left out). Holds keys: never serialized.
 pub struct AddPlan {
     t: MediaType,
     code: String,
-    answer: Asked,
-    read: Read,
-    fill: Vec<(Asked, Lookup)>,
+    base: Base,
+    fill: Vec<Fill>,
     /// The work already listed under the result's own code: nothing is asked.
     existing: Option<i64>,
+}
+
+/// The Source a Catalog belongs to.
+fn owner(def: &CatalogDef) -> &'static SourceDef {
+    SOURCES.iter().find(|s| s.id == def.id).expect("every Catalog belongs to a Source")
+}
+
+impl AddPlan {
+    /// The Source of the result.
+    fn source(&self) -> &'static SourceDef {
+        match &self.base {
+            Base::Live(asked, _) => asked.def,
+            Base::Catalog(def) => owner(def),
+        }
+    }
 }
 
 /// What the calls of an add brought back.
@@ -158,23 +193,57 @@ pub fn finish_search(conn: &Connection, asked: &Asked, result: Result<Vec<Found>
     Ok(found.into_iter().filter(|f| !(anime_on && f.anime_like) && !have.contains(&(f.source.clone(), f.code.clone()))).collect())
 }
 
-/// The Source of the result, and the ready Sources after it in the order that fill gaps. Every call is counted; one over its daily cap is left out.
-pub fn plan_add(conn: &Connection, vault: &dyn Vault, settings: &Settings, t: MediaType, source: &str, code: &str, today: NaiveDate) -> Result<AddPlan, SourceError> {
+/// The Catalog of the type, when its Source is on and it is downloaded. Reads the Catalog's own file, so never with the list locked.
+pub fn plan_catalog(settings: &Settings, catalogs: &Catalogs, t: MediaType) -> Option<&'static CatalogDef> {
+    catalog::for_type(t).filter(|def| !settings.sources_off.iter().any(|o| o == def.id) && catalogs.installed(def.id).is_some())
+}
+
+/// Drops what is already in the list, by the result's own code or by any other code the Catalog knows for it.
+pub fn finish_catalog_search(conn: &Connection, hits: Vec<Hit>) -> Result<Vec<Found>, SourceError> {
+    let have = works::codes_in_list(conn)?;
+    Ok(hits
+        .into_iter()
+        .filter(|h| !std::iter::once((h.found.source.clone(), h.found.code.clone())).chain(h.codes.iter().cloned()).any(|c| have.contains(&c)))
+        .map(|h| h.found)
+        .collect())
+}
+
+/// The base of the result and who fills its gaps. `catalog` is what `plan_catalog` answered for the type.
+/// A live base is filled by the ready Sources after it in the order, and by the Catalog in its place; a Catalog base by every ready Source that fills gaps, its own included.
+/// Every call is counted; one over its daily cap is left out.
+pub fn plan_add(conn: &Connection, vault: &dyn Vault, settings: &Settings, catalog: Option<&'static CatalogDef>, t: MediaType, source: &str, code: &str, today: NaiveDate) -> Result<AddPlan, SourceError> {
     let listed = conn.query_row("SELECT work_id FROM work_code WHERE source = ?1 AND code = ?2", [source, code], |r| r.get(0)).optional()?;
     let order = in_order(settings, t);
     let at = order.iter().position(|d| d.id == source).ok_or(SourceError::Said("That Source does not serve this type of work."))?;
-    let (def, (_, read)) = (order[at], answering(source).ok_or(SourceError::Said("That Source does not search for works."))?);
-    let answer = ready(conn, vault, settings, def)?.ok_or_else(|| SourceError::Refused(format!("{} is not ready any more. Check it in Settings › Sources.", def.name)))?;
-    let mut plan = AddPlan { t, code: code.to_owned(), answer, read, fill: vec![], existing: listed };
+    let def = order[at];
+    let asked = ready(conn, vault, settings, def)?.ok_or_else(|| SourceError::Refused(format!("{} is not ready any more. Check it in Settings › Sources.", def.name)))?;
+    let read = answering(source).map(|(_, read)| read);
+    // The Catalog is the base when it is downloaded, or when its Source reads nothing live (IMDb, manami).
+    let base = match (catalog.filter(|c| c.id == source).or_else(|| catalog::def(source).filter(|_| read.is_none())), read) {
+        (Some(own), _) => Base::Catalog(own),
+        (None, Some(read)) => Base::Live(asked, read),
+        (None, None) => return Err(SourceError::Said("That Source does not search for works.")),
+    };
+    let (fills, catalog) = match base {
+        Base::Live(..) => (&order[at + 1..], catalog),
+        Base::Catalog(_) => (&order[..], None),
+    };
+    let mut plan = AddPlan { t, code: code.to_owned(), base, fill: vec![], existing: listed };
     if listed.is_some() {
         return Ok(plan);
     }
-    count_call(conn, def.id, today)?;
-    for def in order.into_iter().skip(at + 1) {
+    if let Base::Live(..) = plan.base {
+        count_call(conn, def.id, today)?;
+    }
+    for &def in fills {
+        if let Some(c) = catalog.filter(|c| c.id == def.id) {
+            plan.fill.push(Fill::Catalog(c));
+            continue;
+        }
         let Some(lookup) = completing(def.id) else { continue };
         let Some(asked) = ready(conn, vault, settings, def)? else { continue };
         match count_call(conn, def.id, today) {
-            Ok(()) => plan.fill.push((asked, lookup)),
+            Ok(()) => plan.fill.push(Fill::Live(asked, lookup)),
             // Over its daily cap: left out, and not "missed", since it was never asked.
             Err(SourceError::DailyCap(_)) => {}
             Err(e) => return Err(e),
@@ -183,36 +252,66 @@ pub fn plan_add(conn: &Connection, vault: &dyn Vault, settings: &Settings, t: Me
     Ok(plan)
 }
 
-/// The calls of an add, with no lock: the details of the result, then each Source that fills gaps, by the codes gathered so far, then the cover.
-pub fn run_add(f: &dyn Fetch, plan: &AddPlan) -> Fetched {
+/// A record with only a Source and a code, for the Sources that fill gaps to complete.
+fn empty(source: &str, code: &str, t: MediaType) -> Details {
+    Details {
+        source: source.to_owned(),
+        code: code.to_owned(),
+        media_type: t,
+        title: String::new(),
+        original_title: None,
+        year: None,
+        creator: String::new(),
+        synopsis: String::new(),
+        synopsis_pt: false,
+        cover: None,
+        genres: vec![],
+        total: None,
+        codes: vec![],
+        ratings: vec![],
+    }
+}
+
+/// The calls of an add, with no lock on the list: the base, then each that fills gaps, by the codes gathered so far, then the cover.
+pub fn run_add(f: &dyn Fetch, catalogs: &Catalogs, plan: &AddPlan) -> Fetched {
     if plan.existing.is_some() {
         return Fetched { details: Err(NetError::NoAnswer), failed: vec![], cover: None };
     }
-    let mut d = match (plan.read)(f, plan.answer.key.as_deref(), plan.t, &plan.code) {
-        Ok(d) => d,
-        Err(e) => return Fetched { details: Err(e), failed: vec![], cover: None },
+    let mut d = match &plan.base {
+        Base::Live(asked, read) => match read(f, asked.key.as_deref(), plan.t, &plan.code) {
+            Ok(d) => d,
+            Err(e) => return Fetched { details: Err(e), failed: vec![], cover: None },
+        },
+        // A row gone since the search, or a Catalog that cannot be read any more: the Sources that fill gaps start from the code.
+        Base::Catalog(def) => find::details(catalogs, def, plan.t, &plan.code).ok().flatten().unwrap_or_else(|| empty(def.id, &plan.code, plan.t)),
     };
-    // A cover is only fetched from a site of the Source that gave it.
-    let mut cover_from = plan.answer.def.id;
+    // A cover is only fetched from a site of the Source that gave it. A Catalog gives none.
+    let mut cover_from = plan.source().id;
     let mut failed = vec![];
-    for (asked, lookup) in &plan.fill {
+    for fill in &plan.fill {
         let codes: Vec<(String, String)> = std::iter::once((d.source.clone(), d.code.clone())).chain(d.codes.iter().cloned()).collect();
-        match lookup(f, asked.key.as_deref(), plan.t, &codes) {
+        let (by, more) = match fill {
+            Fill::Live(asked, lookup) => (asked.def, lookup(f, asked.key.as_deref(), plan.t, &codes)),
+            // Only a Catalog that cannot be read fails here; it is named in `missed` like a Source that did not answer.
+            Fill::Catalog(def) => (owner(def), find::lookup(catalogs, def, plan.t, &codes).map_err(|_| NetError::Unreadable)),
+        };
+        match more {
             Ok(Some(more)) => {
                 if d.cover.is_none() && more.cover.is_some() {
-                    cover_from = asked.def.id;
+                    cover_from = by.id;
                 }
                 d = merge(d, more);
             }
             Ok(None) => {}
-            Err(e) => failed.push((asked.def, e)),
+            Err(e) => failed.push((by, e)),
         }
     }
     let cover = d.cover.as_deref().and_then(|url| fetch_image(f, cover_from, url).ok());
     Fetched { details: Ok(d), failed, cover }
 }
 
-/// Marks refused keys, then saves the work with all that was gathered, and its cover as `src-…`. When the result's Source failed, no work is saved.
+/// Marks refused keys, then saves the work with all that was gathered, and its cover as `src-…`.
+/// When the result's Source failed, or nobody gave the work a title, no work is saved.
 pub fn finish_add(conn: &mut Connection, data_dir: &Path, plan: &AddPlan, fetched: Fetched, now: NaiveDateTime) -> Result<Added, SourceError> {
     if let Some(id) = plan.existing {
         return Ok(Added { id, existing: true, missed: vec![] });
@@ -223,7 +322,11 @@ pub fn finish_add(conn: &mut Connection, data_dir: &Path, plan: &AddPlan, fetche
         let _ = failure(conn, def, e, now);
         missed.push(def.id.to_owned());
     }
-    let d = fetched.details.map_err(|e| failure(conn, plan.answer.def, e, now))?;
+    let source = plan.source();
+    let d = fetched.details.map_err(|e| failure(conn, source, e, now))?;
+    if d.title.trim().is_empty() {
+        return Err(SourceError::Refused(format!("{} no longer has this work. Search again.", source.name)));
+    }
     let id = match works::create_from_source(conn, &d, now)? {
         Created::Existing(id) => return Ok(Added { id, existing: true, missed: vec![] }),
         Created::New(id) => id,
@@ -284,6 +387,7 @@ pub fn thumb(f: &dyn Fetch, data_dir: &Path, source: &str, url: &str) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::catalog::find::catalogs_with;
     use crate::net::Recorded;
     use crate::vault::MemoryVault;
     use crate::works::{self, MediaType::*};
@@ -306,6 +410,12 @@ mod tests {
     // The MDBList answer only gives ratings, so the movie's answer stands for the show's too.
     const MDB_SHOW: &str = "https://api.mdblist.com/imdb/show/tt0903747?apikey=";
     const MDB_MOVIE: &str = "https://api.mdblist.com/imdb/movie/tt0133093?apikey=";
+    const TVMAZE_BY_IMDB: &str = "https://api.tvmaze.com/lookup/shows?imdb=tt0903747";
+    const TVMAZE_OTHER: &str = "https://api.tvmaze.com/shows/1690?embed%5B%5D=episodes&embed%5B%5D=crew";
+    const OL_WORK: &str = "https://openlibrary.org/works/OL893414W.json";
+    const OL_EXTRA: &str = "https://openlibrary.org/search.json?q=key%3A%2Fworks%2FOL893414W&fields=author_name%2Cfirst_publish_year%2Cnumber_of_pages_median%2Cratings_average%2Cratings_count";
+    const OL_COVER: &str = "https://covers.openlibrary.org/b/id/11481354-L.jpg";
+    const KITSU_ONE_PIECE: &str = "https://kitsu.app/api/edge/anime/12?include=categories,mappings";
 
     fn today() -> NaiveDate {
         NaiveDate::from_ymd_opt(2026, 12, 7).unwrap()
@@ -331,19 +441,57 @@ mod tests {
         crate::settings::save(conn, &s).unwrap();
     }
 
-    /// The three steps of a search, as the command runs them. `None`: no Source of the type is ready.
-    fn search(conn: &Connection, vault: &MemoryVault, f: &dyn Fetch, t: MediaType, text: &str) -> Result<Option<Vec<Found>>, SourceError> {
+    /// What a search answers, as the command says it: the Source (`None`: nothing is ready), whether its Catalog answered, and what was found.
+    type Reply = (Option<&'static str>, bool, Vec<Found>);
+
+    /// The steps of a search, as the command runs them: the Catalog first, then the first ready Source.
+    fn search_in(conn: &Connection, vault: &MemoryVault, cat: &Catalogs, f: &dyn Fetch, t: MediaType, text: &str) -> Result<Reply, SourceError> {
         let s = settings(conn);
-        let Some(asked) = plan_search(conn, vault, &s, t, today())? else { return Ok(None) };
+        let mut searched = None;
+        if let Some(def) = plan_catalog(&s, cat, t) {
+            if let Ok(hits) = find::search(cat, def, t, text, s.show_adult) {
+                if !hits.is_empty() {
+                    return Ok((Some(def.id), true, finish_catalog_search(conn, hits)?));
+                }
+                searched = Some(def.id);
+            }
+        }
+        let Some(asked) = plan_search(conn, vault, &s, t, today())? else { return Ok((searched, searched.is_some(), vec![])) };
         let result = run_search(f, &asked, t, text, s.show_adult);
-        finish_search(conn, &asked, result, hides_anime(conn, vault, &s)?, now()).map(Some)
+        Ok((Some(asked.source()), false, finish_search(conn, &asked, result, hides_anime(conn, vault, &s)?, now())?))
+    }
+
+    /// A search with no Catalog downloaded. `None`: no Source of the type is ready.
+    fn search(conn: &Connection, vault: &MemoryVault, f: &dyn Fetch, t: MediaType, text: &str) -> Result<Option<Vec<Found>>, SourceError> {
+        let d = tempfile::tempdir().unwrap();
+        let (source, _, found) = search_in(conn, vault, &Catalogs::new(d.path().join("catalogs")), f, t, text)?;
+        Ok(source.map(|_| found))
     }
 
     /// The three steps of an add, as the command runs them.
-    fn add(conn: &mut Connection, dir: &Path, vault: &MemoryVault, f: &dyn Fetch, t: MediaType, source: &str, code: &str) -> Result<Added, SourceError> {
-        let plan = plan_add(conn, vault, &settings(conn), t, source, code, today())?;
-        let fetched = run_add(f, &plan);
+    fn add_in(conn: &mut Connection, dir: &Path, vault: &MemoryVault, cat: &Catalogs, f: &dyn Fetch, t: MediaType, source: &str, code: &str) -> Result<Added, SourceError> {
+        let s = settings(conn);
+        let plan = plan_add(conn, vault, &s, plan_catalog(&s, cat, t), t, source, code, today())?;
+        let fetched = run_add(f, cat, &plan);
         finish_add(conn, dir, &plan, fetched, now())
+    }
+
+    /// An add with no Catalog downloaded.
+    fn add(conn: &mut Connection, dir: &Path, vault: &MemoryVault, f: &dyn Fetch, t: MediaType, source: &str, code: &str) -> Result<Added, SourceError> {
+        add_in(conn, dir, vault, &Catalogs::new(dir.join("catalogs")), f, t, source, code)
+    }
+
+    /// A work in the list under this one code.
+    fn listed(conn: &mut Connection, t: MediaType, source: &str, code: &str) -> i64 {
+        let d = Details { title: "Listed".into(), ..empty(source, code, t) };
+        match works::create_from_source(conn, &d, now()).unwrap() {
+            Created::New(id) => id,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn found_codes(found: &[Found]) -> Vec<(&str, &str)> {
+        found.iter().map(|f| (f.source.as_str(), f.code.as_str())).collect()
     }
 
     fn asked_by(conn: &Connection, vault: &MemoryVault, t: MediaType) -> Option<&'static str> {
@@ -485,8 +633,9 @@ mod tests {
         // Now the Source of the result is not ready: the add is refused before any call.
         let e = add(&mut conn, d.path(), &vault, &rec, Movie, "tmdb", "movie/603").err().unwrap();
         assert_eq!(e.to_string(), "TMDB is not ready any more. Check it in Settings › Sources.");
-        for (t, source) in [(Movie, "tvmaze"), (Movie, "imdb"), (Movie, "nope")] {
-            assert!(plan_add(&conn, &vault, &settings(&conn), t, source, "1", today()).is_err(), "{source}");
+        // MDBList neither reads a work live nor has a Catalog.
+        for (t, source) in [(Movie, "tvmaze"), (Movie, "mdblist"), (Movie, "nope")] {
+            assert!(plan_add(&conn, &vault, &settings(&conn), None, t, source, "1", today()).is_err(), "{source}");
         }
     }
 
@@ -633,6 +782,217 @@ mod tests {
         assert!(name.ends_with(".png") && d.path().join("search").join(&name).is_file(), "{name}");
         // An address already saved is not fetched again.
         assert_eq!(thumb(&none, d.path(), "tvmaze", url).unwrap(), name);
+    }
+
+    #[test]
+    fn a_downloaded_catalog_answers_before_the_live_sources() {
+        let (_d, conn, vault) = setup();
+        let (_c, cat) = catalogs_with(&["imdb"]);
+        vault.set("tmdb", TMDB_KEY).unwrap();
+        let none = Recorded::new(&[]); // panics on any call
+        let (source, catalog, found) = search_in(&conn, &vault, &cat, &none, Series, "breaking bad").unwrap();
+        assert_eq!((source, catalog, found_codes(&found)), (Some("imdb"), true, vec![("imdb", "tt0903747")]));
+        assert!(found[0].thumb.is_none(), "a Catalog result asks for no thumbnail");
+        let (source, _, found) = search_in(&conn, &vault, &cat, &none, Movie, "amelie").unwrap();
+        assert_eq!((source, found_codes(&found)), (Some("imdb"), vec![("imdb", "tt0100001")]));
+        let rows: i64 = conn.query_row("SELECT count(*) FROM source_status", [], |r| r.get(0)).unwrap();
+        assert_eq!(rows, 0, "no call was counted");
+    }
+
+    #[test]
+    fn a_catalog_that_finds_nothing_hands_the_search_to_the_first_ready_source() {
+        let (_d, conn, vault) = setup();
+        let (_c, cat) = catalogs_with(&["imdb"]);
+        vault.set("tmdb", TMDB_KEY).unwrap();
+        let rec = Recorded::new(&[(TMDB_SEARCH_MOVIE, 200, Some("tmdb-search-movie.json"))]);
+        let (source, catalog, found) = search_in(&conn, &vault, &cat, &rec, Movie, "matrix").unwrap();
+        assert_eq!((source, catalog), (Some("tmdb"), false));
+        assert!(!found.is_empty() && found.iter().all(|f| f.source == "tmdb"));
+        assert_eq!(calls(&conn, "tmdb"), 1);
+        // With no live Source ready, the Catalog answers: it was searched and found nothing.
+        change(&conn, |s| s.sources_off = vec!["tmdb".into()]);
+        assert_eq!(search_in(&conn, &vault, &cat, &rec, Movie, "matrix").unwrap(), (Some("imdb"), true, vec![]));
+        assert_eq!(calls(&conn, "tmdb"), 1);
+    }
+
+    #[test]
+    fn an_unreadable_catalog_hands_the_search_to_the_first_ready_source() {
+        let (_d, conn, vault) = setup();
+        let c = tempfile::tempdir().unwrap();
+        let cat = Catalogs::new(c.path().join("catalogs"));
+        // Downloaded, by its date, but with no works to read.
+        let broken = Connection::open(cat.path("imdb")).unwrap();
+        broken.execute_batch("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL); INSERT INTO meta VALUES ('built_at', '2026-12-07 10:30:00'), ('cast', '0')").unwrap();
+        drop(broken);
+        assert_eq!(plan_catalog(&settings(&conn), &cat, Movie).map(|c| c.id), Some("imdb"));
+        vault.set("tmdb", TMDB_KEY).unwrap();
+        let rec = Recorded::new(&[(TMDB_SEARCH_MOVIE, 200, Some("tmdb-search-movie.json"))]);
+        let (source, catalog, found) = search_in(&conn, &vault, &cat, &rec, Movie, "matrix").unwrap();
+        assert_eq!((source, catalog), (Some("tmdb"), false));
+        assert!(!found.is_empty());
+    }
+
+    #[test]
+    fn a_catalog_whose_source_is_off_is_not_searched() {
+        let (_d, conn, vault) = setup();
+        let (_c, cat) = catalogs_with(&["imdb"]);
+        assert_eq!(plan_catalog(&settings(&conn), &cat, Movie).map(|c| c.id), Some("imdb"));
+        change(&conn, |s| s.sources_off = vec!["imdb".into()]);
+        assert!(plan_catalog(&settings(&conn), &cat, Movie).is_none());
+        // Nor is a live one ready: the answer says no Source is, not "nothing found on this computer".
+        assert_eq!(search_in(&conn, &vault, &cat, &Recorded::new(&[]), Movie, "amelie").unwrap(), (None, false, vec![]));
+        // A Catalog that is not downloaded is not searched either.
+        assert!(plan_catalog(&settings(&conn), &cat, Anime).is_none());
+    }
+
+    #[test]
+    fn finds_already_in_the_list_do_not_send_the_search_out() {
+        let (_d, mut conn, vault) = setup();
+        let (_c, cat) = catalogs_with(&["imdb"]);
+        vault.set("tmdb", TMDB_KEY).unwrap();
+        listed(&mut conn, Movie, "imdb", "tt0100001");
+        let none = Recorded::new(&[]); // panics on any call
+        assert_eq!(search_in(&conn, &vault, &cat, &none, Movie, "amelie").unwrap(), (Some("imdb"), true, vec![]));
+        assert_eq!(calls(&conn, "tmdb"), 0);
+    }
+
+    #[test]
+    fn works_in_the_list_are_not_found_again_by_any_code() {
+        let (_d, mut conn, vault) = setup();
+        let (_c, cat) = catalogs_with(&["manami"]);
+        let none = Recorded::new(&[]); // panics on any call
+        let (_, _, found) = search_in(&conn, &vault, &cat, &none, Anime, "one piece").unwrap();
+        assert_eq!(found.iter().map(|f| f.title.as_str()).collect::<Vec<_>>(), ["One Piece"]);
+        // Listed by its Kitsu code alone, never by the manami one.
+        listed(&mut conn, Anime, "kitsu", "anime/12");
+        assert_eq!(search_in(&conn, &vault, &cat, &none, Anime, "one piece").unwrap(), (Some("manami"), true, vec![]));
+    }
+
+    #[test]
+    fn adding_an_imdb_series_takes_cover_and_synopsis_from_tvmaze() {
+        let (d, mut conn, vault) = setup();
+        let (_c, cat) = catalogs_with(&["imdb"]);
+        let rec = Recorded::new(&[
+            (TVMAZE_BY_IMDB, 200, Some("tvmaze-show-breaking-bad.json")),
+            (TVMAZE_SHOW, 200, Some("tvmaze-show-breaking-bad.json")),
+            (TVMAZE_COVER, 200, Some("image-example.png")),
+        ]);
+        let added = add_in(&mut conn, d.path(), &vault, &cat, &rec, Series, "imdb", "tt0903747").unwrap();
+        assert_eq!((added.existing, added.missed.len()), (false, 0));
+        let w = works::get(&conn, added.id).unwrap();
+        assert_eq!((w.title.as_str(), w.source.as_deref(), w.year), ("Breaking Bad", Some("imdb"), Some(2008)));
+        assert!(w.synopsis.starts_with("Breaking Bad follows protagonist"), "{}", w.synopsis);
+        assert!(w.cover.unwrap().starts_with(&format!("src-{}-", added.id)));
+        assert_eq!(codes_of(&conn, added.id), pairs(&[("imdb", "tt0903747"), ("tvmaze", "169")]));
+        assert_eq!(w.ratings.iter().map(|r| r.origin.as_str()).collect::<Vec<_>>(), ["imdb", "tvmaze"]);
+        assert_eq!((calls(&conn, "tvmaze"), calls(&conn, "imdb")), (1, 0));
+    }
+
+    #[test]
+    fn adding_from_a_catalog_with_every_live_source_down_still_adds_the_row() {
+        let (d, mut conn, vault) = setup();
+        let (_c, cat) = catalogs_with(&["imdb"]);
+        vault.set("tmdb", TMDB_KEY).unwrap();
+        vault.set("mdblist", MDB_KEY).unwrap();
+        let rec = Recorded::new(&[
+            (TVMAZE_BY_IMDB, 500, Some("not-json-example.html")),
+            (TMDB_FIND, 500, Some("not-json-example.html")),
+            (MDB_SHOW, 503, Some("not-json-example.html")),
+        ]);
+        let added = add_in(&mut conn, d.path(), &vault, &cat, &rec, Series, "imdb", "tt0903747").unwrap();
+        assert_eq!((added.existing, added.missed.clone()), (false, vec!["tvmaze".to_string(), "tmdb".to_string(), "mdblist".to_string()]));
+        let w = works::get(&conn, added.id).unwrap();
+        assert_eq!((w.title.as_str(), w.year, w.total, w.cover), ("Breaking Bad", Some(2008), Some(3), None));
+        assert_eq!(codes_of(&conn, added.id), pairs(&[("imdb", "tt0903747")]));
+    }
+
+    #[test]
+    fn a_tvmaze_answer_takes_the_imdb_rating_from_the_catalog() {
+        let (d, mut conn, vault) = setup();
+        let (_c, cat) = catalogs_with(&["imdb"]);
+        let rec = Recorded::new(&[(TVMAZE_SHOW, 200, Some("tvmaze-show-breaking-bad.json")), (TVMAZE_COVER, 200, Some("image-example.png"))]);
+        let added = add_in(&mut conn, d.path(), &vault, &cat, &rec, Series, "tvmaze", "169").unwrap();
+        let w = works::get(&conn, added.id).unwrap();
+        let ratings: Vec<_> = w.ratings.iter().map(|r| (r.origin.as_str(), r.shown.as_str(), r.via.as_deref())).collect();
+        assert_eq!(ratings, [("tvmaze", "9.2/10", None), ("imdb", "9.5/10", None)]);
+        assert_eq!((w.source.as_deref(), w.total, added.missed.len()), (Some("tvmaze"), Some(62), 0));
+        assert_eq!(calls(&conn, "imdb"), 0);
+        // With IMDb off, its Catalog fills nothing.
+        works::delete(&mut conn, added.id).unwrap();
+        change(&conn, |s| s.sources_off = vec!["imdb".into()]);
+        let again = add_in(&mut conn, d.path(), &vault, &cat, &rec, Series, "tvmaze", "169").unwrap();
+        assert_eq!(works::get(&conn, again.id).unwrap().ratings.iter().map(|r| r.origin.as_str()).collect::<Vec<_>>(), ["tvmaze"]);
+    }
+
+    #[test]
+    fn the_catalog_code_wins_when_a_live_source_disagrees() {
+        let (d, mut conn, vault) = setup();
+        let (_c, cat) = catalogs_with(&["imdb"]);
+        let rec = Recorded::new(&[
+            (TVMAZE_BY_IMDB, 200, Some("tvmaze-show-other-imdb.json")),
+            (TVMAZE_OTHER, 200, Some("tvmaze-show-other-imdb.json")),
+            (TVMAZE_COVER, 200, Some("image-example.png")),
+        ]);
+        let added = add_in(&mut conn, d.path(), &vault, &cat, &rec, Series, "imdb", "tt0903747").unwrap();
+        assert_eq!(codes_of(&conn, added.id), pairs(&[("imdb", "tt0903747"), ("tvmaze", "1690")]));
+        let again = add_in(&mut conn, d.path(), &vault, &cat, &rec, Series, "tvmaze", "1690").unwrap();
+        assert_eq!(again, Added { id: added.id, existing: true, missed: vec![] });
+        assert_eq!(works::list(&conn).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_row_gone_since_the_search_is_filled_by_the_live_sources_or_refused() {
+        let (d, mut conn, vault) = setup();
+        // The IMDb Catalog was deleted since the search: TVmaze fills the empty row by its code.
+        let rec = Recorded::new(&[
+            (TVMAZE_BY_IMDB, 200, Some("tvmaze-show-breaking-bad.json")),
+            (TVMAZE_SHOW, 200, Some("tvmaze-show-breaking-bad.json")),
+            (TVMAZE_COVER, 200, Some("image-example.png")),
+        ]);
+        let added = add(&mut conn, d.path(), &vault, &rec, Series, "imdb", "tt0903747").unwrap();
+        let w = works::get(&conn, added.id).unwrap();
+        assert_eq!((w.title.as_str(), w.source.as_deref(), w.year), ("Breaking Bad", Some("imdb"), Some(2008)));
+        assert_eq!(codes_of(&conn, added.id), pairs(&[("imdb", "tt0903747"), ("tvmaze", "169")]));
+        // A row the Catalog no longer has, and no live Source to fill it: refused, and nothing is written.
+        let (_c, cat) = catalogs_with(&["imdb"]);
+        let none = Recorded::new(&[]); // panics on any call
+        let e = add_in(&mut conn, d.path(), &vault, &cat, &none, Movie, "imdb", "tt0999999").unwrap_err();
+        assert_eq!(e.to_string(), "IMDb no longer has this work. Search again.");
+        assert_eq!((works::list(&conn).unwrap().len(), files(d.path(), "covers").len()), (1, 1));
+    }
+
+    #[test]
+    fn a_book_from_the_catalog_is_completed_by_the_live_open_library() {
+        let (d, mut conn, vault) = setup();
+        let (_c, cat) = catalogs_with(&["openlibrary"]);
+        let rec = Recorded::new(&[(OL_WORK, 200, Some("openlibrary-work-dune.json")), (OL_EXTRA, 200, Some("openlibrary-extra-dune.json")), (OL_COVER, 200, Some("image-example.png"))]);
+        let added = add_in(&mut conn, d.path(), &vault, &cat, &rec, Book, "openlibrary", "OL893414W").unwrap();
+        assert_eq!((added.existing, added.missed.len()), (false, 0));
+        let w = works::get(&conn, added.id).unwrap();
+        assert_eq!((w.title.as_str(), w.creator.as_str(), w.year), ("Dune", "Frank Herbert", Some(1965)));
+        assert!(w.synopsis.starts_with("Set on the desert planet Arrakis"), "{}", w.synopsis);
+        assert!(w.cover.unwrap().starts_with(&format!("src-{}-", added.id)));
+        // One rating per origin: the Catalog's stays.
+        let own = find::details(&cat, crate::catalog::def("openlibrary").unwrap(), Book, "OL893414W").unwrap().unwrap().ratings.remove(0).shown;
+        assert_ne!(own, "4.3/5", "the live rating is another one");
+        assert_eq!(w.ratings.iter().map(|r| (r.origin.as_str(), r.shown.as_str())).collect::<Vec<_>>(), [("openlibrary", own.as_str())]);
+        assert_eq!(codes_of(&conn, added.id), pairs(&[("openlibrary", "OL893414W")]));
+        assert_eq!(calls(&conn, "openlibrary"), 1);
+    }
+
+    #[test]
+    fn kitsu_and_openlibrary_look_up_their_own_code() {
+        assert_eq!(COMPLETE.len(), 6);
+        assert!(completing("kitsu").is_some() && completing("openlibrary").is_some());
+        let rec = Recorded::new(&[(KITSU_ONE_PIECE, 200, Some("kitsu-anime-one-piece.json")), (OL_WORK, 200, Some("openlibrary-work-dune.json")), (OL_EXTRA, 200, Some("openlibrary-extra-dune.json"))]);
+        let anime = pairs(&[("myanimelist", "anime/21"), ("kitsu", "anime/12")]);
+        assert_eq!(kitsu::lookup(&rec, None, Anime, &anime).unwrap().unwrap().code, "anime/12");
+        assert_eq!(openlibrary::lookup(&rec, None, Book, &pairs(&[("imdb", "tt1"), ("openlibrary", "OL893414W")])).unwrap().unwrap().title, "Dune");
+        // Without their own code they call nothing.
+        let none = Recorded::new(&[]); // panics on any call
+        assert_eq!(kitsu::lookup(&none, None, Anime, &pairs(&[("myanimelist", "anime/21")])).unwrap(), None);
+        assert_eq!(kitsu::lookup(&none, None, Manga, &anime).unwrap(), None, "an anime code is not a manga one");
+        assert_eq!(openlibrary::lookup(&none, None, Book, &anime).unwrap(), None);
     }
 
     #[derive(serde::Deserialize)]
