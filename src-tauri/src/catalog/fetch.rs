@@ -1,0 +1,336 @@
+//! Downloading the files of a Catalog: resumable, capped, stoppable, and only after the disk has room for it.
+
+use std::fs::{self, OpenOptions};
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, SystemTime};
+
+use super::{site_name, CatalogDef, CatalogError, FileDef, SLACK};
+use crate::net::{Fetch, NetError};
+
+const BLOCK: usize = 64 * 1024;
+/// Calls in a row that bring no new byte before the download gives up.
+const STALLS: u32 = 3;
+
+pub fn is_disk_full(e: &io::Error) -> bool {
+    // 112 is ERROR_DISK_FULL and 39 is ERROR_HANDLE_DISK_FULL.
+    e.kind() == io::ErrorKind::StorageFull || matches!(e.raw_os_error(), Some(112 | 39))
+}
+
+pub fn sql_full(e: &rusqlite::Error) -> bool {
+    matches!(e, rusqlite::Error::SqliteFailure(f, _) if f.code == rusqlite::ErrorCode::DiskFull)
+}
+
+fn write_error(e: io::Error) -> CatalogError {
+    if is_disk_full(&e) {
+        CatalogError::DiskFull
+    } else {
+        CatalogError::Write(e.to_string())
+    }
+}
+
+/// Bytes still to download and build: what is not on disk yet, the Catalog itself and its scratch file. Never counts the slack.
+pub fn room_needed(def: &CatalogDef, cast: bool, downloads: &Path) -> u64 {
+    let left: u64 = def
+        .files
+        .iter()
+        .filter(|f| cast || !f.cast)
+        .map(|f| {
+            if downloads.join(f.name).exists() {
+                return 0;
+            }
+            let part = fs::metadata(downloads.join(format!("{}.part", f.name))).map_or(0, |m| m.len());
+            f.approx.saturating_sub(part)
+        })
+        .sum();
+    left + def.built_approx + if cast { def.cast_built_approx } else { 0 } + def.scratch_approx
+}
+
+/// `need` is `room_needed`. Free space that cannot be read does not stop anything.
+pub fn check_room(need: u64, free: Option<u64>) -> Result<(), CatalogError> {
+    match free {
+        Some(free) if free < need + SLACK => Err(CatalogError::NoRoom { need: need + SLACK, free }),
+        _ => Ok(()),
+    }
+}
+
+#[cfg(windows)]
+pub fn free_bytes(dir: &Path) -> Option<u64> {
+    use std::os::windows::ffi::OsStrExt;
+    // Declared by hand so a crate is not needed for one call.
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetDiskFreeSpaceExW(dir: *const u16, free_to_caller: *mut u64, total: *mut u64, total_free: *mut u64) -> i32;
+    }
+    let wide: Vec<u16> = dir.as_os_str().encode_wide().chain(Some(0)).collect();
+    let mut free = 0u64;
+    // SAFETY: `wide` ends in a zero and outlives the call; the null pointers are allowed by the API.
+    let ok = unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut free, std::ptr::null_mut(), std::ptr::null_mut()) };
+    (ok != 0).then_some(free)
+}
+
+#[cfg(not(windows))]
+pub fn free_bytes(_dir: &Path) -> Option<u64> {
+    None
+}
+
+fn drop_part(part: &Path, tag: &Path) {
+    let _ = fs::remove_file(part);
+    let _ = fs::remove_file(tag);
+}
+
+/// Downloads one file into `downloads` and gives its path. A finished file younger than the Catalog's period is reused.
+/// A cut download is resumed by asking again, from the bytes that are kept.
+pub fn fetch_file(
+    f: &dyn Fetch,
+    def: &CatalogDef,
+    file: &FileDef,
+    downloads: &Path,
+    stop: &AtomicBool,
+    progress: &dyn Fn(u64, Option<u64>),
+    now: SystemTime,
+) -> Result<PathBuf, CatalogError> {
+    let site = site_name(def);
+    let done = downloads.join(file.name);
+    let part = downloads.join(format!("{}.part", file.name));
+    let tag_file = downloads.join(format!("{}.part.tag", file.name));
+
+    if let Ok(meta) = fs::metadata(&done) {
+        let age = meta.modified().ok().and_then(|m| now.duration_since(m).ok()).unwrap_or_default();
+        if def.refresh_days.is_none_or(|d| age < Duration::from_secs(d.max(0) as u64 * 86_400)) {
+            progress(meta.len(), Some(meta.len()));
+            return Ok(done);
+        }
+        fs::remove_file(&done).map_err(write_error)?;
+    }
+
+    let (mut stalled, mut restarted) = (0, false);
+    loop {
+        if stop.load(Ordering::Relaxed) {
+            return Err(CatalogError::Stopped);
+        }
+        let tag = fs::read_to_string(&tag_file).ok().filter(|t| !t.is_empty());
+        let have = fs::metadata(&part).map_or(0, |m| m.len());
+        // Without a validator the part cannot be trusted to continue.
+        let from = if tag.is_some() { have } else { 0 };
+        let opened = match f.stream(file.url, def.hosts, from, tag.as_deref()) {
+            Ok(o) => o,
+            // The part is as long as the whole file or longer: start over, once.
+            Err(NetError::Status(416)) if from > 0 && !restarted => {
+                restarted = true;
+                drop_part(&part, &tag_file);
+                continue;
+            }
+            Err(NetError::Refused) => return Err(CatalogError::Refused(site)),
+            Err(e) => return Err(CatalogError::Net(site, e)),
+        };
+        let total = opened.total;
+        if total.is_some_and(|t| t > file.cap) {
+            drop_part(&part, &tag_file);
+            return Err(CatalogError::TooBig(file.name));
+        }
+        let mut out = if opened.restart { fs::File::create(&part) } else { OpenOptions::new().append(true).open(&part) }.map_err(write_error)?;
+        let before = if opened.restart { 0 } else { have };
+        let mut size = before;
+        match &opened.tag {
+            Some(t) => fs::write(&tag_file, t).map_err(write_error)?,
+            None => {
+                let _ = fs::remove_file(&tag_file);
+            }
+        }
+        progress(size, total);
+
+        let mut body = opened.body;
+        let mut buf = vec![0u8; BLOCK];
+        let cut = loop {
+            if stop.load(Ordering::Relaxed) {
+                let _ = out.flush();
+                return Err(CatalogError::Stopped);
+            }
+            match body.read(&mut buf) {
+                Ok(0) => break false,
+                Ok(n) => {
+                    out.write_all(&buf[..n]).map_err(write_error)?;
+                    size += n as u64;
+                    if size > file.cap {
+                        drop(out);
+                        drop_part(&part, &tag_file);
+                        return Err(CatalogError::TooBig(file.name));
+                    }
+                    progress(size, total);
+                }
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(_) => break true,
+            }
+        };
+        drop(out);
+
+        if !cut && total.is_none_or(|t| t == size) {
+            fs::rename(&part, &done).map_err(write_error)?;
+            let _ = fs::remove_file(&tag_file);
+            return Ok(done);
+        }
+        if opened.tag.is_none() {
+            return Err(CatalogError::NoResume(site));
+        }
+        stalled = if size > before { 0 } else { stalled + 1 };
+        if stalled >= STALLS {
+            return Err(CatalogError::Net(site, NetError::NoAnswer));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::net::{Recorded, Served};
+    use crate::works::MediaType::Movie;
+    use std::cell::Cell;
+
+    const URL: &str = "https://datasets.imdbws.com/test.tsv.gz";
+    const FIXTURE: &str = "net/stream-example.txt";
+    const ALL: &[u8] = include_bytes!("../../tests/fixtures/net/stream-example.txt");
+
+    static TEST: CatalogDef = CatalogDef {
+        id: "imdb",
+        types: &[Movie],
+        files: &[
+            FileDef { name: "test.tsv.gz", url: URL, approx: 100, cap: 1000, cast: false },
+            FileDef { name: "cast.tsv.gz", url: URL, approx: 400, cap: 1000, cast: true },
+        ],
+        hosts: &["datasets.imdbws.com"],
+        refresh_days: Some(7),
+        built_approx: 300,
+        cast_built_approx: 50,
+        scratch_approx: 1000,
+    };
+    static SMALL: FileDef = FileDef { name: "test.tsv.gz", url: URL, approx: 100, cap: 50, cast: false };
+
+    fn serving(ranges: bool, tag: Option<&'static str>, cuts: &'static [u64]) -> Recorded {
+        Recorded::new(&[]).serving(URL, Served { file: FIXTURE, gzip: false, ranges, tag, cuts })
+    }
+
+    fn run(f: &Recorded, dir: &Path, file: &FileDef, now: SystemTime) -> Result<PathBuf, CatalogError> {
+        fetch_file(f, &TEST, file, dir, &AtomicBool::new(false), &|_, _| {}, now)
+    }
+
+    #[test]
+    fn a_cut_download_resumes_from_where_it_stopped() {
+        let d = tempfile::tempdir().unwrap();
+        let rec = serving(true, Some("\"v1\""), &[40]);
+        let path = run(&rec, d.path(), &TEST.files[0], SystemTime::now()).unwrap();
+        assert_eq!(fs::read(path).unwrap(), ALL);
+        let calls = rec.streamed();
+        assert_eq!(calls.len(), 2);
+        assert_eq!((calls[1].1, calls[1].2.as_deref()), (40, Some("\"v1\"")));
+        assert!(!d.path().join("test.tsv.gz.part").exists() && !d.path().join("test.tsv.gz.part.tag").exists());
+    }
+
+    #[test]
+    fn a_changed_file_starts_over() {
+        let d = tempfile::tempdir().unwrap();
+        fs::write(d.path().join("test.tsv.gz.part"), b"old bytes").unwrap();
+        fs::write(d.path().join("test.tsv.gz.part.tag"), "old").unwrap();
+        let rec = serving(true, Some("new"), &[]);
+        let path = run(&rec, d.path(), &TEST.files[0], SystemTime::now()).unwrap();
+        assert_eq!(rec.streamed()[0].1, 9);
+        assert_eq!(fs::read(path).unwrap(), ALL);
+    }
+
+    #[test]
+    fn a_site_without_ranges_starts_over_and_a_cut_without_a_tag_fails() {
+        let d = tempfile::tempdir().unwrap();
+        fs::write(d.path().join("test.tsv.gz.part"), b"old bytes").unwrap();
+        fs::write(d.path().join("test.tsv.gz.part.tag"), "old").unwrap();
+        let path = run(&serving(false, None, &[]), d.path(), &TEST.files[0], SystemTime::now()).unwrap();
+        assert_eq!(fs::read(path).unwrap(), ALL);
+
+        let d = tempfile::tempdir().unwrap();
+        let rec = serving(false, None, &[10]);
+        let e = run(&rec, d.path(), &TEST.files[0], SystemTime::now()).unwrap_err();
+        assert!(matches!(e, CatalogError::NoResume("IMDb")), "{e}");
+        assert_eq!(rec.streamed().len(), 1);
+    }
+
+    #[test]
+    fn a_file_over_its_cap_is_dropped() {
+        let d = tempfile::tempdir().unwrap();
+        let e = run(&serving(true, Some("t"), &[]), d.path(), &SMALL, SystemTime::now()).unwrap_err();
+        assert!(matches!(e, CatalogError::TooBig("test.tsv.gz")), "{e}");
+        assert!(!d.path().join("test.tsv.gz.part").exists() && !d.path().join("test.tsv.gz").exists());
+    }
+
+    #[test]
+    fn three_calls_in_a_row_with_no_new_byte_give_up_and_keep_the_part() {
+        let d = tempfile::tempdir().unwrap();
+        let rec = serving(true, Some("t"), &[0, 0, 0, 0]);
+        let e = run(&rec, d.path(), &TEST.files[0], SystemTime::now()).unwrap_err();
+        assert!(matches!(e, CatalogError::Net("IMDb", NetError::NoAnswer)), "{e}");
+        assert_eq!(rec.streamed().len(), 3);
+        assert!(d.path().join("test.tsv.gz.part").exists());
+    }
+
+    #[test]
+    fn stop_keeps_the_part() {
+        let d = tempfile::tempdir().unwrap();
+        let stop = AtomicBool::new(false);
+        let seen = Cell::new(false);
+        let e = fetch_file(&serving(true, Some("t"), &[]), &TEST, &TEST.files[0], d.path(), &stop, &|n, _| if n > 0 && !seen.replace(true) { stop.store(true, Ordering::Relaxed) }, SystemTime::now()).unwrap_err();
+        assert!(matches!(e, CatalogError::Stopped), "{e}");
+        assert_eq!(fs::read(d.path().join("test.tsv.gz.part")).unwrap(), ALL);
+        assert!(d.path().join("test.tsv.gz.part.tag").exists());
+    }
+
+    #[test]
+    fn a_complete_download_younger_than_the_period_is_reused() {
+        let d = tempfile::tempdir().unwrap();
+        fs::write(d.path().join("test.tsv.gz"), b"kept").unwrap();
+        let rec = serving(true, Some("t"), &[]);
+        let path = run(&rec, d.path(), &TEST.files[0], SystemTime::now() + Duration::from_secs(6 * 86_400)).unwrap();
+        assert_eq!(fs::read(path).unwrap(), b"kept");
+        assert!(rec.streamed().is_empty());
+
+        let path = run(&rec, d.path(), &TEST.files[0], SystemTime::now() + Duration::from_secs(8 * 86_400)).unwrap();
+        assert_eq!(fs::read(path).unwrap(), ALL);
+        assert_eq!(rec.streamed().len(), 1);
+    }
+
+    #[test]
+    fn room_needed_counts_what_is_left_to_download_and_build() {
+        let d = tempfile::tempdir().unwrap();
+        assert_eq!(room_needed(&TEST, false, d.path()), 100 + 300 + 1000);
+        assert_eq!(room_needed(&TEST, true, d.path()), 100 + 400 + 300 + 50 + 1000);
+        fs::write(d.path().join("test.tsv.gz.part"), [0u8; 30]).unwrap();
+        fs::write(d.path().join("cast.tsv.gz"), b"done").unwrap();
+        assert_eq!(room_needed(&TEST, true, d.path()), 70 + 300 + 50 + 1000);
+    }
+
+    #[test]
+    fn no_room_says_how_much_is_needed() {
+        assert!(check_room(1_000_000_000, None).is_ok());
+        assert!(check_room(1_000_000_000, Some(1_500_000_000)).is_ok());
+        let e = check_room(1_000_000_000, Some(1_499_999_999)).unwrap_err();
+        assert!(matches!(e, CatalogError::NoRoom { need: 1_500_000_000, .. }));
+        assert_eq!(e.to_string(), "This needs about 1.5 GB free on the disk, and there is 1.5 GB.");
+        assert_eq!(check_room(0, Some(100_000_000)).unwrap_err().to_string(), "This needs about 500 MB free on the disk, and there is 100 MB.");
+    }
+
+    #[test]
+    fn disk_full_errors_are_recognized() {
+        assert!(is_disk_full(&io::Error::from(io::ErrorKind::StorageFull)));
+        assert!(is_disk_full(&io::Error::from_raw_os_error(112)));
+        assert!(is_disk_full(&io::Error::from_raw_os_error(39)));
+        assert!(!is_disk_full(&io::Error::from(io::ErrorKind::NotFound)));
+        assert!(sql_full(&rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(13), None)));
+        assert!(!sql_full(&rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(5), None)));
+        assert!(!sql_full(&rusqlite::Error::QueryReturnedNoRows));
+    }
+
+    #[test]
+    fn free_bytes_reads_the_disk() {
+        if cfg!(windows) {
+            assert!(free_bytes(&std::env::temp_dir()).is_some_and(|b| b > 0));
+        }
+    }
+}

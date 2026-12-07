@@ -1,4 +1,5 @@
 pub mod backup;
+pub mod catalog;
 pub mod collections;
 pub mod commands;
 pub mod covers;

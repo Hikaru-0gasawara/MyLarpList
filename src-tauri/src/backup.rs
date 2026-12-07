@@ -753,6 +753,21 @@ mod tests {
     }
 
     #[test]
+    fn the_backup_never_holds_a_catalog() {
+        let root = tempfile::tempdir().unwrap();
+        let data = root.path().join("data");
+        let conn = db::open(&data).unwrap();
+        std::fs::create_dir_all(data.join("catalogs/downloads")).unwrap();
+        std::fs::write(data.join("catalogs/imdb.db"), b"not a list").unwrap();
+        std::fs::write(data.join("catalogs/downloads/title.basics.tsv.gz"), b"x").unwrap();
+        let zip_path = root.path().join("x.zip");
+        write_zip(&conn, &data, &zip_path).unwrap();
+        let zip = zip::ZipArchive::new(std::fs::File::open(zip_path).unwrap()).unwrap();
+        let names: Vec<String> = zip.file_names().map(|n| n.unwrap().into_owned()).collect();
+        assert!(names.iter().all(|n| !n.contains("catalogs")), "{names:?}");
+    }
+
+    #[test]
     fn half_written_copy_never_appears() {
         let (a, mut conn) = setup();
         populate(&mut conn);

@@ -1,0 +1,340 @@
+//! Catalogs: downloaded copies of a Source's list of Works, kept in `<data>/catalogs/`. Never in a backup, an export or the list file.
+
+pub mod fetch;
+
+use std::path::PathBuf;
+use std::sync::{Mutex, RwLock};
+
+use chrono::NaiveDateTime;
+use rusqlite::{Connection, OpenFlags};
+use serde::Serialize;
+
+use crate::net::NetError;
+use crate::sources::SOURCES;
+use crate::works::MediaType::{self, *};
+
+/// Same format as the other stamps of the app.
+const STAMP: &str = "%Y-%m-%d %H:%M:%S";
+const MB: u64 = 1_000_000;
+const GB: u64 = 1_000 * MB;
+/// Kept free on top of what a Catalog needs.
+pub const SLACK: u64 = 500 * MB;
+
+pub struct FileDef {
+    pub name: &'static str,
+    pub url: &'static str,
+    pub approx: u64,
+    pub cap: u64,
+    /// Only downloaded with the cast option.
+    pub cast: bool,
+}
+
+pub struct CatalogDef {
+    /// The id of its Source.
+    pub id: &'static str,
+    pub types: &'static [MediaType],
+    /// In download order.
+    pub files: &'static [FileDef],
+    pub hosts: &'static [&'static str],
+    pub refresh_days: Option<i64>,
+    pub built_approx: u64,
+    pub cast_built_approx: u64,
+    pub scratch_approx: u64,
+}
+
+pub static CATALOGS: [CatalogDef; 3] = [
+    CatalogDef {
+        id: "imdb",
+        types: &[Movie, Series],
+        files: &[
+            FileDef { name: "title.basics.tsv.gz", url: "https://datasets.imdbws.com/title.basics.tsv.gz", approx: 232 * MB, cap: GB, cast: false },
+            FileDef { name: "title.ratings.tsv.gz", url: "https://datasets.imdbws.com/title.ratings.tsv.gz", approx: 9 * MB, cap: 100 * MB, cast: false },
+            FileDef { name: "title.episode.tsv.gz", url: "https://datasets.imdbws.com/title.episode.tsv.gz", approx: 56 * MB, cap: 500 * MB, cast: false },
+            FileDef { name: "name.basics.tsv.gz", url: "https://datasets.imdbws.com/name.basics.tsv.gz", approx: 314 * MB, cap: 1_500 * MB, cast: true },
+            FileDef { name: "title.principals.tsv.gz", url: "https://datasets.imdbws.com/title.principals.tsv.gz", approx: 794 * MB, cap: 3 * GB, cast: true },
+        ],
+        hosts: &["datasets.imdbws.com"],
+        refresh_days: Some(7),
+        built_approx: 300 * MB,
+        cast_built_approx: 300 * MB,
+        scratch_approx: GB,
+    },
+    CatalogDef {
+        id: "openlibrary",
+        types: &[Book],
+        files: &[
+            FileDef { name: "ol_dump_ratings_latest.txt.gz", url: "https://openlibrary.org/data/ol_dump_ratings_latest.txt.gz", approx: 5 * MB, cap: 100 * MB, cast: false },
+            FileDef { name: "ol_dump_authors_latest.txt.gz", url: "https://openlibrary.org/data/ol_dump_authors_latest.txt.gz", approx: 500 * MB, cap: 2 * GB, cast: false },
+            FileDef { name: "ol_dump_works_latest.txt.gz", url: "https://openlibrary.org/data/ol_dump_works_latest.txt.gz", approx: 2_900 * MB, cap: 8 * GB, cast: false },
+        ],
+        hosts: &["openlibrary.org", "archive.org", ".archive.org"],
+        refresh_days: Some(30),
+        built_approx: 4 * GB,
+        cast_built_approx: 0,
+        scratch_approx: GB,
+    },
+    CatalogDef {
+        id: "manami",
+        types: &[Anime],
+        files: &[FileDef {
+            name: "anime-offline-database.jsonl",
+            url: "https://github.com/manami-project/anime-offline-database/releases/download/2026-27/anime-offline-database.jsonl",
+            approx: 59_400_000,
+            cap: 300 * MB,
+            cast: false,
+        }],
+        hosts: &["github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"],
+        refresh_days: None,
+        built_approx: 40 * MB,
+        cast_built_approx: 0,
+        scratch_approx: 0,
+    },
+];
+
+pub fn def(id: &str) -> Option<&'static CatalogDef> {
+    CATALOGS.iter().find(|c| c.id == id)
+}
+
+pub fn for_type(t: MediaType) -> Option<&'static CatalogDef> {
+    CATALOGS.iter().find(|c| c.types.contains(&t))
+}
+
+/// "59 MB" under a gigabyte, "1.3 GB" above.
+pub fn size_text(bytes: u64) -> String {
+    if bytes < GB {
+        format!("{} MB", (bytes + MB / 2) / MB)
+    } else {
+        format!("{:.1} GB", bytes as f64 / GB as f64)
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum CatalogError {
+    #[error("This needs about {} free on the disk, and there is {}.", size_text(*.need), size_text(*.free))]
+    NoRoom { need: u64, free: u64 },
+    #[error("The disk filled up, so the Catalog was not changed. What was downloaded is kept; free some space and try again.")]
+    DiskFull,
+    #[error("{0} did not answer. What arrived is kept, and the next try picks up from there.")]
+    Net(&'static str, NetError),
+    #[error("{0} does not let a download resume, and the file did not arrive in one go.")]
+    NoResume(&'static str),
+    #[error("{0} sent the download somewhere the app does not trust, so it stopped.")]
+    Refused(&'static str),
+    #[error("{0} is far bigger than expected, so it was not kept.")]
+    TooBig(&'static str),
+    #[error("{0} did not read as expected, so the Catalog was not changed. It will be downloaded again next time.")]
+    BadFile(&'static str),
+    #[error("Stopped. What arrived is kept for next time.")]
+    Stopped,
+    #[error("That Catalog is already being downloaded.")]
+    Busy,
+    #[error("Turn {0} on first.")]
+    Off(&'static str),
+    #[error("The {0} Catalog could not be read. Download it again in Settings › Sources.")]
+    Unreadable(&'static str),
+    #[error("The Catalog could not be written: {0}")]
+    Write(String),
+}
+
+#[derive(Serialize)]
+pub struct Installed {
+    pub bytes: u64,
+    pub built_at: NaiveDateTime,
+    pub cast: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Step {
+    Waiting,
+    Download,
+    Read,
+    Index,
+    Stopping,
+}
+
+#[derive(Serialize)]
+pub struct JobView {
+    pub step: Step,
+    pub done: u64,
+    pub total: Option<u64>,
+}
+
+#[derive(Serialize)]
+pub struct CatalogState {
+    pub id: &'static str,
+    pub installed: Option<Installed>,
+    pub partial_bytes: u64,
+    pub download_bytes: u64,
+    pub need_bytes: u64,
+    pub job: Option<JobView>,
+    pub problem: Option<String>,
+    pub refresh_days: Option<i64>,
+}
+
+/// Empty until the jobs exist.
+#[derive(Default)]
+struct Jobs {}
+
+/// Where each Catalog's files are, and in what state.
+pub struct Catalogs {
+    dir: PathBuf,
+    /// Readers hold it while a Catalog file is open; swapping or deleting one takes it for writing.
+    files: RwLock<()>,
+    #[allow(dead_code)] // read by the jobs
+    jobs: Mutex<Jobs>,
+}
+
+fn ignore_missing(r: std::io::Result<()>) -> Result<(), CatalogError> {
+    match r {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(CatalogError::Write(e.to_string())),
+        _ => Ok(()),
+    }
+}
+
+impl Catalogs {
+    /// Folders that cannot be made show up later, as the error of whatever needs them.
+    pub fn new(dir: PathBuf) -> Catalogs {
+        let _ = std::fs::create_dir_all(dir.join("downloads"));
+        Catalogs { dir, files: RwLock::new(()), jobs: Mutex::new(Jobs {}) }
+    }
+
+    pub fn downloads(&self) -> PathBuf {
+        self.dir.join("downloads")
+    }
+
+    /// Removes the files of builds that did not finish. Downloads stay.
+    pub fn tidy(&self) {
+        let Ok(entries) = std::fs::read_dir(&self.dir) else { return };
+        for e in entries.flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let half = [".next.db", ".scratch.db"].iter().any(|s| name.ends_with(s) || name.ends_with(&format!("{s}-journal")));
+            if half {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    }
+
+    pub fn path(&self, id: &str) -> PathBuf {
+        self.dir.join(format!("{id}.db"))
+    }
+
+    pub fn installed(&self, id: &str) -> Option<Installed> {
+        let _read = self.files.read().unwrap_or_else(|e| e.into_inner());
+        let path = self.path(id);
+        let bytes = std::fs::metadata(&path).ok()?.len();
+        let conn = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
+        let meta = |key: &str| conn.query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| r.get::<_, String>(0)).ok();
+        let built_at = NaiveDateTime::parse_from_str(&meta("built_at")?, STAMP).ok()?;
+        Some(Installed { bytes, built_at, cast: meta("cast")? == "1" })
+    }
+
+    /// What is on disk of the files of `def`, finished or not.
+    pub fn partial_bytes(&self, def: &CatalogDef) -> u64 {
+        let size = |name: String| std::fs::metadata(self.downloads().join(name)).map_or(0, |m| m.len());
+        def.files.iter().map(|f| size(f.name.to_string()) + size(format!("{}.part", f.name))).sum()
+    }
+
+    /// Removes the Catalog, its downloads and its half-built pieces.
+    pub fn delete(&self, id: &str) -> Result<(), CatalogError> {
+        let Some(def) = def(id) else { return Ok(()) };
+        let _write = self.files.write().unwrap_or_else(|e| e.into_inner());
+        for name in [".db", ".next.db", ".scratch.db"].iter().flat_map(|s| [format!("{id}{s}"), format!("{id}{s}-journal")]) {
+            ignore_missing(std::fs::remove_file(self.dir.join(name)))?;
+        }
+        for f in def.files {
+            for name in [f.name.to_string(), format!("{}.part", f.name), format!("{}.part.tag", f.name)] {
+                ignore_missing(std::fs::remove_file(self.downloads().join(name)))?;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn state(&self, cast: bool) -> Vec<CatalogState> {
+        CATALOGS
+            .iter()
+            .map(|def| CatalogState {
+                id: def.id,
+                installed: self.installed(def.id),
+                partial_bytes: self.partial_bytes(def),
+                download_bytes: def.files.iter().filter(|f| cast || !f.cast).map(|f| f.approx).sum(),
+                need_bytes: fetch::room_needed(def, cast, &self.downloads()) + SLACK,
+                job: None,
+                problem: None,
+                refresh_days: def.refresh_days,
+            })
+            .collect()
+    }
+}
+
+pub fn site_name(def: &CatalogDef) -> &'static str {
+    SOURCES.iter().find(|s| s.id == def.id).map_or("The site", |s| s.name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_catalog_belongs_to_a_source_of_its_types() {
+        for c in &CATALOGS {
+            let s = SOURCES.iter().find(|s| s.id == c.id).unwrap_or_else(|| panic!("{} is not a Source", c.id));
+            assert_eq!(s.types, c.types, "{}", c.id);
+            assert_eq!(for_type(c.types[0]).map(|d| d.id), Some(c.id));
+        }
+    }
+
+    #[test]
+    fn sizes_read_in_decimal_units() {
+        assert_eq!(size_text(59_400_000), "59 MB");
+        assert_eq!(size_text(1_340_000_000), "1.3 GB");
+    }
+
+    #[test]
+    fn tidy_removes_half_built_files_and_keeps_downloads() {
+        let d = tempfile::tempdir().unwrap();
+        let c = Catalogs::new(d.path().join("catalogs"));
+        let root = d.path().join("catalogs");
+        for n in ["imdb.next.db", "imdb.next.db-journal", "imdb.scratch.db", "imdb.scratch.db-journal", "imdb.db", "downloads/title.basics.tsv.gz.part"] {
+            std::fs::write(root.join(n), b"x").unwrap();
+        }
+        c.tidy();
+        assert!(!root.join("imdb.next.db").exists() && !root.join("imdb.next.db-journal").exists());
+        assert!(!root.join("imdb.scratch.db").exists() && !root.join("imdb.scratch.db-journal").exists());
+        assert!(root.join("imdb.db").exists() && root.join("downloads/title.basics.tsv.gz.part").exists());
+    }
+
+    #[test]
+    fn delete_frees_the_catalog_and_its_downloads() {
+        let d = tempfile::tempdir().unwrap();
+        let c = Catalogs::new(d.path().join("catalogs"));
+        let root = d.path().join("catalogs");
+        for n in ["imdb.db", "imdb.next.db", "manami.db", "downloads/title.basics.tsv.gz", "downloads/title.ratings.tsv.gz.part", "downloads/title.ratings.tsv.gz.part.tag", "downloads/anime-offline-database.jsonl"] {
+            std::fs::write(root.join(n), b"x").unwrap();
+        }
+        c.delete("imdb").unwrap();
+        for n in ["imdb.db", "imdb.next.db", "downloads/title.basics.tsv.gz", "downloads/title.ratings.tsv.gz.part", "downloads/title.ratings.tsv.gz.part.tag"] {
+            assert!(!root.join(n).exists(), "{n}");
+        }
+        assert!(root.join("manami.db").exists() && root.join("downloads/anime-offline-database.jsonl").exists());
+        c.delete("imdb").unwrap();
+    }
+
+    #[test]
+    fn installed_reads_meta_and_state_lists_every_catalog() {
+        let d = tempfile::tempdir().unwrap();
+        let c = Catalogs::new(d.path().join("catalogs"));
+        assert!(c.installed("imdb").is_none());
+        let conn = Connection::open(c.path("imdb")).unwrap();
+        conn.execute_batch("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID; INSERT INTO meta VALUES ('built_at', '2026-12-07 10:30:00'), ('cast', '1')").unwrap();
+        drop(conn);
+        let i = c.installed("imdb").unwrap();
+        assert!(i.cast && i.bytes > 0 && i.built_at.to_string() == "2026-12-07 10:30:00");
+        std::fs::write(c.path("manami"), b"not sqlite").unwrap();
+        assert!(c.installed("manami").is_none());
+        let s = c.state(false);
+        assert_eq!(s.iter().map(|s| s.id).collect::<Vec<_>>(), ["imdb", "openlibrary", "manami"]);
+        assert_eq!(s[0].download_bytes, (232 + 9 + 56) * MB);
+        assert_eq!(c.state(true)[0].download_bytes, (232 + 9 + 56 + 314 + 794) * MB);
+    }
+}
