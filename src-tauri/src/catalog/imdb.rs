@@ -130,9 +130,9 @@ fn import_cast(conn: &Connection, files: &HashMap<&'static str, PathBuf>, ctx: &
     })?;
     ctx.check_stop()?;
     conn.execute_batch(&format!(
-        "UPDATE work SET creator = (SELECT group_concat(name, ', ') FROM (SELECT p.name FROM scratch.cast c JOIN scratch.person p ON p.id = c.person WHERE c.work = work.id AND c.role = 0 ORDER BY c.ord LIMIT {DIRECTORS}))
+        "UPDATE work SET creator = coalesce((SELECT group_concat(name, ', ') FROM (SELECT p.name FROM scratch.cast c JOIN scratch.person p ON p.id = c.person WHERE c.work = work.id AND c.role = 0 ORDER BY c.ord LIMIT {DIRECTORS})), '')
            WHERE id IN (SELECT work FROM scratch.cast WHERE role = 0);
-         UPDATE work SET also = (SELECT group_concat(name, char(10)) FROM (SELECT p.name FROM scratch.cast c JOIN scratch.person p ON p.id = c.person WHERE c.work = work.id AND c.role = 1 ORDER BY c.ord LIMIT {ACTORS}))
+         UPDATE work SET also = coalesce((SELECT group_concat(name, char(10)) FROM (SELECT p.name FROM scratch.cast c JOIN scratch.person p ON p.id = c.person WHERE c.work = work.id AND c.role = 1 ORDER BY c.ord LIMIT {ACTORS})), '')
            WHERE id IN (SELECT work FROM scratch.cast WHERE role = 1);"
     ))?;
     Ok(())
@@ -243,8 +243,8 @@ mod tests {
         let c = open_db(&cat);
         assert_eq!(work(&c, 100007).0, "He Said \"Stop\"");
         assert_eq!(work(&c, 100001).1.as_deref(), Some("Le Fabuleux Destin d’Amélie Poulain"));
-        let found: i64 = c.query_row("SELECT count(*) FROM work_text WHERE work_text MATCH 'amelie'", [], |r| r.get(0)).unwrap();
-        assert_eq!(found, 1, "the index ignores accents");
+        let found: i64 = c.query_row("SELECT count(*) FROM work_text WHERE work_text MATCH 'original_title: amelie'", [], |r| r.get(0)).unwrap();
+        assert_eq!(found, 1, "the index folds accents");
     }
 
     #[test]
@@ -304,6 +304,21 @@ mod tests {
         files2.remove(PRINCIPALS);
         build_with(&cat2, &files2, false).unwrap();
         assert_eq!(text_of(&open_db(&cat2), 100001), (String::new(), String::new()));
+    }
+
+    #[test]
+    fn a_missing_name_never_breaks_the_cast() {
+        let (_d, cat, files) = setup();
+        let mut principals = std::fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/catalogs/imdb/title.principals.tsv")).unwrap();
+        // Credited, but not in name.basics: the only director and the only actor of a movie.
+        for (ord, role) in [(1, "director"), (2, "actor")] {
+            principals.push_str(&format!("tt0100002\t{ord}\tnm0000999\t{role}\t\\N\t\\N\n"));
+        }
+        gz_file(&files[PRINCIPALS], principals.as_bytes());
+        build_with(&cat, &files, true).unwrap();
+        let c = open_db(&cat);
+        assert_eq!(text_of(&c, 100002), (String::new(), String::new()));
+        assert_eq!(text_of(&c, 100001).0, "Ada Voss, Ben Okoro, Caro Lind");
     }
 
     fn text_of(c: &Connection, id: i64) -> (String, String) {

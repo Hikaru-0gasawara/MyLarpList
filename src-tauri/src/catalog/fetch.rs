@@ -22,7 +22,7 @@ pub fn sql_full(e: &rusqlite::Error) -> bool {
     matches!(e, rusqlite::Error::SqliteFailure(f, _) if f.code == rusqlite::ErrorCode::DiskFull)
 }
 
-fn write_error(e: io::Error) -> CatalogError {
+pub(super) fn write_error(e: io::Error) -> CatalogError {
     if is_disk_full(&e) {
         CatalogError::DiskFull
     } else {

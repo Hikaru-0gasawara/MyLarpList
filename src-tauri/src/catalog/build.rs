@@ -11,7 +11,7 @@ use chrono::NaiveDateTime;
 use flate2::read::MultiGzDecoder;
 use rusqlite::{Connection, InterruptHandle};
 
-use super::fetch::{is_disk_full, sql_full};
+use super::fetch::{sql_full, write_error};
 use super::{ignore_missing, CatalogError, Catalogs, Step, STAMP};
 
 pub const SCHEMA: &str = "
@@ -36,14 +36,6 @@ impl From<rusqlite::Error> for CatalogError {
         } else {
             CatalogError::Write(e.to_string())
         }
-    }
-}
-
-fn io_error(e: io::Error) -> CatalogError {
-    if is_disk_full(&e) {
-        CatalogError::DiskFull
-    } else {
-        CatalogError::Write(e.to_string())
     }
 }
 
@@ -72,12 +64,22 @@ impl Build {
     pub fn begin(dir: &Path, id: &'static str) -> Result<Build, CatalogError> {
         Self::remove_files(dir, id)?;
         let conn = Connection::open(Self::named(dir, id, "next.db"))?;
-        // Memory journal and no syncing: a build that fails is deleted whole, so only speed matters.
-        conn.execute_batch("PRAGMA journal_mode = MEMORY; PRAGMA synchronous = OFF; PRAGMA cache_size = -65536;")?;
+        // Until it is a `Build`, a failure has to clean up after itself, with the connection closed first.
+        if let Err(e) = Self::set_up(&conn, dir, id) {
+            drop(conn);
+            let _ = Self::remove_files(dir, id);
+            return Err(e);
+        }
+        Ok(Build { conn, id, dir: dir.to_path_buf(), done: false })
+    }
+
+    fn set_up(conn: &Connection, dir: &Path, id: &str) -> Result<(), CatalogError> {
+        // No journal and no syncing: nothing rolls back, a build that fails is deleted whole.
+        conn.execute_batch("PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF; PRAGMA cache_size = -65536;")?;
         conn.execute_batch(SCHEMA)?;
         conn.execute("ATTACH DATABASE ?1 AS scratch", [Self::named(dir, id, "scratch.db").to_string_lossy()])?;
-        conn.execute_batch("PRAGMA scratch.journal_mode = MEMORY; PRAGMA scratch.synchronous = OFF;")?;
-        Ok(Build { conn, id, dir: dir.to_path_buf(), done: false })
+        conn.execute_batch("PRAGMA scratch.journal_mode = OFF; PRAGMA scratch.synchronous = OFF;")?;
+        Ok(())
     }
 
     pub fn interrupt_handle(&self) -> InterruptHandle {
@@ -136,6 +138,7 @@ pub struct Lines {
     read: Arc<AtomicU64>,
     total: u64,
     buf: Vec<u8>,
+    line: String,
     tally: Tally,
 }
 
@@ -156,7 +159,7 @@ impl Lines {
         } else {
             Box::new(BufReader::with_capacity(BUF, src))
         };
-        let mut lines = Lines { reader, file, read, total, buf: Vec::new(), tally: Tally::default() };
+        let mut lines = Lines { reader, file, read, total, buf: Vec::new(), line: String::new(), tally: Tally::default() };
         if let Some(header) = header {
             if lines.next_line()? != Some(header) {
                 return Err(CatalogError::BadFile(file));
@@ -166,55 +169,69 @@ impl Lines {
         Ok(lines)
     }
 
+    /// Reads one line into `buf`: `None` at the end, `Some(false)` for a line over 4 MiB that was dropped.
+    fn fill(&mut self) -> Result<Option<bool>, CatalogError> {
+        let file = self.file;
+        self.buf.clear();
+        let (mut seen, mut long) = (false, false);
+        loop {
+            let chunk = self.reader.fill_buf().map_err(|_| CatalogError::BadFile(file))?;
+            if chunk.is_empty() {
+                break;
+            }
+            seen = true;
+            let (n, end) = match chunk.iter().position(|&b| b == b'\n') {
+                Some(i) => (i + 1, true),
+                None => (chunk.len(), false),
+            };
+            if !long {
+                if self.buf.len() + n > MAX_LINE {
+                    long = true;
+                } else {
+                    self.buf.extend_from_slice(&chunk[..n]);
+                }
+            }
+            self.reader.consume(n);
+            if end {
+                break;
+            }
+        }
+        if !seen {
+            return Ok(None);
+        }
+        while matches!(self.buf.last(), Some(b'\n' | b'\r')) {
+            self.buf.pop();
+        }
+        Ok(Some(!long))
+    }
+
     /// The next non-empty line without its line end. A line over 4 MiB, or not UTF-8, is skipped and counted. A cut gzip is a `BadFile`.
     pub fn next_line(&mut self) -> Result<Option<&str>, CatalogError> {
-        let file = self.file;
         loop {
-            self.buf.clear();
-            let (mut seen, mut long) = (false, false);
-            loop {
-                let chunk = self.reader.fill_buf().map_err(|_| CatalogError::BadFile(file))?;
-                if chunk.is_empty() {
-                    break;
+            match self.fill()? {
+                None => return Ok(None),
+                Some(false) => {
+                    self.tally.lines += 1;
+                    self.tally.bad += 1;
                 }
-                seen = true;
-                let (n, end) = match chunk.iter().position(|&b| b == b'\n') {
-                    Some(i) => (i + 1, true),
-                    None => (chunk.len(), false),
-                };
-                if !long {
-                    if self.buf.len() + n > MAX_LINE {
-                        long = true;
-                    } else {
-                        self.buf.extend_from_slice(&chunk[..n]);
+                Some(true) if self.buf.is_empty() => {}
+                Some(true) => {
+                    self.tally.lines += 1;
+                    // One pass: the bytes become the `String`, and its buffer comes back for the next line.
+                    match String::from_utf8(mem::take(&mut self.buf)) {
+                        Ok(line) => {
+                            self.line = line;
+                            break;
+                        }
+                        Err(e) => {
+                            self.buf = e.into_bytes();
+                            self.tally.bad += 1;
+                        }
                     }
                 }
-                self.reader.consume(n);
-                if end {
-                    break;
-                }
             }
-            if !seen {
-                return Ok(None);
-            }
-            if long {
-                self.tally.lines += 1;
-                self.tally.bad += 1;
-                continue;
-            }
-            while matches!(self.buf.last(), Some(b'\n' | b'\r')) {
-                self.buf.pop();
-            }
-            if self.buf.is_empty() {
-                continue;
-            }
-            self.tally.lines += 1;
-            if std::str::from_utf8(&self.buf).is_err() {
-                self.tally.bad += 1;
-                continue;
-            }
-            return Ok(Some(std::str::from_utf8(&self.buf).unwrap_or_default()));
         }
+        Ok(Some(&self.line))
     }
 
     /// Bytes of the file itself already read, packed or not.
@@ -292,11 +309,12 @@ pub fn finish(mut build: Build, catalogs: &Catalogs, meta: &[(&str, &str)], now:
     }
     build.conn.execute_batch("DETACH DATABASE scratch")?;
     let scratch = Build::named(&build.dir, build.id, "scratch.db");
-    ignore_missing(fs::remove_file(&scratch))?;
-    ignore_missing(fs::remove_file(format!("{}-journal", scratch.display())))?;
+    // Best effort: a scanner may hold the file just closed, and `tidy` and the next `begin` remove it anyway.
+    let _ = fs::remove_file(&scratch);
+    let _ = fs::remove_file(format!("{}-journal", scratch.display()));
     build.close()?;
     let _write = catalogs.files.write().unwrap_or_else(|e| e.into_inner());
-    fs::rename(Build::named(&build.dir, build.id, "next.db"), catalogs.path(build.id)).map_err(io_error)?;
+    fs::rename(Build::named(&build.dir, build.id, "next.db"), catalogs.path(build.id)).map_err(write_error)?;
     build.done = true;
     Ok(())
 }
@@ -407,14 +425,20 @@ mod tests {
         let build = Build::begin(d.path(), "imdb").unwrap();
         let stop = AtomicBool::new(false);
         let handle = build.interrupt_handle();
+        let over = AtomicBool::new(false);
         let r = std::thread::scope(|s| {
             s.spawn(|| {
-                std::thread::sleep(std::time::Duration::from_millis(100));
-                stop.store(true, Ordering::SeqCst);
-                handle.interrupt();
+                // An interrupt before the query starts is a no-op, so keep going until it has ended.
+                while !over.load(Ordering::SeqCst) {
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                    stop.store(true, Ordering::SeqCst);
+                    handle.interrupt();
+                }
             });
             // Never ends by itself.
-            build.conn.query_row("WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c) SELECT count(*) FROM c", [], |r| r.get::<_, i64>(0))
+            let r = build.conn.query_row("WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c) SELECT count(*) FROM c", [], |r| r.get::<_, i64>(0));
+            over.store(true, Ordering::SeqCst);
+            r
         });
         let ctx = Ctx { stop: &stop, progress: &no_progress };
         assert!(r.is_err());
