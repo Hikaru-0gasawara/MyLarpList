@@ -31,6 +31,7 @@ No key, token or client id ever goes in this folder, not in a file and not in an
 | `mangaupdates-search-one-piece.json`, `mangaupdates-series-one-piece.json` | Fetched once from `POST https://api.mangaupdates.com/v1/series/search` with `{"search":"one piece","perpage":20}` and `GET .../v1/series/55099564912`, no key, cut to 3 results and the fields read | 2026-12-07 |
 | `kitsu-search-hand.json`, `kitsu-manga-hand.json`, `mangadex-search-hand.json`, `mangadex-manga-hand.json`, `mangadex-stats-hand.json`, `mangaupdates-search-hand.json` | Written by hand to cover a light novel, adult works (flag, rating, genre, content rating), works with no English title, an English-only description, numeric `kt` and `mal` links, and a work with no statistics | 2026-12-07 |
 | `tvmaze-show-no-image.json` | Written by hand: a show with an IMDb code and no image, so its cover comes from the Source that fills the gaps | 2026-12-07 |
+| `tvmaze-show-no-name.json` | Written by hand: a show with no `name`, so the add is refused rather than saved without a title | 2026-12-07 |
 | `tvmaze-show-other-imdb.json` | Written by hand from `tvmaze-show-breaking-bad.json`, with another `id` (1690) and another `externals.imdb` (tt7777777): a live Source whose IMDb code disagrees with the Catalog's | 2026-12-07 |
 | `image-example.png` | A 1×1 PNG written by hand, the answer to every cover and thumbnail address in the order tests | 2026-12-07 |
 

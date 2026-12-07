@@ -2,7 +2,7 @@
 
 use rusqlite::{params, Connection, OpenFlags};
 
-use super::{imdb, openlibrary, CatalogDef, CatalogError, Catalogs};
+use super::{imdb, openlibrary, site_name, CatalogDef, CatalogError, Catalogs};
 use crate::found::{Details, Found};
 use crate::sources::text::{fold, rating};
 use crate::works::MediaType;
@@ -24,7 +24,7 @@ pub struct Hit {
 /// Opens the Catalog read-only and runs `f`. The read lock is held until the connection is closed, because a swap renames over the file under the write lock.
 fn read<T>(catalogs: &Catalogs, def: &CatalogDef, f: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T, CatalogError> {
     let _read = catalogs.files.read().unwrap_or_else(|e| e.into_inner());
-    let unreadable = |_| CatalogError::Unreadable(def.id);
+    let unreadable = |_| CatalogError::Unreadable(site_name(def));
     let conn = Connection::open_with_flags(catalogs.path(def.id), OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(unreadable)?;
     let out = f(&conn).map_err(unreadable);
     drop(conn);
@@ -319,10 +319,10 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let c = Catalogs::new(d.path().join("catalogs"));
         let imdb = def("imdb").unwrap();
-        let bad = |r: Result<Vec<Hit>, CatalogError>| matches!(r, Err(CatalogError::Unreadable("imdb")));
+        let bad = |r: Result<Vec<Hit>, CatalogError>| matches!(r, Err(CatalogError::Unreadable("IMDb")));
         assert!(bad(search(&c, imdb, Movie, "amelie", false)));
-        assert!(matches!(details(&c, imdb, Movie, "tt0100001"), Err(CatalogError::Unreadable("imdb"))));
-        assert!(matches!(lookup(&c, imdb, Movie, &[("imdb".into(), "tt0100001".into())]), Err(CatalogError::Unreadable("imdb"))));
+        assert!(matches!(details(&c, imdb, Movie, "tt0100001"), Err(CatalogError::Unreadable("IMDb"))));
+        assert!(matches!(lookup(&c, imdb, Movie, &[("imdb".into(), "tt0100001".into())]), Err(CatalogError::Unreadable("IMDb"))));
         std::fs::write(c.path("imdb"), b"not sqlite at all").unwrap();
         assert!(bad(search(&c, imdb, Movie, "amelie", false)));
     }

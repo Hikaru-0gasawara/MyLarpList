@@ -81,6 +81,8 @@ pub enum SourceError {
     Search(&'static str, NetError),
     #[error("{0}")]
     Work(#[from] crate::works::Error),
+    #[error("{0}")]
+    Catalog(#[from] crate::catalog::CatalogError),
 }
 
 // (source, sentence for the call after the last one allowed, calls a day)

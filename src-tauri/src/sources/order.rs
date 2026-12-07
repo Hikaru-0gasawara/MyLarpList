@@ -193,19 +193,48 @@ pub fn finish_search(conn: &Connection, asked: &Asked, result: Result<Vec<Found>
     Ok(found.into_iter().filter(|f| !(anime_on && f.anime_like) && !have.contains(&(f.source.clone(), f.code.clone()))).collect())
 }
 
-/// The Catalog of the type, when its Source is on and it is downloaded. Reads the Catalog's own file, so never with the list locked.
+/// The Catalog of the type, when its Source is on and it is downloaded. Reads the Catalog's own file: never with the list locked, never on the async thread.
 pub fn plan_catalog(settings: &Settings, catalogs: &Catalogs, t: MediaType) -> Option<&'static CatalogDef> {
     catalog::for_type(t).filter(|def| !settings.sources_off.iter().any(|o| o == def.id) && catalogs.installed(def.id).is_some())
 }
 
-/// Drops what is already in the list, by the result's own code or by any other code the Catalog knows for it.
-pub fn finish_catalog_search(conn: &Connection, hits: Vec<Hit>) -> Result<Vec<Found>, SourceError> {
+/// What a search answers. `source` is the Source that answered, `None` when no Source of the type is ready; `catalog`: its Catalog, on this computer, answered.
+#[derive(Debug, Serialize)]
+pub struct SearchReply {
+    pub source: Option<&'static str>,
+    pub catalog: bool,
+    pub found: Vec<Found>,
+}
+
+/// The Catalog's turn in a search.
+pub enum CatalogTurn {
+    /// It found these: they answer, through `finish_catalog_search`.
+    Found(&'static CatalogDef, Vec<Hit>),
+    /// The first ready Source answers. With none ready, this is the answer.
+    Live(Result<SearchReply, SourceError>),
+}
+
+/// The Catalog's turn in a search, before any live Source. Reads only the Catalog, so it runs with no list lock, off the async thread.
+pub fn search_catalog(settings: &Settings, catalogs: &Catalogs, t: MediaType, text: &str) -> CatalogTurn {
+    let Some(def) = plan_catalog(settings, catalogs, t) else { return CatalogTurn::Live(Ok(SearchReply { source: None, catalog: false, found: vec![] })) };
+    match find::search(catalogs, def, t, text, settings.show_adult) {
+        Ok(hits) if !hits.is_empty() => CatalogTurn::Found(def, hits),
+        // It was searched: say it found nothing, not that no Source is ready.
+        Ok(_) => CatalogTurn::Live(Ok(SearchReply { source: Some(def.id), catalog: true, found: vec![] })),
+        // Its own sentence says how to get it back.
+        Err(e) => CatalogTurn::Live(Err(e.into())),
+    }
+}
+
+/// The Catalog's answer: drops what is already in the list, by the result's own code or by any other code the Catalog knows for it.
+pub fn finish_catalog_search(conn: &Connection, def: &'static CatalogDef, hits: Vec<Hit>) -> Result<SearchReply, SourceError> {
     let have = works::codes_in_list(conn)?;
-    Ok(hits
+    let found = hits
         .into_iter()
         .filter(|h| !std::iter::once((h.found.source.clone(), h.found.code.clone())).chain(h.codes.iter().cloned()).any(|c| have.contains(&c)))
         .map(|h| h.found)
-        .collect())
+        .collect();
+    Ok(SearchReply { source: Some(def.id), catalog: true, found })
 }
 
 /// The base of the result and who fills its gaps. `catalog` is what `plan_catalog` answered for the type.
@@ -444,19 +473,18 @@ mod tests {
     /// What a search answers, as the command says it: the Source (`None`: nothing is ready), whether its Catalog answered, and what was found.
     type Reply = (Option<&'static str>, bool, Vec<Found>);
 
-    /// The steps of a search, as the command runs them: the Catalog first, then the first ready Source.
+    fn parts(r: SearchReply) -> Reply {
+        (r.source, r.catalog, r.found)
+    }
+
+    /// The steps of a search, as the command runs them: the Catalog's turn, then the first ready Source.
     fn search_in(conn: &Connection, vault: &MemoryVault, cat: &Catalogs, f: &dyn Fetch, t: MediaType, text: &str) -> Result<Reply, SourceError> {
         let s = settings(conn);
-        let mut searched = None;
-        if let Some(def) = plan_catalog(&s, cat, t) {
-            if let Ok(hits) = find::search(cat, def, t, text, s.show_adult) {
-                if !hits.is_empty() {
-                    return Ok((Some(def.id), true, finish_catalog_search(conn, hits)?));
-                }
-                searched = Some(def.id);
-            }
-        }
-        let Some(asked) = plan_search(conn, vault, &s, t, today())? else { return Ok((searched, searched.is_some(), vec![])) };
+        let none_ready = match search_catalog(&s, cat, t, text) {
+            CatalogTurn::Found(def, hits) => return finish_catalog_search(conn, def, hits).map(parts),
+            CatalogTurn::Live(none_ready) => none_ready,
+        };
+        let Some(asked) = plan_search(conn, vault, &s, t, today())? else { return none_ready.map(parts) };
         let result = run_search(f, &asked, t, text, s.show_adult);
         Ok((Some(asked.source()), false, finish_search(conn, &asked, result, hides_anime(conn, vault, &s)?, now())?))
     }
@@ -815,21 +843,81 @@ mod tests {
         assert_eq!(calls(&conn, "tmdb"), 1);
     }
 
+    /// An IMDb Catalog downloaded, by its date, but with no works to read.
+    fn broken_imdb() -> (tempfile::TempDir, Catalogs) {
+        let c = tempfile::tempdir().unwrap();
+        let cat = Catalogs::new(c.path().join("catalogs"));
+        let broken = Connection::open(cat.path("imdb")).unwrap();
+        broken.execute_batch("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL); INSERT INTO meta VALUES ('built_at', '2026-12-07 10:30:00'), ('cast', '0')").unwrap();
+        (c, cat)
+    }
+
     #[test]
     fn an_unreadable_catalog_hands_the_search_to_the_first_ready_source() {
         let (_d, conn, vault) = setup();
-        let c = tempfile::tempdir().unwrap();
-        let cat = Catalogs::new(c.path().join("catalogs"));
-        // Downloaded, by its date, but with no works to read.
-        let broken = Connection::open(cat.path("imdb")).unwrap();
-        broken.execute_batch("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL); INSERT INTO meta VALUES ('built_at', '2026-12-07 10:30:00'), ('cast', '0')").unwrap();
-        drop(broken);
+        let (_c, cat) = broken_imdb();
         assert_eq!(plan_catalog(&settings(&conn), &cat, Movie).map(|c| c.id), Some("imdb"));
         vault.set("tmdb", TMDB_KEY).unwrap();
         let rec = Recorded::new(&[(TMDB_SEARCH_MOVIE, 200, Some("tmdb-search-movie.json"))]);
         let (source, catalog, found) = search_in(&conn, &vault, &cat, &rec, Movie, "matrix").unwrap();
         assert_eq!((source, catalog), (Some("tmdb"), false));
         assert!(!found.is_empty());
+        // With no live Source ready, the Catalog says it could not be read, not that no Source is ready.
+        change(&conn, |s| s.sources_off = vec!["tmdb".into()]);
+        let e = search_in(&conn, &vault, &cat, &rec, Movie, "matrix").unwrap_err();
+        assert_eq!(e.to_string(), "The IMDb Catalog could not be read. Download it again in Settings › Sources.");
+        assert_eq!(calls(&conn, "tmdb"), 1);
+    }
+
+    #[test]
+    fn a_catalog_that_cannot_be_read_while_filling_gaps_is_named_in_missed() {
+        let (d, mut conn, vault) = setup();
+        let (_c, cat) = broken_imdb();
+        let rec = Recorded::new(&[(TVMAZE_SHOW, 200, Some("tvmaze-show-breaking-bad.json")), (TVMAZE_COVER, 200, Some("image-example.png"))]);
+        let added = add_in(&mut conn, d.path(), &vault, &cat, &rec, Series, "tvmaze", "169").unwrap();
+        assert_eq!((added.existing, added.missed.clone()), (false, vec!["imdb".to_string()]));
+        assert_eq!(works::get(&conn, added.id).unwrap().title, "Breaking Bad");
+        let imdb_rows: i64 = conn.query_row("SELECT count(*) FROM source_status WHERE source = 'imdb'", [], |r| r.get(0)).unwrap();
+        assert_eq!(imdb_rows, 0, "a Catalog is never called, counted or marked");
+    }
+
+    #[test]
+    fn a_mangadex_add_is_filled_by_kitsu_by_its_code() {
+        let (d, mut conn, vault) = setup();
+        let id = "00000000-0000-0000-0000-000000000002";
+        let manga = [
+            (format!("https://api.mangadex.org/manga/{id}?includes%5B%5D=cover_art&includes%5B%5D=author"), 200, Some("mangadex-manga-hand.json")),
+            (format!("https://api.mangadex.org/statistics/manga/{id}"), 200, Some("mangadex-stats-hand.json")),
+            (format!("https://uploads.mangadex.org/covers/{id}/abc.jpg.512.jpg"), 200, Some("image-example.png")),
+        ];
+        let kitsu = "https://kitsu.app/api/edge/manga/123?include=categories,mappings";
+        let entries = |kitsu_status| {
+            let mut all: Vec<(&str, u16, Option<&str>)> = manga.iter().map(|(u, s, f)| (u.as_str(), *s, *f)).collect();
+            all.push((kitsu, kitsu_status, Some(if kitsu_status == 200 { "kitsu-manga-hand.json" } else { "not-json-example.html" })));
+            Recorded::new(&all)
+        };
+        // MangaDex gives the Kitsu code `manga/123`, and Kitsu comes after it in the order.
+        let added = add(&mut conn, d.path(), &vault, &entries(200), Manga, "mangadex", id).unwrap();
+        assert!(added.missed.is_empty());
+        let w = works::get(&conn, added.id).unwrap();
+        assert_eq!((w.title.as_str(), w.synopsis.as_str()), ("English Example", "English text."));
+        assert_eq!(w.ratings.iter().map(|r| (r.origin.as_str(), r.shown.as_str())).collect::<Vec<_>>(), [("kitsu", "78.5%")]);
+        assert_eq!(codes_of(&conn, added.id), pairs(&[("kitsu", "manga/123"), ("mangadex", id), ("myanimelist", "manga/55")]));
+        assert_eq!(calls(&conn, "kitsu"), 1);
+        // Kitsu down: the work is added, and Kitsu is named.
+        works::delete(&mut conn, added.id).unwrap();
+        let again = add(&mut conn, d.path(), &vault, &entries(500), Manga, "mangadex", id).unwrap();
+        assert_eq!(again.missed, ["kitsu"]);
+        assert!(works::get(&conn, again.id).unwrap().ratings.is_empty());
+    }
+
+    #[test]
+    fn a_live_record_with_no_title_is_refused_and_nothing_is_written() {
+        let (d, mut conn, vault) = setup();
+        let rec = Recorded::new(&[("https://api.tvmaze.com/shows/171?embed%5B%5D=episodes&embed%5B%5D=crew", 200, Some("tvmaze-show-no-name.json"))]);
+        let e = add(&mut conn, d.path(), &vault, &rec, Series, "tvmaze", "171").unwrap_err();
+        assert_eq!(e.to_string(), "TVmaze no longer has this work. Search again.");
+        assert!(works::list(&conn).unwrap().is_empty() && files(d.path(), "covers").is_empty());
     }
 
     #[test]

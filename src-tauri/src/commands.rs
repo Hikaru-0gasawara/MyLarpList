@@ -18,10 +18,9 @@ use std::sync::Arc;
 
 use tauri_plugin_opener::OpenerExt;
 
-use crate::catalog::{self, find, CatalogError, CatalogState, Catalogs, CATALOGS};
-use crate::found::Found;
+use crate::catalog::{self, CatalogError, CatalogState, Catalogs, CATALOGS};
 use crate::net::Fetch;
-use crate::sources::order::{self, Added};
+use crate::sources::order::{self, Added, CatalogTurn, SearchReply};
 use crate::sources::{self, Saved, SourceState};
 use crate::vault::Vault;
 use crate::{backup, covers, db};
@@ -397,15 +396,8 @@ pub async fn save_key(state: State<'_, AppState>, source: String, key: String) -
     with(&state, |c| sources::finish_key_test(c, state.vault.as_ref(), id, &key, now(), result).map_err(text))
 }
 
-/// `source` is the Source that answered; `None` when no Source of the type is ready. `catalog`: its Catalog on this computer answered.
-#[derive(Serialize)]
-pub struct SearchReply {
-    source: Option<String>,
-    catalog: bool,
-    found: Vec<Found>,
-}
-
 // As with the key, the list is locked only to plan and to write, never while the Catalog is read or a Source is called.
+// The Catalog's turn and its answer are decided in `order`, so the tests run the same decisions.
 #[tauri::command]
 pub async fn search_sources(state: State<'_, AppState>, media_type: MediaType, text: String) -> Result<SearchReply, String> {
     let query = text.trim().to_owned();
@@ -413,25 +405,22 @@ pub async fn search_sources(state: State<'_, AppState>, media_type: MediaType, t
         return Err("Type what to search for.".to_owned());
     }
     let s = with(&state, |c| settings::load(c).map_err(self::text))?;
-    // The Catalog first. It finding nothing, or not being readable, hands the search to the first ready Source.
-    let mut searched = None;
-    if let Some(def) = order::plan_catalog(&s, &state.catalogs, media_type) {
-        let (catalogs, q, adult) = (state.catalogs.clone(), query.clone(), s.show_adult);
-        let hits = tauri::async_runtime::spawn_blocking(move || find::search(&catalogs, def, media_type, &q, adult)).await.map_err(|_| "The search could not be finished.".to_owned())?;
-        if let Ok(hits) = hits {
-            if !hits.is_empty() {
-                let found = with(&state, |c| order::finish_catalog_search(c, hits).map_err(self::text))?;
-                return Ok(SearchReply { source: Some(def.id.to_owned()), catalog: true, found });
-            }
-            searched = Some(def.id);
-        }
-    }
+    let (catalogs, q) = (state.catalogs.clone(), query.clone());
+    let (s, turn) = tauri::async_runtime::spawn_blocking(move || {
+        let turn = order::search_catalog(&s, &catalogs, media_type, &q);
+        (s, turn)
+    })
+    .await
+    .map_err(|_| "The search could not be finished.".to_owned())?;
+    let none_ready = match turn {
+        CatalogTurn::Found(def, hits) => return with(&state, |c| order::finish_catalog_search(c, def, hits).map_err(self::text)),
+        CatalogTurn::Live(none_ready) => none_ready,
+    };
     let (asked, anime_on) = with(&state, |c| {
         let asked = order::plan_search(c, state.vault.as_ref(), &s, media_type, now().date()).map_err(self::text)?;
         Ok((asked, order::hides_anime(c, state.vault.as_ref(), &s).map_err(self::text)?))
     })?;
-    // With no live Source ready, a Catalog that was searched says it found nothing.
-    let Some(asked) = asked else { return Ok(SearchReply { source: searched.map(str::to_owned), catalog: searched.is_some(), found: vec![] }) };
+    let Some(asked) = asked else { return none_ready.map_err(self::text) };
     let (fetch, adult) = (state.fetch.clone(), s.show_adult);
     let (asked, result) = tauri::async_runtime::spawn_blocking(move || {
         let result = order::run_search(fetch.as_ref(), &asked, media_type, &query, adult);
@@ -440,14 +429,20 @@ pub async fn search_sources(state: State<'_, AppState>, media_type: MediaType, t
     .await
     .map_err(|_| "The search could not be finished.".to_owned())?;
     let found = with(&state, |c| order::finish_search(c, &asked, result, anime_on, now()).map_err(self::text))?;
-    Ok(SearchReply { source: Some(asked.source().to_owned()), catalog: false, found })
+    Ok(SearchReply { source: Some(asked.source()), catalog: false, found })
 }
 
 #[tauri::command]
 pub async fn add_from_source(state: State<'_, AppState>, media_type: MediaType, source: String, code: String) -> Result<Added, String> {
     let s = with(&state, |c| settings::load(c).map_err(text))?;
-    // Reads the Catalog's own file, so not with the list locked.
-    let catalog = order::plan_catalog(&s, &state.catalogs, media_type);
+    // Reads the Catalog's own file: not with the list locked, nor on the async thread.
+    let catalogs = state.catalogs.clone();
+    let (s, catalog) = tauri::async_runtime::spawn_blocking(move || {
+        let catalog = order::plan_catalog(&s, &catalogs, media_type);
+        (s, catalog)
+    })
+    .await
+    .map_err(|_| "The work could not be added.".to_owned())?;
     let plan = with(&state, |c| order::plan_add(c, state.vault.as_ref(), &s, catalog, media_type, &source, &code, now().date()).map_err(text))?;
     let (fetch, catalogs) = (state.fetch.clone(), state.catalogs.clone());
     let (plan, fetched) = tauri::async_runtime::spawn_blocking(move || {
