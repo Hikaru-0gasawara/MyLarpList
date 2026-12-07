@@ -11,6 +11,7 @@
   import Stub from "../lib/parts/Stub.svelte";
   import TopicPicker from "../lib/parts/TopicPicker.svelte";
   import WorkForm from "../lib/parts/WorkForm.svelte";
+  import { sourceName } from "../lib/sources";
   import { app, back, drafts, dropWork, fail, go, inOrder, notify, openTag, openTopic, refreshTags, refreshWorks, sentence, unsaved } from "../lib/state.svelte";
   import { t } from "../lib/strings";
   import type { CollectionCard, NewWork, Pass, Status, Work } from "../lib/types";
@@ -313,6 +314,14 @@
             </div>
           {/if}
           {#if work.synopsis}<p class="syn">{work.synopsis}</p>{/if}
+          {#if work.ratings.length}
+            <ul class="ext" aria-label={t.work.externalRatings}>
+              {#each work.ratings as r (r.origin)}
+                <li><b>{t.work.origins[r.origin] ?? r.origin}</b> {r.shown}{#if r.via}{" "}<span class="dim">{t.work.ratingVia(sourceName(r.via))}</span>{/if}</li>
+              {/each}
+            </ul>
+          {/if}
+          {#if work.source}<p class="dim from">{t.work.dataFrom(sourceName(work.source))}</p>{/if}
           <button class="btn" bind:this={editButton} onclick={edit}><Icon name="edit" />{t.work.edit}</button>
         </div>
       {/if}
@@ -466,6 +475,8 @@
   h1{font-size:var(--size);margin:4px 0 12px;overflow-wrap:anywhere;text-wrap:balance}
   .about p{overflow-wrap:anywhere}
   .syn{max-width:66ch;margin:14px 0 0;white-space:pre-line}
+  .ext{list-style:none;margin:14px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:4px 18px}
+  .from{margin:10px 0 0;font-size:.86em}
   .about>.btn{margin-top:18px}
   .work>.panel{container-type:inline-size}
 

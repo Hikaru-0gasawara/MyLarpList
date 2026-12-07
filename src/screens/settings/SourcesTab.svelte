@@ -207,6 +207,22 @@
     {/if}
   </article>
 {:else}
+  <section class="adult">
+    <label class="switch">
+      <input
+        type="checkbox"
+        role="switch"
+        checked={app.settings.show_adult}
+        aria-describedby="{uid}-adult"
+        onclick={(e) => {
+          e.preventDefault(); // it changes when Rust has stored it
+          void changeSettings((s) => ({ ...s, show_adult: !s.show_adult })).catch(fail);
+        }} />
+      {t.sources.adult}
+    </label>
+    <p class="dim hint" id="{uid}-adult">{t.sources.adultHint}</p>
+  </section>
+
   <search class="tools">
     <label class="find">
       <span>{t.sources.search}</span>
@@ -270,6 +286,7 @@
 {/if}
 
 <style>
+  .adult{margin-bottom:18px}
   .tools{display:flex;flex-wrap:wrap;gap:12px 16px;align-items:end;margin-bottom:16px}
   .tools label{display:grid;gap:4px}
   .tools label span{font-size:.86em;color:var(--dim)}

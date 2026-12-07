@@ -579,4 +579,86 @@ mod tests {
         // An address already saved is not fetched again.
         assert_eq!(thumb(&none, d.path(), "tvmaze", url).unwrap(), name);
     }
+
+    #[derive(serde::Deserialize)]
+    struct Known {
+        r#type: MediaType,
+        title: String,
+        year: i32,
+    }
+
+    fn known_works() -> Vec<Known> {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/known-works.json");
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn known_works_list_is_well_formed() {
+        let list = known_works();
+        assert!((95..=110).contains(&list.len()), "{} works", list.len());
+        for t in [Movie, Series, Anime, Manga, Book] {
+            assert!(list.iter().filter(|k| k.r#type == t).count() >= 15, "{t:?}");
+        }
+        let mut seen = std::collections::HashSet::new();
+        for k in &list {
+            assert!(seen.insert(format!("{:?} {}", k.r#type, k.title.to_lowercase())), "{} is listed twice", k.title);
+        }
+    }
+
+    /// Lowercase, no accents of the Latin alphabet and no punctuation: "Amélie" is "amelie", "Steins;Gate" is "steinsgate".
+    fn fold(text: &str) -> String {
+        text.to_lowercase()
+            .chars()
+            .map(|c| match c {
+                'á' | 'à' | 'â' | 'ã' | 'ä' | 'å' => 'a',
+                'é' | 'è' | 'ê' | 'ë' => 'e',
+                'í' | 'ì' | 'î' | 'ï' => 'i',
+                'ó' | 'ò' | 'ô' | 'õ' | 'ö' => 'o',
+                'ú' | 'ù' | 'û' | 'ü' => 'u',
+                'ç' => 'c',
+                'ñ' => 'n',
+                c => c,
+            })
+            .filter(|c| c.is_alphanumeric())
+            .collect()
+    }
+
+    /// Uses the internet, so it never runs with the normal suite. The person runs it on purpose:
+    ///   cargo test --manifest-path src-tauri/Cargo.toml known_works_are_found_live -- --ignored --nocapture
+    /// Movies need TMDB: set MYLARPLIST_TMDB_KEY in the same terminal first, or they are skipped. The Windows vault is never read.
+    #[test]
+    #[ignore]
+    fn known_works_are_found_live() {
+        let web = crate::net::Web::new(env!("CARGO_PKG_VERSION"), false);
+        let tmdb_key = std::env::var("MYLARPLIST_TMDB_KEY").ok().filter(|k| !k.trim().is_empty());
+        let (mut checked, mut missed) = (0, Vec::new());
+        for k in known_works() {
+            let (source, key): (Search, Option<&str>) = match k.r#type {
+                Series => (tvmaze::search, None),
+                Anime => (kitsu::search, None),
+                Manga => (mangadex::search, None),
+                Book => (openlibrary::search, None),
+                Movie if tmdb_key.is_some() => (tmdb::search, tmdb_key.as_deref()),
+                _ => continue,
+            };
+            checked += 1;
+            let found = match source(&web, key, k.r#type, &k.title, false) {
+                Ok(list) => list.iter().take(5).any(|f| fold(&f.title) == fold(&k.title) && f.year.is_some_and(|y| (y - k.year).abs() <= 1)),
+                Err(e) => {
+                    println!("{:?} {}: {e}", k.r#type, k.title);
+                    false
+                }
+            };
+            if !found {
+                missed.push(format!("{:?}: {} ({})", k.r#type, k.title, k.year));
+            }
+        }
+        if tmdb_key.is_none() {
+            println!("Movies skipped: set MYLARPLIST_TMDB_KEY in this terminal to check them with TMDB.");
+        }
+        println!("{} of {checked} found; missing:
+{}", checked - missed.len(), missed.join("
+"));
+        assert!(missed.len() * 10 <= checked, "{} of {checked} were not found", missed.len());
+    }
 }

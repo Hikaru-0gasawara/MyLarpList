@@ -789,3 +789,24 @@ test("a number typed in Done or Total is sent when the window closes", async () 
   await saveAll();
   expect(api.setTotal).toHaveBeenCalledWith(ID, 130);
 });
+
+test("external_ratings_show_in_their_own_format_with_via", async () => {
+  put({
+    source: "tmdb",
+    ratings: [
+      { origin: "imdb", shown: "8.1/10", via: null, fetched_on: "2026-12-04" },
+      { origin: "rotten_tomatoes", shown: "95%", via: "mdblist", fetched_on: "2026-12-04" },
+      { origin: "openlibrary", shown: "4.2/5", via: null, fetched_on: "2026-12-04" },
+    ],
+  });
+  await open();
+  const list = within(screen.getByRole("list", { name: t.work.externalRatings }));
+  expect(list.getAllByRole("listitem").map((x) => x.textContent!.replace(/\s+/g, " ").trim())).toEqual(["IMDb 8.1/10", "Rotten Tomatoes 95% via MDBList", "Open Library 4.2/5"]);
+  expect(screen.getByText(t.work.dataFrom("TMDB"))).toBeTruthy();
+});
+
+test("a_work_made_by_hand_shows_no_ratings_and_no_source_line", async () => {
+  await open();
+  expect(screen.queryByRole("list", { name: t.work.externalRatings })).toBeNull();
+  expect(screen.queryByText(/^Data from/)).toBeNull();
+});

@@ -248,6 +248,10 @@ export const t = {
   chooseDate: (field: string) => `Choose the ${field} date from the calendar`,
   datePlaceholder: { dmy: "dd/mm/yyyy", mdy: "mm/dd/yyyy", ymd: "yyyy-mm-dd" },
   work: {
+    externalRatings: "External ratings",
+    ratingVia: (name: string) => `via ${name}`,
+    dataFrom: (name: string) => `Data from ${name}`,
+    origins: { imdb: "IMDb", rotten_tomatoes: "Rotten Tomatoes", metacritic: "Metacritic", letterboxd: "Letterboxd", myanimelist: "MyAnimeList", kitsu: "Kitsu", mangadex: "MangaDex", mangaupdates: "MangaUpdates", openlibrary: "Open Library", tmdb: "TMDB", tvmaze: "TVmaze" } as Record<string, string>,
     chooseCover: "Choose cover",
     removeCover: "Remove cover",
     edit: "Edit",
@@ -511,6 +515,8 @@ export const t = {
     items: { search: "Search", details: "Details", cover: "Cover", logo: "Logo", backdrop: "Backdrop", cast: "Cast", score: "Score", releases: "Releases" },
     marks: { works: "Works now", key: "Needs a key", failed: "Key failed", off: "Off", none: "Not provided" },
     order: "Source order",
+    adult: "Show adult works in search",
+    adultHint: "Off by default. Applies to TMDB, MyAnimeList, Kitsu, MangaDex and MangaUpdates.",
     orderHint: "For each type, the first source that is ready answers a search. The ones after it fill in what is missing.",
   },
 };

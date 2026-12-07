@@ -253,3 +253,15 @@ test("back_from_an_open_card_returns_to_the_grid", async () => {
   expect(app.route).toEqual({ screen: "settings", tab: "sources" });
   await vi.waitFor(() => expect(document.activeElement).toBe(card("kitsu")));
 });
+
+test("the_adult_switch_saves_show_adult", async () => {
+  await open();
+  const toggle = screen.getByRole("switch", { name: t.sources.adult }) as HTMLInputElement;
+  expect(toggle.checked).toBe(false);
+  expect(screen.getByText(t.sources.adultHint)).toBeTruthy();
+  await fireEvent.click(toggle);
+  await vi.waitFor(() => expect(stored.show_adult).toBe(true));
+  expect(toggle.checked).toBe(true);
+  await fireEvent.click(toggle);
+  await vi.waitFor(() => expect(stored.show_adult).toBe(false));
+});
