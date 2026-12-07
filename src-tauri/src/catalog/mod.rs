@@ -101,18 +101,33 @@ pub fn for_type(t: MediaType) -> Option<&'static CatalogDef> {
     CATALOGS.iter().find(|c| c.types.contains(&t))
 }
 
-/// "59 MB" under a gigabyte, "1.3 GB" above.
-pub fn size_text(bytes: u64) -> String {
-    if bytes < GB {
-        format!("{} MB", (bytes + MB / 2) / MB)
+fn size_with(bytes: u64, round: fn(u64, u64) -> u64) -> String {
+    let mb = round(bytes, MB);
+    if mb < 1000 {
+        format!("{mb} MB")
     } else {
-        format!("{:.1} GB", bytes as f64 / GB as f64)
+        format!("{:.1} GB", round(bytes, GB / 10) as f64 / 10.0)
     }
+}
+
+/// "59 MB" under a gigabyte, "1.3 GB" from 999.5 MB up.
+pub fn size_text(bytes: u64) -> String {
+    size_with(bytes, |b, d| (b + d / 2) / d)
+}
+
+/// For what is needed: never less than the truth.
+fn size_up(bytes: u64) -> String {
+    size_with(bytes, |b, d| b.div_ceil(d))
+}
+
+/// For what is there: never more than the truth.
+fn size_down(bytes: u64) -> String {
+    size_with(bytes, |b, d| b / d)
 }
 
 #[derive(Debug, thiserror::Error)]
 pub enum CatalogError {
-    #[error("This needs about {} free on the disk, and there is {}.", size_text(*.need), size_text(*.free))]
+    #[error("This needs about {} free on the disk, and there is {}.", size_up(*.need), size_down(*.free))]
     NoRoom { need: u64, free: u64 },
     #[error("The disk filled up, so the Catalog was not changed. What was downloaded is kept; free some space and try again.")]
     DiskFull,
@@ -290,6 +305,8 @@ mod tests {
     fn sizes_read_in_decimal_units() {
         assert_eq!(size_text(59_400_000), "59 MB");
         assert_eq!(size_text(1_340_000_000), "1.3 GB");
+        assert_eq!(size_text(999_600_000), "1.0 GB");
+        assert_eq!((size_up(999_100_000), size_down(999_900_000)), ("1.0 GB".to_string(), "999 MB".to_string()));
     }
 
     #[test]

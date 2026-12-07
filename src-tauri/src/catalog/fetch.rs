@@ -144,7 +144,8 @@ pub fn fetch_file(
         let mut body = opened.body;
         let mut buf = vec![0u8; BLOCK];
         let cut = loop {
-            if stop.load(Ordering::Relaxed) {
+            // Every byte is in: a stop now would only make the next call download it all again.
+            if stop.load(Ordering::Relaxed) && total != Some(size) {
                 let _ = out.flush();
                 return Err(CatalogError::Stopped);
             }
@@ -166,15 +167,19 @@ pub fn fetch_file(
         };
         drop(out);
 
-        if !cut && total.is_none_or(|t| t == size) {
+        if total == Some(size) || (!cut && total.is_none()) {
             fs::rename(&part, &done).map_err(write_error)?;
             let _ = fs::remove_file(&tag_file);
             return Ok(done);
         }
         if opened.tag.is_none() {
+            // The next try truncates it anyway, so it must not show as kept.
+            drop_part(&part, &tag_file);
             return Err(CatalogError::NoResume(site));
         }
-        stalled = if size > before { 0 } else { stalled + 1 };
+        // A resume that came back from byte 0 brought nothing new: a site that ignores If-Range would loop for ever.
+        let progressed = size > before && !(opened.restart && from > 0);
+        stalled = if progressed { 0 } else { stalled + 1 };
         if stalled >= STALLS {
             return Err(CatalogError::Net(site, NetError::NoAnswer));
         }
@@ -184,9 +189,9 @@ pub fn fetch_file(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::net::{Recorded, Served};
+    use crate::net::{Opened, Recorded, Reply, Served};
+    use std::sync::atomic::AtomicUsize;
     use crate::works::MediaType::Movie;
-    use std::cell::Cell;
 
     const URL: &str = "https://datasets.imdbws.com/test.tsv.gz";
     const FIXTURE: &str = "net/stream-example.txt";
@@ -205,13 +210,44 @@ mod tests {
         cast_built_approx: 50,
         scratch_approx: 1000,
     };
+    static STILL: CatalogDef = CatalogDef { refresh_days: None, ..clone(&TEST) };
+    const fn clone(d: &CatalogDef) -> CatalogDef {
+        CatalogDef { id: d.id, types: d.types, files: d.files, hosts: d.hosts, refresh_days: d.refresh_days, built_approx: d.built_approx, cast_built_approx: d.cast_built_approx, scratch_approx: d.scratch_approx }
+    }
     static SMALL: FileDef = FileDef { name: "test.tsv.gz", url: URL, approx: 100, cap: 50, cast: false };
+
+    /// A body that gives its bytes and then breaks.
+    struct Cut(io::Cursor<Vec<u8>>);
+    impl Read for Cut {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            match self.0.read(buf)? {
+                0 => Err(io::Error::other("cut")),
+                n => Ok(n),
+            }
+        }
+    }
+
+    /// Answers every `stream` call from a script of its own; ten calls is a loop.
+    struct Scripted(Box<dyn Fn(usize, u64) -> Opened + Send + Sync>, AtomicUsize);
+    impl Fetch for Scripted {
+        fn get(&self, _: &str, _: &[(&str, &str)]) -> Result<Reply, NetError> {
+            Err(NetError::Refused)
+        }
+        fn post_json(&self, _: &str, _: &[(&str, &str)], _: &str) -> Result<Reply, NetError> {
+            Err(NetError::Refused)
+        }
+        fn stream(&self, _: &str, _: &[&str], from: u64, _: Option<&str>) -> Result<Opened, NetError> {
+            let call = self.1.fetch_add(1, Ordering::Relaxed);
+            assert!(call < 10, "the download loops");
+            Ok(self.0(call, from))
+        }
+    }
 
     fn serving(ranges: bool, tag: Option<&'static str>, cuts: &'static [u64]) -> Recorded {
         Recorded::new(&[]).serving(URL, Served { file: FIXTURE, gzip: false, ranges, tag, cuts })
     }
 
-    fn run(f: &Recorded, dir: &Path, file: &FileDef, now: SystemTime) -> Result<PathBuf, CatalogError> {
+    fn run(f: &dyn Fetch, dir: &Path, file: &FileDef, now: SystemTime) -> Result<PathBuf, CatalogError> {
         fetch_file(f, &TEST, file, dir, &AtomicBool::new(false), &|_, _| {}, now)
     }
 
@@ -251,6 +287,7 @@ mod tests {
         let e = run(&rec, d.path(), &TEST.files[0], SystemTime::now()).unwrap_err();
         assert!(matches!(e, CatalogError::NoResume("IMDb")), "{e}");
         assert_eq!(rec.streamed().len(), 1);
+        assert!(!d.path().join("test.tsv.gz.part").exists());
     }
 
     #[test]
@@ -264,22 +301,79 @@ mod tests {
     #[test]
     fn three_calls_in_a_row_with_no_new_byte_give_up_and_keep_the_part() {
         let d = tempfile::tempdir().unwrap();
-        let rec = serving(true, Some("t"), &[0, 0, 0, 0]);
+        let rec = serving(true, Some("t"), &[40, 40, 40, 40]);
         let e = run(&rec, d.path(), &TEST.files[0], SystemTime::now()).unwrap_err();
         assert!(matches!(e, CatalogError::Net("IMDb", NetError::NoAnswer)), "{e}");
-        assert_eq!(rec.streamed().len(), 3);
-        assert!(d.path().join("test.tsv.gz.part").exists());
+        // one call with bytes, then three without: the counter starts over after progress
+        assert_eq!(rec.streamed().len(), 4);
+        assert_eq!(fs::read(d.path().join("test.tsv.gz.part")).unwrap(), ALL[..40].to_vec());
     }
 
     #[test]
     fn stop_keeps_the_part() {
         let d = tempfile::tempdir().unwrap();
         let stop = AtomicBool::new(false);
-        let seen = Cell::new(false);
-        let e = fetch_file(&serving(true, Some("t"), &[]), &TEST, &TEST.files[0], d.path(), &stop, &|n, _| if n > 0 && !seen.replace(true) { stop.store(true, Ordering::Relaxed) }, SystemTime::now()).unwrap_err();
+        let e = fetch_file(&serving(true, Some("t"), &[40]), &TEST, &TEST.files[0], d.path(), &stop, &|n, _| if n >= 40 { stop.store(true, Ordering::Relaxed) }, SystemTime::now()).unwrap_err();
         assert!(matches!(e, CatalogError::Stopped), "{e}");
-        assert_eq!(fs::read(d.path().join("test.tsv.gz.part")).unwrap(), ALL);
+        assert_eq!(fs::read(d.path().join("test.tsv.gz.part")).unwrap(), ALL[..40].to_vec());
         assert!(d.path().join("test.tsv.gz.part.tag").exists());
+    }
+
+    #[test]
+    fn a_stop_after_the_last_byte_still_finishes() {
+        let d = tempfile::tempdir().unwrap();
+        let stop = AtomicBool::new(false);
+        let path = fetch_file(&serving(true, Some("t"), &[]), &TEST, &TEST.files[0], d.path(), &stop, &|n, _| if n == 100 { stop.store(true, Ordering::Relaxed) }, SystemTime::now()).unwrap();
+        assert_eq!(fs::read(path).unwrap(), ALL);
+    }
+
+    #[test]
+    fn a_body_that_broke_after_the_last_byte_is_accepted() {
+        let d = tempfile::tempdir().unwrap();
+        let f = Scripted(Box::new(|_, _| Opened { restart: true, tag: Some("t".into()), total: Some(100), body: Box::new(Cut(io::Cursor::new(ALL.to_vec()))) }), AtomicUsize::new(0));
+        let path = run(&f, d.path(), &TEST.files[0], SystemTime::now()).unwrap();
+        assert_eq!(fs::read(path).unwrap(), ALL);
+        assert_eq!(f.1.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn a_site_that_restarts_every_resume_is_given_up_on() {
+        let d = tempfile::tempdir().unwrap();
+        let f = Scripted(Box::new(|_, _| Opened { restart: true, tag: Some("t".into()), total: Some(100), body: Box::new(Cut(io::Cursor::new(ALL[..10].to_vec()))) }), AtomicUsize::new(0));
+        let e = run(&f, d.path(), &TEST.files[0], SystemTime::now()).unwrap_err();
+        assert!(matches!(e, CatalogError::Net("IMDb", NetError::NoAnswer)), "{e}");
+        assert_eq!(f.1.load(Ordering::Relaxed), 4);
+        assert!(d.path().join("test.tsv.gz.part").exists());
+    }
+
+    #[test]
+    fn a_part_as_long_as_the_file_starts_over_once() {
+        let d = tempfile::tempdir().unwrap();
+        fs::write(d.path().join("test.tsv.gz.part"), ALL).unwrap();
+        fs::write(d.path().join("test.tsv.gz.part.tag"), "t").unwrap();
+        let rec = serving(true, Some("t"), &[]);
+        let path = run(&rec, d.path(), &TEST.files[0], SystemTime::now()).unwrap();
+        assert_eq!(fs::read(path).unwrap(), ALL);
+        assert_eq!(rec.streamed().iter().map(|c| c.1).collect::<Vec<_>>(), [100, 0]);
+    }
+
+    #[test]
+    fn the_cap_holds_while_streaming_with_no_total() {
+        let d = tempfile::tempdir().unwrap();
+        let rec = serving(true, Some("t"), &[]).without_total(URL);
+        let e = run(&rec, d.path(), &SMALL, SystemTime::now()).unwrap_err();
+        assert!(matches!(e, CatalogError::TooBig("test.tsv.gz")), "{e}");
+        assert!(!d.path().join("test.tsv.gz.part").exists());
+    }
+
+    #[test]
+    fn a_catalog_with_no_period_always_reuses_its_file() {
+        let d = tempfile::tempdir().unwrap();
+        fs::write(d.path().join("test.tsv.gz"), b"kept").unwrap();
+        let rec = serving(true, Some("t"), &[]);
+        let path = fetch_file(&rec, &STILL, &STILL.files[0], d.path(), &AtomicBool::new(false), &|_, _| {}, SystemTime::now() + Duration::from_secs(3650 * 86_400)).unwrap();
+        assert_eq!(fs::read(path).unwrap(), b"kept");
+        assert!(rec.streamed().is_empty());
     }
 
     #[test]
@@ -312,7 +406,7 @@ mod tests {
         assert!(check_room(1_000_000_000, Some(1_500_000_000)).is_ok());
         let e = check_room(1_000_000_000, Some(1_499_999_999)).unwrap_err();
         assert!(matches!(e, CatalogError::NoRoom { need: 1_500_000_000, .. }));
-        assert_eq!(e.to_string(), "This needs about 1.5 GB free on the disk, and there is 1.5 GB.");
+        assert_eq!(e.to_string(), "This needs about 1.5 GB free on the disk, and there is 1.4 GB.");
         assert_eq!(check_room(0, Some(100_000_000)).unwrap_err().to_string(), "This needs about 500 MB free on the disk, and there is 100 MB.");
     }
 
