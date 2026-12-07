@@ -310,6 +310,44 @@ impl Web {
     }
 }
 
+/// The headers of a `stream` call. `Range` only goes with its `If-Range` tag: without one the whole file is asked for.
+fn stream_headers(from: u64, tag: Option<&str>) -> Vec<(&'static str, String)> {
+    let mut out = vec![("Accept-Encoding", "identity".to_string())];
+    if let (true, Some(t)) = (from > 0, tag) {
+        out.push(("Range", format!("bytes={from}-")));
+        out.push(("If-Range", t.to_string()));
+    }
+    out
+}
+
+enum Verdict {
+    Follow(String),
+    Open { restart: bool, tag: Option<String>, total: Option<u64> },
+}
+
+/// What one answer means for `stream`, from its status and a header lookup.
+fn judge(status: u16, from: u64, tag: Option<&str>, header: &dyn Fn(&str) -> Option<String>) -> Result<Verdict, NetError> {
+    match status {
+        301 | 302 | 303 | 307 | 308 => return header("location").map(Verdict::Follow).ok_or(NetError::Status(status)),
+        429 => return Err(NetError::Busy),
+        200 | 206 => {}
+        other => return Err(NetError::Status(other)),
+    }
+    let validator = header("etag").or_else(|| header("last-modified"));
+    let length = header("content-length").and_then(|v| v.trim().parse::<u64>().ok());
+    if status == 206 {
+        let (start, total) = header("content-range").and_then(|v| content_range(&v)).ok_or(NetError::Unreadable)?;
+        // A 206 from another version of the file must not be glued to the part we have.
+        if start != from || validator.as_deref().zip(tag).is_some_and(|(v, t)| v != t) {
+            return Err(NetError::Unreadable);
+        }
+        return Ok(Verdict::Open { restart: false, tag: validator.or(tag.map(str::to_owned)), total });
+    }
+    // Without a length and `Accept-Ranges: bytes` a later resume could not be trusted.
+    let ranges = header("accept-ranges").is_some_and(|v| v.to_ascii_lowercase().contains("bytes"));
+    Ok(Verdict::Open { restart: true, tag: if ranges && length.is_some() { validator } else { None }, total: length })
+}
+
 impl Web {
     /// See `Fetch::stream`. `identity` keeps the bytes as the site stores them: ureq would unpack gzip and hide the real size.
     fn open(&self, url: &str, hosts: &[&str], from: u64, tag: Option<&str>) -> Result<Opened, NetError> {
@@ -330,42 +368,19 @@ impl Web {
                 .max_redirects(0)
                 .max_redirects_will_error(false)
                 .timeout_global(Some(Duration::from_secs(600)))
-                .build()
-                .header("Accept-Encoding", "identity");
-            if from > 0 {
-                request = request.header("Range", format!("bytes={from}-"));
-                if let Some(t) = tag {
-                    request = request.header("If-Range", t);
-                }
+                .build();
+            for (name, value) in stream_headers(from, tag) {
+                request = request.header(name, value);
             }
             // Every ureq error is dropped here on purpose: its text may hold the address.
             let response = request.call().map_err(|_| NetError::NoAnswer)?;
-            let status = response.status().as_u16();
             let header = |n: &str| response.headers().get(n).and_then(|v| v.to_str().ok()).map(str::to_owned);
-            match status {
-                301 | 302 | 303 | 307 | 308 => {
-                    let location = header("location").ok_or(NetError::Status(status))?;
-                    url = next_hop(&url, &location, hosts)?;
-                    continue;
+            match judge(response.status().as_u16(), from, tag, &header)? {
+                Verdict::Follow(location) => url = next_hop(&url, &location, hosts)?,
+                Verdict::Open { restart, tag, total } => {
+                    return Ok(Opened { restart, tag, total, body: Box::new(response.into_body().into_reader()) });
                 }
-                429 => return Err(NetError::Busy),
-                200 | 206 => {}
-                other => return Err(NetError::Status(other)),
             }
-            let validator = header("etag").or_else(|| header("last-modified"));
-            let length = header("content-length").and_then(|v| v.trim().parse::<u64>().ok());
-            let (restart, tag, total) = if status == 206 {
-                let (start, total) = header("content-range").and_then(|v| content_range(&v)).ok_or(NetError::Unreadable)?;
-                if start != from {
-                    return Err(NetError::Unreadable);
-                }
-                (false, validator, total)
-            } else {
-                // Without a length and `Accept-Ranges: bytes` a later resume could not be trusted.
-                let ranges = header("accept-ranges").is_some_and(|v| v.to_ascii_lowercase().contains("bytes"));
-                (true, if ranges && length.is_some() { validator } else { None }, length)
-            };
-            return Ok(Opened { restart, tag, total, body: Box::new(response.into_body().into_reader()) });
         }
         Err(NetError::Refused)
     }
@@ -391,6 +406,7 @@ pub struct Recorded {
     answers: HashMap<String, (u16, Option<Vec<u8>>)>,
     served: HashMap<String, (Served, Vec<u8>)>,
     streamed: Mutex<Vec<(String, u64, Option<String>)>>,
+    no_total: Vec<String>,
 }
 
 /// A file `Recorded` serves to `stream`. `ranges` and `tag` work the way the real site's `Accept-Ranges` and ETag do.
@@ -452,7 +468,7 @@ impl Recorded {
                 (Self::key(url), (*status, body))
             })
             .collect();
-        Recorded { answers, served: HashMap::new(), streamed: Mutex::new(Vec::new()) }
+        Recorded { answers, served: HashMap::new(), streamed: Mutex::new(Vec::new()), no_total: Vec::new() }
     }
 
     pub fn serving(mut self, url: &str, served: Served) -> Self {
@@ -465,6 +481,12 @@ impl Recorded {
             bytes = z.finish().unwrap();
         }
         self.served.insert(url.to_string(), (served, bytes));
+        self
+    }
+
+    /// The file at `url` comes with no size, like a 200 with no Content-Length.
+    pub fn without_total(mut self, url: &str) -> Self {
+        self.no_total.push(url.to_string());
         self
     }
 
@@ -488,6 +510,9 @@ impl Fetch for Recorded {
             log.iter().filter(|(u, ..)| u == url).count() - 1
         };
         let resume = from > 0 && served.ranges && tag.is_some() && tag == served.tag;
+        if resume && from >= bytes.len() as u64 {
+            return Err(NetError::Status(416));
+        }
         let start = if resume { from.min(bytes.len() as u64) } else { 0 } as usize;
         let end = served.cuts.get(call).map_or(bytes.len(), |c| (*c as usize).clamp(start, bytes.len()));
         let part = bytes[start..end].to_vec();
@@ -497,7 +522,7 @@ impl Fetch for Recorded {
             Box::new(std::io::Cursor::new(part))
         };
         let tag = if served.ranges { served.tag.map(str::to_owned) } else { None };
-        Ok(Opened { restart: !resume, tag, total: Some(bytes.len() as u64), body })
+        Ok(Opened { restart: !resume, tag, total: (!self.no_total.iter().any(|u| u == url)).then_some(bytes.len() as u64), body })
     }
 
     fn get(&self, url: &str, _headers: &[(&str, &str)]) -> Result<Reply, NetError> {
@@ -786,5 +811,65 @@ mod tests {
         let plain = Recorded::new(&[]).serving(URL, Served { file: "net/stream-example.txt", gzip: true, ranges: false, tag: Some("\"v1\""), cuts: &[] });
         let (restart, tag, _, gz, _) = read(plain.stream(URL, ARCHIVE, 5, Some("\"v1\"")).unwrap());
         assert_eq!((restart, tag, &gz[..2]), (true, None, &[0x1f, 0x8b][..]));
+    }
+
+    fn lookup<'a>(pairs: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<String> + 'a {
+        move |n| pairs.iter().find(|(k, _)| *k == n).map(|(_, v)| v.to_string())
+    }
+
+    fn open(status: u16, from: u64, tag: Option<&str>, h: &[(&str, &str)]) -> Result<(bool, Option<String>, Option<u64>), NetError> {
+        match judge(status, from, tag, &lookup(h))? {
+            Verdict::Open { restart, tag, total } => Ok((restart, tag, total)),
+            Verdict::Follow(_) => panic!("followed"),
+        }
+    }
+
+    #[test]
+    fn a_range_goes_out_only_with_its_tag() {
+        let names = |from, tag| stream_headers(from, tag).into_iter().map(|(n, _)| n).collect::<Vec<_>>();
+        assert_eq!(names(0, Some("t")), ["Accept-Encoding"]);
+        assert_eq!(names(5, None), ["Accept-Encoding"]);
+        assert_eq!(names(5, Some("t")), ["Accept-Encoding", "Range", "If-Range"]);
+        assert_eq!(stream_headers(5, Some("t"))[1].1, "bytes=5-");
+    }
+
+    #[test]
+    fn judge_splits_redirects_busy_and_errors() {
+        assert!(matches!(judge(302, 0, None, &lookup(&[("location", "/x")])), Ok(Verdict::Follow(l)) if l == "/x"));
+        assert_eq!(judge(302, 0, None, &lookup(&[])).err(), Some(NetError::Status(302)));
+        assert_eq!(judge(429, 0, None, &lookup(&[])).err(), Some(NetError::Busy));
+        assert_eq!(judge(416, 5, Some("t"), &lookup(&[])).err(), Some(NetError::Status(416)));
+        assert_eq!(judge(404, 0, None, &lookup(&[])).err(), Some(NetError::Status(404)));
+    }
+
+    #[test]
+    fn a_200_gets_a_tag_only_when_it_can_be_resumed() {
+        let full = [("etag", "\"a\""), ("last-modified", "Mon"), ("accept-ranges", "bytes"), ("content-length", "99")];
+        assert_eq!(open(200, 0, None, &full).unwrap(), (true, Some("\"a\"".into()), Some(99)));
+        assert_eq!(open(200, 7, Some("x"), &full).unwrap().0, true);
+        assert_eq!(open(200, 0, None, &[("last-modified", "Mon"), ("accept-ranges", "Bytes"), ("content-length", "9")]).unwrap().1, Some("Mon".into()));
+        assert_eq!(open(200, 0, None, &[("etag", "a"), ("content-length", "99")]).unwrap(), (true, None, Some(99)));
+        assert_eq!(open(200, 0, None, &[("etag", "a"), ("accept-ranges", "bytes")]).unwrap(), (true, None, None));
+    }
+
+    #[test]
+    fn a_206_must_start_where_asked_and_match_the_tag() {
+        let r = [("content-range", "bytes 10-19/20"), ("etag", "t")];
+        assert_eq!(open(206, 10, Some("t"), &r).unwrap(), (false, Some("t".into()), Some(20)));
+        assert_eq!(open(206, 11, Some("t"), &r).err(), Some(NetError::Unreadable));
+        assert_eq!(open(206, 10, Some("other"), &r).err(), Some(NetError::Unreadable));
+        assert_eq!(open(206, 10, Some("t"), &[("etag", "t")]).err(), Some(NetError::Unreadable));
+        // no validator on the 206: the tag sent stays
+        assert_eq!(open(206, 10, Some("t"), &[("content-range", "bytes 10-19/*")]).unwrap(), (false, Some("t".into()), None));
+    }
+
+    #[test]
+    fn recorded_says_416_past_the_end_and_can_hide_the_total() {
+        const URL: &str = "https://ia800.us.archive.org/file.txt";
+        let served = Served { file: "net/stream-example.txt", gzip: false, ranges: true, tag: Some("t"), cuts: &[] };
+        let rec = Recorded::new(&[]).serving(URL, served).without_total(URL);
+        assert_eq!(rec.stream(URL, ARCHIVE, 0, None).unwrap().total, None);
+        assert_eq!(rec.stream(URL, ARCHIVE, 100000, Some("t")).err(), Some(NetError::Status(416)));
+        assert_eq!(rec.stream(URL, ARCHIVE, 100000, Some("u")).unwrap().restart, true);
     }
 }
