@@ -1,6 +1,6 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import type { Boot, CollectionCard, JournalDay, MediaType, NewWork, Period, Saved, Settings, SourceState, Stats, Status, Tag, Work, WorkCard, WorkEdit } from "./types";
+import type { Added, Boot, CollectionCard, JournalDay, MediaType, NewWork, Period, Saved, SearchReply, Settings, SourceState, Stats, Status, Tag, Work, WorkCard, WorkEdit } from "./types";
 
 let coversDir = "";
 
@@ -82,3 +82,10 @@ export const saveKey = (source: string, key: string) => invoke<Saved>("save_key"
 export const removeKey = (source: string) => invoke<void>("remove_key", { source });
 /** Only https links open. */
 export const openLink = (url: string) => invoke<void>("open_link", { url });
+
+/** Asks the first ready Source of the type. Blank text is refused; `source` is null when no Source of the type is ready. */
+export const searchSources = (mediaType: MediaType, text: string) => invoke<SearchReply>("search_sources", { mediaType, text });
+/** Adds a result as a Planned work; the ready Sources after it fill the gaps. A work already in the list answers with `existing`. */
+export const addFromSource = (mediaType: MediaType, source: string, code: string) => invoke<Added>("add_from_source", { mediaType, source, code });
+/** Downloads a result's thumbnail into `<data>/search` and answers its file name, for `thumbUrl`. */
+export const searchThumb = (source: string, url: string) => invoke<string>("search_thumb", { source, url });

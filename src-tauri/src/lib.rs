@@ -115,6 +115,9 @@ pub fn run() {
             commands::open_data_folder,
             commands::sources_state,
             commands::save_key,
+            commands::search_sources,
+            commands::add_from_source,
+            commands::search_thumb,
             commands::remove_key,
             commands::open_link,
         ])

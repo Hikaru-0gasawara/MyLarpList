@@ -72,16 +72,26 @@ fn write_new(data_dir: &Path, prefix: &str, work_id: i64, bytes: &[u8], ext: &st
     }
 }
 
-/// A search thumbnail in `<data>/search`, named by a hash of its address. Returns the name.
-pub fn save_thumb(data_dir: &Path, url: &str, bytes: &[u8], ext: &str) -> std::io::Result<String> {
+fn thumb_stem(url: &str) -> String {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     url.hash(&mut hasher);
-    let name = format!("{:016x}.{ext}", hasher.finish());
+    format!("{:016x}", hasher.finish())
+}
+
+/// A search thumbnail in `<data>/search`, named by a hash of its address. Returns the name.
+pub fn save_thumb(data_dir: &Path, url: &str, bytes: &[u8], ext: &str) -> std::io::Result<String> {
+    let name = format!("{}.{ext}", thumb_stem(url));
     let dir = data_dir.join("search");
     std::fs::create_dir_all(&dir)?;
     std::fs::write(dir.join(&name), bytes)?;
     Ok(name)
+}
+
+/// The name of the thumbnail already saved for an address, if any.
+pub fn find_thumb(data_dir: &Path, url: &str) -> Option<String> {
+    let stem = thumb_stem(url);
+    ["png", "jpg", "webp"].iter().map(|ext| format!("{stem}.{ext}")).find(|name| data_dir.join("search").join(name).is_file())
 }
 
 /// Thumbnails live only until the next start.

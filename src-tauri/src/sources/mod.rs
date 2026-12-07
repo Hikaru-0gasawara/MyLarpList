@@ -5,6 +5,7 @@ pub mod mangaupdates;
 pub mod mdblist;
 pub mod myanimelist;
 pub mod openlibrary;
+pub mod order;
 pub mod text;
 pub mod tmdb;
 pub mod tvmaze;
@@ -25,21 +26,23 @@ pub enum KeyKind {
 
 pub struct SourceDef {
     pub id: &'static str,
+    /// The display name, for sentences that name the Source.
+    pub name: &'static str,
     pub types: &'static [MediaType],
     pub key: KeyKind,
 }
 
 pub const SOURCES: &[SourceDef] = &[
-    SourceDef { id: "tmdb", types: &[Movie, Series], key: KeyKind::Key },
-    SourceDef { id: "tvmaze", types: &[Series], key: KeyKind::None },
-    SourceDef { id: "imdb", types: &[Movie, Series], key: KeyKind::None },
-    SourceDef { id: "mdblist", types: &[Movie, Series], key: KeyKind::Key },
-    SourceDef { id: "myanimelist", types: &[Anime, Manga], key: KeyKind::Key },
-    SourceDef { id: "kitsu", types: &[Anime, Manga], key: KeyKind::None },
-    SourceDef { id: "manami", types: &[Anime], key: KeyKind::None },
-    SourceDef { id: "mangadex", types: &[Manga], key: KeyKind::None },
-    SourceDef { id: "mangaupdates", types: &[Manga], key: KeyKind::None },
-    SourceDef { id: "openlibrary", types: &[Book], key: KeyKind::None },
+    SourceDef { id: "tmdb", name: "TMDB", types: &[Movie, Series], key: KeyKind::Key },
+    SourceDef { id: "tvmaze", name: "TVmaze", types: &[Series], key: KeyKind::None },
+    SourceDef { id: "imdb", name: "IMDb", types: &[Movie, Series], key: KeyKind::None },
+    SourceDef { id: "mdblist", name: "MDBList", types: &[Movie, Series], key: KeyKind::Key },
+    SourceDef { id: "myanimelist", name: "MyAnimeList", types: &[Anime, Manga], key: KeyKind::Key },
+    SourceDef { id: "kitsu", name: "Kitsu", types: &[Anime, Manga], key: KeyKind::None },
+    SourceDef { id: "manami", name: "manami", types: &[Anime], key: KeyKind::None },
+    SourceDef { id: "mangadex", name: "MangaDex", types: &[Manga], key: KeyKind::None },
+    SourceDef { id: "mangaupdates", name: "MangaUpdates", types: &[Manga], key: KeyKind::None },
+    SourceDef { id: "openlibrary", name: "Open Library", types: &[Book], key: KeyKind::None },
 ];
 
 pub fn is_source(id: &str) -> bool {
@@ -71,6 +74,13 @@ pub enum SourceError {
     Refused(String),
     #[error("{0}")]
     Vault(#[from] VaultError),
+    #[error("{0}")]
+    Net(#[from] NetError),
+    /// A failed search, named, so the screen can say which Source failed.
+    #[error("{0} could not be searched. {1}")]
+    Search(&'static str, NetError),
+    #[error("{0}")]
+    Work(#[from] crate::works::Error),
 }
 
 // (source, sentence for the call after the last one allowed, calls a day)

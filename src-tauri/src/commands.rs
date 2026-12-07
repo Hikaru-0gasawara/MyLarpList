@@ -18,7 +18,9 @@ use std::sync::Arc;
 
 use tauri_plugin_opener::OpenerExt;
 
+use crate::found::Found;
 use crate::net::Fetch;
+use crate::sources::order::{self, Added};
 use crate::sources::{self, Saved, SourceState};
 use crate::vault::Vault;
 use crate::{backup, covers, db};
@@ -369,6 +371,60 @@ pub async fn save_key(state: State<'_, AppState>, source: String, key: String) -
     let (fetch, sent) = (state.fetch.clone(), key.clone());
     let result = tauri::async_runtime::spawn_blocking(move || sources::run_key_test(fetch.as_ref(), id, &sent)).await.map_err(|_| "The key could not be tested.".to_owned())?;
     with(&state, |c| sources::finish_key_test(c, state.vault.as_ref(), id, &key, now(), result).map_err(text))
+}
+
+/// `source` is the Source that answered; `None` when no Source of the type is ready.
+#[derive(Serialize)]
+pub struct SearchReply {
+    source: Option<String>,
+    found: Vec<Found>,
+}
+
+// As with the key, the list is locked only to plan and to write, never during the calls.
+#[tauri::command]
+pub async fn search_sources(state: State<'_, AppState>, media_type: MediaType, text: String) -> Result<SearchReply, String> {
+    let query = text.trim().to_owned();
+    if query.is_empty() {
+        return Err("Type what to search for.".to_owned());
+    }
+    let (asked, adult, anime_on) = with(&state, |c| {
+        let s = settings::load(c).map_err(self::text)?;
+        let asked = order::plan_search(c, state.vault.as_ref(), &s, media_type, now().date()).map_err(self::text)?;
+        Ok((asked, s.show_adult, order::anime_on(&s)))
+    })?;
+    let Some(asked) = asked else { return Ok(SearchReply { source: None, found: vec![] }) };
+    let fetch = state.fetch.clone();
+    let (asked, result) = tauri::async_runtime::spawn_blocking(move || {
+        let result = order::run_search(fetch.as_ref(), &asked, media_type, &query, adult);
+        (asked, result)
+    })
+    .await
+    .map_err(|_| "The search could not be finished.".to_owned())?;
+    let found = with(&state, |c| order::finish_search(c, &asked, result, anime_on, now()).map_err(self::text))?;
+    Ok(SearchReply { source: Some(asked.source().to_owned()), found })
+}
+
+#[tauri::command]
+pub async fn add_from_source(state: State<'_, AppState>, media_type: MediaType, source: String, code: String) -> Result<Added, String> {
+    let plan = with(&state, |c| {
+        let s = settings::load(c).map_err(text)?;
+        order::plan_add(c, state.vault.as_ref(), &s, media_type, &source, &code, now().date()).map_err(text)
+    })?;
+    let fetch = state.fetch.clone();
+    let (plan, fetched) = tauri::async_runtime::spawn_blocking(move || {
+        let fetched = order::run_add(fetch.as_ref(), &plan);
+        (plan, fetched)
+    })
+    .await
+    .map_err(|_| "The work could not be added.".to_owned())?;
+    with(&state, |c| order::finish_add(c, &state.data_dir, &plan, fetched, now()).map_err(text))
+}
+
+/// Needs no lock: only the network and the `search` folder.
+#[tauri::command]
+pub async fn search_thumb(state: State<'_, AppState>, source: String, url: String) -> Result<String, String> {
+    let (fetch, data_dir) = (state.fetch.clone(), state.data_dir.clone());
+    tauri::async_runtime::spawn_blocking(move || order::thumb(fetch.as_ref(), &data_dir, &source, &url)).await.map_err(|_| "The thumbnail could not be fetched.".to_owned())?
 }
 
 #[tauri::command]

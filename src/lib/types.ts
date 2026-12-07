@@ -262,3 +262,31 @@ export interface SourceState {
 
 /** How a saved key's test call went: `Odd` carries the code the Source answered with. */
 export type Saved = "Ok" | "NoAnswer" | { Odd: number };
+
+/** A search result of a Source. Only Rust downloads `thumb` (see `searchThumb`). */
+export interface Found {
+  source: string;
+  code: string;
+  media_type: MediaType;
+  title: string;
+  year: number | null;
+  creator: string;
+  thumb: string | null;
+  adult: boolean;
+  /** Japanese animation that came from a film or a series. */
+  anime_like: boolean;
+}
+
+/** `source` is the Source that answered; null when no Source of the type is ready. */
+export interface SearchReply {
+  source: string | null;
+  found: Found[];
+}
+
+export interface Added {
+  id: number;
+  /** The work was already in the list: nothing was added. */
+  existing: boolean;
+  /** The Sources that would have filled gaps but did not answer. */
+  missed: string[];
+}
