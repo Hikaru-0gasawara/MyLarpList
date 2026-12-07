@@ -47,6 +47,8 @@ pub fn search(f: &dyn Fetch, key: Option<&str>, t: MediaType, text: &str, adult:
         .iter()
         .filter_map(|h| {
             let (title, date) = if k == "movie" { ("title", "release_date") } else { ("name", "first_air_date") };
+            // `include_adult=false` is only a request: the reply is filtered here too.
+            (adult || h["adult"] != true).then_some(())?;
             Some(Found {
                 source: "tmdb".into(),
                 code: format!("{k}/{}", h["id"].as_u64()?),
@@ -156,12 +158,33 @@ mod tests {
     #[test]
     fn tmdb_marks_japanese_animation_as_anime_like() {
         let found = search(&rec_search_movie(), Some(V3), Movie, "matrix", false).unwrap();
-        assert_eq!(found.len(), 3);
+        assert_eq!(found.len(), 2, "the adult result is hidden");
         let m = &found[0];
         assert_eq!((m.code.as_str(), m.title.as_str(), m.year, m.anime_like, m.adult), ("movie/603", "The Matrix", Some(1999), false, false));
         assert_eq!(m.thumb.as_deref(), Some("https://image.tmdb.org/t/p/w185/f89U3ADr1oiB1s9GkdPOEpXUk5H.jpg"));
         assert!(found[1].anime_like && found[1].year == Some(2001));
+    }
+
+    #[test]
+    fn tmdb_shows_adult_results_only_when_asked() {
+        let rec = Recorded::new(&[(&format!("{API}/search/movie?query=matrix&include_adult=true&language=en-US&page=1&api_key="), 200, Some("tmdb-search-movie.json"))]);
+        let found = search(&rec, Some(V3), Movie, "matrix", true).unwrap();
+        assert_eq!(found.len(), 3);
         assert!(found[2].adult && found[2].year.is_none() && found[2].thumb.is_none());
+    }
+
+    #[test]
+    fn a_v4_token_never_appears_in_what_tmdb_returns() {
+        let rec = Recorded::new(&[
+            (&format!("{API}/search/movie?query=matrix&include_adult=true&language=en-US&page=1"), 200, Some("tmdb-search-movie.json")),
+            (&format!("{API}/movie/603?append_to_response=external_ids,translations,credits&language=en-US"), 200, Some("tmdb-movie-details.json")),
+            (&format!("{API}/movie/1?append_to_response=external_ids,translations,credits&language=en-US"), 500, None),
+        ]);
+        let token = "v4-secret-token-not-hex";
+        let all = serde_json::to_string(&(search(&rec, Some(token), Movie, "matrix", true).unwrap(), details(&rec, Some(token), Movie, "movie/603").unwrap())).unwrap();
+        assert!(!all.contains(token) && !all.contains("Bearer"));
+        let e = details(&rec, Some(token), Movie, "movie/1").unwrap_err();
+        assert!(!e.to_string().contains(token) && !format!("{e:?}").contains(token));
     }
 
     #[test]

@@ -118,14 +118,16 @@ mod tests {
     fn mal_title_is_english_when_there_is_one() {
         let rec = Recorded::new(&[(&url("anime", "one%20piece", true), 200, Some("myanimelist-search-anime.json"))]);
         let found = search(&rec, Some(KEY), Anime, "one piece", true).unwrap();
-        assert_eq!(found.len(), 3);
+        assert_eq!(found.len(), 4);
         assert_eq!((found[0].code.as_str(), found[0].title.as_str(), found[0].year), ("anime/21", "One Piece", Some(1999)));
+        // The English title wins over `title`; an empty one falls back to it.
+        assert_eq!(found[3].title, "Attack on Example");
         assert_eq!(found[0].thumb.as_deref(), Some("https://cdn.myanimelist.net/images/anime/1244/138851.jpg"));
         assert_eq!((found[1].title.as_str(), found[1].year), ("Nihon Dake", Some(2004)));
         assert!(found[2].adult);
         // Adult works are dropped unless asked for.
         let rec = Recorded::new(&[(&url("anime", "one%20piece", false), 200, Some("myanimelist-search-anime.json"))]);
-        assert_eq!(search(&rec, Some(KEY), Anime, "one piece", false).unwrap().len(), 2);
+        assert_eq!(search(&rec, Some(KEY), Anime, "one piece", false).unwrap().len(), 3);
         let d = details_rec();
         let a = details(&d, Some(KEY), Anime, "anime/21").unwrap();
         assert_eq!((a.title.as_str(), a.original_title.as_deref(), a.creator.as_str(), a.total), ("One Piece", Some("One Piece"), "Toei Animation", None));
