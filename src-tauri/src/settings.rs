@@ -153,6 +153,12 @@ pub struct Settings {
     pub show_adult: bool,
     /// Every Media Type has an entry: the Sources that serve it, in the order they answer.
     pub source_order: BTreeMap<MediaType, Vec<String>>,
+    /// Whether the Catalogs the person downloaded renew themselves when their period is over.
+    pub catalog_refresh: bool,
+    /// Whether the IMDb Catalog is downloaded with the cast, which is 1.1 GB more.
+    pub imdb_cast: bool,
+    /// The Catalogs the app already offered to download, so it offers each once.
+    pub catalogs_offered: Vec<String>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -229,6 +235,9 @@ impl Default for Settings {
             sources_off: vec![],
             show_adult: false,
             source_order: normalize_order(BTreeMap::new()),
+            catalog_refresh: true,
+            imdb_cast: false,
+            catalogs_offered: vec![],
         }
     }
 }
@@ -389,6 +398,13 @@ pub fn load(conn: &Connection) -> Result<Settings, SettingsError> {
                 }
             }
             s.sources_off = kept;
+            let mut offered: Vec<String> = vec![];
+            for id in std::mem::take(&mut s.catalogs_offered) {
+                if crate::catalog::def(&id).is_some() && !offered.contains(&id) {
+                    offered.push(id);
+                }
+            }
+            s.catalogs_offered = offered;
             if key == "my_themes" {
                 // One theme that cannot be read goes alone; the others stay.
                 (s.my_themes, dropped) = std::mem::take(&mut s.my_themes).into_iter().partition(theme_ok);
@@ -430,6 +446,18 @@ mod tests {
     fn defaults_when_empty() {
         let (_d, conn) = setup();
         assert_eq!(load(&conn).unwrap(), Settings::default());
+    }
+
+    #[test]
+    fn settings_without_catalog_fields_open_with_refresh_on_and_cast_off() {
+        let (_d, conn) = setup();
+        put(&conn, r#"{"font":"mono"}"#);
+        let s = load(&conn).unwrap();
+        assert!(s.catalog_refresh && !s.imdb_cast && s.catalogs_offered.is_empty());
+        conn.execute("UPDATE settings SET json = ?1", [r#"{"catalog_refresh":"yes","imdb_cast":true,"catalogs_offered":["imdb","tmdb","imdb","manami"]}"#]).unwrap();
+        let s = load(&conn).unwrap();
+        assert!(s.catalog_refresh && s.imdb_cast);
+        assert_eq!(s.catalogs_offered, ["imdb", "manami"]);
     }
 
     #[test]

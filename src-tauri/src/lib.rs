@@ -70,6 +70,7 @@ pub fn run() {
             // Nothing is being built at start: what a build left half-done goes.
             catalogs.tidy();
             app.manage(AppState { data_dir, conn: Mutex::new(conn), backup_problem, fetch, vault, catalogs });
+            commands::refresh_at_open(&app.state::<AppState>());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -124,6 +125,10 @@ pub fn run() {
             commands::search_thumb,
             commands::remove_key,
             commands::open_link,
+            commands::catalogs_state,
+            commands::download_catalog,
+            commands::cancel_catalog,
+            commands::delete_catalog,
         ])
         .run(tauri::generate_context!())
         .expect("error while running MyLarpList");

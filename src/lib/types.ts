@@ -167,6 +167,12 @@ export interface Settings {
   show_adult: boolean;
   /** Per Media Type, the Sources that serve it, in the order they answer. */
   source_order: Record<MediaType, string[]>;
+  /** Whether the Catalogs that were downloaded renew themselves when their period is over. */
+  catalog_refresh: boolean;
+  /** Whether the IMDb Catalog is downloaded with the cast (1.1 GB more). */
+  imdb_cast: boolean;
+  /** Catalogs the app already offered to download. */
+  catalogs_offered: string[];
 }
 
 export interface Boot {
@@ -291,4 +297,31 @@ export interface Added {
   existing: boolean;
   /** The Sources that would have filled gaps but did not answer. */
   missed: string[];
+}
+
+export interface Installed {
+  bytes: number;
+  /** `YYYY-MM-DDTHH:MM:SS`. */
+  built_at: string;
+  cast: boolean;
+}
+
+/** `done` and `total` are of the current file of the current step; a percent needs a known total. */
+export interface JobView {
+  step: "waiting" | "download" | "read" | "index" | "stopping";
+  done: number;
+  total: number | null;
+}
+
+export interface CatalogState {
+  id: string;
+  installed: Installed | null;
+  /** On disk of its files, finished or not. */
+  partial_bytes: number;
+  download_bytes: number;
+  need_bytes: number;
+  job: JobView | null;
+  /** How the last job ended, in a sentence. A stop is not a problem. */
+  problem: string | null;
+  refresh_days: number | null;
 }

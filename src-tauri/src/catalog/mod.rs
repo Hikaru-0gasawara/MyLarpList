@@ -4,6 +4,7 @@ pub mod build;
 pub mod fetch;
 pub mod imdb;
 pub mod find;
+pub mod job;
 pub mod manami;
 pub mod openlibrary;
 
@@ -156,14 +157,14 @@ pub enum CatalogError {
     Write(String),
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Debug)]
 pub struct Installed {
     pub bytes: u64,
     pub built_at: NaiveDateTime,
     pub cast: bool,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Clone, Copy, Debug, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub enum Step {
     Waiting,
@@ -173,14 +174,15 @@ pub enum Step {
     Stopping,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Debug)]
 pub struct JobView {
     pub step: Step,
+    /// Of the current file of the current step.
     pub done: u64,
     pub total: Option<u64>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Debug)]
 pub struct CatalogState {
     pub id: &'static str,
     pub installed: Option<Installed>,
@@ -192,17 +194,12 @@ pub struct CatalogState {
     pub refresh_days: Option<i64>,
 }
 
-/// Empty until the jobs exist.
-#[derive(Default)]
-struct Jobs {}
-
 /// Where each Catalog's files are, and in what state.
 pub struct Catalogs {
     dir: PathBuf,
     /// Readers hold it while a Catalog file is open; swapping or deleting one takes it for writing.
     files: RwLock<()>,
-    #[allow(dead_code)] // read by the jobs
-    jobs: Mutex<Jobs>,
+    jobs: Mutex<job::Jobs>,
 }
 
 fn ignore_missing(r: std::io::Result<()>) -> Result<(), CatalogError> {
@@ -216,7 +213,7 @@ impl Catalogs {
     /// Folders that cannot be made show up later, as the error of whatever needs them.
     pub fn new(dir: PathBuf) -> Catalogs {
         let _ = std::fs::create_dir_all(dir.join("downloads"));
-        Catalogs { dir, files: RwLock::new(()), jobs: Mutex::new(Jobs {}) }
+        Catalogs { dir, files: RwLock::new(()), jobs: Mutex::new(job::Jobs::default()) }
     }
 
     pub fn downloads(&self) -> PathBuf {
@@ -255,9 +252,15 @@ impl Catalogs {
         def.files.iter().map(|f| size(f.name.to_string()) + size(format!("{}.part", f.name))).sum()
     }
 
-    /// Removes the Catalog, its downloads and its half-built pieces.
+    /// Removes the Catalog, its downloads and its half-built pieces. A Catalog with a job waiting or running is `Busy`.
     pub fn delete(&self, id: &str) -> Result<(), CatalogError> {
         let Some(def) = def(id) else { return Ok(()) };
+        // Held to the end, so a job cannot be queued halfway through.
+        let mut jobs = self.jobs.lock().unwrap_or_else(|e| e.into_inner());
+        if jobs.busy(id) {
+            return Err(CatalogError::Busy);
+        }
+        jobs.problems.remove(id);
         let _write = self.files.write().unwrap_or_else(|e| e.into_inner());
         for name in [".db", ".next.db", ".scratch.db"].iter().flat_map(|s| [format!("{id}{s}"), format!("{id}{s}-journal")]) {
             ignore_missing(std::fs::remove_file(self.dir.join(name)))?;
@@ -271,16 +274,20 @@ impl Catalogs {
     }
 
     pub fn state(&self, cast: bool) -> Vec<CatalogState> {
+        let jobs = self.jobs.lock().unwrap_or_else(|e| e.into_inner());
+        let (views, problems): (Vec<_>, Vec<_>) = CATALOGS.iter().map(|d| (jobs.view(d.id), jobs.problems.get(d.id).cloned())).unzip();
+        drop(jobs);
         CATALOGS
             .iter()
-            .map(|def| CatalogState {
+            .zip(views.into_iter().zip(problems))
+            .map(|(def, (job, problem))| CatalogState {
                 id: def.id,
                 installed: self.installed(def.id),
                 partial_bytes: self.partial_bytes(def),
                 download_bytes: def.files.iter().filter(|f| cast || !f.cast).map(|f| f.approx).sum(),
                 need_bytes: fetch::room_needed(def, cast, &self.downloads()) + SLACK,
-                job: None,
-                problem: None,
+                job,
+                problem,
                 refresh_days: def.refresh_days,
             })
             .collect()

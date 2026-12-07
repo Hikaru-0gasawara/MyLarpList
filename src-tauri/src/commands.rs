@@ -18,7 +18,7 @@ use std::sync::Arc;
 
 use tauri_plugin_opener::OpenerExt;
 
-use crate::catalog::{find, Catalogs};
+use crate::catalog::{self, find, CatalogError, CatalogState, Catalogs, CATALOGS};
 use crate::found::Found;
 use crate::net::Fetch;
 use crate::sources::order::{self, Added};
@@ -89,6 +89,28 @@ pub fn save_keeping_folder(conn: &Connection, mut sent: Settings) -> Result<Sett
     sent.backup_folder = settings::load(conn).map_err(text)?.backup_folder;
     settings::save(conn, &sent).map_err(text)?;
     settings::load(conn).map_err(text)
+}
+
+/// What the Sources card shows: every Catalog, sized for the cast option as it is now.
+fn states_of(catalogs: &Catalogs, s: &Settings) -> Vec<CatalogState> {
+    catalogs.state(s.imdb_cast)
+}
+
+/// Queues the Catalog. The cast is only for IMDb, and only when the person asked for it in the settings.
+pub fn download_catalog_of(catalogs: &Arc<Catalogs>, f: Arc<dyn Fetch>, s: &Settings, id: &str) -> Result<Vec<CatalogState>, String> {
+    let def = catalog::def(id).ok_or("That Catalog does not exist.")?;
+    if s.sources_off.iter().any(|o| o == id) {
+        return Err(text(CatalogError::Off(catalog::site_name(def))));
+    }
+    catalogs.start(f, id, s.imdb_cast && id == "imdb").map_err(text)?;
+    Ok(states_of(catalogs, s))
+}
+
+/// A Source that is off gets no call: its Catalog's job stops.
+pub fn cancel_for_off_sources(catalogs: &Catalogs, s: &Settings) {
+    for def in CATALOGS.iter().filter(|d| s.sources_off.iter().any(|o| o == d.id)) {
+        catalogs.cancel(def.id);
+    }
 }
 
 /// Imports the file, sets it, then deletes the old one. A failure leaves no new file behind.
@@ -462,7 +484,42 @@ pub async fn get_settings(state: State<'_, AppState>) -> Result<Settings, String
 
 #[tauri::command]
 pub async fn save_settings(state: State<'_, AppState>, settings: Settings) -> Result<Settings, String> {
-    with(&state, |c| save_keeping_folder(c, settings))
+    let saved = with(&state, |c| save_keeping_folder(c, settings))?;
+    cancel_for_off_sources(&state.catalogs, &saved);
+    Ok(saved)
+}
+
+// The list is locked only to read the settings.
+#[tauri::command]
+pub async fn catalogs_state(state: State<'_, AppState>) -> Result<Vec<CatalogState>, String> {
+    let s = with(&state, |c| settings::load(c).map_err(text))?;
+    Ok(states_of(&state.catalogs, &s))
+}
+
+#[tauri::command]
+pub async fn download_catalog(state: State<'_, AppState>, id: String) -> Result<Vec<CatalogState>, String> {
+    let s = with(&state, |c| settings::load(c).map_err(text))?;
+    download_catalog_of(&state.catalogs, state.fetch.clone(), &s, &id)
+}
+
+#[tauri::command]
+pub async fn cancel_catalog(state: State<'_, AppState>, id: String) -> Result<Vec<CatalogState>, String> {
+    let s = with(&state, |c| settings::load(c).map_err(text))?;
+    state.catalogs.cancel(&id);
+    Ok(states_of(&state.catalogs, &s))
+}
+
+#[tauri::command]
+pub async fn delete_catalog(state: State<'_, AppState>, id: String) -> Result<Vec<CatalogState>, String> {
+    let s = with(&state, |c| settings::load(c).map_err(text))?;
+    state.catalogs.delete(&id).map_err(text)?;
+    Ok(states_of(&state.catalogs, &s))
+}
+
+/// The renewal of the Catalogs that are due, when the app opens.
+pub fn refresh_at_open(state: &AppState) {
+    let Ok(s) = with(state, |c| settings::load(c).map_err(text)) else { return };
+    state.catalogs.refresh(&state.fetch, &s, now());
 }
 
 #[tauri::command]
@@ -801,6 +858,37 @@ mod tests {
             catalogs: Arc::new(Catalogs::new(d.path().join("catalogs"))),
         };
         assert_eq!(with(&state, |c| works::list(c).map_err(text)).unwrap_err(), "Nope.");
+    }
+
+    #[test]
+    fn download_is_refused_while_the_source_is_off() {
+        let d = tempfile::tempdir().unwrap();
+        let c = Arc::new(Catalogs::new(d.path().join("catalogs")));
+        let rec = Arc::new(crate::net::Recorded::new(&[]));
+        let off = Settings { sources_off: vec!["manami".into()], ..Settings::default() };
+        let e = download_catalog_of(&c, rec.clone(), &off, "manami").unwrap_err();
+        assert_eq!(e, format!("Turn {} on first.", crate::catalog::site_name(crate::catalog::def("manami").unwrap())));
+        assert!(rec.streamed().is_empty() && c.state(false).iter().all(|s| s.job.is_none()));
+        assert!(download_catalog_of(&c, rec, &Settings::default(), "nope").is_err());
+    }
+
+    #[test]
+    fn turning_a_source_off_stops_its_catalog_job() {
+        use crate::catalog::job::{wait_for, Gated};
+        let d = tempfile::tempdir().unwrap();
+        let c = Arc::new(Catalogs::new(d.path().join("catalogs")));
+        let g = Gated::new(crate::net::Recorded::new(&[]).serving(
+            crate::catalog::def("manami").unwrap().files[0].url,
+            crate::net::Served { file: "catalogs/manami/anime-offline-database.jsonl", gzip: false, ranges: true, tag: Some("t"), cuts: &[] },
+        ));
+        let states = download_catalog_of(&c, g.clone(), &Settings::default(), "manami").unwrap();
+        assert!(states[2].job.is_some());
+        wait_for(|| g.entered() == 1);
+        cancel_for_off_sources(&c, &Settings { sources_off: vec!["manami".into()], ..Settings::default() });
+        assert_eq!(c.state(false)[2].job.as_ref().unwrap().step, crate::catalog::Step::Stopping);
+        g.release();
+        wait_for(|| c.state(false)[2].job.is_none());
+        assert!(c.state(false)[2].problem.is_none() && c.installed("manami").is_none());
     }
 
     #[test]

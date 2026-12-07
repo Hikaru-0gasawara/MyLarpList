@@ -1,6 +1,6 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import type { Added, Boot, CollectionCard, JournalDay, MediaType, NewWork, Period, Saved, SearchReply, Settings, SourceState, Stats, Status, Tag, Work, WorkCard, WorkEdit } from "./types";
+import type { Added, Boot, CatalogState, CollectionCard, JournalDay, MediaType, NewWork, Period, Saved, SearchReply, Settings, SourceState, Stats, Status, Tag, Work, WorkCard, WorkEdit } from "./types";
 
 let coversDir = "";
 
@@ -80,6 +80,11 @@ export const sourcesState = () => invoke<SourceState[]>("sources_state");
 /** Tests the key with one call. A refused key rejects with a sentence; the key is never sent back. */
 export const saveKey = (source: string, key: string) => invoke<Saved>("save_key", { source, key });
 export const removeKey = (source: string) => invoke<void>("remove_key", { source });
+export const catalogsState = () => invoke<CatalogState[]>("catalogs_state");
+/** Rejects with a sentence when the Source is off, the disk is short or the Catalog is already being downloaded. */
+export const downloadCatalog = (id: string) => invoke<CatalogState[]>("download_catalog", { id });
+export const cancelCatalog = (id: string) => invoke<CatalogState[]>("cancel_catalog", { id });
+export const deleteCatalog = (id: string) => invoke<CatalogState[]>("delete_catalog", { id });
 /** Only https links open. */
 export const openLink = (url: string) => invoke<void>("open_link", { url });
 

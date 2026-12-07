@@ -25,6 +25,9 @@ export const DEFAULTS: Settings = {
   week_start: 0,
   sources_off: [],
   show_adult: false,
+  catalog_refresh: true,
+  imdb_cast: false,
+  catalogs_offered: [],
   source_order: {
     movie: ["tmdb", "imdb", "mdblist"],
     series: ["tvmaze", "tmdb", "imdb", "mdblist"],
