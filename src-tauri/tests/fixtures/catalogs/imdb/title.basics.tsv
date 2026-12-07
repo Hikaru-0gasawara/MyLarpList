@@ -1,0 +1,11 @@
+tconst	titleType	primaryTitle	originalTitle	isAdult	startYear	endYear	runtimeMinutes	genres
+tt0903747	tvSeries	Breaking Bad	Breaking Bad	0	2008	2013	49	Crime,Drama,Thriller
+tt0100001	movie	Amelie	Le Fabuleux Destin d’Amélie Poulain	0	2001	\N	122	Comedy,Romance
+tt0100002	tvMovie	A Quiet Night	A Quiet Night	0	1999	\N	90	Drama
+tt0100003	tvMiniSeries	The Long Winter	The Long Winter	0	2015	2015	240	Drama,History
+tt0100004	short	Tiny	Tiny	0	2003	\N	4	Animation
+tt0100005	tvEpisode	Pilot	Pilot	0	2008	\N	58	Crime
+tt0100006	movie	Adults Only Example	Adults Only Example	1	2010	\N	80	Adult
+tt0100007	movie	He Said "Stop"	He Said "Stop"	0	2012	\N	95	\N
+tt0100008	movie	Missing Column	Missing Column	0	2000
+tt0100009	movie	Undated	Undated	0	\N	\N	\N	Drama

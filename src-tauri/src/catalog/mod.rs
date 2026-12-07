@@ -1,6 +1,8 @@
 //! Catalogs: downloaded copies of a Source's list of Works, kept in `<data>/catalogs/`. Never in a backup, an export or the list file.
 
+pub mod build;
 pub mod fetch;
+pub mod imdb;
 
 use std::path::PathBuf;
 use std::sync::{Mutex, RwLock};
