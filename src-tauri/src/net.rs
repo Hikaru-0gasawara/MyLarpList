@@ -2,6 +2,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::fmt;
+use std::io::Read;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -37,6 +38,54 @@ pub trait Fetch: Send + Sync {
     fn get(&self, url: &str, headers: &[(&str, &str)]) -> Result<Reply, NetError>;
     /// Same rules as `get`, and never follows a redirect.
     fn post_json(&self, url: &str, headers: &[(&str, &str)], body: &str) -> Result<Reply, NetError>;
+    /// A big download, resumable from byte `from` when `tag` is the validator the last call returned. Only on `hosts`.
+    fn stream(&self, _url: &str, _hosts: &[&str], _from: u64, _tag: Option<&str>) -> Result<Opened, NetError> {
+        Err(NetError::Refused)
+    }
+}
+
+/// An open download. The body is not limited to 16 MB: the caller keeps its own cap.
+pub struct Opened {
+    /// The body starts at byte 0, so the stored part must be emptied.
+    pub restart: bool,
+    /// The validator to keep for the next resume. `None`: it cannot be resumed.
+    pub tag: Option<String>,
+    /// Size of the whole file, when known.
+    pub total: Option<u64>,
+    pub body: Box<dyn Read + Send>,
+}
+
+/// Same site (ignoring case), or, for an entry that starts with ".", a subdomain of it (not the bare domain).
+pub fn host_allowed(host: &str, hosts: &[&str]) -> bool {
+    let host = host.to_ascii_lowercase();
+    hosts.iter().any(|h| {
+        let h = h.to_ascii_lowercase();
+        if h.starts_with('.') { host.len() > h.len() && host.ends_with(&h) } else { host == h }
+    })
+}
+
+/// Where a redirect goes: an absolute https address on an allowed site, or a path on the current site. Anything else is `Refused`.
+pub fn next_hop(current: &str, location: &str, hosts: &[&str]) -> Result<String, NetError> {
+    if location.starts_with("https://") {
+        return if host_allowed(host_of(location), hosts) { Ok(location.to_string()) } else { Err(NetError::Refused) };
+    }
+    if location.starts_with('/') && !location.starts_with("//") && !location.contains('\\') {
+        let rest = current.strip_prefix("https://").ok_or(NetError::Refused)?;
+        let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+        return Ok(format!("https://{}{location}", &rest[..end]));
+    }
+    Err(NetError::Refused)
+}
+
+/// Reads "bytes a-b/total" and "bytes a-b/*" as (a, total).
+fn content_range(v: &str) -> Option<(u64, Option<u64>)> {
+    let (span, total) = v.trim().strip_prefix("bytes ")?.split_once('/')?;
+    let start = span.split_once('-')?.0.trim().parse().ok()?;
+    let total = match total.trim() {
+        "*" => None,
+        t => Some(t.parse().ok()?),
+    };
+    Some((start, total))
 }
 
 /// What one call got back, before the status is judged.
@@ -261,7 +310,72 @@ impl Web {
     }
 }
 
+impl Web {
+    /// See `Fetch::stream`. `identity` keeps the bytes as the site stores them: ureq would unpack gzip and hide the real size.
+    fn open(&self, url: &str, hosts: &[&str], from: u64, tag: Option<&str>) -> Result<Opened, NetError> {
+        if self.offline {
+            return Err(NetError::NoAnswer);
+        }
+        require_https(url)?;
+        let mut url = url.to_string();
+        for _ in 0..=5 {
+            if !host_allowed(host_of(&url), hosts) {
+                return Err(NetError::Refused);
+            }
+            self.gate.wait(host_of(&url));
+            let mut request = self
+                .agent
+                .get(&url)
+                .config()
+                .max_redirects(0)
+                .max_redirects_will_error(false)
+                .timeout_global(Some(Duration::from_secs(600)))
+                .build()
+                .header("Accept-Encoding", "identity");
+            if from > 0 {
+                request = request.header("Range", format!("bytes={from}-"));
+                if let Some(t) = tag {
+                    request = request.header("If-Range", t);
+                }
+            }
+            // Every ureq error is dropped here on purpose: its text may hold the address.
+            let response = request.call().map_err(|_| NetError::NoAnswer)?;
+            let status = response.status().as_u16();
+            let header = |n: &str| response.headers().get(n).and_then(|v| v.to_str().ok()).map(str::to_owned);
+            match status {
+                301 | 302 | 303 | 307 | 308 => {
+                    let location = header("location").ok_or(NetError::Status(status))?;
+                    url = next_hop(&url, &location, hosts)?;
+                    continue;
+                }
+                429 => return Err(NetError::Busy),
+                200 | 206 => {}
+                other => return Err(NetError::Status(other)),
+            }
+            let validator = header("etag").or_else(|| header("last-modified"));
+            let length = header("content-length").and_then(|v| v.trim().parse::<u64>().ok());
+            let (restart, tag, total) = if status == 206 {
+                let (start, total) = header("content-range").and_then(|v| content_range(&v)).ok_or(NetError::Unreadable)?;
+                if start != from {
+                    return Err(NetError::Unreadable);
+                }
+                (false, validator, total)
+            } else {
+                // Without a length and `Accept-Ranges: bytes` a later resume could not be trusted.
+                let ranges = header("accept-ranges").is_some_and(|v| v.to_ascii_lowercase().contains("bytes"));
+                (true, if ranges && length.is_some() { validator } else { None }, length)
+            };
+            return Ok(Opened { restart, tag, total, body: Box::new(response.into_body().into_reader()) });
+        }
+        Err(NetError::Refused)
+    }
+}
+
 impl Fetch for Web {
+    fn stream(&self, url: &str, hosts: &[&str], from: u64, tag: Option<&str>) -> Result<Opened, NetError> {
+        self.open(url, hosts, from, tag)
+    }
+
     fn get(&self, url: &str, headers: &[(&str, &str)]) -> Result<Reply, NetError> {
         self.call(url, headers, None)
     }
@@ -275,6 +389,38 @@ impl Fetch for Web {
 #[cfg(test)]
 pub struct Recorded {
     answers: HashMap<String, (u16, Option<Vec<u8>>)>,
+    served: HashMap<String, (Served, Vec<u8>)>,
+    streamed: Mutex<Vec<(String, u64, Option<String>)>>,
+}
+
+/// A file `Recorded` serves to `stream`. `ranges` and `tag` work the way the real site's `Accept-Ranges` and ETag do.
+#[cfg(test)]
+#[derive(Clone)]
+pub struct Served {
+    /// Relative to `tests/fixtures`.
+    pub file: &'static str,
+    /// Serve the file compressed (made on the spot).
+    pub gzip: bool,
+    pub ranges: bool,
+    pub tag: Option<&'static str>,
+    /// Call number i breaks with a read error at this absolute byte.
+    pub cuts: &'static [u64],
+}
+
+/// Gives `data` up to `cut`, then a read error.
+#[cfg(test)]
+struct Broken {
+    data: std::io::Cursor<Vec<u8>>,
+}
+
+#[cfg(test)]
+impl Read for Broken {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        match self.data.read(buf)? {
+            0 => Err(std::io::Error::other("cut")),
+            n => Ok(n),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -306,12 +452,54 @@ impl Recorded {
                 (Self::key(url), (*status, body))
             })
             .collect();
-        Recorded { answers }
+        Recorded { answers, served: HashMap::new(), streamed: Mutex::new(Vec::new()) }
+    }
+
+    pub fn serving(mut self, url: &str, served: Served) -> Self {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(served.file);
+        let mut bytes = std::fs::read(&path).unwrap_or_else(|_| panic!("missing fixture {}", served.file));
+        if served.gzip {
+            use std::io::Write;
+            let mut z = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+            z.write_all(&bytes).unwrap();
+            bytes = z.finish().unwrap();
+        }
+        self.served.insert(url.to_string(), (served, bytes));
+        self
+    }
+
+    /// Address, `from` and tag of every `stream` call, in order.
+    pub fn streamed(&self) -> Vec<(String, u64, Option<String>)> {
+        self.streamed.lock().unwrap().clone()
     }
 }
 
 #[cfg(test)]
 impl Fetch for Recorded {
+    fn stream(&self, url: &str, hosts: &[&str], from: u64, tag: Option<&str>) -> Result<Opened, NetError> {
+        require_https(url)?;
+        if !host_allowed(host_of(url), hosts) {
+            return Err(NetError::Refused);
+        }
+        let (served, bytes) = self.served.get(url).unwrap_or_else(|| panic!("nothing served at {}", redact(url)));
+        let call = {
+            let mut log = self.streamed.lock().unwrap();
+            log.push((url.to_string(), from, tag.map(str::to_owned)));
+            log.iter().filter(|(u, ..)| u == url).count() - 1
+        };
+        let resume = from > 0 && served.ranges && tag.is_some() && tag == served.tag;
+        let start = if resume { from.min(bytes.len() as u64) } else { 0 } as usize;
+        let end = served.cuts.get(call).map_or(bytes.len(), |c| (*c as usize).clamp(start, bytes.len()));
+        let part = bytes[start..end].to_vec();
+        let body: Box<dyn Read + Send> = if end < bytes.len() && served.cuts.get(call).is_some() {
+            Box::new(Broken { data: std::io::Cursor::new(part) })
+        } else {
+            Box::new(std::io::Cursor::new(part))
+        };
+        let tag = if served.ranges { served.tag.map(str::to_owned) } else { None };
+        Ok(Opened { restart: !resume, tag, total: Some(bytes.len() as u64), body })
+    }
+
     fn get(&self, url: &str, _headers: &[(&str, &str)]) -> Result<Reply, NetError> {
         require_https(url)?;
         self.answer(redact(url))
@@ -532,5 +720,71 @@ mod tests {
         });
         let msg = *unknown.unwrap_err().downcast::<String>().unwrap();
         assert!(msg.contains("https://api.tvmaze.com/other?token=") && !msg.contains("SEGREDO"));
+    }
+
+    const ARCHIVE: &[&str] = &[".archive.org", "datasets.imdbws.com"];
+
+    #[test]
+    fn hosts_match_exactly_or_by_a_dotted_suffix() {
+        assert!(host_allowed("ia800.us.archive.org", &[".archive.org"]));
+        assert!(!host_allowed("archive.org", &[".archive.org"]));
+        assert!(!host_allowed("evilarchive.org", &[".archive.org"]));
+        assert!(host_allowed("Datasets.IMDbWS.com", ARCHIVE));
+        assert!(!host_allowed("x.datasets.imdbws.com", &["datasets.imdbws.com"]));
+    }
+
+    #[test]
+    fn a_redirect_must_stay_https_and_on_an_allowed_host() {
+        let from = "https://archive.org/download/x";
+        assert_eq!(next_hop(from, "https://ia800.us.archive.org/f", ARCHIVE).unwrap(), "https://ia800.us.archive.org/f");
+        for bad in ["http://ia800.us.archive.org/f", "https://evil.test/f", "https://x@evil.test/archive.org", "//evil.test/f", "ftp://archive.org/f", "f", "/\\evil.test"] {
+            assert_eq!(next_hop(from, bad, ARCHIVE).unwrap_err(), NetError::Refused, "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_relative_redirect_keeps_the_origin() {
+        assert_eq!(next_hop("https://archive.org:8443/a/b?q=1", "/c/d", ARCHIVE), Ok("https://archive.org:8443/c/d".to_string()));
+    }
+
+    #[test]
+    fn content_range_gives_the_start_and_the_total() {
+        assert_eq!(content_range("bytes 100-199/1000"), Some((100, Some(1000))));
+        assert_eq!(content_range("bytes 100-199/*"), Some((100, None)));
+        assert_eq!(content_range("bytes */1000"), None);
+        assert_eq!(content_range("items 1-2/3"), None);
+    }
+
+    #[test]
+    fn offline_streams_nothing() {
+        let web = Web::new("0.0.0", true);
+        assert_eq!(web.stream("https://archive.org/x", ARCHIVE, 0, None).err(), Some(NetError::NoAnswer));
+    }
+
+    #[test]
+    fn a_fetch_that_cannot_stream_refuses() {
+        assert_eq!(Same(vec![]).stream("https://archive.org/x", ARCHIVE, 0, None).err(), Some(NetError::Refused));
+    }
+
+    #[test]
+    fn recorded_serves_a_range_only_with_the_same_tag() {
+        const URL: &str = "https://ia800.us.archive.org/file.txt";
+        let rec = Recorded::new(&[]).serving(URL, Served { file: "net/stream-example.txt", gzip: false, ranges: true, tag: Some("\"v1\""), cuts: &[10] });
+        let read = |o: Opened| {
+            let mut out = Vec::new();
+            let r = { let mut b = o.body; b.read_to_end(&mut out) };
+            (o.restart, o.tag, o.total, out, r.is_err())
+        };
+        let (restart, tag, total, first, broke) = read(rec.stream(URL, ARCHIVE, 0, None).unwrap());
+        assert_eq!((restart, tag.as_deref(), first.len(), broke), (true, Some("\"v1\""), 10, true));
+        let (restart, _, _, rest, broke) = read(rec.stream(URL, ARCHIVE, 10, Some("\"v1\"")).unwrap());
+        assert_eq!((restart, broke, 10 + rest.len() as u64), (false, false, total.unwrap()));
+        let (restart, _, _, whole, _) = read(rec.stream(URL, ARCHIVE, 10, Some("\"v2\"")).unwrap());
+        assert_eq!((restart, whole.len() as u64), (true, total.unwrap()));
+        assert_eq!(rec.stream(URL, &["other.test"], 0, None).err(), Some(NetError::Refused));
+        assert_eq!(rec.streamed()[1], (URL.to_string(), 10, Some("\"v1\"".to_string())));
+        let plain = Recorded::new(&[]).serving(URL, Served { file: "net/stream-example.txt", gzip: true, ranges: false, tag: Some("\"v1\""), cuts: &[] });
+        let (restart, tag, _, gz, _) = read(plain.stream(URL, ARCHIVE, 5, Some("\"v1\"")).unwrap());
+        assert_eq!((restart, tag, &gz[..2]), (true, None, &[0x1f, 0x8b][..]));
     }
 }
