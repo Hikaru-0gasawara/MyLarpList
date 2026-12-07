@@ -1,0 +1,59 @@
+{
+ "data": [
+  {
+   "id": "38",
+   "type": "manga",
+   "attributes": {
+    "titles": {
+     "en": "One Piece",
+     "en_jp": "One Piece",
+     "en_us": "One Piece",
+     "ja_jp": "ONE PIECE"
+    },
+    "canonicalTitle": "One Piece",
+    "startDate": "1997-07-22",
+    "ageRating": "G",
+    "subtype": "manga",
+    "posterImage": {
+     "small": "https://media.kitsu.app/manga/38/poster_image/small-856c6f25c6a57d4f1d4570bb578af520.jpeg"
+    }
+   }
+  },
+  {
+   "id": "4194",
+   "type": "manga",
+   "attributes": {
+    "titles": {
+     "en": null,
+     "en_jp": "One Piece: Strong World",
+     "ja_jp": "ONE PIECE STRONG WORLD"
+    },
+    "canonicalTitle": "One Piece: Strong World",
+    "startDate": "2009-11-21",
+    "ageRating": null,
+    "subtype": "oneshot",
+    "posterImage": {
+     "small": "https://media.kitsu.app/manga/poster_images/4194/small.jpg"
+    }
+   }
+  },
+  {
+   "id": "35071",
+   "type": "manga",
+   "attributes": {
+    "titles": {
+     "en": "",
+     "en_jp": "One Piece Party",
+     "ja_jp": "ONE PIECE PARTY"
+    },
+    "canonicalTitle": "One Piece Party",
+    "startDate": "2014-12-05",
+    "ageRating": null,
+    "subtype": "manga",
+    "posterImage": {
+     "small": "https://media.kitsu.app/manga/poster_images/35071/small.jpg"
+    }
+   }
+  }
+ ]
+}

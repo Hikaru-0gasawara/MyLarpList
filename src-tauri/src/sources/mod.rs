@@ -1,4 +1,7 @@
 //! The Sources the app uses, which Media Types each serves, and the daily call counter.
+pub mod kitsu;
+pub mod mangadex;
+pub mod mangaupdates;
 pub mod openlibrary;
 pub mod text;
 pub mod tvmaze;

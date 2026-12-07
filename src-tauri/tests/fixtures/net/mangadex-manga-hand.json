@@ -1,0 +1,57 @@
+{
+ "result": "ok",
+ "data": {
+  "id": "00000000-0000-0000-0000-000000000002",
+  "type": "manga",
+  "attributes": {
+   "title": {
+    "en": "English Example"
+   },
+   "altTitles": [],
+   "description": {
+    "en": "English text."
+   },
+   "links": {
+    "mal": "55",
+    "kt": "123"
+   },
+   "lastChapter": "12",
+   "year": 2020,
+   "tags": [
+    {
+     "attributes": {
+      "name": {
+       "en": "Action"
+      },
+      "group": "genre"
+     }
+    },
+    {
+     "attributes": {
+      "name": {
+       "en": "Long Strip"
+      },
+      "group": "format"
+     }
+    },
+    {
+     "attributes": {
+      "name": {
+       "en": "School Life"
+      },
+      "group": "theme"
+     }
+    }
+   ]
+  },
+  "relationships": [
+   {
+    "id": "c1",
+    "type": "cover_art",
+    "attributes": {
+     "fileName": "abc.jpg"
+    }
+   }
+  ]
+ }
+}

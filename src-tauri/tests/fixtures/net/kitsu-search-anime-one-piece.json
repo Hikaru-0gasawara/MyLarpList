@@ -1,0 +1,62 @@
+{
+ "data": [
+  {
+   "id": "12",
+   "type": "anime",
+   "attributes": {
+    "titles": {
+     "en": "One Piece",
+     "en_jp": "One Piece",
+     "ja_jp": "ONE PIECE"
+    },
+    "canonicalTitle": "One Piece",
+    "startDate": "1999-10-20",
+    "nsfw": false,
+    "ageRating": "PG",
+    "subtype": "TV",
+    "posterImage": {
+     "small": "https://media.kitsu.app/anime/poster_images/12/small.jpg"
+    }
+   }
+  },
+  {
+   "id": "13623",
+   "type": "anime",
+   "attributes": {
+    "titles": {
+     "en": "One Piece: Episode of East Blue",
+     "en_jp": "One Piece: Episode of East Blue - Luffy to 4-nin no Nakama no Daibouken",
+     "ja_jp": "ワンピース エピソードオブ東の海[イーストブルー] ~ルフィと4人の仲間の大冒険~"
+    },
+    "canonicalTitle": "One Piece: Episode of East Blue - Luffy to 4-nin no Nakama no Daibouken",
+    "startDate": "2017-08-26",
+    "nsfw": false,
+    "ageRating": "PG",
+    "subtype": "special",
+    "posterImage": {
+     "small": "https://media.kitsu.app/anime/13623/poster_image/small-eaf5eaa6cc563697248bdccb830a3475.jpeg"
+    }
+   }
+  },
+  {
+   "id": "6827",
+   "type": "anime",
+   "attributes": {
+    "titles": {
+     "en": "One Piece Film: Z",
+     "en_jp": "One Piece Film: Z",
+     "en_us": "One Piece Film Z",
+     "ja_jp": "ワンピース　フィルム　﻿Ｚ"
+    },
+    "canonicalTitle": "One Piece Film: Z",
+    "startDate": "2012-12-15",
+    "nsfw": false,
+    "ageRating": "PG",
+    "subtype": "movie",
+    "posterImage": {
+     "small": "https://media.kitsu.app/anime/6827/poster_image/small-11120ab5f77ce72fbc19ec525a91923f.jpeg"
+    }
+   }
+  }
+ ]
+}

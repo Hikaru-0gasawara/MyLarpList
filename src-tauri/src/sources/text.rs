@@ -110,7 +110,17 @@ pub fn encode(text: &str) -> String {
 
 /// One GET, read as JSON. Anything that is not JSON is `Unreadable`.
 pub fn get_json(f: &dyn Fetch, url: &str) -> Result<Value, NetError> {
-    serde_json::from_slice(&f.get(url, &[])?.body).map_err(|_| NetError::Unreadable)
+    get_json_with(f, url, &[])
+}
+
+/// `get_json` with headers (a call with a header never follows a redirect).
+pub fn get_json_with(f: &dyn Fetch, url: &str, headers: &[(&str, &str)]) -> Result<Value, NetError> {
+    serde_json::from_slice(&f.get(url, headers)?.body).map_err(|_| NetError::Unreadable)
+}
+
+/// One POST with a JSON body, read as JSON.
+pub fn post_json(f: &dyn Fetch, url: &str, body: &str) -> Result<Value, NetError> {
+    serde_json::from_slice(&f.post_json(url, &[], body)?.body).map_err(|_| NetError::Unreadable)
 }
 
 #[cfg(test)]

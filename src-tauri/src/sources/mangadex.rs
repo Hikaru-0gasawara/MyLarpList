@@ -1,0 +1,200 @@
+//! MangaDex: manga, no key.
+use serde_json::Value;
+
+use super::text::{encode, get_json, rating};
+use crate::found::{Details, Found};
+use crate::net::{Fetch, NetError};
+use crate::works::MediaType;
+
+const API: &str = "https://api.mangadex.org";
+
+fn str_at<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
+    v[key].as_str().filter(|s| !s.is_empty())
+}
+
+/// The value in `lang` among the alternative titles.
+fn alt<'a>(attrs: &'a Value, lang: &str) -> Option<&'a str> {
+    attrs["altTitles"].as_array()?.iter().find_map(|a| str_at(a, lang))
+}
+
+/// `title.en`, else the first English alternative, else the first title.
+fn title_of(attrs: &Value) -> Option<String> {
+    let first = attrs["title"].as_object().and_then(|o| o.values().find_map(Value::as_str));
+    str_at(&attrs["title"], "en").or_else(|| alt(attrs, "en")).or(first).map(str::to_string)
+}
+
+fn original_of(attrs: &Value) -> Option<String> {
+    str_at(&attrs["title"], "ja-ro").or_else(|| alt(attrs, "ja-ro")).map(str::to_string)
+}
+
+fn file_name(manga: &Value) -> Option<&str> {
+    manga["relationships"].as_array()?.iter().find(|r| r["type"] == "cover_art").and_then(|r| str_at(&r["attributes"], "fileName"))
+}
+
+fn cover(manga: &Value, size: u16) -> Option<String> {
+    Some(format!("https://uploads.mangadex.org/covers/{}/{}.{size}.jpg", manga["id"].as_str()?, file_name(manga)?))
+}
+
+fn number(text: Option<&str>) -> Option<&str> {
+    text.filter(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+pub fn search(f: &dyn Fetch, _key: Option<&str>, t: MediaType, text: &str, adult: bool) -> Result<Vec<Found>, NetError> {
+    let extra = if adult { "&contentRating%5B%5D=erotica&contentRating%5B%5D=pornographic" } else { "" };
+    let url = format!(
+        "{API}/manga?title={}&limit=20&includes%5B%5D=cover_art&includes%5B%5D=author&contentRating%5B%5D=safe&contentRating%5B%5D=suggestive{extra}",
+        encode(text)
+    );
+    let reply = get_json(f, &url)?;
+    let hits = reply["data"].as_array().ok_or(NetError::Unreadable)?;
+    Ok(hits
+        .iter()
+        .filter_map(|hit| {
+            let attrs = &hit["attributes"];
+            let is_adult = matches!(attrs["contentRating"].as_str(), Some("erotica" | "pornographic"));
+            (adult || !is_adult).then_some(())?;
+            let authors: Vec<&str> = hit["relationships"].as_array().map(|r| r.iter().filter(|r| r["type"] == "author").filter_map(|r| str_at(&r["attributes"], "name")).collect()).unwrap_or_default();
+            Some(Found {
+                source: "mangadex".into(),
+                code: hit["id"].as_str()?.to_string(),
+                media_type: t,
+                title: title_of(attrs)?,
+                year: attrs["year"].as_i64().map(|y| y as i32),
+                creator: authors.join(", "),
+                thumb: cover(hit, 256),
+                adult: is_adult,
+                anime_like: false,
+            })
+        })
+        .take(20)
+        .collect())
+}
+
+pub fn details(f: &dyn Fetch, _key: Option<&str>, t: MediaType, code: &str) -> Result<Details, NetError> {
+    let id = encode(code);
+    let reply = get_json(f, &format!("{API}/manga/{id}?includes%5B%5D=cover_art&includes%5B%5D=author"))?;
+    let manga = &reply["data"];
+    if !manga["attributes"].is_object() {
+        return Err(NetError::Unreadable);
+    }
+    let attrs = &manga["attributes"];
+    let stats = get_json(f, &format!("{API}/statistics/manga/{id}"))?;
+    let bayesian = stats["statistics"][code]["rating"]["bayesian"].as_f64();
+    let (synopsis, synopsis_pt) = match str_at(&attrs["description"], "pt-br") {
+        Some(pt) => (pt, true),
+        None => (str_at(&attrs["description"], "en").unwrap_or_default(), false),
+    };
+    let authors: Vec<&str> = manga["relationships"].as_array().map(|r| r.iter().filter(|r| r["type"] == "author").filter_map(|r| str_at(&r["attributes"], "name")).collect()).unwrap_or_default();
+    let mut codes = Vec::new();
+    if let Some(n) = number(str_at(&attrs["links"], "mal")) {
+        codes.push(("myanimelist".to_string(), format!("manga/{n}")));
+    }
+    if let Some(n) = number(str_at(&attrs["links"], "kt")) {
+        codes.push(("kitsu".to_string(), format!("manga/{n}")));
+    }
+    Ok(Details {
+        source: "mangadex".into(),
+        code: code.to_string(),
+        media_type: t,
+        title: title_of(attrs).unwrap_or_default(),
+        original_title: original_of(attrs),
+        year: attrs["year"].as_i64().map(|y| y as i32),
+        creator: authors.join(", "),
+        synopsis: synopsis.trim().to_string(),
+        synopsis_pt,
+        cover: cover(manga, 512),
+        genres: attrs["tags"]
+            .as_array()
+            .map(|tags| tags.iter().filter(|g| matches!(g["attributes"]["group"].as_str(), Some("genre" | "theme"))).filter_map(|g| str_at(&g["attributes"]["name"], "en").map(str::to_string)).collect())
+            .unwrap_or_default(),
+        total: number(str_at(attrs, "lastChapter")).and_then(|n| n.parse().ok()),
+        codes,
+        ratings: bayesian.map(|v| rating("mangadex", v, 10, None, None)).into_iter().collect(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::net::Recorded;
+    use crate::works::MediaType::Manga;
+
+    const API: &str = "https://api.mangadex.org";
+    const BASE: &str = "&limit=20&includes%5B%5D=cover_art&includes%5B%5D=author&contentRating%5B%5D=safe&contentRating%5B%5D=suggestive";
+    const ADULT: &str = "&contentRating%5B%5D=erotica&contentRating%5B%5D=pornographic";
+    const ONE_PIECE: &str = "a1c7c817-4e59-43b7-9365-09675a149a6f";
+
+    fn search_url(text: &str, adult: bool) -> String {
+        format!("{API}/manga?title={text}{BASE}{}", if adult { ADULT } else { "" })
+    }
+
+    fn manga_url(id: &str) -> String {
+        format!("{API}/manga/{id}?includes%5B%5D=cover_art&includes%5B%5D=author")
+    }
+
+    #[test]
+    fn mangadex_search_builds_the_cover_address_and_names_the_authors() {
+        let rec = Recorded::new(&[(&search_url("one%20piece", false), 200, Some("mangadex-search-one-piece.json")), (&search_url("x", false), 200, Some("mangadex-search-hand.json"))]);
+        let found = search(&rec, None, Manga, "one piece", false).unwrap();
+        assert_eq!(found.len(), 3);
+        let f = &found[0];
+        assert_eq!((f.source.as_str(), f.code.as_str(), f.title.as_str(), f.year, f.media_type), ("mangadex", ONE_PIECE, "One Piece", Some(1997), Manga));
+        assert!(f.creator.contains("Oda") || f.creator.contains("ODA"), "{}", f.creator);
+        let thumb = f.thumb.as_deref().unwrap();
+        assert!(thumb.starts_with(&format!("https://uploads.mangadex.org/covers/{ONE_PIECE}/")) && thumb.ends_with(".256.jpg"), "{thumb}");
+        // title: English alternative, else the first title; two authors are joined
+        let hand = search(&rec, None, Manga, "x", false).unwrap();
+        assert_eq!((hand[0].title.as_str(), hand[0].thumb.clone()), ("English Alt Example", None));
+        assert_eq!((hand[1].title.as_str(), hand[1].creator.as_str()), ("Nihongo Only", "Author One, Author Two"));
+    }
+
+    #[test]
+    fn mangadex_details_prefer_the_portuguese_description() {
+        let id = "00000000-0000-0000-0000-000000000002";
+        let rec = Recorded::new(&[
+            (&manga_url(ONE_PIECE), 200, Some("mangadex-manga-one-piece.json")),
+            (&format!("{API}/statistics/manga/{ONE_PIECE}"), 200, Some("mangadex-stats-one-piece.json")),
+            (&manga_url(id), 200, Some("mangadex-manga-hand.json")),
+            (&format!("{API}/statistics/manga/{id}"), 200, Some("mangadex-stats-hand.json")),
+        ]);
+        let d = details(&rec, None, Manga, ONE_PIECE).unwrap();
+        assert!(d.synopsis_pt && !d.synopsis.is_empty());
+        assert_eq!((d.title.as_str(), d.year, d.total), ("One Piece", Some(1997), None));
+        assert_eq!((d.ratings[0].origin.as_str(), d.ratings[0].out_of, d.ratings[0].shown.as_str()), ("mangadex", 10, "9.6/10"));
+        assert!(d.cover.as_deref().unwrap().ends_with(".512.jpg") && d.cover.as_deref().unwrap().contains(ONE_PIECE));
+        assert!(!d.genres.is_empty());
+        let h = details(&rec, None, Manga, id).unwrap();
+        assert_eq!((h.synopsis.as_str(), h.synopsis_pt, h.total, h.genres.clone()), ("English text.", false, Some(12), vec!["Action".to_string(), "School Life".to_string()]));
+        assert!(h.ratings.is_empty());
+    }
+
+    #[test]
+    fn mangadex_reads_mal_and_kitsu_codes_from_links() {
+        let id = "00000000-0000-0000-0000-000000000002";
+        let rec = Recorded::new(&[
+            (&manga_url(ONE_PIECE), 200, Some("mangadex-manga-one-piece.json")),
+            (&format!("{API}/statistics/manga/{ONE_PIECE}"), 200, Some("mangadex-stats-one-piece.json")),
+            (&manga_url(id), 200, Some("mangadex-manga-hand.json")),
+            (&format!("{API}/statistics/manga/{id}"), 200, Some("mangadex-stats-hand.json")),
+        ]);
+        // the recorded kt is a slug, so only the myanimelist code comes through
+        assert_eq!(details(&rec, None, Manga, ONE_PIECE).unwrap().codes, vec![("myanimelist".to_string(), "manga/13".to_string())]);
+        assert_eq!(details(&rec, None, Manga, id).unwrap().codes, vec![("myanimelist".to_string(), "manga/55".to_string()), ("kitsu".to_string(), "manga/123".to_string())]);
+    }
+
+    #[test]
+    fn adult_works_are_dropped_unless_the_person_shows_them() {
+        let rec = Recorded::new(&[(&search_url("x", false), 200, Some("mangadex-search-hand.json")), (&search_url("x", true), 200, Some("mangadex-search-hand.json"))]);
+        let shown = |adult| search(&rec, None, Manga, "x", adult).unwrap().into_iter().map(|f| (f.title, f.adult)).collect::<Vec<_>>();
+        assert_eq!(shown(false).len(), 2);
+        let all = shown(true);
+        assert_eq!(all.len(), 3);
+        assert_eq!(all[2], ("Erotica Example".to_string(), true));
+    }
+
+    #[test]
+    fn a_reply_that_is_not_json_is_unreadable() {
+        let rec = Recorded::new(&[(&search_url("x", false), 200, Some("not-json-example.html"))]);
+        assert_eq!(search(&rec, None, Manga, "x", false).unwrap_err(), NetError::Unreadable);
+    }
+}
