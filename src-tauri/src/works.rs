@@ -228,6 +228,7 @@ pub fn create(conn: &mut Connection, new: &NewWork, now: NaiveDateTime) -> Resul
     Ok(id)
 }
 
+#[derive(Debug, PartialEq)]
 pub enum Created {
     New(i64),
     Existing(i64),
@@ -236,28 +237,34 @@ pub enum Created {
 /// Adds a Planned work from a Source's record, with its codes, topics and External Ratings.
 /// When any of its codes is already in the list, answers that work and writes nothing.
 pub fn create_from_source(conn: &mut Connection, d: &Details, now: NaiveDateTime) -> Result<Created, Error> {
-    let title = check(&d.title, d.year)?;
-    let own = (d.source.clone(), d.code.clone());
-    let mut codes: Vec<(String, String)> = Vec::new();
-    for (source, code) in std::iter::once(&own).chain(&d.codes) {
-        if !codes.iter().any(|(s, _)| s == source) {
-            codes.push((source.clone(), code.clone()));
-        }
-    }
+    let title = check(&d.title, None)?;
+    // One bad field from a Source is dropped; the rest is saved.
+    let year = d.year.filter(|y| (1..=9999).contains(y));
+    let known: Vec<(String, String)> = std::iter::once((d.source.clone(), d.code.clone()))
+        .chain(d.codes.iter().cloned())
+        .map(|(s, c)| (s, c.trim().to_owned()))
+        .filter(|(_, c)| !c.is_empty())
+        .collect();
     let tx = conn.transaction()?;
-    for (source, code) in &codes {
+    for (source, code) in &known {
         let id = tx.query_row("SELECT work_id FROM work_code WHERE source = ?1 AND code = ?2", [source, code], |r| r.get(0)).optional()?;
         if let Some(id) = id {
             return Ok(Created::Existing(id));
         }
     }
+    let mut codes: Vec<&(String, String)> = Vec::new();
+    for pair in &known {
+        if !codes.iter().any(|(s, _)| *s == pair.0) {
+            codes.push(pair);
+        }
+    }
     let today = now.date().to_string();
     let stamp = now.format(STAMP).to_string();
-    let total = d.total.filter(|_| d.media_type.has_progress());
+    let total = d.total.filter(|n| d.media_type.has_progress() && (1..=1_000_000).contains(n));
     tx.execute(
         "INSERT INTO work (media_type, title, year, creator, synopsis, status, added_on, changed_at, total, source, original_title, fetched_at)
          VALUES (?1, ?2, ?3, ?4, ?5, 'planned', ?6, ?7, ?8, ?9, ?10, ?7)",
-        params![to_text(&d.media_type), title, d.year, d.creator, d.synopsis, today, stamp, total, d.source, d.original_title],
+        params![to_text(&d.media_type), title, year, d.creator, d.synopsis, today, stamp, total, d.source, d.original_title],
     )?;
     let id = tx.last_insert_rowid();
     tx.execute("INSERT INTO pass (work_id) VALUES (?1)", [id])?;
@@ -267,7 +274,7 @@ pub fn create_from_source(conn: &mut Connection, d: &Details, now: NaiveDateTime
     for (source, code) in &codes {
         tx.execute("INSERT INTO work_code (work_id, source, code) VALUES (?1, ?2, ?3)", params![id, source, code])?;
     }
-    for r in &d.ratings {
+    for r in d.ratings.iter().filter(|r| matches!(r.out_of, 5 | 10 | 100) && r.value.is_finite()) {
         tx.execute(
             "INSERT OR IGNORE INTO external_rating (work_id, origin, value, out_of, shown, votes, via, fetched_on) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             params![id, r.origin, r.value, r.out_of, r.shown, r.votes, r.via, today],
@@ -1346,5 +1353,49 @@ mod tests {
         let id = create(&mut c, &new_work("Mine"), now()).unwrap();
         let w = get(&c, id).unwrap();
         assert_eq!((w.source, w.original_title, w.ratings.len()), (None, None, 0));
+    }
+
+    #[test]
+    fn a_second_code_of_a_known_source_still_finds_the_existing_work() {
+        let (_d, mut c) = setup();
+        let mut first = details("First");
+        first.code = "9999".into();
+        first.codes = vec![];
+        let Created::New(id) = create_from_source(&mut c, &first, now()).unwrap() else { panic!() };
+        let mut again = details("Again");
+        again.source = "tvmaze".into();
+        again.code = "5".into();
+        again.codes = vec![("tmdb".into(), "7".into()), ("tmdb".into(), "9999".into())];
+        assert_eq!(create_from_source(&mut c, &again, now()).unwrap(), Created::Existing(id));
+        assert_eq!(count(&c, "work"), 1);
+    }
+
+    #[test]
+    fn a_bad_field_from_a_source_is_dropped_and_the_rest_is_saved() {
+        let (_d, mut c) = setup();
+        for total in [Some(0), Some(2_000_000)] {
+            let mut d = details("Odd");
+            d.code = format!("t{}", total.unwrap());
+            d.codes = vec![];
+            d.total = total;
+            d.year = Some(0);
+            let Created::New(id) = create_from_source(&mut c, &d, now()).unwrap() else { panic!() };
+            let w = get(&c, id).unwrap();
+            assert_eq!((w.total, w.year), (None, None));
+        }
+        let mut d = details("Messy");
+        d.code = "  ".into();
+        d.codes = vec![("imdb".into(), " tt5 ".into()), ("kitsu".into(), "".into())];
+        d.ratings = vec![
+            crate::found::Rating { origin: "imdb".into(), value: 1.0, out_of: 7, shown: "1/7".into(), votes: None, via: None },
+            crate::found::Rating { origin: "tmdb".into(), value: f64::NAN, out_of: 10, shown: "?".into(), votes: None, via: None },
+            crate::found::Rating { origin: "tvmaze".into(), value: f64::INFINITY, out_of: 10, shown: "?".into(), votes: None, via: None },
+            crate::found::Rating { origin: "metacritic".into(), value: 81.0, out_of: 100, shown: "81/100".into(), votes: None, via: None },
+        ];
+        let Created::New(id) = create_from_source(&mut c, &d, now()).unwrap() else { panic!() };
+        assert_eq!(get(&c, id).unwrap().ratings.iter().map(|r| r.origin.as_str()).collect::<Vec<_>>(), ["metacritic"]);
+        assert_eq!(codes_in_list(&c).unwrap().into_iter().filter(|(s, _)| s == "imdb" || s == "kitsu").collect::<Vec<_>>(), [("imdb".to_string(), "tt5".to_string())]);
+        d.title = " ".into();
+        assert!(matches!(create_from_source(&mut c, &d, now()), Err(Error::EmptyTitle)));
     }
 }

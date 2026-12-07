@@ -95,6 +95,8 @@ mod tests {
         let g = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         assert_eq!(from_genres(&tx, &g(&["Science Fiction", "Mecha", "action"])).unwrap(), ["Sci-fi", "Action"]);
         assert_eq!(from_genres(&tx, &g(&["Sci-Fi & Fantasy", "Slice of Life", "Fantasy", "Gourmet", "Super Power"])).unwrap(), ["Sci-fi", "Fantasy", "Slice of life", "Food", "Superheroes"]);
+        tx.execute("INSERT INTO topic (name) VALUES ('Ação')", []).unwrap();
+        assert_eq!(from_genres(&tx, &g(&["AÇÃO"])).unwrap(), ["Ação"]);
         assert_eq!(from_genres(&tx, &g(&["Action & Adventure", "War & Politics", "Historical", "Suspense", "Vampire"])).unwrap(), ["Action", "Adventure", "War", "Politics", "History", "Thriller", "Vampires"]);
     }
 }
