@@ -1,0 +1,197 @@
+//! TMDB: movies and series, with the person's key.
+use serde_json::Value;
+
+use super::text::{encode, get_json_with, rating, year_of};
+use crate::found::{Details, Found};
+use crate::net::{Fetch, NetError};
+use crate::works::MediaType;
+
+pub const API: &str = "https://api.themoviedb.org/3";
+
+/// A v3 key is 32 hex digits and goes in the address as `api_key`; a v4 token goes in the Bearer header.
+pub fn tmdb_auth(key: &str) -> (Option<(String, String)>, Vec<(String, String)>) {
+    if key.len() == 32 && key.bytes().all(|b| b.is_ascii_hexdigit()) {
+        (Some(("api_key".into(), key.into())), vec![])
+    } else {
+        (None, vec![("Authorization".into(), format!("Bearer {key}"))])
+    }
+}
+
+fn kind(t: MediaType) -> &'static str {
+    if t == MediaType::Movie { "movie" } else { "tv" }
+}
+
+fn str_at<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
+    v[key].as_str().filter(|s| !s.is_empty())
+}
+
+fn get(f: &dyn Fetch, key: Option<&str>, path_and_query: &str) -> Result<Value, NetError> {
+    let (param, headers) = tmdb_auth(key.ok_or(NetError::Refused)?);
+    let mut url = format!("{API}/{path_and_query}");
+    if let Some((n, v)) = param {
+        url.push_str(&format!("{}{n}={}", if url.contains('?') { '&' } else { '?' }, encode(&v)));
+    }
+    let headers: Vec<(&str, &str)> = headers.iter().map(|(n, v)| (n.as_str(), v.as_str())).collect();
+    get_json_with(f, &url, &headers)
+}
+
+fn thumb(v: &Value, size: &str) -> Option<String> {
+    str_at(v, "poster_path").map(|p| format!("https://image.tmdb.org/t/p/{size}{p}"))
+}
+
+pub fn search(f: &dyn Fetch, key: Option<&str>, t: MediaType, text: &str, adult: bool) -> Result<Vec<Found>, NetError> {
+    let k = kind(t);
+    let reply = get(f, key, &format!("search/{k}?query={}&include_adult={adult}&language=en-US&page=1", encode(text)))?;
+    let hits = reply["results"].as_array().ok_or(NetError::Unreadable)?;
+    Ok(hits
+        .iter()
+        .filter_map(|h| {
+            let (title, date) = if k == "movie" { ("title", "release_date") } else { ("name", "first_air_date") };
+            Some(Found {
+                source: "tmdb".into(),
+                code: format!("{k}/{}", h["id"].as_u64()?),
+                media_type: t,
+                title: str_at(h, title)?.to_string(),
+                year: str_at(h, date).and_then(year_of),
+                creator: String::new(),
+                thumb: thumb(h, "w185"),
+                adult: h["adult"] == true,
+                anime_like: h["original_language"] == "ja" && h["genre_ids"].as_array().is_some_and(|g| g.iter().any(|x| x == 16)),
+            })
+        })
+        .take(20)
+        .collect())
+}
+
+pub fn details(f: &dyn Fetch, key: Option<&str>, t: MediaType, code: &str) -> Result<Details, NetError> {
+    let k = kind(t);
+    let id = code.rsplit('/').next().unwrap_or(code);
+    let d = get(f, key, &format!("{k}/{}?append_to_response=external_ids,translations,credits&language=en-US", encode(id)))?;
+    if !d.is_object() {
+        return Err(NetError::Unreadable);
+    }
+    let (title, original, date) = if k == "movie" { ("title", "original_title", "release_date") } else { ("name", "original_name", "first_air_date") };
+    let pt = d["translations"]["translations"]
+        .as_array()
+        .and_then(|l| l.iter().find(|x| x["iso_639_1"] == "pt" && x["iso_3166_1"] == "BR"))
+        .and_then(|x| str_at(&x["data"], "overview"));
+    let names = |list: &Value, only_directors: bool| -> Vec<String> {
+        list.as_array()
+            .map(|l| l.iter().filter(|p| !only_directors || p["job"] == "Director").filter_map(|p| str_at(p, "name").map(str::to_string)).collect())
+            .unwrap_or_default()
+    };
+    let creators = if k == "movie" { names(&d["credits"]["crew"], true) } else { names(&d["created_by"], false) };
+    let imdb = str_at(&d["external_ids"], "imdb_id").or_else(|| str_at(&d, "imdb_id"));
+    let votes = d["vote_count"].as_u64().unwrap_or(0);
+    Ok(Details {
+        source: "tmdb".into(),
+        code: code.to_string(),
+        media_type: t,
+        title: str_at(&d, title).unwrap_or_default().to_string(),
+        original_title: str_at(&d, original).map(str::to_string),
+        year: str_at(&d, date).and_then(year_of),
+        creator: creators.join(", "),
+        synopsis: pt.or_else(|| str_at(&d, "overview")).unwrap_or_default().trim().to_string(),
+        synopsis_pt: pt.is_some(),
+        cover: thumb(&d, "w500"),
+        genres: d["genres"].as_array().map(|g| g.iter().filter_map(|x| str_at(x, "name").map(str::to_string)).collect()).unwrap_or_default(),
+        total: if k == "tv" { d["number_of_episodes"].as_u64().filter(|n| *n > 0).map(|n| n as u32) } else { None },
+        codes: imdb.map(|i| ("imdb".to_string(), i.to_string())).into_iter().collect(),
+        ratings: d["vote_average"].as_f64().filter(|_| votes > 0).map(|v| rating("tmdb", v, 10, Some(votes as u32), None)).into_iter().collect(),
+    })
+}
+
+/// By the `imdb` code: the first match of the type, read again with `details`.
+pub fn lookup(f: &dyn Fetch, key: Option<&str>, t: MediaType, codes: &[(String, String)]) -> Result<Option<Details>, NetError> {
+    let Some((_, imdb)) = codes.iter().find(|(s, _)| s == "imdb") else { return Ok(None) };
+    let k = kind(t);
+    let reply = get(f, key, &format!("find/{}?external_source=imdb_id", encode(imdb)))?;
+    let list = if k == "movie" { "movie_results" } else { "tv_results" };
+    match reply[list].as_array().and_then(|l| l.first()).and_then(|h| h["id"].as_u64()) {
+        Some(id) => details(f, key, t, &format!("{k}/{id}")).map(Some),
+        None => Ok(None),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::net::{Recorded, Reply};
+    use crate::works::MediaType::{Movie, Series};
+    use std::sync::Mutex;
+
+    const V3: &str = "0123456789abcdef0123456789abcdef";
+    const V4: &str = "eyJ.test-token.not-real";
+
+    fn rec_search_movie() -> Recorded {
+        Recorded::new(&[(&format!("{API}/search/movie?query=matrix&include_adult=false&language=en-US&page=1&api_key="), 200, Some("tmdb-search-movie.json"))])
+    }
+
+    /// Remembers the address and headers of every GET.
+    struct Spy(Recorded, Mutex<Vec<(String, Vec<(String, String)>)>>);
+    impl Fetch for Spy {
+        fn get(&self, url: &str, headers: &[(&str, &str)]) -> Result<Reply, NetError> {
+            self.1.lock().unwrap().push((url.to_string(), headers.iter().map(|(n, v)| (n.to_string(), v.to_string())).collect()));
+            self.0.get(url, headers)
+        }
+        fn post_json(&self, url: &str, headers: &[(&str, &str)], body: &str) -> Result<Reply, NetError> {
+            self.0.post_json(url, headers, body)
+        }
+    }
+
+    #[test]
+    fn tmdb_uses_a_v3_key_in_the_address_and_a_v4_token_in_a_header() {
+        assert_eq!(tmdb_auth(V3), (Some(("api_key".to_string(), V3.to_string())), vec![]));
+        assert_eq!(tmdb_auth(V4), (None, vec![("Authorization".to_string(), format!("Bearer {V4}"))]));
+        let spy = Spy(rec_search_movie(), Mutex::new(vec![]));
+        search(&spy, Some(V3), Movie, "matrix", false).unwrap();
+        let spy4 = Spy(Recorded::new(&[(&format!("{API}/search/movie?query=matrix&include_adult=false&language=en-US&page=1"), 200, Some("tmdb-search-movie.json"))]), Mutex::new(vec![]));
+        search(&spy4, Some(V4), Movie, "matrix", false).unwrap();
+        let (url, headers) = spy.1.lock().unwrap()[0].clone();
+        assert!(url.ends_with(&format!("&api_key={V3}")) && headers.is_empty());
+        let (url, headers) = spy4.1.lock().unwrap()[0].clone();
+        assert!(!url.contains("api_key") && headers == vec![("Authorization".to_string(), format!("Bearer {V4}"))]);
+    }
+
+    #[test]
+    fn tmdb_marks_japanese_animation_as_anime_like() {
+        let found = search(&rec_search_movie(), Some(V3), Movie, "matrix", false).unwrap();
+        assert_eq!(found.len(), 3);
+        let m = &found[0];
+        assert_eq!((m.code.as_str(), m.title.as_str(), m.year, m.anime_like, m.adult), ("movie/603", "The Matrix", Some(1999), false, false));
+        assert_eq!(m.thumb.as_deref(), Some("https://image.tmdb.org/t/p/w185/f89U3ADr1oiB1s9GkdPOEpXUk5H.jpg"));
+        assert!(found[1].anime_like && found[1].year == Some(2001));
+        assert!(found[2].adult && found[2].year.is_none() && found[2].thumb.is_none());
+    }
+
+    #[test]
+    fn tmdb_details_prefer_the_portuguese_synopsis_when_there_is_one() {
+        let rec = Recorded::new(&[
+            (&format!("{API}/movie/603?append_to_response=external_ids,translations,credits&language=en-US&api_key="), 200, Some("tmdb-movie-details.json")),
+            (&format!("{API}/tv/1396?append_to_response=external_ids,translations,credits&language=en-US&api_key="), 200, Some("tmdb-tv-details.json")),
+        ]);
+        let m = details(&rec, Some(V3), Movie, "movie/603").unwrap();
+        assert_eq!((m.synopsis.as_str(), m.synopsis_pt), ("Um hacker descobre a verdade sobre a realidade.", true));
+        assert_eq!((m.creator.as_str(), m.total, m.year), ("Lana Wachowski, Lilly Wachowski", None, Some(1999)));
+        assert_eq!(m.codes, vec![("imdb".to_string(), "tt0133093".to_string())]);
+        assert_eq!(m.cover.as_deref(), Some("https://image.tmdb.org/t/p/w500/f89U3ADr1oiB1s9GkdPOEpXUk5H.jpg"));
+        assert_eq!((m.ratings[0].origin.as_str(), m.ratings[0].shown.as_str(), m.ratings[0].votes), ("tmdb", "8.2/10", Some(25000)));
+        // An empty Portuguese overview falls back to English; no votes, no rating.
+        let s = details(&rec, Some(V3), Series, "tv/1396").unwrap();
+        assert_eq!((s.synopsis.as_str(), s.synopsis_pt, s.creator.as_str(), s.total), ("A teacher turns to crime.", false, "Vince Gilligan", Some(62)));
+        assert!(s.ratings.is_empty());
+    }
+
+    #[test]
+    fn tmdb_lookup_finds_a_series_by_imdb_code() {
+        let rec = Recorded::new(&[
+            (&format!("{API}/find/tt0903747?external_source=imdb_id&api_key="), 200, Some("tmdb-find-tv.json")),
+            (&format!("{API}/tv/1396?append_to_response=external_ids,translations,credits&language=en-US&api_key="), 200, Some("tmdb-tv-details.json")),
+        ]);
+        let d = lookup(&rec, Some(V3), Series, &[("imdb".into(), "tt0903747".into())]).unwrap().unwrap();
+        assert_eq!((d.code.as_str(), d.title.as_str()), ("tv/1396", "Breaking Bad"));
+        // As a movie the find has no match; with no imdb code there is nothing to ask.
+        assert!(lookup(&rec, Some(V3), Movie, &[("imdb".into(), "tt0903747".into())]).unwrap().is_none());
+        assert!(lookup(&rec, Some(V3), Series, &[]).unwrap().is_none());
+    }
+}

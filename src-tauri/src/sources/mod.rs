@@ -2,8 +2,11 @@
 pub mod kitsu;
 pub mod mangadex;
 pub mod mangaupdates;
+pub mod mdblist;
+pub mod myanimelist;
 pub mod openlibrary;
 pub mod text;
+pub mod tmdb;
 pub mod tvmaze;
 
 use chrono::{NaiveDate, NaiveDateTime};
@@ -99,9 +102,11 @@ pub fn count_call(conn: &Connection, source: &str, today: NaiveDate) -> Result<(
 /// None for a Source with no probe of its own: a key never goes to a host that is not its Source's.
 pub fn probe(source: &str, key: &str) -> Option<(String, Vec<(String, String)>)> {
     Some(match source {
-        // A v3 key is 32 hex digits and goes in the address; a v4 token goes in the Bearer header.
-        "tmdb" if key.len() == 32 && key.bytes().all(|b| b.is_ascii_hexdigit()) => (format!("https://api.themoviedb.org/3/configuration?api_key={key}"), vec![]),
-        "tmdb" => ("https://api.themoviedb.org/3/configuration".into(), vec![("Authorization".into(), format!("Bearer {key}"))]),
+        "tmdb" => {
+            let (param, headers) = tmdb::tmdb_auth(key);
+            let url = param.map_or_else(|| tmdb::API.to_string() + "/configuration", |(n, v)| format!("{}/configuration?{n}={v}", tmdb::API));
+            (url, headers)
+        }
         "myanimelist" => ("https://api.myanimelist.net/v2/anime?q=one&limit=1".into(), vec![("X-MAL-CLIENT-ID".into(), key.into())]),
         // "Get user info": no title data, only the account and its limits.
         "mdblist" => (format!("https://api.mdblist.com/user?apikey={}", percent_encode(key)), vec![]),
@@ -435,6 +440,50 @@ mod tests {
         for (id, host) in [("tmdb", "https://api.themoviedb.org/"), ("myanimelist", "https://api.myanimelist.net/"), ("mdblist", "https://api.mdblist.com/")] {
             assert!(probe(id, "K").unwrap().0.starts_with(host), "{id}");
         }
+    }
+
+    const SECRET: &str = "5ec0e7a1b2c3d4e5f60718293a4b5c6d";
+    const IMDB: [(&str, &str); 1] = [("imdb", "tt0133093")];
+
+    #[test]
+    fn a_keyed_source_without_a_key_calls_nothing() {
+        let none = Recorded::new(&[]); // panics on any call
+        let codes = vec![("imdb".to_string(), "tt0133093".to_string()), ("myanimelist".to_string(), "anime/21".to_string())];
+        assert_eq!(tmdb::search(&none, None, Movie, "matrix", false).unwrap_err(), NetError::Refused);
+        assert_eq!(tmdb::details(&none, None, Movie, "movie/603").unwrap_err(), NetError::Refused);
+        assert_eq!(tmdb::lookup(&none, None, Movie, &codes).unwrap_err(), NetError::Refused);
+        assert_eq!(myanimelist::search(&none, None, Anime, "one piece", false).unwrap_err(), NetError::Refused);
+        assert_eq!(myanimelist::details(&none, None, Anime, "anime/21").unwrap_err(), NetError::Refused);
+        assert_eq!(myanimelist::lookup(&none, None, Anime, &codes).unwrap_err(), NetError::Refused);
+        assert_eq!(mdblist::lookup(&none, None, Movie, &codes).unwrap_err(), NetError::Refused);
+    }
+
+    #[test]
+    fn no_key_ever_appears_in_found_or_details() {
+        let tmdb_rec = Recorded::new(&[
+            ("https://api.themoviedb.org/3/search/movie?query=matrix&include_adult=false&language=en-US&page=1&api_key=", 200, Some("tmdb-search-movie.json")),
+            ("https://api.themoviedb.org/3/movie/603?append_to_response=external_ids,translations,credits&language=en-US&api_key=", 200, Some("tmdb-movie-details.json")),
+        ]);
+        let mal = Recorded::new(&[
+            ("https://api.myanimelist.net/v2/anime?q=one%20piece&limit=20&nsfw=true&fields=id,title,main_picture,alternative_titles,start_date,media_type,nsfw", 200, Some("myanimelist-search-anime.json")),
+            ("https://api.myanimelist.net/v2/anime/21?fields=id,title,main_picture,alternative_titles,start_date,synopsis,mean,num_scoring_users,genres,media_type,num_episodes,studios,num_chapters,authors{first_name,last_name}", 200, Some("myanimelist-anime.json")),
+        ]);
+        let mdb = Recorded::new(&[("https://api.mdblist.com/imdb/movie/tt0133093?apikey=", 200, Some("mdblist-imdb-movie.json"))]);
+        let codes: Vec<(String, String)> = IMDB.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
+        let k = Some(SECRET);
+        let all = serde_json::to_string(&(
+            tmdb::search(&tmdb_rec, k, Movie, "matrix", false).unwrap(),
+            tmdb::details(&tmdb_rec, k, Movie, "movie/603").unwrap(),
+            myanimelist::search(&mal, k, Anime, "one piece", true).unwrap(),
+            myanimelist::details(&mal, k, Anime, "anime/21").unwrap(),
+            mdblist::lookup(&mdb, k, Movie, &codes).unwrap().unwrap(),
+        ))
+        .unwrap();
+        assert!(!all.contains(SECRET) && !all.contains("api_key") && !all.contains("apikey"));
+        // Nor does a failure say it.
+        let down = Recorded::new(&[("https://api.mdblist.com/imdb/movie/tt0133093?apikey=", 500, None)]);
+        let e = mdblist::lookup(&down, k, Movie, &codes).unwrap_err();
+        assert!(!e.to_string().contains(SECRET) && !format!("{e:?}").contains(SECRET));
     }
 
     #[test]

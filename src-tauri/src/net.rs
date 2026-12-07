@@ -23,6 +23,9 @@ pub enum NetError {
     Unreadable,
     #[error("The site asked the app to slow down. Try again in a minute.")]
     Busy,
+    /// A fixed sentence of a Source module, never built from a reply, an address or a key.
+    #[error("{0}")]
+    Said(&'static str),
 }
 
 pub struct Reply {

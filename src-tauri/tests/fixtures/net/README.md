@@ -30,3 +30,11 @@ No key, token or client id ever goes in this folder, not in a file and not in an
 | `mangadex-manga-one-piece.json`, `mangadex-stats-one-piece.json` | Fetched once from `https://api.mangadex.org/manga/a1c7c817-4e59-43b7-9365-09675a149a6f?includes[]=cover_art&includes[]=author` and `.../statistics/manga/<same id>`, no key, cut to the fields read (descriptions kept for `en` and `pt-br`) | 2026-12-07 |
 | `mangaupdates-search-one-piece.json`, `mangaupdates-series-one-piece.json` | Fetched once from `POST https://api.mangaupdates.com/v1/series/search` with `{"search":"one piece","perpage":20}` and `GET .../v1/series/55099564912`, no key, cut to 3 results and the fields read | 2026-12-07 |
 | `kitsu-search-hand.json`, `kitsu-manga-hand.json`, `mangadex-search-hand.json`, `mangadex-manga-hand.json`, `mangadex-stats-hand.json`, `mangaupdates-search-hand.json` | Written by hand to cover a light novel, adult works (flag, rating, genre, content rating), works with no English title, an English-only description, numeric `kt` and `mal` links, and a work with no statistics | 2026-12-07 |
+
+The fixtures below follow the official documentation of each keyed Source (TMDB: developer.themoviedb.org; MyAnimeList: myanimelist.net/apiconfig/references/api/v2; MDBList: docs.mdblist.com). They are written by hand, never fetched, and no key was ever used. The MDBList and MyAnimeList pages could not be read in full by the tool that wrote them, so the shapes are those of the documented fields as known; check them against a real reply when a key is at hand.
+
+| File | Kind | Date |
+| --- | --- | --- |
+| `tmdb-search-movie.json`, `tmdb-search-tv.json`, `tmdb-movie-details.json`, `tmdb-tv-details.json`, `tmdb-find-tv.json` | Written by hand from the TMDB documentation (search, details with `append_to_response`, find by external id) | 2026-12-07 |
+| `myanimelist-search-anime.json`, `myanimelist-search-manga.json`, `myanimelist-anime.json`, `myanimelist-manga.json` | Written by hand from the MyAnimeList API v2 documentation | 2026-12-07 |
+| `mdblist-imdb-movie.json` | Written by hand from the MDBList documentation (ratings by IMDb code) | 2026-12-07 |
