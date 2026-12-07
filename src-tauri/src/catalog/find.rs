@@ -286,7 +286,7 @@ mod tests {
         let hit = &find(&c, "manami", Anime, "one piece", false)[0];
         let op = get("manami", Anime, &hit.found.code).unwrap();
         assert_eq!((op.title.as_str(), op.total, op.year, op.ratings.len()), ("One Piece", Some(1100), Some(1999), 0));
-        assert_eq!(op.codes, [("kitsu".to_string(), "12".to_string()), ("myanimelist".to_string(), "21".to_string())]);
+        assert_eq!(op.codes, [("kitsu".to_string(), "anime/12".to_string()), ("myanimelist".to_string(), "anime/21".to_string())]);
         assert_eq!(hit.codes, op.codes);
     }
 
@@ -297,11 +297,11 @@ mod tests {
         let look = |id: &str, t, codes: &[(String, String)]| lookup(&c, def(id).unwrap(), t, codes).unwrap();
         assert_eq!(look("imdb", Series, &[pair("tmdb", "1"), pair("imdb", "tt0903747")]).unwrap().title, "Breaking Bad");
         assert!(look("imdb", Movie, &[pair("imdb", "tt0903747")]).is_none());
-        assert!(look("imdb", Series, &[pair("myanimelist", "21")]).is_none());
-        assert_eq!(look("manami", Anime, &[pair("myanimelist", "21")]).unwrap().title, "One Piece");
-        assert_eq!(look("manami", Anime, &[pair("kitsu", "12")]).unwrap().title, "One Piece");
-        assert_eq!(look("manami", Anime, &[pair("imdb", "x"), pair("kitsu", "777")]).unwrap().title, "Unknown Length");
-        assert!(look("manami", Anime, &[pair("kitsu", "cowboy-bebop"), pair("myanimelist", "424242")]).is_none());
+        assert!(look("imdb", Series, &[pair("myanimelist", "anime/21")]).is_none());
+        assert_eq!(look("manami", Anime, &[pair("myanimelist", "anime/21")]).unwrap().title, "One Piece");
+        assert_eq!(look("manami", Anime, &[pair("kitsu", "anime/12")]).unwrap().title, "One Piece");
+        assert_eq!(look("manami", Anime, &[pair("imdb", "x"), pair("kitsu", "anime/777")]).unwrap().title, "Unknown Length");
+        assert!(look("manami", Anime, &[pair("kitsu", "anime/cowboy-bebop"), pair("myanimelist", "anime/424242")]).is_none());
         assert!(look("manami", Anime, &[]).is_none());
     }
 

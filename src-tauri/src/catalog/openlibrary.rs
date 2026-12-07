@@ -53,6 +53,8 @@ pub fn import(build: &Build, files: &HashMap<&'static str, PathBuf>, ctx: &Ctx) 
 }
 
 fn run(conn: &Connection, files: &HashMap<&'static str, PathBuf>, ctx: &Ctx) -> Result<(), CatalogError> {
+    // The author lookups for every Work are what the cache is for; the pragma on the main file does not reach the scratch one.
+    conn.execute_batch("PRAGMA scratch.cache_size = -262144")?;
     conn.execute_batch("CREATE TABLE scratch.author (id INTEGER PRIMARY KEY, name TEXT NOT NULL)")?;
     batch(conn, &mut open(files, AUTHORS)?, AUTHORS, ctx, |c, line| {
         let Some((kind, key, json)) = columns(line) else { return Ok(false) };
@@ -75,7 +77,7 @@ fn run(conn: &Connection, files: &HashMap<&'static str, PathBuf>, ctx: &Ctx) -> 
             [work, rating, _] | [work, _, rating, _] => (*work, *rating),
             _ => return Ok(false),
         };
-        let (Some(work), Ok(rating)) = (number(work, "/works/OL", 'W'), rating.trim().parse::<f64>()) else { return Ok(false) };
+        let (Some(work), Some(rating)) = (number(work, "/works/OL", 'W'), rating.trim().parse::<f64>().ok().filter(|r| (1.0..=5.0).contains(r))) else { return Ok(false) };
         c.prepare_cached("INSERT INTO scratch.rating VALUES (?1, ?2, 1) ON CONFLICT (work) DO UPDATE SET sum = sum + ?2, n = n + 1")?.execute(params![work, rating])?;
         Ok(true)
     })?;
