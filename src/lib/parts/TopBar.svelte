@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onTypes } from "../library";
-  import { app, openAdd, setSearch } from "../state.svelte";
+  import { app, askSources, openAdd, setSearch } from "../state.svelte";
   import { t } from "../strings";
   import Icon from "./Icon.svelte";
 
@@ -15,6 +15,7 @@
   }
 
   function onKey(e: KeyboardEvent) {
+    if (e.key === "Enter" && !e.isComposing) return askSources();
     if (e.key !== "Escape" || !app.search.text) return;
     e.preventDefault();
     setSearch("");

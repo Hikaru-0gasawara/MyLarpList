@@ -247,3 +247,6 @@ export function giveMark(give: Give | undefined, state: CardState): Mark {
   if (!give.key) return "works";
   return state === "ready" ? "works" : state === "attention" ? "failed" : "key";
 }
+
+/** The name a Source is shown by; an id the catalog does not know is shown as it is. */
+export const sourceName = (id: string) => SOURCE_CATALOG.find((s) => s.id === id)?.name ?? id;

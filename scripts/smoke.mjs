@@ -307,6 +307,13 @@ check(pages, "a theme changes the colors", async (evaluate, _dir, send) => {
   return (await until(evaluate, `${bg} === "#2e3440"`)) && before !== "#2e3440";
 });
 
+check(pages, "typing in the search shows the hint and asks no Source", async (evaluate, _dir, send) => {
+  if (!(await library(evaluate, send))) return false;
+  await press(send, "k", 75, CTRL);
+  await type(send, "salt");
+  return until(evaluate, `document.querySelector(".found")?.textContent.includes("Press Enter to search your Sources too.") && !document.querySelector(".found [aria-busy]")`);
+});
+
 // Only reads: no key is typed or saved.
 check(pages, "Settings › Sources shows every known source with its state, opens TMDB, and Alt+Left returns to its card", async (evaluate, _dir, send) => {
   if (!(await settings(evaluate, send, "Sources"))) return false;
@@ -527,6 +534,13 @@ async function shots(evaluate, send, out) {
     await click(evaluate, send, ".chip", "favorite");
     await until(evaluate, `${shown}.length === 4`);
     await snap("library-tag", label);
+
+    // Typing alone asks no Source: the screen shows the hint. Enter is never sent to this field.
+    await open("Everything");
+    await press(send, "k", 75, CTRL);
+    await type(send, "salt");
+    if (!(await until(evaluate, `document.querySelector(".found")?.textContent.includes("Press Enter to search your Sources too.")`))) throw new Error("the hint did not show");
+    await snap("search-hint", label);
 
     for (const page of ["Progress", "Statistics", "Journal", "Collections"]) {
       await open(page);

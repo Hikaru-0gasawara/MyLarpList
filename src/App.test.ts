@@ -275,7 +275,7 @@ test("the search shows what is in the list, or says that nothing is", async () =
   await open();
   await fireEvent.input(field(), { target: { value: "POKEMON" } });
   expect(cards()).toEqual(["Pokémon"]);
-  expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("In your list 1");
+  expect(screen.getByRole("heading", { level: 2, name: /^In your list/ }).textContent).toBe("In your list 1");
   await fireEvent.input(field(), { target: { value: "Pokemon 2" } });
   expect(screen.getByText("Nothing in your list matches “Pokemon 2”.")).toBeTruthy();
   await press(/^Books/);

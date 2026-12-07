@@ -43,6 +43,8 @@ class App {
   scroll = 0;
   /** How many works the library and the search draw. App.svelte adds a page as the person nears the end. */
   limit = $state(PAGE);
+  /** How many times the person asked to search the Sources (Enter in the field): the search screen answers each. */
+  asked = $state(0);
   /** The theme in use before the last change of theme, for one Undo. Only in memory: it is gone when the program closes. */
   previousTheme = $state<string | null>(null);
   /** A theme file read and shown on screen, not saved yet. */
@@ -235,6 +237,11 @@ export function setSearch(text: string) {
     back();
   }
   app.search.text = text;
+}
+
+/** Asks the search screen to search the Sources for the text in the field. Spaces alone are not a search. */
+export function askSources() {
+  if (app.route.screen === "search" && app.search.text.trim()) app.asked++;
 }
 
 /** Shows the sentence that came from Rust. It stays until the person dismisses it. */

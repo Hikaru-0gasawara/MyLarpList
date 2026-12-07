@@ -143,3 +143,12 @@ test("Back with nothing behind stays where it is", () => {
   back();
   expect(app.route.screen).toBe("library");
 });
+
+test("Enter asks the Sources once there is text, and does nothing on spaces", async () => {
+  await type("  ");
+  await fireEvent.keyDown(field(), { key: "Enter" });
+  expect(app.asked).toBe(0);
+  await type("dune");
+  await fireEvent.keyDown(field(), { key: "Enter" });
+  expect(app.asked).toBe(1);
+});
