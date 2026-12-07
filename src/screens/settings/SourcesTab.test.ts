@@ -283,13 +283,19 @@ test("the_grid_card_shows_the_catalog_line", async () => {
     catalog("imdb", { installed: { bytes: 1, built_at: "2026-12-01T10:00:00", cast: false } }),
     catalog("openlibrary", { job: { step: "download", done: 45, total: 100 } }),
     catalog("manami", { job: { step: "waiting", done: 0, total: null } }),
+    catalog("kitsu", { job: { step: "read", done: 0, total: null } }),
+    catalog("tvmaze", { job: { step: "index", done: 0, total: null } }),
+    catalog("tmdb", { job: { step: "stopping", done: 5, total: 9 } }),
   ]);
   await open();
   const lineOf = (id: string) => card(id).querySelector("[data-catalog-line]")!.textContent;
   await vi.waitFor(() => expect(lineOf("imdb")).toBe(line.on));
   expect(lineOf("openlibrary")).toBe(t.sources.catalog.percent(45));
   expect(lineOf("manami")).toBe(line.waiting);
-  expect(lineOf("tmdb")).toBe("");
+  expect(lineOf("kitsu")).toBe(line.reading);
+  expect(lineOf("tvmaze")).toBe(line.indexing);
+  expect(lineOf("tmdb")).toBe(line.stopping);
+  expect(lineOf("mangadex")).toBe("");
 });
 
 test("asking_stops_when_no_job_runs", async () => {
@@ -304,4 +310,17 @@ test("asking_stops_when_no_job_runs", async () => {
   expect(api.catalogsState).toHaveBeenCalledTimes(3);
   await vi.advanceTimersByTimeAsync(5000);
   expect(api.catalogsState).toHaveBeenCalledTimes(3);
+});
+
+test("leaving_the_screen_stops_the_poll", async () => {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  onTestFinished(() => void vi.useRealTimers());
+  vi.mocked(api.catalogsState).mockResolvedValue([catalog("manami", { job: { step: "download", done: 1, total: 10 } })]);
+  const { unmount } = render(SourcesTab);
+  await vi.waitFor(() => expect(api.catalogsState).toHaveBeenCalledTimes(1));
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(api.catalogsState).toHaveBeenCalledTimes(2);
+  unmount();
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(api.catalogsState).toHaveBeenCalledTimes(2);
 });

@@ -522,7 +522,7 @@ export const t = {
     catalog: {
       refresh: "Refresh downloaded Catalogs when the app opens",
       refreshHint: "IMDb at most once a week, Open Library once a month. The manami database no longer changes.",
-      line: { on: "On this computer", downloading: "Downloading", waiting: "Waiting", attention: "Needs attention" },
+      line: { on: "On this computer", downloading: "Downloading", waiting: "Waiting", reading: "Reading", indexing: "Building the index", stopping: "Stopping", attention: "Needs attention" },
       percent: (n: number) => `Downloading ${n}%`,
       title: "Catalog",
       offer: (types: string) => `Search ${types} on this computer. Nothing you search for leaves it.`,
@@ -537,6 +537,8 @@ export const t = {
       progress: (name: string) => `${name} Catalog progress`,
       of: (done: string, total: string) => `${done} of ${total}`,
       stop: "Stop",
+      ready: "The Catalog is ready.",
+      off: (name: string) => `${name} is turned off. Turn it on to download its Catalog.`,
       stopped: "Stopped. What was downloaded is kept.",
       installed: (size: string, day: string) => `${size} on this computer, from ${day}`,
       update: "Update",

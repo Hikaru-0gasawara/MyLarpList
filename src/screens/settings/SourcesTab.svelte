@@ -49,7 +49,7 @@
     const c = catalogs.find((x) => x.id === id);
     if (!c) return "";
     const line = t.sources.catalog.line;
-    if (c.job) return c.job.step === "waiting" ? line.waiting : c.job.step === "download" && c.job.total ? t.sources.catalog.percent(Math.floor((100 * c.job.done) / c.job.total)) : line.downloading;
+    if (c.job) return { waiting: line.waiting, read: line.reading, index: line.indexing, stopping: line.stopping, download: c.job.total ? t.sources.catalog.percent(Math.floor((100 * c.job.done) / c.job.total)) : line.downloading }[c.job.step];
     return c.problem ? line.attention : c.installed ? line.on : "";
   };
 
@@ -161,7 +161,7 @@
       </section>
     {/if}
 
-    {#if one}<CatalogSection {info} catalog={catalogs.find((x) => x.id === info.id)} onstates={(x) => (catalogs = x)} />{/if}
+    {#if one}<CatalogSection {info} catalog={catalogs.find((x) => x.id === info.id)} on={one.on} onstates={(x) => (catalogs = x)} />{/if}
 
     {#if one?.needs_key}
       <section aria-labelledby="{uid}-key">

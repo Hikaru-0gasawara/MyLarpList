@@ -27,8 +27,8 @@ beforeEach(async () => {
   await start();
 });
 
-const show = (id: string, catalog: CatalogState | undefined, onstates = vi.fn()) => {
-  render(CatalogSection, { info: SOURCE_CATALOG.find((x) => x.id === id)!, catalog, onstates });
+const show = (id: string, catalog: CatalogState | undefined, onstates = vi.fn(), on = true) => {
+  render(CatalogSection, { info: SOURCE_CATALOG.find((x) => x.id === id)!, catalog, on, onstates });
   return onstates;
 };
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
@@ -65,7 +65,7 @@ test("download_shows_progress_and_stop", async () => {
 });
 
 test("the_progress_bar_says_its_numbers_in_text", () => {
-  const { unmount } = render(CatalogSection, { info: SOURCE_CATALOG.find((x) => x.id === "imdb")!, catalog: base("imdb", { job: { step: "download", done: 120_000_000, total: 232_000_000 } }), onstates: vi.fn() });
+  const { unmount } = render(CatalogSection, { info: SOURCE_CATALOG.find((x) => x.id === "imdb")!, catalog: base("imdb", { job: { step: "download", done: 120_000_000, total: 232_000_000 } }), onstates: vi.fn(), on: true });
   expect(screen.getByText(c.of("120 MB", "232 MB"))).toBeTruthy();
   expect(screen.getByRole("progressbar").getAttribute("aria-valuetext")).toBe(c.of("120 MB", "232 MB"));
   unmount();
@@ -125,7 +125,7 @@ test("a_problem_shows_its_sentence", () => {
 
 test("a_stop_says_stopped_when_the_job_ends_and_gives_the_focus_back", async () => {
   vi.mocked(api.cancelCatalog).mockResolvedValue([]);
-  const { rerender } = render(CatalogSection, { info: SOURCE_CATALOG.find((x) => x.id === "manami")!, catalog: base("manami", { partial_bytes: 10_000_000, job: { step: "download", done: 5, total: 10 } }), onstates: vi.fn() });
+  const { rerender } = render(CatalogSection, { info: SOURCE_CATALOG.find((x) => x.id === "manami")!, catalog: base("manami", { partial_bytes: 10_000_000, job: { step: "download", done: 5, total: 10 } }), onstates: vi.fn(), on: true });
   const stop = button(c.stop);
   stop.focus();
   await fireEvent.click(stop);
@@ -139,4 +139,52 @@ test("a_refused_download_says_why", async () => {
   show("manami", base("manami"));
   await fireEvent.click(button(c.download("59 MB")));
   await vi.waitFor(() => expect(screen.getByRole("status").textContent).toContain("1.4 GB"));
+});
+
+const IMDB = SOURCE_CATALOG.find((x) => x.id === "imdb")!;
+const here = base("imdb", { installed: { bytes: 1_300_000_000, built_at: "2026-12-01T10:00:00", cast: false } });
+
+test("each_step_is_named_in_the_polite_region", async () => {
+  const { rerender } = render(CatalogSection, { info: IMDB, catalog: base("imdb", { job: { step: "waiting", done: 0, total: null } }), on: true, onstates: vi.fn() });
+  expect(screen.getByRole("status").textContent).toBe(c.steps.waiting);
+  expect(screen.getByRole("progressbar").hasAttribute("aria-valuenow")).toBe(false);
+  await rerender({ catalog: base("imdb", { job: { step: "read", done: 0, total: null } }) });
+  expect(screen.getByRole("status").textContent).toBe(c.steps.read);
+  await rerender({ catalog: base("imdb", { job: { step: "index", done: 0, total: null } }) });
+  expect(screen.getByRole("status").textContent).toBe(c.steps.index);
+});
+
+test("done_is_announced_and_an_installed_catalog_never_says_stopped", async () => {
+  vi.mocked(api.cancelCatalog).mockResolvedValue([]);
+  const { rerender } = render(CatalogSection, { info: IMDB, catalog: base("imdb", { job: { step: "download", done: 1, total: 2 } }), on: true, onstates: vi.fn() });
+  await fireEvent.click(button(c.stop)); // the job finished anyway
+  await rerender({ catalog: here });
+  expect(screen.getByRole("status").textContent).toBe("");
+  await rerender({ catalog: base("imdb", { job: { step: "download", done: 1, total: 2 } }) });
+  await rerender({ catalog: here });
+  expect(screen.getByRole("status").textContent).toBe(c.ready);
+});
+
+test("stopping_keeps_the_stop_button_focused_and_inert", async () => {
+  vi.mocked(api.cancelCatalog).mockResolvedValue([]);
+  const onstates = vi.fn();
+  const { rerender } = render(CatalogSection, { info: IMDB, catalog: base("imdb", { job: { step: "download", done: 1, total: 2 } }), on: true, onstates });
+  button(c.stop).focus();
+  await rerender({ catalog: base("imdb", { job: { step: "stopping", done: 1, total: 2 } }) });
+  const stop = button(c.stop);
+  expect(stop.getAttribute("aria-disabled")).toBe("true");
+  expect(document.activeElement).toBe(stop);
+  await fireEvent.click(stop);
+  expect(api.cancelCatalog).not.toHaveBeenCalled();
+  expect(screen.getByRole("status").textContent).toBe(c.steps.stopping);
+});
+
+test("an_off_source_cannot_download_or_update", () => {
+  const { unmount } = render(CatalogSection, { info: IMDB, catalog: base("imdb"), on: false, onstates: vi.fn() });
+  expect((button(/^Download/) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByText(c.off("IMDb"))).toBeTruthy();
+  unmount();
+  render(CatalogSection, { info: IMDB, catalog: here, on: false, onstates: vi.fn() });
+  expect((button(c.update) as HTMLButtonElement).disabled).toBe(true);
+  expect((button(c.delete) as HTMLButtonElement).disabled).toBe(false);
 });

@@ -11,7 +11,7 @@
   import { set } from "./set";
 
   // The Catalog part of an open Source card. `catalog` comes from the poll in SourcesTab; every answer of a command goes back through `onstates`.
-  let { info, catalog, onstates }: { info: SourceInfo; catalog: CatalogState | undefined; onstates: (all: CatalogState[]) => void } = $props();
+  let { info, catalog, on, onstates }: { info: SourceInfo; catalog: CatalogState | undefined; on: boolean; onstates: (all: CatalogState[]) => void } = $props();
 
   const uid = $props.id();
   const c = t.sources.catalog;
@@ -20,13 +20,15 @@
   let sure = $state<Confirm>();
   let refused = $state("");
   let stopAsked = $state(false);
+  let finished = $state(false);
 
   const job = $derived(catalog?.job ?? null);
   const progress = $derived.by(() => {
     if (!job || job.step !== "download") return null;
     return job.total ? { now: job.done, max: job.total, text: c.of(sizeText(job.done), sizeText(job.total)) } : { text: sizeText(job.done) };
   });
-  const status = $derived(refused || catalog?.problem || (stopAsked && !job ? c.stopped : ""));
+  // The one polite region: a refusal, a problem, the step that runs, or how the job ended.
+  const status = $derived(refused || catalog?.problem || (job ? c.steps[job.step] : stopAsked && !catalog?.installed ? c.stopped : finished ? c.ready : ""));
 
   /** The button that took the place of the one that was pressed (or went away with its job). */
   async function focusActs() {
@@ -39,6 +41,8 @@
     const busy = !!job;
     const at = document.activeElement;
     if (wasBusy && !busy && (!at || at === document.body)) void focusActs();
+    if (busy && !wasBusy) (stopAsked = false), (finished = false);
+    if (wasBusy && !busy) finished = !stopAsked && !!catalog?.installed && !catalog.problem;
     wasBusy = busy;
   });
 
@@ -52,8 +56,8 @@
     await focusActs();
   }
 
-  const download = () => ((stopAsked = false), run(() => api.downloadCatalog(info.id)));
-  const stop = () => ((stopAsked = true), run(() => api.cancelCatalog(info.id)));
+  const download = () => ((stopAsked = false), (finished = false), run(() => api.downloadCatalog(info.id)));
+  const stop = () => (job?.step === "stopping" ? undefined : ((stopAsked = true), run(() => api.cancelCatalog(info.id))));
   const remove = () => (sure?.close(), run(() => api.deleteCatalog(info.id)));
   const castChanged = (on: boolean) => set({ imdb_cast: on }).then(() => api.catalogsState().then(onstates, fail));
 </script>
@@ -63,7 +67,6 @@
     <h3 id="{uid}-title">{c.title}</h3>
 
     {#if job}
-      <p>{c.steps[job.step]}</p>
       <div class="bar" role="progressbar" aria-label={c.progress(info.name)} aria-valuemin={0} aria-valuemax={progress?.max} aria-valuenow={progress?.now} aria-valuetext={progress?.text ?? c.steps[job.step]}>
         <span style:width={progress?.max ? `${(100 * progress.now!) / progress.max}%` : undefined} class:wait={!progress?.max}></span>
       </div>
@@ -86,15 +89,16 @@
 
     <div class="acts" bind:this={acts}>
       {#if job}
-        <button class="btn" disabled={job.step === "stopping"} onclick={stop}>{c.stop}</button>
+        <button class="btn" aria-disabled={job.step === "stopping" || undefined} onclick={stop}>{c.stop}</button>
       {:else if catalog.installed}
-        {#if info.id !== "manami"}<button class="btn main" onclick={download}>{c.update}</button>{/if}
+        {#if info.id !== "manami"}<button class="btn main" disabled={!on} onclick={download}>{c.update}</button>{/if}
         <button class="btn" onclick={() => sure?.show()}>{c.delete}</button>
       {:else}
-        <button class="btn main" onclick={download}>{catalog.partial_bytes ? c.resume(sizeText(catalog.partial_bytes), sizeText(catalog.download_bytes)) : c.download(sizeText(catalog.download_bytes))}</button>
+        <button class="btn main" disabled={!on} onclick={download}>{catalog.partial_bytes ? c.resume(sizeText(catalog.partial_bytes), sizeText(catalog.download_bytes)) : c.download(sizeText(catalog.download_bytes))}</button>
       {/if}
     </div>
     {#if !job && !catalog.installed}<p class="dim hint">{c.need(sizeUp(catalog.need_bytes))}</p>{/if}
+    {#if !on && !job}<p class="dim hint">{c.off(info.name)}</p>{/if}
     <p class="said" class:err={!!(refused || catalog.problem)} role="status">{status}</p>
   </section>
   <Confirm bind:this={sure} title={c.deleteTitle(info.name)} text={c.deleteText(types)} yes={c.delete} onyes={remove} />
