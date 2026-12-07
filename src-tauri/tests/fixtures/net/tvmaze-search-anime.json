@@ -1,0 +1,5 @@
+[
+ {"score": 0.9, "show": {"id": 9001, "name": "Cowboy Example", "type": "Animation", "language": "Japanese", "genres": ["Action"], "premiered": "1998-04-03", "image": {"medium": "https://static.tvmaze.com/uploads/images/medium_portrait/0/1.jpg"}}},
+ {"score": 0.8, "show": {"id": 9002, "name": "Genre Example", "type": "Scripted", "language": "Japanese", "genres": ["Anime", "Drama"], "premiered": null, "image": null}},
+ {"score": 0.7, "show": {"id": 9003, "name": "Cartoon Example", "type": "Animation", "language": "English", "genres": [], "premiered": "2001-01-01", "image": null}}
+]

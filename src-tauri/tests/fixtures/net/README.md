@@ -18,3 +18,9 @@ No key, token or client id ever goes in this folder, not in a file and not in an
 | `tmdb-invalid-key-example.json` | Invented from the TMDB documentation (no key ever used) | 2026-12-06 |
 | `myanimelist-search-example.json` | Invented from the MyAnimeList documentation (no key ever used) | 2026-12-06 |
 | `mdblist-user-example.json` | Invented from the MDBList documentation (no key ever used) | 2026-12-06 |
+| `tvmaze-search-breaking-bad.json` | Fetched once from `https://api.tvmaze.com/search/shows?q=breaking%20bad`, no key, cut to 3 results and the fields read | 2026-12-07 |
+| `tvmaze-show-breaking-bad.json` | Fetched once from `https://api.tvmaze.com/shows/169?embed%5B%5D=episodes&embed%5B%5D=crew`, no key; episodes cut to ids, crew cut to the Creators. Also stands for the answer of `lookup/shows?imdb=tt0903747`, which redirects to this show | 2026-12-07 |
+| `openlibrary-search-dune.json` | Fetched once from `https://openlibrary.org/search.json?q=dune&limit=20&fields=key,title,author_name,first_publish_year,cover_i`, no key, cut to 3 results | 2026-12-07 |
+| `openlibrary-work-dune.json` | Fetched once from `https://openlibrary.org/works/OL893414W.json`, no key, cut to the fields read | 2026-12-07 |
+| `openlibrary-extra-dune.json` | Fetched once from `https://openlibrary.org/search.json?q=key:/works/OL893414W&fields=author_name,first_publish_year,number_of_pages_median,ratings_average,ratings_count`, no key (the `key:` form works) | 2026-12-07 |
+| `tvmaze-search-anime.json`, `tvmaze-show-messy.json`, `openlibrary-work-value.json`, `openlibrary-work-bare.json`, `openlibrary-extra-bare.json`, `openlibrary-extra-value.json`, `not-json-example.html` | Written by hand to cover Japanese animation, HTML and entities, a description given as `{ "value": ... }`, and a work with no year, cover or synopsis | 2026-12-07 |

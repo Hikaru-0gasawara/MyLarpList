@@ -1,0 +1,146 @@
+//! Small helpers every Source module shares.
+use serde_json::Value;
+
+use crate::found::Rating;
+use crate::net::{Fetch, NetError};
+
+/// Cuts every `<name ...>...</name>` block, or everything after an unclosed one.
+fn cut_blocks(html: &str, name: &str) -> String {
+    let lower = html.to_ascii_lowercase(); // same byte offsets as `html`
+    let (open, close) = (format!("<{name}"), format!("</{name}"));
+    let mut out = String::new();
+    let mut at = 0;
+    while let Some(i) = lower[at..].find(&open).map(|i| i + at) {
+        out.push_str(&html[at..i]);
+        match lower[i..].find(&close).and_then(|c| lower[i + c..].find('>').map(|g| i + c + g + 1)) {
+            Some(end) => at = end,
+            None => return out,
+        }
+    }
+    out.push_str(&html[at..]);
+    out
+}
+
+fn entity(name: &str) -> Option<char> {
+    match name {
+        "amp" => Some('&'),
+        "lt" => Some('<'),
+        "gt" => Some('>'),
+        "quot" => Some('"'),
+        "nbsp" => Some(' '),
+        _ => {
+            let n = name.strip_prefix('#')?;
+            let code = match n.strip_prefix(['x', 'X']) {
+                Some(hex) => u32::from_str_radix(hex, 16).ok()?,
+                None => n.parse().ok()?,
+            };
+            char::from_u32(code)
+        }
+    }
+}
+
+/// HTML to plain text: no tags, no script or style, `<br>` and `</p>` as line breaks, entities decoded.
+pub fn plain(html: &str) -> String {
+    let html = cut_blocks(&cut_blocks(html, "script"), "style");
+    let mut text = String::new();
+    let mut rest = html.as_str();
+    while let Some(i) = rest.find('<') {
+        text.push_str(&rest[..i]);
+        rest = &rest[i..];
+        let Some(end) = rest.find('>') else { break };
+        let tag = rest[1..end].trim().to_ascii_lowercase();
+        if tag == "/p" || tag == "br" || tag.starts_with("br/") || tag.starts_with("br ") {
+            text.push('\n');
+        }
+        rest = &rest[end + 1..];
+    }
+    text.push_str(rest);
+    let mut decoded = String::new();
+    let mut rest = text.as_str();
+    while let Some(i) = rest.find('&') {
+        decoded.push_str(&rest[..i]);
+        rest = &rest[i..];
+        // an entity is `&name;` with a short name; anything else stays as typed
+        match rest.find(';').filter(|e| *e <= 10).and_then(|e| entity(&rest[1..e]).map(|c| (c, e))) {
+            Some((c, e)) => {
+                decoded.push(c);
+                rest = &rest[e + 1..];
+            }
+            None => {
+                decoded.push('&');
+                rest = &rest[1..];
+            }
+        }
+    }
+    decoded.push_str(rest);
+    let mut lines: Vec<&str> = Vec::new();
+    for line in decoded.lines().map(str::trim_end) {
+        if !(line.is_empty() && lines.last().is_some_and(|l| l.is_empty())) {
+            lines.push(line);
+        }
+    }
+    lines.join("\n").trim().to_string()
+}
+
+/// The first 4 characters, when they are digits.
+pub fn year_of(date: &str) -> Option<i32> {
+    let year = date.get(..4)?;
+    year.bytes().all(|b| b.is_ascii_digit()).then(|| year.parse().ok()).flatten()
+}
+
+fn number(value: f64, decimals: usize) -> String {
+    if value.fract() == 0.0 { format!("{value:.0}") } else { format!("{value:.decimals$}") }
+}
+
+pub fn rating(origin: &str, value: f64, out_of: u16, votes: Option<u32>, via: Option<&str>) -> Rating {
+    let shown = match (origin, out_of) {
+        ("rotten_tomatoes" | "kitsu", _) => format!("{}%", number(value, 1)),
+        (_, 100) => format!("{}/100", number(value, 1)),
+        _ => format!("{value:.1}/{out_of}"),
+    };
+    Rating { origin: origin.to_string(), value, out_of, shown, votes, via: via.map(str::to_string) }
+}
+
+/// Percent-encodes everything but letters, digits and `-_.~`.
+pub fn encode(text: &str) -> String {
+    text.bytes()
+        .map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") })
+        .collect()
+}
+
+/// One GET, read as JSON. Anything that is not JSON is `Unreadable`.
+pub fn get_json(f: &dyn Fetch, url: &str) -> Result<Value, NetError> {
+    serde_json::from_slice(&f.get(url, &[])?.body).map_err(|_| NetError::Unreadable)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plain_text_drops_tags_and_scripts_and_decodes_entities() {
+        let html = "<style>p{}</style><p>Tom &amp; Jerry &lt;3 &quot;hi&quot; it&#39;s<br>two&nbsp;words</p><SCRIPT type=x>alert(1)</SCRIPT>\n\n\n<p>&#65;&#x42;</p><p></p><p>end</p>";
+        assert_eq!(plain(html), "Tom & Jerry <3 \"hi\" it's\ntwo words\n\nAB\n\nend");
+        assert_eq!(plain("&amp;lt; <b>x</b>"), "&lt; x");
+        assert_eq!(plain(""), "");
+        assert_eq!(year_of("2008-01-20"), Some(2008));
+        assert_eq!(year_of("19"), None);
+        assert_eq!(year_of(""), None);
+    }
+
+    #[test]
+    fn rating_keeps_the_original_format() {
+        assert_eq!(rating("rotten_tomatoes", 96.0, 100, None, None).shown, "96%");
+        assert_eq!(rating("kitsu", 82.5, 100, Some(3), Some("x")).shown, "82.5%");
+        assert_eq!(rating("metacritic", 81.0, 100, None, None).shown, "81/100");
+        assert_eq!(rating("imdb", 8.66, 10, Some(10), None).shown, "8.7/10");
+        assert_eq!(rating("openlibrary", 4.2, 5, None, None).shown, "4.2/5");
+        let r = rating("tvmaze", 9.2, 10, Some(7), Some("mdblist"));
+        assert_eq!((r.origin.as_str(), r.value, r.out_of, r.votes, r.via.as_deref()), ("tvmaze", 9.2, 10, Some(7), Some("mdblist")));
+    }
+
+    #[test]
+    fn text_goes_into_an_address_percent_encoded() {
+        assert_eq!(encode("breaking bad&x=1/é"), "breaking%20bad%26x%3D1%2F%C3%A9");
+    }
+}

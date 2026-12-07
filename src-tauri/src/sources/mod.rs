@@ -1,4 +1,8 @@
 //! The Sources the app uses, which Media Types each serves, and the daily call counter.
+pub mod openlibrary;
+pub mod text;
+pub mod tvmaze;
+
 use chrono::{NaiveDate, NaiveDateTime};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
