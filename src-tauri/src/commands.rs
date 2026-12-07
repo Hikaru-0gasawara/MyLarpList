@@ -47,7 +47,7 @@ fn text(e: impl Display) -> String {
     e.to_string()
 }
 
-fn now() -> chrono::NaiveDateTime {
+pub(crate) fn now() -> chrono::NaiveDateTime {
     chrono::Local::now().naive_local()
 }
 
@@ -95,13 +95,18 @@ fn states_of(catalogs: &Catalogs, s: &Settings) -> Vec<CatalogState> {
     catalogs.state(s.imdb_cast)
 }
 
+/// Download and Update ask for the cast only for IMDb, and only when the settings say so.
+pub fn download_cast(s: &Settings, id: &str) -> bool {
+    s.imdb_cast && id == "imdb"
+}
+
 /// Queues the Catalog. The cast is only for IMDb, and only when the person asked for it in the settings.
 pub fn download_catalog_of(catalogs: &Arc<Catalogs>, f: Arc<dyn Fetch>, s: &Settings, id: &str) -> Result<Vec<CatalogState>, String> {
     let def = catalog::def(id).ok_or("That Catalog does not exist.")?;
     if s.sources_off.iter().any(|o| o == id) {
         return Err(text(CatalogError::Off(catalog::site_name(def))));
     }
-    catalogs.start(f, id, s.imdb_cast && id == "imdb").map_err(text)?;
+    catalogs.start(f, id, download_cast(s, id)).map_err(text)?;
     Ok(states_of(catalogs, s))
 }
 
@@ -868,16 +873,22 @@ mod tests {
     }
 
     #[test]
+    fn only_imdb_asks_for_the_cast_and_only_when_wanted() {
+        let s = |imdb_cast| Settings { imdb_cast, ..Settings::default() };
+        assert!(download_cast(&s(true), "imdb") && !download_cast(&s(false), "imdb") && !download_cast(&s(true), "openlibrary"));
+    }
+
+    #[test]
     fn turning_a_source_off_stops_its_catalog_job() {
         use crate::catalog::job::{wait_for, Gated};
         let d = tempfile::tempdir().unwrap();
         let c = Arc::new(Catalogs::new(d.path().join("catalogs")));
+        let def = &crate::catalog::job::TINY_MANAMI;
         let g = Gated::new(crate::net::Recorded::new(&[]).serving(
-            crate::catalog::def("manami").unwrap().files[0].url,
+            def.files[0].url,
             crate::net::Served { file: "catalogs/manami/anime-offline-database.jsonl", gzip: false, ranges: true, tag: Some("t"), cuts: &[] },
         ));
-        let states = download_catalog_of(&c, g.clone(), &Settings::default(), "manami").unwrap();
-        assert!(states[2].job.is_some());
+        c.start_def(g.clone(), def, false).unwrap();
         wait_for(|| g.entered() == 1);
         cancel_for_off_sources(&c, &Settings { sources_off: vec!["manami".into()], ..Settings::default() });
         assert_eq!(c.state(false)[2].job.as_ref().unwrap().step, crate::catalog::Step::Stopping);

@@ -15,10 +15,6 @@ use super::{def, imdb, manami, openlibrary, CatalogDef, CatalogError, Catalogs, 
 use crate::net::Fetch;
 use crate::settings::Settings;
 
-fn local_now() -> NaiveDateTime {
-    chrono::Local::now().naive_local()
-}
-
 /// Downloads what is missing, builds the Catalog and swaps it in. A bad file is dropped so it is downloaded again; any other failure, or a stop, keeps the downloads.
 /// `built` gets the handle that interrupts the build. `now` only stamps `built_at`.
 pub fn run_job(
@@ -45,14 +41,18 @@ pub fn run_job(
         match def.id {
             "imdb" => imdb::import(&build, &files, cast, ctx)?,
             "openlibrary" => openlibrary::import(&build, &files, ctx)?,
-            _ => manami::import(&build, &files, ctx)?,
+            "manami" => manami::import(&build, &files, ctx)?,
+            other => return Err(CatalogError::Unreadable(other)),
         }
         (ctx.progress)(Step::Index, 0, None);
+        // A Stop between the last batch and the swap: `interrupt()` does nothing when no statement is running.
+        ctx.check_stop()?;
         // An interrupt during the index rebuild is a stop, not a write error.
         finish(build, catalogs, &[("cast", if cast { "1" } else { "0" })], now()).map_err(|e| ctx.fail(e))
     })();
     match &result {
-        Ok(()) => def.files.iter().for_each(|f| drop(std::fs::remove_file(downloads.join(f.name)))),
+        // The parts of the files not fetched this time (the cast, turned off since) go too.
+        Ok(()) => def.files.iter().for_each(|f| drop(catalogs.clear_download(f, files.contains_key(f.name)))),
         Err(CatalogError::BadFile(name)) => drop(std::fs::remove_file(downloads.join(name))),
         Err(_) => {}
     }
@@ -62,6 +62,11 @@ pub fn run_job(
 /// Downloaded `built_at` ago: due when the Catalog's period is over. A Catalog with no period is never due.
 pub fn is_due(def: &CatalogDef, built_at: NaiveDateTime, now: NaiveDateTime) -> bool {
     def.refresh_days.is_some_and(|d| now - built_at >= Duration::days(d))
+}
+
+/// The 1.1 GB cast is only renewed when it is there and still wanted: it is never downloaded unasked.
+pub fn refresh_cast(s: &Settings, installed_cast: bool) -> bool {
+    s.imdb_cast && installed_cast
 }
 
 struct Queued {
@@ -112,7 +117,7 @@ impl Catalogs {
         }
     }
 
-    fn start_def(self: &Arc<Self>, f: Arc<dyn Fetch>, def: &'static CatalogDef, cast: bool) -> Result<(), CatalogError> {
+    pub(crate) fn start_def(self: &Arc<Self>, f: Arc<dyn Fetch>, def: &'static CatalogDef, cast: bool) -> Result<(), CatalogError> {
         let mut jobs = self.jobs.lock().unwrap_or_else(|e| e.into_inner());
         if jobs.busy(def.id) {
             return Err(CatalogError::Busy);
@@ -152,11 +157,18 @@ impl Catalogs {
         CATALOGS.iter().filter(|d| !s.sources_off.iter().any(|o| o == d.id) && self.installed(d.id).is_some_and(|i| is_due(d, i.built_at, now))).collect()
     }
 
-    /// The refresh at open. The 1.1 GB cast is only renewed when it is there and still wanted: it is never downloaded unasked.
+    /// The refresh at open. Why one cannot start (no room, say) is that Catalog's problem, so its card says it.
     pub fn refresh(self: &Arc<Self>, f: &Arc<dyn Fetch>, s: &Settings, now: NaiveDateTime) {
         for d in self.due(s, now) {
-            let cast = s.imdb_cast && self.installed(d.id).is_some_and(|i| i.cast);
-            let _ = self.start_def(f.clone(), d, cast);
+            let cast = refresh_cast(s, self.installed(d.id).is_some_and(|i| i.cast));
+            self.start_noting(f.clone(), d, cast);
+        }
+    }
+
+    fn start_noting(self: &Arc<Self>, f: Arc<dyn Fetch>, def: &'static CatalogDef, cast: bool) {
+        // A Catalog already in the line is not a failure of the refresh.
+        if let Err(e) = self.start_def(f, def, cast).or_else(|e| if matches!(e, CatalogError::Busy) { Ok(()) } else { Err(e) }) {
+            self.jobs.lock().unwrap_or_else(|e| e.into_inner()).problems.insert(def.id, e.to_string());
         }
     }
 
@@ -184,7 +196,7 @@ impl Catalogs {
                 }
             };
             let ctx = Ctx { stop: &stop, progress: &progress };
-            let result = catch_unwind(AssertUnwindSafe(|| run_job(&self, q.f.as_ref(), q.def, q.cast, &ctx, local_now, &built)));
+            let result = catch_unwind(AssertUnwindSafe(|| run_job(&self, q.f.as_ref(), q.def, q.cast, &ctx, crate::commands::now, &built)));
             let mut jobs = self.jobs.lock().unwrap_or_else(|e| e.into_inner());
             jobs.running = None;
             match result {
@@ -195,6 +207,25 @@ impl Catalogs {
         }
     }
 }
+
+/// The manami files with sizes small enough that no test depends on the free space of the disk.
+#[cfg(test)]
+pub(crate) static TINY_MANAMI: CatalogDef = CatalogDef {
+    id: "manami",
+    types: &[crate::works::MediaType::Anime],
+    files: &[super::FileDef {
+        name: "anime-offline-database.jsonl",
+        url: "https://github.com/manami-project/anime-offline-database/releases/download/2026-27/anime-offline-database.jsonl",
+        approx: 1000,
+        cap: 1 << 20,
+        cast: false,
+    }],
+    hosts: &["github.com"],
+    refresh_days: None,
+    built_approx: 1000,
+    cast_built_approx: 0,
+    scratch_approx: 0,
+};
 
 /// A fetch that holds every `stream` call until released, for the tests of the line.
 #[cfg(test)]
@@ -282,6 +313,17 @@ mod tests {
         scratch_approx: 0,
     };
 
+    /// `TINY` with one more file, for the cast option.
+    static TINY_CAST: CatalogDef = CatalogDef {
+        files: &[
+            FileDef { name: BASICS, url: "https://datasets.imdbws.com/title.basics.tsv.gz", approx: SMALL, cap: 1 << 20, cast: false },
+            FileDef { name: RATINGS, url: "https://datasets.imdbws.com/title.ratings.tsv.gz", approx: SMALL, cap: 1 << 20, cast: false },
+            FileDef { name: EPISODE, url: "https://datasets.imdbws.com/title.episode.tsv.gz", approx: SMALL, cap: 1 << 20, cast: false },
+            FileDef { name: "title.principals.tsv.gz", url: "https://datasets.imdbws.com/title.principals.tsv.gz", approx: SMALL, cap: 1 << 20, cast: true },
+        ],
+        ..TINY
+    };
+
     fn at(day: u32) -> NaiveDateTime {
         NaiveDate::from_ymd_opt(2026, 12, day).unwrap().and_hms_opt(10, 30, 0).unwrap()
     }
@@ -306,12 +348,30 @@ mod tests {
     }
 
     fn run(c: &Catalogs, f: &dyn Fetch, def: &'static CatalogDef, cast: bool) -> Result<(), CatalogError> {
-        run_watching(c, f, def, cast, &|_, _, _| {})
+        run_job(c, f, def, cast, &Ctx { stop: &AtomicBool::new(false), progress: &|_, _, _| {} }, || at(7), &|_| {})
     }
 
-    fn run_watching(c: &Catalogs, f: &dyn Fetch, def: &'static CatalogDef, cast: bool, progress: &dyn Fn(Step, u64, Option<u64>)) -> Result<(), CatalogError> {
-        let stop = AtomicBool::new(false);
-        run_job(c, f, def, cast, &Ctx { stop: &stop, progress }, || at(7), &|_| {})
+    /// The ratings URL serves a file that is not a ratings file.
+    fn bad_ratings() -> Recorded {
+        serving(&TINY).serving(TINY.files[1].url, Served { file: fixture(&TINY, BASICS), gzip: true, ranges: true, tag: Some("t"), cuts: &[] })
+    }
+
+    fn idle(c: &Catalogs) {
+        wait_for(|| c.state(false).iter().all(|s| s.job.is_none()));
+    }
+
+    /// A fetch that breaks the thread of the job.
+    struct Panicking;
+    impl Fetch for Panicking {
+        fn get(&self, _: &str, _: &[(&str, &str)]) -> Result<crate::net::Reply, crate::net::NetError> {
+            Err(crate::net::NetError::Refused)
+        }
+        fn post_json(&self, _: &str, _: &[(&str, &str)], _: &str) -> Result<crate::net::Reply, crate::net::NetError> {
+            Err(crate::net::NetError::Refused)
+        }
+        fn stream(&self, _: &str, _: &[&str], _: u64, _: Option<&str>) -> Result<crate::net::Opened, crate::net::NetError> {
+            panic!("boom")
+        }
     }
 
     fn count(c: &Catalogs, table: &str) -> i64 {
@@ -349,7 +409,7 @@ mod tests {
         run(&c, &serving(&TINY), &TINY, false).unwrap();
         let before = c.installed("imdb").unwrap().built_at;
         // The ratings URL serves a file that is not a ratings file.
-        let bad = serving_with(Recorded::new(&[]), &TINY).serving(TINY.files[1].url, Served { file: fixture(&TINY, BASICS), gzip: true, ranges: true, tag: Some("t"), cuts: &[] });
+        let bad = bad_ratings();
         let e = run_job(&c, &bad, &TINY, false, &Ctx { stop: &AtomicBool::new(false), progress: &|_, _, _| {} }, || at(8), &|_| {}).unwrap_err();
         assert!(matches!(e, CatalogError::BadFile(RATINGS)), "{e}");
         assert_eq!(c.installed("imdb").unwrap().built_at, before);
@@ -379,9 +439,9 @@ mod tests {
     #[test]
     fn a_second_start_of_the_same_catalog_is_busy() {
         let (_d, c) = setup();
-        let g = Gated::new(serving(def("manami").unwrap()));
-        c.start(g.clone(), "manami", false).unwrap();
-        assert!(matches!(c.start(g.clone(), "manami", false), Err(CatalogError::Busy)));
+        let g = Gated::new(serving(&TINY_MANAMI));
+        c.start_def(g.clone(), &TINY_MANAMI, false).unwrap();
+        assert!(matches!(c.start_def(g.clone(), &TINY_MANAMI, false), Err(CatalogError::Busy)));
         // Waiting or running, a Catalog with a job cannot be deleted.
         assert!(matches!(c.delete("manami"), Err(CatalogError::Busy)));
         g.release();
@@ -393,9 +453,9 @@ mod tests {
     #[test]
     fn jobs_run_one_at_a_time_and_wait_in_line() {
         let (_d, c) = setup();
-        let g = Gated::new(serving_with(serving(&TINY), def("manami").unwrap()));
+        let g = Gated::new(serving_with(serving(&TINY), &TINY_MANAMI));
         c.start_def(g.clone(), &TINY, false).unwrap();
-        c.start(g.clone(), "manami", false).unwrap();
+        c.start_def(g.clone(), &TINY_MANAMI, false).unwrap();
         wait_for(|| g.entered() == 1);
         let s = c.state(false);
         assert_eq!(s[0].job.as_ref().unwrap().step, Step::Download);
@@ -449,15 +509,85 @@ mod tests {
 
     #[test]
     fn the_refresh_keeps_the_cast_only_when_it_is_there_and_wanted() {
+        let wanted = |imdb_cast| Settings { imdb_cast, ..Settings::default() };
+        assert!(refresh_cast(&wanted(true), true));
+        assert!(!refresh_cast(&wanted(true), false), "never download the cast unasked");
+        assert!(!refresh_cast(&wanted(false), true));
+        assert!(!refresh_cast(&wanted(false), false));
+    }
+
+    #[test]
+    fn a_job_without_cast_asks_for_no_cast_file_and_clears_stale_parts() {
         let (_d, c) = setup();
-        install(&c, "imdb", at(1), true);
-        let g = Gated::new(serving(def("imdb").unwrap()));
-        c.refresh(&(g.clone() as Arc<dyn Fetch>), &Settings { imdb_cast: false, ..Settings::default() }, at(30));
-        wait_for(|| g.entered() == 1);
-        g.release();
-        wait_for(|| c.state(false).iter().all(|s| s.job.is_none()));
-        assert_eq!(g.streamed().len(), 3, "no cast file was asked for");
-        assert!(!c.installed("imdb").unwrap().cast);
+        for n in ["title.principals.tsv.gz.part", "title.principals.tsv.gz.part.tag"] {
+            std::fs::write(c.downloads().join(n), b"stale").unwrap();
+        }
+        let rec = serving(&TINY);
+        run(&c, &rec, &TINY_CAST, false).unwrap();
+        assert_eq!(rec.streamed().len(), 3);
+        assert!(leftovers(&c).is_empty(), "{:?}", leftovers(&c));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_refresh_that_cannot_start_says_why() {
+        let (_d, c) = setup();
+        static HUGE: CatalogDef = CatalogDef { built_approx: u64::MAX / 4, ..TINY };
+        c.start_noting(Arc::new(Recorded::new(&[])), &HUGE, false);
+        assert!(c.state(false)[0].problem.as_deref().is_some_and(|p| p.contains("free on the disk")));
+    }
+
+    #[test]
+    fn a_late_stop_before_the_swap_keeps_the_old_catalog() {
+        let (_d, c) = setup();
+        run(&c, &serving(&TINY), &TINY, false).unwrap();
+        let stop = AtomicBool::new(false);
+        let progress = |step: Step, _: u64, _: Option<u64>| {
+            if step == Step::Index {
+                stop.store(true, Ordering::SeqCst);
+            }
+        };
+        let e = run_job(&c, &serving(&TINY), &TINY, false, &Ctx { stop: &stop, progress: &progress }, || at(8), &|_| {}).unwrap_err();
+        assert!(matches!(e, CatalogError::Stopped), "{e}");
+        assert_eq!(c.installed("imdb").unwrap().built_at, at(7));
+        assert!(!c.dir.join("imdb.next.db").exists() && !c.dir.join("imdb.scratch.db").exists());
+        assert_eq!(leftovers(&c).len(), 3, "the downloads stay for next time");
+    }
+
+    #[test]
+    fn the_build_hands_its_interrupt_handle_to_the_job() {
+        let (_d, c) = setup();
+        let handles = std::sync::atomic::AtomicUsize::new(0);
+        let built = |_: InterruptHandle| {
+            handles.fetch_add(1, Ordering::SeqCst);
+        };
+        run_job(&c, &serving(&TINY), &TINY, false, &Ctx { stop: &AtomicBool::new(false), progress: &|_, _, _| {} }, || at(7), &built).unwrap();
+        assert_eq!(handles.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn a_panic_is_that_catalogs_problem_and_the_next_job_still_runs() {
+        let (_d, c) = setup();
+        c.start_def(Arc::new(Panicking), &TINY, false).unwrap();
+        idle(&c);
+        let s = c.state(false);
+        assert_eq!(s[0].problem.as_deref(), Some("The Catalog could not be built."));
+        c.start_def(Arc::new(serving(&TINY)), &TINY, false).unwrap();
+        idle(&c);
+        assert!(c.installed("imdb").is_some() && c.state(false)[0].problem.is_none());
+    }
+
+    #[test]
+    fn a_failed_job_keeps_its_problem_until_the_next_start() {
+        let (_d, c) = setup();
+        c.start_def(Arc::new(bad_ratings()), &TINY, false).unwrap();
+        idle(&c);
+        assert!(c.state(false)[0].problem.as_deref().is_some_and(|p| p.contains("did not read as expected")));
+        assert!(c.installed("imdb").is_none());
+        c.start_def(Arc::new(serving(&TINY)), &TINY, false).unwrap();
+        wait_for(|| c.installed("imdb").is_some());
+        idle(&c);
+        assert!(c.state(false)[0].problem.is_none());
     }
 
     #[test]
@@ -495,8 +625,8 @@ mod tests {
     #[test]
     fn a_cancel_shows_stopping_then_ends_without_a_problem() {
         let (_d, c) = setup();
-        let g = Gated::new(serving(def("manami").unwrap()));
-        c.start(g.clone(), "manami", false).unwrap();
+        let g = Gated::new(serving(&TINY_MANAMI));
+        c.start_def(g.clone(), &TINY_MANAMI, false).unwrap();
         wait_for(|| g.entered() == 1);
         c.cancel("manami");
         assert_eq!(c.state(false)[2].job.as_ref().unwrap().step, Step::Stopping);
@@ -504,9 +634,9 @@ mod tests {
         wait_for(|| c.state(false)[2].job.is_none());
         assert!(c.state(false)[2].problem.is_none() && c.installed("manami").is_none());
         // A cancel of a Catalog that waits only takes it out of the line.
-        let g = Gated::new(serving_with(serving(&TINY), def("manami").unwrap()));
+        let g = Gated::new(serving_with(serving(&TINY), &TINY_MANAMI));
         c.start_def(g.clone(), &TINY, false).unwrap();
-        c.start(g.clone(), "manami", false).unwrap();
+        c.start_def(g.clone(), &TINY_MANAMI, false).unwrap();
         c.cancel("manami");
         assert!(c.state(false)[2].job.is_none());
         g.release();

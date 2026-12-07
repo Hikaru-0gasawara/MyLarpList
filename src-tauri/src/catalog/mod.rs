@@ -255,22 +255,23 @@ impl Catalogs {
     /// Removes the Catalog, its downloads and its half-built pieces. A Catalog with a job waiting or running is `Busy`.
     pub fn delete(&self, id: &str) -> Result<(), CatalogError> {
         let Some(def) = def(id) else { return Ok(()) };
-        // Held to the end, so a job cannot be queued halfway through.
+        // The write lock first: waiting for a long search must not hold the jobs mutex. Then the jobs mutex to the end, so a job cannot be queued halfway through.
+        let _write = self.files.write().unwrap_or_else(|e| e.into_inner());
         let mut jobs = self.jobs.lock().unwrap_or_else(|e| e.into_inner());
         if jobs.busy(id) {
             return Err(CatalogError::Busy);
         }
         jobs.problems.remove(id);
-        let _write = self.files.write().unwrap_or_else(|e| e.into_inner());
         for name in [".db", ".next.db", ".scratch.db"].iter().flat_map(|s| [format!("{id}{s}"), format!("{id}{s}-journal")]) {
             ignore_missing(std::fs::remove_file(self.dir.join(name)))?;
         }
-        for f in def.files {
-            for name in [f.name.to_string(), format!("{}.part", f.name), format!("{}.part.tag", f.name)] {
-                ignore_missing(std::fs::remove_file(self.downloads().join(name)))?;
-            }
-        }
-        Ok(())
+        def.files.iter().try_for_each(|f| self.clear_download(f, true))
+    }
+
+    /// Removes the part of a download and its validator, and the finished file when `whole`.
+    pub(super) fn clear_download(&self, f: &FileDef, whole: bool) -> Result<(), CatalogError> {
+        let names = [format!("{}.part", f.name), format!("{}.part.tag", f.name)].into_iter().chain(whole.then(|| f.name.to_string()));
+        names.into_iter().try_for_each(|name| ignore_missing(std::fs::remove_file(self.downloads().join(name))))
     }
 
     pub fn state(&self, cast: bool) -> Vec<CatalogState> {
