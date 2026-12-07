@@ -19,6 +19,10 @@ pub enum NetError {
     TooBig,
     #[error("Only secure (https) addresses are allowed.")]
     Refused,
+    #[error("The site's answer could not be read. Try again later.")]
+    Unreadable,
+    #[error("The site asked the app to slow down. Try again in a minute.")]
+    Busy,
 }
 
 pub struct Reply {
@@ -28,6 +32,60 @@ pub struct Reply {
 
 pub trait Fetch: Send + Sync {
     fn get(&self, url: &str, headers: &[(&str, &str)]) -> Result<Reply, NetError>;
+    /// Same rules as `get`, and never follows a redirect.
+    fn post_json(&self, url: &str, headers: &[(&str, &str)], body: &str) -> Result<Reply, NetError>;
+}
+
+/// What one call got back, before the status is judged.
+#[derive(Debug)]
+struct Answer {
+    status: u16,
+    retry_after: Option<String>,
+    body: Vec<u8>,
+}
+
+/// A 429 waits for `Retry-After` (up to 10 s; 2 s without it) and tries once more. A longer wait or a second 429 is `Busy`.
+fn retry_on_429(mut once: impl FnMut() -> Result<Answer, NetError>, sleep: &dyn Fn(Duration)) -> Result<Answer, NetError> {
+    let first = once()?;
+    if first.status != 429 {
+        return Ok(first);
+    }
+    let wait = match first.retry_after.as_deref().map(|v| v.trim().parse::<u64>()) {
+        None => 2,
+        Some(Ok(s)) if s <= 10 => s,
+        _ => return Err(NetError::Busy),
+    };
+    sleep(Duration::from_secs(wait));
+    let second = once()?;
+    if second.status == 429 { Err(NetError::Busy) } else { Ok(second) }
+}
+
+/// Who may serve the images of a Source. Nothing else is ever downloaded for it.
+pub fn image_hosts(source: &str) -> &'static [&'static str] {
+    match source {
+        "tmdb" => &["image.tmdb.org"],
+        "tvmaze" => &["static.tvmaze.com"],
+        "kitsu" => &["media.kitsu.app"],
+        "myanimelist" => &["cdn.myanimelist.net"],
+        "mangadex" => &["uploads.mangadex.org"],
+        "mangaupdates" => &["cdn.mangaupdates.com"],
+        "openlibrary" => &["covers.openlibrary.org"],
+        _ => &[],
+    }
+}
+
+/// Downloads a cover or a thumbnail: only from a site of the Source, never with a header, only PNG, JPEG or WebP up to 10 MB.
+pub fn fetch_image(f: &dyn Fetch, source: &str, url: &str) -> Result<(Vec<u8>, &'static str), NetError> {
+    require_https(url)?;
+    if !image_hosts(source).iter().any(|h| h.eq_ignore_ascii_case(host_of(url))) {
+        return Err(NetError::Refused);
+    }
+    let body = f.get(url, &[])?.body;
+    if body.len() as u64 > 10 * 1024 * 1024 {
+        return Err(NetError::TooBig);
+    }
+    let ext = crate::covers::extension(&body).ok_or(NetError::Unreadable)?;
+    Ok((body, ext))
 }
 
 /// Blanks the value of every key-like query parameter.
@@ -92,6 +150,8 @@ impl Gate {
         match host {
             "api.tvmaze.com" => (20, Duration::from_secs(10)),
             "api.mangadex.org" => (5, Duration::from_secs(1)),
+            "image.tmdb.org" | "static.tvmaze.com" | "media.kitsu.app" | "cdn.myanimelist.net" | "uploads.mangadex.org" | "cdn.mangaupdates.com"
+            | "covers.openlibrary.org" => (5, Duration::from_secs(1)),
             _ => (1, Duration::from_secs(1)),
         }
     }
@@ -122,10 +182,12 @@ impl Gate {
 pub struct Web {
     agent: ureq::Agent,
     gate: Gate,
+    offline: bool,
 }
 
 impl Web {
-    pub fn new(version: &str) -> Self {
+    /// `offline` answers every call with `NoAnswer` and never opens a connection (the smoke check).
+    pub fn new(version: &str, offline: bool) -> Self {
         let config = ureq::Agent::config_builder()
             .user_agent(format!("MyLarpList/{version} (+https://github.com/Hikaru-0gasawara/MyLarpList)"))
             .https_only(true)
@@ -139,35 +201,70 @@ impl Web {
                     .build(),
             )
             .build();
-        Web { agent: config.into(), gate: Gate::new() }
+        Web { agent: config.into(), gate: Gate::new(), offline }
+    }
+
+    /// One paced call. `post` is the body of a POST, `None` for a GET.
+    fn call(&self, url: &str, headers: &[(&str, &str)], post: Option<&str>) -> Result<Reply, NetError> {
+        if self.offline {
+            return Err(NetError::NoAnswer);
+        }
+        require_https(url)?;
+        let follow = post.is_none() && may_follow_redirects(url, headers);
+        let once = || {
+            self.gate.wait(host_of(url));
+            // Every ureq error is dropped here on purpose: its text may hold the address.
+            let mut response = match post {
+                None => {
+                    let mut request = self.agent.get(url);
+                    if !follow {
+                        // A 3xx comes back as an answer (Status), not as an error.
+                        request = request.config().max_redirects(0).max_redirects_will_error(false).build();
+                    }
+                    for (name, value) in headers {
+                        request = request.header(*name, *value);
+                    }
+                    request.call()
+                }
+                Some(body) => {
+                    let mut request = self.agent.post(url).config().max_redirects(0).max_redirects_will_error(false).build();
+                    request = request.header("Content-Type", "application/json");
+                    for (name, value) in headers {
+                        request = request.header(*name, *value);
+                    }
+                    request.send(body)
+                }
+            }
+            .map_err(|_| NetError::NoAnswer)?;
+            let status = response.status().as_u16();
+            let retry_after = response.headers().get("retry-after").and_then(|v| v.to_str().ok()).map(str::to_owned);
+            let body = if (200..300).contains(&status) {
+                response
+                    .body_mut()
+                    .with_config()
+                    .limit(MAX_BYTES)
+                    .read_to_vec()
+                    .map_err(|e| if matches!(e, ureq::Error::BodyExceedsLimit(_)) { NetError::TooBig } else { NetError::Unreadable })?
+            } else {
+                Vec::new()
+            };
+            Ok(Answer { status, retry_after, body })
+        };
+        let Answer { status, body, .. } = retry_on_429(once, &std::thread::sleep)?;
+        if !(200..300).contains(&status) {
+            return Err(NetError::Status(status));
+        }
+        Ok(Reply { status, body })
     }
 }
 
 impl Fetch for Web {
     fn get(&self, url: &str, headers: &[(&str, &str)]) -> Result<Reply, NetError> {
-        require_https(url)?;
-        self.gate.wait(host_of(url));
-        let mut request = self.agent.get(url);
-        if !may_follow_redirects(url, headers) {
-            // A 3xx comes back as an answer (Status), not as an error.
-            request = request.config().max_redirects(0).max_redirects_will_error(false).build();
-        }
-        for (name, value) in headers {
-            request = request.header(*name, *value);
-        }
-        // Every ureq error is dropped here on purpose: its text may hold the address.
-        let mut response = request.call().map_err(|_| NetError::NoAnswer)?;
-        let status = response.status().as_u16();
-        if !(200..300).contains(&status) {
-            return Err(NetError::Status(status));
-        }
-        let body = response
-            .body_mut()
-            .with_config()
-            .limit(MAX_BYTES)
-            .read_to_vec()
-            .map_err(|e| if matches!(e, ureq::Error::BodyExceedsLimit(_)) { NetError::TooBig } else { NetError::NoAnswer })?;
-        Ok(Reply { status, body })
+        self.call(url, headers, None)
+    }
+
+    fn post_json(&self, url: &str, headers: &[(&str, &str)], body: &str) -> Result<Reply, NetError> {
+        self.call(url, headers, Some(body))
     }
 }
 
@@ -179,6 +276,23 @@ pub struct Recorded {
 
 #[cfg(test)]
 impl Recorded {
+    /// A POST entry is written `"POST <address> <body>"`; the address is redacted like any other.
+    fn key(entry: &str) -> String {
+        match entry.strip_prefix("POST ").and_then(|r| r.split_once(' ')) {
+            Some((url, body)) => format!("POST {} {body}", redact(url)),
+            None => redact(entry),
+        }
+    }
+
+    fn answer(&self, key: String) -> Result<Reply, NetError> {
+        let (status, body) = self.answers.get(&key).unwrap_or_else(|| panic!("no recorded reply for {key}"));
+        let body = body.clone().ok_or(NetError::NoAnswer)?;
+        if !(200..300).contains(status) {
+            return Err(NetError::Status(*status));
+        }
+        Ok(Reply { status: *status, body })
+    }
+
     /// Entries are (address without key, status, fixture file). `None` means no answer.
     pub fn new(entries: &[(&str, u16, Option<&str>)]) -> Self {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/net");
@@ -186,7 +300,7 @@ impl Recorded {
             .iter()
             .map(|(url, status, file)| {
                 let body = file.map(|f| std::fs::read(dir.join(f)).unwrap_or_else(|_| panic!("missing fixture {f}")));
-                (redact(url), (*status, body))
+                (Self::key(url), (*status, body))
             })
             .collect();
         Recorded { answers }
@@ -197,13 +311,12 @@ impl Recorded {
 impl Fetch for Recorded {
     fn get(&self, url: &str, _headers: &[(&str, &str)]) -> Result<Reply, NetError> {
         require_https(url)?;
-        let key = redact(url);
-        let (status, body) = self.answers.get(&key).unwrap_or_else(|| panic!("no recorded reply for {key}"));
-        let body = body.clone().ok_or(NetError::NoAnswer)?;
-        if !(200..300).contains(status) {
-            return Err(NetError::Status(*status));
-        }
-        Ok(Reply { status: *status, body })
+        self.answer(redact(url))
+    }
+
+    fn post_json(&self, url: &str, _headers: &[(&str, &str)], body: &str) -> Result<Reply, NetError> {
+        require_https(url)?;
+        self.answer(format!("POST {} {body}", redact(url)))
     }
 }
 
@@ -264,7 +377,7 @@ mod tests {
         for text in [err.to_string(), format!("{err:?}")] {
             assert!(!text.contains("SEGREDO") && !text.contains("x.test"));
         }
-        for e in [NetError::NoAnswer, NetError::Status(500), NetError::TooBig, NetError::Refused] {
+        for e in [NetError::NoAnswer, NetError::Status(500), NetError::TooBig, NetError::Refused, NetError::Unreadable, NetError::Busy] {
             assert!(!e.to_string().contains("://"));
         }
     }
@@ -287,6 +400,115 @@ mod tests {
         gate.wait("example.org");
         gate.wait("other.org"); // another host has its own count
         assert_eq!(*pauses.lock().unwrap(), vec![Duration::from_secs(1)]);
+    }
+
+    #[test]
+    fn post_json_follows_the_same_rules_as_get() {
+        let rec = Recorded::new(&[
+            ("POST https://api.example.test/search?api_key= {\"q\":\"x\"}", 200, Some("tvmaze-search-example.json")),
+            ("POST https://api.example.test/bad {}", 500, Some("tvmaze-search-example.json")),
+            ("POST https://api.example.test/off {}", 200, None),
+        ]);
+        let body = "{\"q\":\"x\"}";
+        let reply = rec.post_json("https://api.example.test/search?api_key=SEGREDO", &[("X-Key", "SEGREDO")], body).unwrap();
+        assert_eq!(reply.status, 200);
+        assert_eq!(rec.post_json("http://api.example.test/search", &[], body).unwrap_err(), NetError::Refused);
+        assert_eq!(rec.post_json("https://api.example.test/bad", &[], "{}").unwrap_err(), NetError::Status(500));
+        assert_eq!(rec.post_json("https://api.example.test/off", &[], "{}").unwrap_err(), NetError::NoAnswer);
+        let unknown = std::panic::catch_unwind(|| {
+            let _ = Recorded::new(&[]).post_json("https://api.example.test/x?token=SEGREDO", &[], "{}");
+        });
+        let msg = *unknown.unwrap_err().downcast::<String>().unwrap();
+        assert!(msg.contains("token=") && !msg.contains("SEGREDO"));
+    }
+
+    fn answer(status: u16, retry_after: Option<&str>) -> Result<Answer, NetError> {
+        Ok(Answer { status, retry_after: retry_after.map(str::to_owned), body: vec![] })
+    }
+
+    #[test]
+    fn a_429_waits_and_tries_once_more_then_says_busy() {
+        let run = |replies: Vec<Result<Answer, NetError>>| {
+            let pauses = Mutex::new(Vec::new());
+            let calls = Mutex::new(replies.into_iter());
+            let mut n = 0;
+            let out = retry_on_429(|| { n += 1; calls.lock().unwrap().next().unwrap() }, &|d| pauses.lock().unwrap().push(d));
+            (out, n, pauses.into_inner().unwrap())
+        };
+        let (out, n, pauses) = run(vec![answer(429, Some("3")), answer(200, None)]);
+        assert_eq!((out.unwrap().status, n, pauses), (200, 2, vec![Duration::from_secs(3)]));
+        let (out, _, pauses) = run(vec![answer(429, None), answer(200, None)]);
+        assert!(out.is_ok());
+        assert_eq!(pauses, vec![Duration::from_secs(2)]);
+        let (out, n, pauses) = run(vec![answer(429, Some("1")), answer(429, Some("1"))]);
+        assert_eq!((out.unwrap_err(), n, pauses.len()), (NetError::Busy, 2, 1));
+        // asked to wait longer than 10 s: no waiting, no second call
+        let (out, n, pauses) = run(vec![answer(429, Some("60"))]);
+        assert_eq!((out.unwrap_err(), n, pauses.len()), (NetError::Busy, 1, 0));
+        let (out, n, _) = run(vec![answer(503, None)]);
+        assert_eq!((out.unwrap().status, n), (503, 1));
+    }
+
+    #[test]
+    fn offline_web_answers_no_answer_without_a_call() {
+        let web = Web::new("0.0.0", true);
+        assert_eq!(web.get("https://api.tvmaze.com/x", &[]).unwrap_err(), NetError::NoAnswer);
+        assert_eq!(web.post_json("https://api.tvmaze.com/x", &[], "{}").unwrap_err(), NetError::NoAnswer);
+    }
+
+    #[test]
+    fn gate_lets_5_image_calls_a_second() {
+        for host in ["image.tmdb.org", "static.tvmaze.com", "media.kitsu.app", "cdn.myanimelist.net", "uploads.mangadex.org", "cdn.mangaupdates.com", "covers.openlibrary.org"] {
+            let (gate, pauses) = fake_gate();
+            for _ in 0..5 {
+                gate.wait(host);
+            }
+            assert!(pauses.lock().unwrap().is_empty(), "{host}");
+            gate.wait(host);
+            assert_eq!(*pauses.lock().unwrap(), vec![Duration::from_secs(1)], "{host}");
+        }
+    }
+
+    const PNG: &[u8] = b"\x89PNG\r\n\x1a\nrest";
+
+    /// Answers every address with the same bytes.
+    struct Same(Vec<u8>);
+    impl Fetch for Same {
+        fn get(&self, _: &str, headers: &[(&str, &str)]) -> Result<Reply, NetError> {
+            assert!(headers.is_empty(), "an image call never sends a header");
+            Ok(Reply { status: 200, body: self.0.clone() })
+        }
+        fn post_json(&self, _: &str, _: &[(&str, &str)], _: &str) -> Result<Reply, NetError> {
+            unreachable!()
+        }
+    }
+
+    #[test]
+    fn an_image_from_a_site_the_source_does_not_use_is_refused() {
+        let f = Same(PNG.to_vec());
+        assert_eq!(fetch_image(&f, "tmdb", "https://image.tmdb.org/t/p/w92/a.png").unwrap(), (PNG.to_vec(), "png"));
+        for (source, url) in [
+            ("tmdb", "https://static.tvmaze.com/a.png"),
+            ("tmdb", "https://image.tmdb.org.evil.test/a.png"),
+            ("tmdb", "https://user@evil.test/image.tmdb.org/a.png"),
+            ("tmdb", "http://image.tmdb.org/a.png"),
+            ("imdb", "https://image.tmdb.org/a.png"),
+            ("nope", "https://image.tmdb.org/a.png"),
+        ] {
+            assert_eq!(fetch_image(&f, source, url).unwrap_err(), NetError::Refused, "{source} {url}");
+        }
+    }
+
+    #[test]
+    fn an_image_that_is_not_png_jpeg_or_webp_is_refused() {
+        let url = "https://image.tmdb.org/a";
+        for bad in [&b"<html>no</html>"[..], b"GIF89a....", b"RIFF"] {
+            assert_eq!(fetch_image(&Same(bad.to_vec()), "tmdb", url).unwrap_err(), NetError::Unreadable);
+        }
+        assert_eq!(fetch_image(&Same(b"\xFF\xD8\xFF\xE0x".to_vec()), "tmdb", url).unwrap().1, "jpg");
+        let mut big = PNG.to_vec();
+        big.resize(10 * 1024 * 1024 + 1, 0);
+        assert_eq!(fetch_image(&Same(big), "tmdb", url).unwrap_err(), NetError::TooBig);
     }
 
     #[test]

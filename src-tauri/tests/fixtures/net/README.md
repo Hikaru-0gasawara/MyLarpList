@@ -7,6 +7,8 @@ Each file is one of two kinds. Write which one, and the date, in the list below.
 - Invented from the Source's documentation.
 - Fetched once from a Source that needs no key, with the app's own User-Agent.
 
+A POST is written as one entry, `"POST <address> <body>"`: the address is redacted like any other, and the body is the exact JSON text sent. Headers are not matched.
+
 No key, token or client id ever goes in this folder, not in a file and not in an address.
 
 | File | Kind | Date |

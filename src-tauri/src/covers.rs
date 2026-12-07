@@ -18,7 +18,7 @@ pub enum CoverError {
 }
 
 /// The type comes from the first bytes, never from the file name.
-fn extension(bytes: &[u8]) -> Option<&'static str> {
+pub(crate) fn extension(bytes: &[u8]) -> Option<&'static str> {
     if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         Some("png")
     } else if bytes.starts_with(b"\xFF\xD8\xFF") {
@@ -43,29 +43,58 @@ pub fn import(data_dir: &Path, work_id: i64, source: &Path, now: NaiveDateTime) 
         return Err(CoverError::TooBig);
     }
     let ext = extension(&bytes).ok_or(CoverError::NotAnImage)?;
+    Ok(write_new(data_dir, "own", work_id, &bytes, ext, now)?)
+}
+
+/// A cover a Source gave, as `src-<work id>-<milliseconds>.<ext>`. Never goes into a backup or an export.
+pub fn save_source_cover(data_dir: &Path, work_id: i64, bytes: &[u8], ext: &str, now: NaiveDateTime) -> std::io::Result<String> {
+    write_new(data_dir, "src", work_id, bytes, ext, now)
+}
+
+fn write_new(data_dir: &Path, prefix: &str, work_id: i64, bytes: &[u8], ext: &str, now: NaiveDateTime) -> std::io::Result<String> {
     let dir = data_dir.join("covers");
     std::fs::create_dir_all(&dir)?;
     let mut millis = now.and_utc().timestamp_millis();
     loop {
-        let name = format!("own-{work_id}-{millis}.{ext}");
+        let name = format!("{prefix}-{work_id}-{millis}.{ext}");
         match std::fs::OpenOptions::new().write(true).create_new(true).open(dir.join(&name)) {
             Ok(mut f) => {
-                if let Err(e) = f.write_all(&bytes) {
+                if let Err(e) = f.write_all(bytes) {
                     drop(f);
                     let _ = std::fs::remove_file(dir.join(&name));
-                    return Err(e.into());
+                    return Err(e);
                 }
                 return Ok(name);
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => millis += 1, // never overwrite
-            Err(e) => return Err(e.into()),
+            Err(e) => return Err(e),
         }
     }
 }
 
-/// After a restore a work can name any text as its cover, so only our own names are ever deleted.
+/// A search thumbnail in `<data>/search`, named by a hash of its address. Returns the name.
+pub fn save_thumb(data_dir: &Path, url: &str, bytes: &[u8], ext: &str) -> std::io::Result<String> {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    url.hash(&mut hasher);
+    let name = format!("{:016x}.{ext}", hasher.finish());
+    let dir = data_dir.join("search");
+    std::fs::create_dir_all(&dir)?;
+    std::fs::write(dir.join(&name), bytes)?;
+    Ok(name)
+}
+
+/// Thumbnails live only until the next start.
+pub fn clear_thumbs(data_dir: &Path) {
+    let dir = data_dir.join("search");
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::create_dir_all(&dir);
+}
+
+/// After a restore a work can name any text as its cover, so only our own names are ever deleted: `own-…` and `src-…`.
 pub fn remove(data_dir: &Path, name: &str) {
-    if is_cover_name(name) {
+    let source_cover = name.strip_prefix("src-").is_some_and(|rest| is_cover_name(&format!("own-{rest}")));
+    if is_cover_name(name) || source_cover {
         let _ = std::fs::remove_file(data_dir.join("covers").join(name));
     }
 }
@@ -163,6 +192,50 @@ mod tests {
         assert!(data.path().join("mylarplist.db").exists());
         assert!(data.path().join("covers").join("keep.png").exists());
         assert!(!data.path().join("covers").join("own-1-2.png").exists());
+    }
+
+    #[test]
+    fn source_covers_never_go_into_a_backup_or_an_export() {
+        assert!(!is_cover_name("src-1-2.png"));
+        let data = tempfile::tempdir().unwrap();
+        let conn = crate::db::open(data.path()).unwrap();
+        let name = save_source_cover(data.path(), 1, b"\x89PNG\r\n\x1a\nA", "png", now()).unwrap();
+        assert_eq!(name, format!("src-1-{}.png", now().and_utc().timestamp_millis()));
+        assert_ne!(save_source_cover(data.path(), 1, b"\x89PNG\r\n\x1a\nB", "png", now()).unwrap(), name, "same millisecond never overwrites");
+        assert_eq!(cover_files(data.path()).len(), 2);
+        std::fs::write(data.path().join("covers").join("own-1-1.png"), b"x").unwrap();
+        let zip = data.path().join("copy.zip");
+        crate::backup::write_zip(&conn, data.path(), &zip).unwrap();
+        let archive = zip::ZipArchive::new(std::fs::File::open(&zip).unwrap()).unwrap();
+        let names: Vec<_> = archive.file_names().map(|n| n.unwrap().into_owned()).collect();
+        assert!(names.iter().any(|n| n == "covers/own-1-1.png"), "{names:?}");
+        assert!(!names.iter().any(|n| n.contains("src-")), "{names:?}");
+    }
+
+    #[test]
+    fn remove_deletes_source_covers_too_but_only_their_shape() {
+        let data = tempfile::tempdir().unwrap();
+        let name = save_source_cover(data.path(), 4, b"x", "jpg", now()).unwrap();
+        for bad in ["src-4-x.jpg", "src-../mylarplist.db", "src-4-1.png/../../x"] {
+            remove(data.path(), bad);
+        }
+        assert!(data.path().join("covers").join(&name).exists());
+        remove(data.path(), &name);
+        assert!(!data.path().join("covers").join(&name).exists());
+    }
+
+    #[test]
+    fn thumbs_are_cleared_at_start() {
+        let data = tempfile::tempdir().unwrap();
+        let a = save_thumb(data.path(), "https://image.tmdb.org/a.jpg", b"1", "jpg").unwrap();
+        let b = save_thumb(data.path(), "https://image.tmdb.org/b.jpg", b"2", "jpg").unwrap();
+        assert_ne!(a, b);
+        assert!(a.len() == 20 && a.ends_with(".jpg"), "{a}");
+        assert_eq!(a, save_thumb(data.path(), "https://image.tmdb.org/a.jpg", b"1", "jpg").unwrap());
+        assert!(data.path().join("search").join(&a).exists());
+        clear_thumbs(data.path());
+        assert!(!data.path().join("search").join(&a).exists());
+        assert!(data.path().join("search").is_dir());
     }
 
     fn whole_sentence(e: &dyn std::error::Error) {

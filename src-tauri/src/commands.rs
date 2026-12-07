@@ -603,6 +603,16 @@ mod tests {
     }
 
     #[test]
+    fn deleting_a_work_deletes_its_source_cover_file() {
+        let (d, mut conn) = setup();
+        let id = works::create(&mut conn, &new_work("A"), at()).unwrap();
+        let name = covers::save_source_cover(d.path(), id, b"\x89PNG\r\n\x1a\nx", "png", at()).unwrap();
+        works::set_cover(&mut conn, id, Some(&name), at()).unwrap();
+        delete_work_and_cover(&mut conn, d.path(), id).unwrap();
+        assert!(cover_files(d.path()).is_empty());
+    }
+
+    #[test]
     fn deleting_a_type_saves_a_copy_first_and_removes_its_covers() {
         let (d, mut conn) = setup();
         let src = tempfile::tempdir().unwrap();

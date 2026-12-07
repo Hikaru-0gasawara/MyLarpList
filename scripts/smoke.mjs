@@ -634,7 +634,7 @@ async function run(label, dir, checks) {
   }
   const started = Date.now();
   const child = spawn(exe, [], {
-    env: { ...process.env, MYLARPLIST_DATA_DIR: dir, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}` },
+    env: { ...process.env, MYLARPLIST_DATA_DIR: dir, MYLARPLIST_OFFLINE: "1", WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}` },
     stdio: "ignore",
   });
   const exited = new Promise((r) => child.once("exit", r));

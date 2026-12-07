@@ -49,6 +49,10 @@ pub fn run() {
                     // Without the folder covers just do not show; importing one explains itself.
                     let _ = std::fs::create_dir_all(&covers);
                     let _ = app.asset_protocol_scope().allow_directory(std::path::absolute(&covers).unwrap_or(covers), false);
+                    // Search thumbnails: dropped at every start, shown through the same protocol.
+                    covers::clear_thumbs(&data_dir);
+                    let search = data_dir.join("search");
+                    let _ = app.asset_protocol_scope().allow_directory(std::path::absolute(&search).unwrap_or(search), false);
                     let copy = settings::load(&conn).map_err(|e| e.to_string()).and_then(|s| {
                         let folder = backup::target_folder(s.backup_folder.as_deref(), &data_dir).map_err(|e| e.to_string())?;
                         backup::daily(&conn, &data_dir, &folder, Local::now().naive_local()).map_err(|e| e.to_string())
@@ -59,7 +63,7 @@ pub fn run() {
                 }
                 Err(e) => Err(open_problem(&e, &data_dir)),
             };
-            let fetch = Arc::new(net::Web::new(env!("CARGO_PKG_VERSION")));
+            let fetch = Arc::new(net::Web::new(env!("CARGO_PKG_VERSION"), std::env::var_os("MYLARPLIST_OFFLINE").is_some()));
             let vault = Arc::new(vault::WindowsVault::new(&data_dir));
             app.manage(AppState { data_dir, conn: Mutex::new(conn), backup_problem, fetch, vault });
             Ok(())

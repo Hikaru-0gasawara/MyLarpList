@@ -13,6 +13,9 @@ export async function boot(): Promise<Boot> {
 /** The address of a cover file. It only works after `boot()`, which says where the covers are. */
 export const coverUrl = (name: string) => convertFileSrc(`${coversDir}\\${name}`);
 
+/** The address of a search thumbnail, which lives in `<data>/search` and is dropped at every start. Only after `boot()`. */
+export const thumbUrl = (name: string) => convertFileSrc(`${coversDir.slice(0, -"covers".length)}search\\${name}`);
+
 /** Where the copies go until the person chooses a folder: `<data>/backups`, next to the covers. Only after `boot()`. */
 export const backupsDir = () => `${coversDir.slice(0, -"covers".length)}backups`;
 
