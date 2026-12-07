@@ -29,7 +29,7 @@ pub fn search(f: &dyn Fetch, _key: Option<&str>, t: MediaType, text: &str, adult
                 source: "mangaupdates".into(),
                 code: record["series_id"].as_u64()?.to_string(),
                 media_type: t,
-                title: record["title"].as_str()?.to_string(),
+                title: record["title"].as_str().filter(|t| !t.trim().is_empty())?.to_string(),
                 year: record["year"].as_str().and_then(year_of),
                 creator: String::new(),
                 thumb: record["image"]["url"]["thumb"].as_str().map(str::to_string),

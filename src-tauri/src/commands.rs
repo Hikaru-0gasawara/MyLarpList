@@ -390,7 +390,7 @@ pub async fn search_sources(state: State<'_, AppState>, media_type: MediaType, t
     let (asked, adult, anime_on) = with(&state, |c| {
         let s = settings::load(c).map_err(self::text)?;
         let asked = order::plan_search(c, state.vault.as_ref(), &s, media_type, now().date()).map_err(self::text)?;
-        Ok((asked, s.show_adult, order::anime_on(&s)))
+        Ok((asked, s.show_adult, order::hides_anime(c, state.vault.as_ref(), &s).map_err(self::text)?))
     })?;
     let Some(asked) = asked else { return Ok(SearchReply { source: None, found: vec![] }) };
     let fetch = state.fetch.clone();

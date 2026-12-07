@@ -2,7 +2,7 @@
   import { tick } from "svelte";
   import * as api from "../api";
   import { sourceName } from "../sources";
-  import { app, fail, inOrder, notify, openAdded, refreshWorks } from "../state.svelte";
+  import { app, fail, notify, openAdded, refreshWorks } from "../state.svelte";
   import { t } from "../strings";
   import type { Found } from "../types";
   import Cover from "./Cover.svelte";
@@ -31,7 +31,7 @@
   async function add() {
     busy = true;
     try {
-      const { id, existing, missed } = await inOrder(() => api.addFromSource(found.media_type, found.source, found.code));
+      const { id, existing, missed } = await api.addFromSource(found.media_type, found.source, found.code); // not queued: it only creates a work, and Rust serialises it
       await refreshWorks();
       const here = app.route.screen === "search";
       if (here) openAdded(id);

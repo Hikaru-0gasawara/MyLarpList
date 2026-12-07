@@ -25,7 +25,8 @@ pub fn lookup(f: &dyn Fetch, key: Option<&str>, t: MediaType, codes: &[(String, 
         .collect();
     Ok(Some(Details {
         source: "mdblist".into(),
-        code: imdb.clone(),
+        // No catalog of its own: a blank code is never stored, and the IMDb code is already known.
+        code: String::new(),
         media_type: t,
         title: String::new(),
         original_title: None,

@@ -37,7 +37,7 @@ Stage B1 adds the Sources tab in Settings: the list of every known Source, which
 
 What leaves your computer from stage B on:
 
-- Only search text, Topics and Work codes (such as an IMDb or TMDB id), and only to the Sources that are on. Your scores, reviews, statuses, dates, name and e-mail are never sent.
+- Only the search text (when you press Enter), Work codes (such as an IMDb or TMDB id), and the address of a cover or of a result's thumbnail, and only to the Sources that are on. Open Library covers come through archive.org. Topics are not sent. Your scores, reviews, statuses, dates, name and e-mail are never sent.
 - Only the Rust side of the app talks to the internet. The screen itself cannot.
 - No key is required. A key only unlocks a Source that asks for one.
 - A key you add is kept in the Windows Credential Manager. It is never written to the database, the settings, a backup or an export, and once saved it is never shown again.

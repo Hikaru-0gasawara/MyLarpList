@@ -28,7 +28,7 @@ pub fn search(f: &dyn Fetch, _key: Option<&str>, t: MediaType, text: &str, _adul
                 source: "tvmaze".into(),
                 code: show["id"].as_u64()?.to_string(),
                 media_type: t,
-                title: str_at(show, &["name"])?.to_string(),
+                title: str_at(show, &["name"]).filter(|t| !t.trim().is_empty())?.to_string(),
                 year: str_at(show, &["premiered"]).and_then(year_of),
                 creator: String::new(),
                 thumb: str_at(show, &["image", "medium"]).map(str::to_string),

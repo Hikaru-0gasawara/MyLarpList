@@ -28,7 +28,7 @@ pub fn search(f: &dyn Fetch, _key: Option<&str>, t: MediaType, text: &str, _adul
                 source: "openlibrary".into(),
                 code: doc["key"].as_str()?.trim_start_matches("/works/").to_string(),
                 media_type: t,
-                title: doc["title"].as_str()?.to_string(),
+                title: doc["title"].as_str().filter(|t| !t.trim().is_empty())?.to_string(),
                 year: doc["first_publish_year"].as_i64().map(|y| y as i32),
                 creator: authors(doc),
                 thumb: doc["cover_i"].as_i64().map(|id| cover(id, 'M')),

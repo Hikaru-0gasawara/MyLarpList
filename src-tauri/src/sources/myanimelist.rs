@@ -122,7 +122,7 @@ mod tests {
         assert_eq!((found[0].code.as_str(), found[0].title.as_str(), found[0].year), ("anime/21", "One Piece", Some(1999)));
         // The English title wins over `title`; an empty one falls back to it.
         assert_eq!(found[3].title, "Attack on Example");
-        assert_eq!(found[0].thumb.as_deref(), Some("https://cdn.myanimelist.net/images/anime/1244/138851.jpg"));
+        assert_eq!(found[0].thumb.as_deref(), Some("https://api-cdn.myanimelist.net/images/anime/1244/138851.jpg"));
         assert_eq!((found[1].title.as_str(), found[1].year), ("Nihon Dake", Some(2004)));
         assert!(found[2].adult);
         // Adult works are dropped unless asked for.
@@ -134,12 +134,22 @@ mod tests {
         assert_eq!((a.ratings[0].origin.as_str(), a.ratings[0].shown.as_str(), a.ratings[0].votes), ("myanimelist", "8.7/10", Some(1200000)));
         let m = details(&d, Some(KEY), Manga, "manga/13").unwrap();
         assert_eq!((m.creator.as_str(), m.total, m.synopsis.as_str()), ("Eiichiro Oda", Some(1100), "Monkey D. Luffy sails."));
-        assert_eq!(m.cover.as_deref(), Some("https://cdn.myanimelist.net/images/manga/2/253146.jpg"));
+        assert_eq!(m.cover.as_deref(), Some("https://api-cdn.myanimelist.net/images/manga/2/253146.jpg"));
     }
 
     fn details_rec() -> Recorded {
         let f = "fields=id,title,main_picture,alternative_titles,start_date,synopsis,mean,num_scoring_users,genres,media_type,num_episodes,studios,num_chapters,authors{first_name,last_name}";
         Recorded::new(&[(&format!("{API}/anime/21?{f}"), 200, Some("myanimelist-anime.json")), (&format!("{API}/manga/13?{f}"), 200, Some("myanimelist-manga.json"))])
+    }
+
+    #[test]
+    fn mal_pictures_pass_the_image_host_check() {
+        let rec = Recorded::new(&[(&url("anime", "one%20piece", true), 200, Some("myanimelist-search-anime.json"))]);
+        let thumb = search(&rec, Some(KEY), Anime, "one piece", true).unwrap().remove(0).thumb.unwrap();
+        let other = thumb.replace("api-cdn", "cdn");
+        let image = Recorded::new(&[(&thumb, 200, Some("image-example.png")), (&other, 200, Some("image-example.png"))]);
+        assert!(crate::net::fetch_image(&image, "myanimelist", &thumb).is_ok());
+        assert!(crate::net::fetch_image(&image, "myanimelist", &other).is_ok());
     }
 
     #[test]

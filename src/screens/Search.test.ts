@@ -3,7 +3,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 import * as api from "../lib/api";
 import TopBar from "../lib/parts/TopBar.svelte";
 import { card } from "../lib/test-works";
-import { app, start } from "../lib/state.svelte";
+import { app, settled, start } from "../lib/state.svelte";
 import { t } from "../lib/strings";
 import { LIBRARY } from "../lib/test-settings";
 import type { Found, MediaType, SearchReply, SourceState } from "../lib/types";
@@ -132,6 +132,17 @@ async function addHereditary(added: { id: number; existing: boolean; missed: str
   await vi.waitFor(() => expect(api.addFromSource).toHaveBeenCalledWith("movie", "tmdb", "tmdb-Hereditary"));
 }
 
+test("a pending add does not hold the write queue", async () => {
+  vi.mocked(api.addFromSource).mockReturnValue(new Promise(() => {}));
+  vi.mocked(api.searchSources).mockResolvedValue(reply("tmdb", found("movie", "tmdb", "Hereditary")));
+  app.search.type = "movie";
+  await typeText("hereditary");
+  await enter();
+  await fireEvent.click(await screen.findByRole("button", { name: t.found.addLabel("Hereditary", 2018) }));
+  await vi.waitFor(() => expect(api.addFromSource).toHaveBeenCalled());
+  await expect(Promise.race([settled().then(() => "settled"), new Promise((r) => setTimeout(() => r("held"), 50))])).resolves.toBe("settled");
+});
+
 test("add_opens_the_new_work", async () => {
   await addHereditary({ id: 7, existing: false, missed: [] });
   await vi.waitFor(() => expect(app.route).toEqual({ screen: "work", id: 7 }));
@@ -218,6 +229,28 @@ test("while the Sources are asked, the list shows six works and Show all reveals
   expect(document.querySelectorAll("[data-work]").length).toBe(6);
   await fireEvent.click(screen.getByRole("button", { name: t.found.showAll(8) }));
   expect(document.querySelectorAll("[data-work]").length).toBe(8);
+});
+
+test("Show all puts the focus on the list heading, not the body", async () => {
+  vi.mocked(api.listWorks).mockResolvedValue(Array.from({ length: 8 }, (_, i) => card(`Dune ${i}`)));
+  await start();
+  app.search.type = "movie";
+  await typeText("dune");
+  await enter();
+  await screen.findByText(t.found.nothing("TMDB"));
+  await fireEvent.click(screen.getByRole("button", { name: t.found.showAll(8) }));
+  await vi.waitFor(() => expect(document.activeElement).toBe(document.getElementById("in-list")));
+});
+
+test("the none-served sentence arrives inside a status region that was already there", async () => {
+  vi.mocked(api.sourcesState).mockResolvedValue([]);
+  await typeText("old");
+  const region = await screen.findByText(t.found.hint).then(() => document.querySelector(".found [role=status]"));
+  expect(region).toBeTruthy();
+  expect(region!.textContent).toBe("");
+  await enter();
+  await vi.waitFor(() => expect(region!.textContent).toContain(t.found.noneServed));
+  expect(document.querySelector(".found [role=status]")).toBe(region);
 });
 
 test("two results with the same code do not break the list", async () => {

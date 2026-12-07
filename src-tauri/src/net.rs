@@ -69,7 +69,7 @@ pub fn image_hosts(source: &str) -> &'static [&'static str] {
         "tmdb" => &["image.tmdb.org"],
         "tvmaze" => &["static.tvmaze.com"],
         "kitsu" => &["media.kitsu.app"],
-        "myanimelist" => &["cdn.myanimelist.net"],
+        "myanimelist" => &["api-cdn.myanimelist.net", "cdn.myanimelist.net"],
         "mangadex" => &["uploads.mangadex.org"],
         "mangaupdates" => &["cdn.mangaupdates.com"],
         "openlibrary" => &["covers.openlibrary.org"],
@@ -153,7 +153,7 @@ impl Gate {
         match host {
             "api.tvmaze.com" => (20, Duration::from_secs(10)),
             "api.mangadex.org" => (5, Duration::from_secs(1)),
-            "image.tmdb.org" | "static.tvmaze.com" | "media.kitsu.app" | "cdn.myanimelist.net" | "uploads.mangadex.org" | "cdn.mangaupdates.com"
+            "image.tmdb.org" | "static.tvmaze.com" | "media.kitsu.app" | "cdn.myanimelist.net" | "api-cdn.myanimelist.net" | "uploads.mangadex.org" | "cdn.mangaupdates.com"
             | "covers.openlibrary.org" => (5, Duration::from_secs(1)),
             _ => (1, Duration::from_secs(1)),
         }
@@ -461,7 +461,7 @@ mod tests {
 
     #[test]
     fn gate_lets_5_image_calls_a_second() {
-        for host in ["image.tmdb.org", "static.tvmaze.com", "media.kitsu.app", "cdn.myanimelist.net", "uploads.mangadex.org", "cdn.mangaupdates.com", "covers.openlibrary.org"] {
+        for host in ["image.tmdb.org", "static.tvmaze.com", "media.kitsu.app", "cdn.myanimelist.net", "api-cdn.myanimelist.net", "uploads.mangadex.org", "cdn.mangaupdates.com", "covers.openlibrary.org"] {
             let (gate, pauses) = fake_gate();
             for _ in 0..5 {
                 gate.wait(host);

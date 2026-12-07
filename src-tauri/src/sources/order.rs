@@ -59,7 +59,8 @@ pub struct AddPlan {
     answer: Asked,
     read: Read,
     fill: Vec<(Asked, Lookup)>,
-    capped: Vec<&'static str>,
+    /// The work already listed under the result's own code: nothing is asked.
+    existing: Option<i64>,
 }
 
 /// What the calls of an add brought back.
@@ -81,6 +82,19 @@ pub struct Added {
 /// Whether the anime type is on: then Japanese animation leaves the movie and series results.
 pub fn anime_on(s: &Settings) -> bool {
     s.menu_types.iter().any(|x| x.key == "anime" && x.shown)
+}
+
+/// Japanese animation leaves the movie and series results only when the anime type is on and a Source can search anime.
+pub fn hides_anime(conn: &Connection, vault: &dyn Vault, s: &Settings) -> Result<bool, SourceError> {
+    if !anime_on(s) {
+        return Ok(false);
+    }
+    for def in in_order(s, MediaType::Anime).into_iter().filter(|d| answering(d.id).is_some()) {
+        if ready(conn, vault, s, def)?.is_some() {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// The Sources of the type, in the person's order.
@@ -136,6 +150,7 @@ pub fn run_search(f: &dyn Fetch, asked: &Asked, t: MediaType, text: &str, adult:
 /// Drops what is already in the list, and Japanese animation while the anime type is on. A failure names the Source.
 pub fn finish_search(conn: &Connection, asked: &Asked, result: Result<Vec<Found>, NetError>, anime_on: bool, now: NaiveDateTime) -> Result<Vec<Found>, SourceError> {
     let found = result.map_err(|e| match failure(conn, asked.def, e, now) {
+        SourceError::Net(NetError::Said(s)) => SourceError::Said(s),
         SourceError::Net(e) => SourceError::Search(asked.def.name, e),
         other => other,
     })?;
@@ -145,18 +160,23 @@ pub fn finish_search(conn: &Connection, asked: &Asked, result: Result<Vec<Found>
 
 /// The Source of the result, and the ready Sources after it in the order that fill gaps. Every call is counted; one over its daily cap is left out.
 pub fn plan_add(conn: &Connection, vault: &dyn Vault, settings: &Settings, t: MediaType, source: &str, code: &str, today: NaiveDate) -> Result<AddPlan, SourceError> {
+    let listed = conn.query_row("SELECT work_id FROM work_code WHERE source = ?1 AND code = ?2", [source, code], |r| r.get(0)).optional()?;
     let order = in_order(settings, t);
     let at = order.iter().position(|d| d.id == source).ok_or(SourceError::Said("That Source does not serve this type of work."))?;
     let (def, (_, read)) = (order[at], answering(source).ok_or(SourceError::Said("That Source does not search for works."))?);
     let answer = ready(conn, vault, settings, def)?.ok_or_else(|| SourceError::Refused(format!("{} is not ready any more. Check it in Settings › Sources.", def.name)))?;
+    let mut plan = AddPlan { t, code: code.to_owned(), answer, read, fill: vec![], existing: listed };
+    if listed.is_some() {
+        return Ok(plan);
+    }
     count_call(conn, def.id, today)?;
-    let mut plan = AddPlan { t, code: code.to_owned(), answer, read, fill: vec![], capped: vec![] };
     for def in order.into_iter().skip(at + 1) {
         let Some(lookup) = completing(def.id) else { continue };
         let Some(asked) = ready(conn, vault, settings, def)? else { continue };
         match count_call(conn, def.id, today) {
             Ok(()) => plan.fill.push((asked, lookup)),
-            Err(SourceError::DailyCap(_)) => plan.capped.push(def.id),
+            // Over its daily cap: left out, and not "missed", since it was never asked.
+            Err(SourceError::DailyCap(_)) => {}
             Err(e) => return Err(e),
         }
     }
@@ -165,6 +185,9 @@ pub fn plan_add(conn: &Connection, vault: &dyn Vault, settings: &Settings, t: Me
 
 /// The calls of an add, with no lock: the details of the result, then each Source that fills gaps, by the codes gathered so far, then the cover.
 pub fn run_add(f: &dyn Fetch, plan: &AddPlan) -> Fetched {
+    if plan.existing.is_some() {
+        return Fetched { details: Err(NetError::NoAnswer), failed: vec![], cover: None };
+    }
     let mut d = match (plan.read)(f, plan.answer.key.as_deref(), plan.t, &plan.code) {
         Ok(d) => d,
         Err(e) => return Fetched { details: Err(e), failed: vec![], cover: None },
@@ -191,7 +214,10 @@ pub fn run_add(f: &dyn Fetch, plan: &AddPlan) -> Fetched {
 
 /// Marks refused keys, then saves the work with all that was gathered, and its cover as `src-…`. When the result's Source failed, no work is saved.
 pub fn finish_add(conn: &mut Connection, data_dir: &Path, plan: &AddPlan, fetched: Fetched, now: NaiveDateTime) -> Result<Added, SourceError> {
-    let mut missed: Vec<String> = plan.capped.iter().map(|id| id.to_string()).collect();
+    if let Some(id) = plan.existing {
+        return Ok(Added { id, existing: true, missed: vec![] });
+    }
+    let mut missed: Vec<String> = vec![];
     for (def, e) in fetched.failed {
         // Only a refused key is written; the add goes on without this Source.
         let _ = failure(conn, def, e, now);
@@ -310,7 +336,7 @@ mod tests {
         let s = settings(conn);
         let Some(asked) = plan_search(conn, vault, &s, t, today())? else { return Ok(None) };
         let result = run_search(f, &asked, t, text, s.show_adult);
-        finish_search(conn, &asked, result, anime_on(&s), now()).map(Some)
+        finish_search(conn, &asked, result, hides_anime(conn, vault, &s)?, now()).map(Some)
     }
 
     /// The three steps of an add, as the command runs them.
@@ -411,7 +437,7 @@ mod tests {
             ratings,
             [("tvmaze", None), ("tmdb", None), ("imdb", Some("mdblist")), ("rotten_tomatoes", Some("mdblist")), ("metacritic", Some("mdblist")), ("letterboxd", Some("mdblist"))]
         );
-        assert_eq!(codes_of(&conn, added.id), pairs(&[("imdb", "tt0903747"), ("mdblist", "tt0903747"), ("tmdb", "tv/1396"), ("tvmaze", "169")]));
+        assert_eq!(codes_of(&conn, added.id), pairs(&[("imdb", "tt0903747"), ("tmdb", "tv/1396"), ("tvmaze", "169")]));
         assert_eq!(calls(&conn, "mdblist"), 1);
         let shown = serde_json::to_string(&(&added, &w)).unwrap();
         assert!(!shown.contains(TMDB_KEY) && !shown.contains(MDB_KEY), "no key in what the screen gets");
@@ -490,6 +516,35 @@ mod tests {
     }
 
     #[test]
+    fn japanese_animation_stays_when_no_anime_source_is_ready() {
+        let (_d, conn, vault) = setup();
+        let rec = Recorded::new(&[("https://api.tvmaze.com/search/shows?q=cowboy", 200, Some("tvmaze-search-anime.json"))]);
+        change(&conn, |s| s.sources_off = vec!["kitsu".into()]);
+        assert!(anime_on(&settings(&conn)));
+        let titles: Vec<_> = search(&conn, &vault, &rec, Series, "cowboy").unwrap().unwrap().into_iter().map(|f| f.title).collect();
+        assert_eq!(titles, ["Cowboy Example", "Genre Example", "Cartoon Example"]);
+    }
+
+    #[test]
+    fn a_short_mal_query_is_said_once() {
+        let (_d, conn, vault) = setup();
+        vault.set("myanimelist", "mal-id").unwrap();
+        let e = search(&conn, &vault, &Recorded::new(&[]), Anime, "ab").unwrap_err();
+        assert_eq!(e.to_string(), "MyAnimeList needs at least 3 letters to search.");
+    }
+
+    #[test]
+    fn a_work_already_listed_under_the_result_code_is_answered_without_a_call() {
+        let (d, mut conn, vault) = setup();
+        let rec = Recorded::new(&[(TVMAZE_SHOW, 200, Some("tvmaze-show-breaking-bad.json")), (TVMAZE_COVER, 200, Some("image-example.png"))]);
+        let first = add(&mut conn, d.path(), &vault, &rec, Series, "tvmaze", "169").unwrap();
+        let none = Recorded::new(&[]); // panics on any call
+        let again = add(&mut conn, d.path(), &vault, &none, Series, "tvmaze", "169").unwrap();
+        assert_eq!(again, Added { id: first.id, existing: true, missed: vec![] });
+        assert_eq!(calls(&conn, "tvmaze"), 1, "no call was counted either");
+    }
+
+    #[test]
     fn a_refused_key_during_search_marks_the_source_as_needing_attention() {
         let (_d, conn, vault) = setup();
         vault.set("tmdb", TMDB_KEY).unwrap();
@@ -559,9 +614,9 @@ mod tests {
         assert_eq!((first.missed.len(), calls(&conn, "tmdb"), calls(&conn, "mdblist")), (0, 1, 1));
         conn.execute("UPDATE source_status SET calls = 1000 WHERE source = 'mdblist'", []).unwrap();
         works::delete(&mut conn, first.id).unwrap();
-        // Over the cap MDBList is not called (it is not recorded here) and is named in `missed`.
+        // Over the cap MDBList is not called (it is not recorded here), and it is not named in `missed`.
         let again = add(&mut conn, d.path(), &vault, &Recorded::new(&entries[..2]), Movie, "tmdb", "movie/603").unwrap();
-        assert_eq!(again.missed, ["mdblist"]);
+        assert!(again.missed.is_empty());
         assert!(works::get(&conn, again.id).unwrap().ratings.iter().all(|r| r.via.is_none()));
         assert_eq!((calls(&conn, "tmdb"), calls(&conn, "mdblist")), (2, 1000));
     }

@@ -76,6 +76,12 @@
     document.getElementById(`found-${type}`)?.focus(); // the button is gone: the heading of the section takes the focus
   }
 
+  async function revealAll() {
+    showAll = true;
+    await tick();
+    document.getElementById("in-list")?.focus(); // the button is gone: the heading takes the focus
+  }
+
   const sourcesTab = () => go({ screen: "settings", tab: "sources" });
 
   async function add(fields: NewWork) {
@@ -87,13 +93,13 @@
 </script>
 
 {#if text}
-  <h2>{t.search.inList} <span class="n">{found.length}</span></h2>
+  <h2 id="in-list" tabindex="-1">{t.search.inList} <span class="n">{found.length}</span></h2>
   {#if found.length}
     <div class="posters">
       {#each found.slice(0, current && !showAll ? FIRST : app.limit) as work (work.id)}<Poster {work} />{/each}
     </div>
     {#if current && !showAll && found.length > FIRST}
-      <button class="btn more" onclick={() => (showAll = true)}>{t.found.showAll(found.length)}</button>
+      <button class="btn more" onclick={revealAll}>{t.found.showAll(found.length)}</button>
     {/if}
   {:else}
     <p class="dim">{t.search.none(text)}</p>
@@ -139,12 +145,14 @@
             <ul>{#each section.found as one, i (`${one.source}/${one.code}/${i}`)}<FoundCard found={one} />{/each}</ul>
           {/if}
         </section>
-      {:else}
-        <div role="status">
-          <p class="dim">{t.found.noneServed}</p>
-        </div>
-        <button class="btn" onclick={sourcesTab}>{t.found.openSources}</button>
       {/each}
+    {/if}
+    <!-- In the page before its sentence arrives, so that it is read out. -->
+    <div role="status">
+      {#if current && !sections.length}<p class="dim">{t.found.noneServed}</p>{/if}
+    </div>
+    {#if current && !sections.length}
+      <button class="btn" onclick={sourcesTab}>{t.found.openSources}</button>
     {/if}
   </section>
 {/if}
