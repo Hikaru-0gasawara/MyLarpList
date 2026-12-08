@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MyLarpList mockup: Discover and search</title>
+<style>
+/* The proposed palettes, by the three-color rule: two quiet bases (background, panels) and one accent.
+   Fonts, sizes and controls are the app's, from src/app.css. */
+:root{
+  --side:#0f0e0c;--bg:#161512;--panel:#201e1a;--raise:#2c2a26;--line:#34312c;--ink:#f2f0eb;--dim:#9c9890;
+  --accent:#a7adff;--on-accent:#131428;--shade:0 1px 2px #0006,0 10px 28px -14px #000c;--cl:.39;
+  --font:'Segoe UI Variable Text','Segoe UI',system-ui,sans-serif;
+  --num:Bahnschrift,'Segoe UI Variable Display','Segoe UI',sans-serif;
+  --fs:14px;--cover:148px;--r:12px;--space:1;color-scheme:dark;
+}
+[data-theme=light]{color-scheme:light;--side:#fbfaf7;--bg:#f4f2ee;--panel:#fffefd;--raise:#e9e7e1;--line:#dcd9d2;--ink:#181611;--dim:#67635a;--accent:#4b48ce;--on-accent:#fff;--shade:0 1px 2px #2a241414,0 10px 24px -16px #2a241459;--cl:.47}
+/* Catppuccin Latte keeps its official colors: Base, Mantle, Crust, Surface 1, Text, Subtext 1 and Mauve. */
+[data-theme=latte]{color-scheme:light;--side:#e6e9ef;--bg:#eff1f5;--panel:#e6e9ef;--raise:#dce0e8;--line:#bcc0cc;--ink:#4c4f69;--dim:#5c5f77;--accent:#8839ef;--on-accent:#fff;--shade:0 1px 2px #4c4f6914,0 10px 24px -16px #4c4f6959;--cl:.47}
+*{box-sizing:border-box;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+html,body{height:100%;margin:0}
+body{display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font:var(--fs)/1.45 var(--font);caret-color:var(--accent)}
+::selection{background:color-mix(in srgb,var(--accent) 38%,transparent);color:var(--ink)}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+h1,h2,h3,p,ul{margin:0}
+ul{padding:0;list-style:none}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+h1{font:600 30px/1.12 var(--num);letter-spacing:-.01em}
+/* Section titles carry the accent: they are what the eye should find first. */
+h2{font:600 19px/1.2 var(--num);color:var(--accent)}
+h2 .n{color:var(--dim);font-weight:400;margin-left:4px;font-variant-numeric:tabular-nums}
+.dim{color:var(--dim)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+svg.ic{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+
+/* The bar of the mockup: not part of the app */
+.mock{flex:none;display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;padding:7px 14px;background:#f5d547;color:#1d1a05;font:13px/1.3 'Segoe UI',sans-serif}
+.mock b{font-weight:700}
+.mock .grp{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+.mock button,.mock a{border:1px solid #1d1a0566;background:transparent;border-radius:5px;padding:3px 10px;color:#1d1a05;text-decoration:none}
+.mock button:hover,.mock a:hover{background:#1d1a0514}
+.mock button[aria-pressed=true]{background:#1d1a05;color:#f5d547}
+.mock :focus-visible{outline-color:#1d1a05}
+.mock .sw{display:flex;gap:10px;align-items:center;font-variant-numeric:tabular-nums}
+.mock .sw span{display:inline-flex;gap:5px;align-items:center}
+.mock .sw i{width:14px;height:14px;border-radius:4px;box-shadow:0 0 0 1px #1d1a0580}
+.mock .mnote{color:#3b3510}
+
+/* The app: the menu on the left, the top bar over the page */
+.app{flex:1;min-height:0;display:grid;grid-template-columns:216px minmax(0,1fr)}
+.app[data-side=right]{grid-template-columns:minmax(0,1fr) 216px}
+.col{display:flex;flex-direction:column;min-width:0;min-height:0}
+main{position:relative;flex:1;min-height:0;overflow:auto;scrollbar-gutter:stable;padding:26px 30px 70px;outline:0}
+.wrap{position:relative;max-width:1240px;margin:0 auto}
+nav{display:flex;flex-direction:column;gap:2px;padding:0 12px 14px;background:var(--side);border-right:1px solid var(--line);overflow-y:auto}
+.app[data-side=right] nav{order:1;border-right:0;border-left:1px solid var(--line)}
+.brand{font:600 20px/1 var(--num);letter-spacing:-.01em;height:64px;display:flex;align-items:center;gap:9px;padding:0 10px;flex:none}
+nav hr{width:100%;border:0;border-top:1px solid var(--line);margin:8px 0}
+nav button{display:flex;gap:11px;align-items:center;border:0;background:transparent;text-align:left;padding:calc(8px*var(--space)) 10px;border-radius:calc(var(--r)*.7);color:var(--dim);transition:background .12s,color .12s}
+nav button:hover{color:var(--ink);background:var(--panel)}
+nav [aria-current=page]{background:var(--raise);color:var(--ink);font-weight:600}
+nav [aria-current=page] .ic{color:var(--accent)}
+nav i{font:400 .9em/1 var(--num);color:var(--dim);margin-left:auto;font-variant-numeric:tabular-nums;font-style:normal}
+nav .end{margin-top:auto}
+.top{display:grid;grid-template-columns:1fr minmax(0,620px) 1fr;gap:16px;align-items:center;min-height:64px;padding:10px 26px;border-bottom:1px solid var(--line);background:var(--side)}
+.find{grid-column:2;display:flex;align-items:center;gap:10px;background:var(--panel);border:1px solid var(--line);border-radius:calc(var(--r)*.9);padding:0 6px 0 14px;height:42px;transition:border-color .12s,box-shadow .12s}
+.find:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 22%,transparent)}
+.find .ic{color:var(--dim)}
+.find input{flex:1;min-width:0;border:0;background:none;outline:0;font-size:1.04em;height:100%;text-overflow:ellipsis}
+.find input::placeholder{color:var(--dim)}
+.find input::-webkit-search-cancel-button{display:none}
+kbd{font:12px/1 var(--font);color:var(--dim);border:1px solid var(--line);border-radius:5px;padding:4px 6px;white-space:nowrap}
+.find select{border:0;background:transparent;color:var(--dim);padding:6px 4px 6px 10px;border-left:1px solid var(--line);border-radius:0}
+.find select:hover{color:var(--ink)}
+option{background:var(--panel);color:var(--ink)}
+.top>.btn{justify-self:end}
+
+/* Controls, as in the app */
+.btn{display:inline-flex;gap:7px;align-items:center;justify-content:center;border:1px solid var(--line);background:var(--panel);border-radius:calc(var(--r)*.7);padding:7px 13px;white-space:nowrap;transition:background .12s}
+.btn:hover{background:var(--raise)}
+.btn.sm{padding:4px 10px;font-size:.92em}
+/* The one main action of the screen: the only filled accent. */
+.btn.main{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
+.btn.main:hover{background:color-mix(in srgb,var(--accent) 86%,var(--ink))}
+/* A strong button that is not the accent: the text color, filled. */
+.btn.solid{background:var(--ink);border-color:var(--ink);color:var(--bg);font-weight:600}
+.btn.solid:hover{background:color-mix(in srgb,var(--ink) 84%,var(--bg))}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{border:1px solid var(--line);background:transparent;border-radius:99px;padding:4px 13px;color:var(--dim)}
+.chip:hover{color:var(--ink);border-color:var(--dim)}
+.chip[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
+.plate{display:inline-grid;place-items:center;align-content:center;text-align:center;font-family:var(--num);font-weight:600;background-color:var(--t,transparent);color:var(--tk,var(--dim));border-radius:calc(var(--r)*.5);font-variant-numeric:tabular-nums}
+.plate.s{min-width:36px;height:24px;padding:0 6px;font-size:14px}
+.t-cinema{background-image:radial-gradient(120% 90% at 50% 0,#fff 0,#a9efff 45%,#54c4e6 100%)}
+
+/* The cover the app draws when there is no picture (src/lib/parts/Cover.svelte) */
+.drawn{container-type:inline-size;position:relative;overflow:hidden;display:block;width:100%;height:100%;color:oklch(.96 .015 var(--h));background:linear-gradient(165deg,oklch(calc(var(--cl) + .05) .05 var(--h)),oklch(calc(var(--cl) - .11) .045 calc(var(--h) + 24)))}
+.drawn>span{position:absolute;inset:9cqi 9cqi 24cqi;overflow:hidden;font:600 var(--size)/1.16 var(--num);letter-spacing:-.01em;overflow-wrap:anywhere}
+.drawn .ic{position:absolute;left:-25cqi;bottom:-27cqi;width:132cqi;height:132cqi;stroke-width:.65;opacity:.11}
+/* Stands in for a real picture from a live Source: a drawn scene, with the title as a poster would set it */
+.pic{container-type:inline-size;position:relative;overflow:hidden;display:block;width:100%;height:100%}
+.pic svg{position:absolute;inset:0;width:100%;height:100%}
+.pic .pt{position:absolute;left:8cqi;right:8cqi;bottom:8cqi;font:700 9cqi/1.12 var(--num);letter-spacing:.07em;text-transform:uppercase;text-align:center;color:#fff;text-shadow:0 1px 8px #000b;overflow-wrap:anywhere}
+
+/* Discover */
+.dhead{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;margin-bottom:18px}
+.dhead>.btn{margin-left:auto}
+.hero{position:relative;isolation:isolate;overflow:hidden;display:grid;grid-template-columns:124px minmax(0,1fr);gap:26px;align-items:center;padding:20px 26px 20px 20px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);margin-bottom:28px}
+.hero .glow{position:absolute;inset:0;z-index:-2;background:radial-gradient(70% 140% at 92% 0,oklch(.62 .09 var(--h)),transparent 70%);opacity:.38}
+[data-theme=light] .hero .glow,[data-theme=latte] .hero .glow{opacity:.3}
+.hero::after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,var(--panel) 40%,color-mix(in srgb,var(--panel) 55%,transparent))}
+.hero .cv{width:124px;aspect-ratio:2/3;border-radius:calc(var(--r)*.7);overflow:hidden;box-shadow:var(--shade)}
+.hero .ht{font:600 28px/1.1 var(--num);letter-spacing:-.01em;color:var(--ink);text-wrap:balance}
+.hero .meta{color:var(--dim);margin-top:5px}
+.hero .syn{max-width:64ch;margin:10px 0 16px}
+.hero .row2{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.hero .row2 .badge2{display:inline-flex;gap:6px;align-items:center;padding:7px 12px;border-radius:calc(var(--r)*.7);background:var(--raise);font-weight:600}
+.drow{margin-bottom:24px}
+.rh{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;margin-bottom:8px;min-height:32px}
+.via{display:inline-flex;align-items:center;gap:5px;font-size:12.5px;color:var(--dim)}
+.via .ic{width:15px;height:15px;align-self:center}
+.rh .arrows{margin-left:auto;display:flex;gap:6px;align-self:center}
+.rh .arrows[hidden]{display:none}
+.arrow{display:grid;place-items:center;width:32px;height:32px;border:1px solid var(--line);background:var(--panel);border-radius:50%;padding:0;color:var(--ink)}
+.arrow:hover:not(:disabled){background:var(--raise)}
+.arrow:disabled{opacity:.35;cursor:default}
+.rh .btn{align-self:center}
+.rail{display:grid;grid-auto-flow:column;grid-auto-columns:var(--cover);gap:16px;overflow-x:auto;scrollbar-width:none;scroll-behavior:smooth;scroll-snap-type:x proximity;scroll-padding:0 6px;padding:8px 6px 10px;margin:-8px -6px 0}
+.rail::-webkit-scrollbar{display:none}
+.rail.more-r{mask-image:linear-gradient(90deg,#000 calc(100% - 64px),#0000)}
+.rail.more-l{mask-image:linear-gradient(90deg,#0000,#000 64px)}
+.rail.more-l.more-r{mask-image:linear-gradient(90deg,#0000,#000 64px,#000 calc(100% - 64px),#0000)}
+.item{position:relative;min-width:0;scroll-snap-align:start}
+.pick{display:block;width:100%;border:0;background:none;padding:0;text-align:left;border-radius:var(--r)}
+.pick:focus-visible{outline-offset:4px}
+.art{position:relative;display:block;aspect-ratio:2/3;border-radius:var(--r);overflow:hidden;background:var(--raise);box-shadow:var(--shade)}
+.art::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1px #ffffff1f;pointer-events:none}
+.art .plate{position:absolute;right:8px;bottom:8px;height:28px;min-width:40px;font-size:16px;box-shadow:0 2px 8px #0009}
+.pick b,.pick .sub{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
+.pick b{margin-top:9px;line-height:1.25}
+.pick .sub{font-size:.86em;color:var(--dim);font-variant-numeric:tabular-nums}
+.badge{position:absolute;left:8px;top:8px;display:inline-flex;gap:4px;align-items:center;padding:2px 9px 2px 6px;border-radius:99px;background:var(--panel);color:var(--ink);font-size:12px;font-weight:600;box-shadow:0 1px 6px #0008;pointer-events:none}
+.badge .ic{width:13px;height:13px;stroke-width:2.3}
+/* The three actions: on hover, and whenever the keyboard is on the poster */
+.acts{position:absolute;left:0;right:0;top:calc(var(--cover)*1.5 - 66px);height:66px;display:flex;justify-content:center;align-items:flex-end;gap:8px;padding-bottom:11px;border-radius:0 0 var(--r) var(--r);background:linear-gradient(#0000,#000000c4 70%);opacity:0;transform:translateY(4px);transition:opacity .14s cubic-bezier(.2,.8,.2,1),transform .14s cubic-bezier(.2,.8,.2,1);pointer-events:none}
+.item:hover .acts,.item:focus-within .acts,.item:has([aria-expanded=true]) .acts,.item.show .acts{opacity:1;transform:none;pointer-events:auto}
+.act{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;border:1.5px solid #ffffffb8;background:#0c0b0aa8;color:#fff;padding:0;transition:background .12s,color .12s}
+.act:hover{background:#fff;color:#151412;border-color:#fff}
+.act:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.act .ic{width:17px;height:17px}
+.act[aria-expanded=true]{background:#fff;color:#151412}
+.back{margin-top:6px}
+.empty{display:flex;align-items:center;gap:10px;padding:16px 18px;border:1px dashed var(--line);border-radius:var(--r);color:var(--dim);max-width:640px}
+.shelf{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:16px 18px 14px;margin-bottom:28px}
+.shelf .rh h2{color:var(--ink)}
+
+/* Search results */
+.shead{margin-bottom:22px}
+.shead p{margin-top:6px;max-width:80ch}
+.byhand{display:flex;align-items:center;gap:12px;margin-top:6px}
+
+/* The status choice and the toast */
+.menu{position:fixed;z-index:8;min-width:190px;display:grid;gap:2px;padding:5px;background:var(--panel);border:1px solid var(--line);border-radius:calc(var(--r)*.8);box-shadow:0 2px 6px #0005,0 18px 44px -16px #000d}
+[data-theme=light] .menu,[data-theme=latte] .menu{box-shadow:0 2px 6px #2a24141f,0 18px 44px -16px #2a241466}
+.menu p{font-size:12px;color:var(--dim);padding:5px 9px 3px}
+.menu button{display:flex;align-items:center;gap:9px;border:0;background:none;text-align:left;padding:7px 9px;border-radius:calc(var(--r)*.55)}
+.menu button:hover,.menu button:focus-visible{background:var(--raise);outline:0}
+.menu button .ic{width:16px;height:16px;visibility:hidden}
+.menu [aria-checked=true] .ic{visibility:visible}
+.toasts{position:fixed;inset:auto 14px 20px;display:grid;justify-items:center;pointer-events:none;z-index:9}
+.toast{pointer-events:auto;max-width:560px;min-height:44px;display:flex;align-items:center;gap:14px;padding:6px 8px 6px 16px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);box-shadow:var(--shade)}
+.toast p{flex:1}
+
+@media (max-width:720px){
+  .app{grid-template-columns:auto minmax(0,1fr)}
+  .app[data-side=right]{grid-template-columns:minmax(0,1fr) auto}
+  nav{width:56px;padding:8px 8px 14px}
+  .brand,nav i{display:none}
+  nav button{justify-content:center;padding:10px 0}
+  nav span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  .top{display:flex;padding:8px 14px;gap:10px;min-height:58px}
+  .find{flex:1;min-width:0}
+  kbd{display:none}
+  main{padding:16px 14px 50px}
+  .hero{grid-template-columns:84px minmax(0,1fr);gap:16px;padding:14px}
+  .hero .cv{width:84px}
+  .hero .ht{font-size:22px}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<header class="mock" id="mock"></header>
+<div class="app">
+  <nav aria-label="Menu" id="menu"></nav>
+  <div class="col">
+    <header class="top">
+      <search class="find">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4a7 7 0 100 14 7 7 0 000-14zM16 16l5 5"/></svg>
+        <input id="search-field" type="search" placeholder="Search your list or add something new" aria-label="Search your list or add something new" aria-keyshortcuts="Control+K" autocomplete="off" spellcheck="false">
+        <kbd aria-hidden="true">Ctrl K</kbd>
+        <select id="search-type" aria-label="Search in"><option value="all">All</option><option value="movie">Movies</option><option value="series">Series</option><option value="anime">Anime</option><option value="manga">Manga</option><option value="book">Books</option></select>
+      </search>
+      <button class="btn main" data-a="say" data-v="Opens the Add window: search a Source, or add by hand."><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add</button>
+    </header>
+    <main id="main" tabindex="-1"></main>
+  </div>
+</div>
+<div id="pop"></div>
+<div class="toasts"><div role="status" id="toast"></div></div>
+
+<script>
+// Everything here is invented for the mockup: titles, years, synopses, statuses and scores.
+const IC={
+  home:'M4 11l8-7 8 7v9h-5v-6H9v6H4z',discover:'M12 3a9 9 0 100 18 9 9 0 000-18zM15.5 8.5l-2 5-5 2 2-5z',progress:'M4 9h16v6H4zM13 9v6',statistics:'M4 20V10M10 20V4M16 20v-7M22 20H2',journal:'M5 3h14v18H5zM9 8h6M9 12h6M9 16h3',collections:'M7 4h13v13H7zM4 7v13h13',
+  all:'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',movie:'M4 5h16v14H4zM8 5v14M16 5v14M4 12h16M4 8.5h4M4 15.5h4M16 8.5h4M16 15.5h4',series:'M3 7h18v12H3zM8 3l4 4 4-4',anime:'M12 3a9 9 0 100 18 9 9 0 000-18zM10 8.5l6 3.5-6 3.5z',manga:'M3 5l7 2v13l-7-2zM21 5l-7 2v13l7-2zM10 7l4 0M10 20l4 0',book:'M6 3h13v18H6a2 2 0 01-2-2V5a2 2 0 012-2zM4 18a2 2 0 012-2h13',
+  settings:'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5',bookmark:'M7 4h10v16l-5-4-5 4z',plus:'M12 5v14M5 12h14',edit:'M4 20h4L19 9l-4-4L4 16zM13 7l4 4',
+  hide:'M3 3l18 18M10.6 6.2A9.7 9.7 0 0112 6c5 0 8.5 4 9.5 6a13 13 0 01-3 3.7M6.6 7.6C4.8 8.8 3.4 10.5 2.5 12c1 2 4.5 6 9.5 6 1.7 0 3.2-.4 4.5-1.1M9.9 9.9a3 3 0 004.2 4.2',
+  check:'M5 12.5l4.5 4.5L19 7',left:'M14 6l-6 6 6 6',right:'M10 6l6 6-6 6',here:'M4 5h16v11H4zM9 20h6M12 16v4',live:'M12 3a9 9 0 100 18 9 9 0 000-18zM3 12h18M12 3c2.5 2.5 3.8 5.5 3.8 9s-1.3 6.5-3.8 9c-2.5-2.5-3.8-5.5-3.8-9s1.3-6.5 3.8-9z',
+};
+const ic=k=>`<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${IC[k]}"/></svg>`;
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const TYPE={movie:['Movie','Movies'],series:['Series','Series'],anime:['Anime','Anime'],manga:['Manga','Manga'],book:['Book','Books']};
+const reads=t=>t==='manga'||t==='book';
+const STATUS=(s,t)=>({planned:'Planned',progress:reads(t)?'Reading':'Watching',finished:reads(t)?'Read':'Watched',dropped:'Dropped'})[s];
+
+// The app's drawn cover: the same title always gets the same hue, from teal to rust the long way around.
+const hueOf=t=>180+([...t].reduce((h,c)=>(h*31+c.codePointAt(0))%997,0)%215);
+const sizeOf=t=>{const s=t.replace(/[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}]/gu,'  '),longest=Math.max(...s.split(/[\s-]+/).map(w=>w.length));return Math.max(7.5,Math.min(17,145/longest,105/Math.sqrt(s.length)))};
+const drawn=w=>`<span class="drawn" aria-hidden="true" style="--h:${hueOf(w.t)};--size:${sizeOf(w.t)}cqi"><span>${esc(w.t)}</span>${ic(w.type)}</span>`;
+// A stand-in for a picture: a small landscape, different for each title.
+function scene(w){
+  const h=hueOf(w.t)+40,seed=[...w.t].reduce((a,c)=>(a*131+c.codePointAt(0))%99991,17),r=i=>((seed*(i*7919+13))%1000)/1000,k=seed%4;
+  const f=(l,c,hh)=>`style="fill:oklch(${l} ${c} ${hh})"`;
+  const sx=30+r(1)*140|0,sy=60+r(2)*90|0,sr=14+r(3)*20|0,y1=170+r(4)*40|0,y2=y1+30+r(5)*30|0;
+  const extra=k===0?Array.from({length:14},(_,i)=>`<circle cx="${r(10+i)*200|0}" cy="${r(30+i)*140|0}" r="${(.6+r(50+i)*1.2).toFixed(1)}" style="fill:#fff;opacity:${(.4+r(70+i)*.5).toFixed(2)}"/>`).join('')
+    :k===1?Array.from({length:6},(_,i)=>{const x=20+i*30+r(90+i)*10|0,ht=30+r(100+i)*60|0;return `<rect x="${x}" y="${y1-ht}" width="${16+r(110+i)*10|0}" height="${ht+40}" ${f(.2,.04,h+30)}/>`}).join('')
+    :k===2?Array.from({length:5},(_,i)=>`<path d="M0 ${y2+10+i*14} q25 -6 50 0 t50 0 t50 0 t50 0" style="fill:none;stroke:#fff;stroke-width:1.2;opacity:${.12+i*.05}"/>`).join('')
+    :`<path d="M${sx-60} ${y1} L${sx} ${y1-90} L${sx+60} ${y1}z" ${f(.28,.05,h+20)}/>`;
+  return `<span class="pic" aria-hidden="true"><svg viewBox="0 0 200 300" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="g${seed}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:oklch(.66 .1 ${h})"/><stop offset="1" style="stop-color:oklch(.3 .08 ${h+50})"/></linearGradient></defs>
+    <rect width="200" height="300" fill="url(#g${seed})"/><circle cx="${sx}" cy="${sy}" r="${sr}" ${f(.93,.07,h+170)}/>${k===1?'':extra}
+    <path d="M0 ${y1} Q60 ${y1-26} 110 ${y1-6} T200 ${y1-14} V300 H0z" ${f(.33,.06,h+25)}/>${k===1?extra:''}<path d="M0 ${y2} Q70 ${y2-18} 130 ${y2+4} T200 ${y2-6} V300 H0z" ${f(.21,.045,h+35)}/></svg><span class="pt">${esc(w.t)}</span></span>`;
+}
+const cover=w=>w.pic?scene(w):drawn(w);
+
+// The default score bands of the app, with the ink that reads on each. Scores are kept from 0 to 100, shown here as 0 to 10.
+const TIERS=[{n:'Absolute Cinema',min:100,c:'#a9efff',i:'#06222b'},{n:'Peak Fiction',min:97,c:'#2273b5',i:'#fff'},{n:'Awesome',min:90,c:'#1d7a45',i:'#fff'},{n:'Great',min:80,c:'#55b56f',i:'#06210f'},{n:'Good',min:70,c:'#e3bf3f',i:'#2a2103'},{n:'Average',min:60,c:'#e08a3c',i:'#2b1503'},{n:'Six Seven',min:67,only:1,c:'#ff6bb0',i:'#36041d'},{n:'Bad',min:40,c:'#c23b2b',i:'#fff'},{n:'Garbage',min:1,c:'#7a3d9e',i:'#fff'},{n:'Pure Dumpster Juice',min:0,c:'#48450f',i:'#dfe66a'}];
+const tierOf=v=>v==null?null:v===67?TIERS[6]:TIERS.find(t=>!t.only&&v>=t.min);
+const fmt=v=>v===100?'10':v===0?'0':(v/10).toFixed(1);
+const plate=v=>{const t=tierOf(v);return `<span class="plate s${v===100?' t-cinema':''}" style="--t:${t.c};--tk:${t.i}">${fmt(v)}</span>`};
+
+const PAL={dark:['#161512','#201e1a','#a7adff'],light:['#f4f2ee','#fffefd','#4b48ce'],latte:['#eff1f5','#e6e9ef','#8839ef']};
+
+/* ---------- The works ---------- */
+// [key, title, type, year, picture from a live Source (1) or a drawn cover (0), status in your list, score]
+const W={};
+[
+ ['glass','The Glass Orchard','movie',2024,1],['north','Northbound Static','movie',2023,1],['lantern','Paper Lanterns, Iron Rain','movie',2025,1],['fires','A Map of Small Fires','movie',2022,1],
+ ['engine','The Quiet Engine','movie',2024,1],['saltharbor','Salt Harbor','movie',2023,1,'finished',88],['vesper','Saint Vesper’s Day','movie',2025,1],['ferry9','The Ninth Ferry','movie',2023,1],
+ ['moon','Under the Copper Moon','movie',2020,1],['calder','Wolves of Calder Street','movie',2024,1],['tavel','Second Sunrise over Tavel','movie',2026,1],['vantage','Vantage Run','movie',2026,1],
+ ['hollow','Hollow Point Bay','movie',2022,0],['ashgrove','The Ashgrove Letters','movie',2017,0],['marrow','Marrowfield','movie',2024,0],['cartog','The Salt Cartographer','movie',2023,0],['edda','The Long Quiet of Edda Morn','movie',2018,0],
+ ['saltmarsh','Saltmarsh Exchange','series',2021,0,'progress',null],['bright','The Brightwater Accord','series',2022,1],['kestrel','Kestrel House','series',2020,0,'finished',97],['mirelock','Night Shift at Mirelock','series',2024,1,'progress',null],
+ ['ward','The Understudy Ward','series',2023,0],['fennick','Fennick & Daughters','series',2019,0],['lowtide','Low Tide County','series',2025,1],['vane','The Archivists of Port Vane','series',2022,0],
+ ['gilded','Gilded Static','series',2026,1],['ninefold','Ninefold Road','series',2021,0],['bell','Bellwether Lane','series',2018,0],['orchard','The Orchard Trials','series',2024,0],['ashdown','Ashdown Recovery','series',2025,1],['wren','Parlor Games at Wren Hall','series',2020,0],
+ ['hoshi','Hoshiyomi no Hakobiya','anime',2025,1,'finished',94],['lamp','Lamplighter Garden','anime',2022,1,'progress',null],['tsuki','Tsuki to Kitsune no Ryokan','anime',2023,1],['wander','Wandering Ferry Tales','anime',2021,1],
+ ['kaze','Kaze Machi Radio','anime',2026,1],['ginga','Ginga Shokudō','anime',2025,1],['lily','Iron Lily Brigade','anime',2026,1],['shiosai','Shiosai Overdrive','anime',2026,1],['hanabi','Hanabi Clock','anime',2026,1],['yoake','Yoake no Tabibito','anime',2026,1],['paper','Paper Moon Courier','anime',2026,1,'planned',null],
+ ['kurogane','Kurogane Bakery','manga',2020,1],['bonesetter','The Bonesetter of Aoba','manga',2018,1],['hikari','Hikari Dōri Antiques','manga',2021,1],['raincoat','Raincoat Detective','manga',2023,1],['moth','Moth & Lantern','manga',2019,1],
+ ['shirokuma','Shirokuma Station','manga',2024,1],['ninth','Ninth Floor Ghosts','manga',2022,1],['tide','Tidecaller Academy','manga',2026,1,'progress',null],
+ ['gulls','A Quiet Inventory of Gulls','book',2019,1,'progress',null],['weight','The Weight of Lanterns','book',2021,1],['borrowed','Notes from a Borrowed House','book',2023,1],['fennel','The Fennel Year','book',2018,1],['starling','Starling Weather','book',2024,1],
+ ['bells','An Atlas of Lost Bells','book',2024,0],['clock','The Clockmaker’s Orchard','book',2024,0],['heron','What the Heron Kept','book',2024,0],['bread','Bread and Salt and Iron','book',2024,0],['lastwinter','The Last Good Winter','book',2024,0],['elbe','Paper Boats on the Elbe','book',2024,0],
+ // what the search for "harbor" finds
+ ['h1','Harbor of Small Hours','movie',2016,0],['h2','North Harbor Blues','movie',1998,0],['h3','The Harbor Thief','movie',2011,0],['h4','Glass Harbor','movie',2020,0],['h5','Harbor Street Ninety','movie',1987,0],['h6','Last Ferry to Harborside','movie',2024,0],['h7','Harborview Motel','movie',2009,0],['h8','A Harbor in Winter','movie',2018,0],
+ ['h9','Harbortown Nights','series',2015,1],['h10','The Harbor Wives','series',2022,1],['h11','Harbor Nine','series',2019,1],['h12','Port and Harbor','series',2024,1],
+ ['h13','Harbor Bell Academy','anime',2023,1],['h14','Kaikō Harbor Days','anime',2021,1],
+ ['h15','Harbor Cats of Onomichi','manga',2020,1],['h16','The Harbor Witch','manga',2017,1],['h17','Harbormaster Hina','manga',2024,1],
+ ['harborline','Harborline','series',2024,1,'progress',null],['ledger','The Harbormaster’s Ledger','book',2022,1,'planned',null],
+].forEach(([id,t,type,y,pic,st,s])=>W[id]={id,t,type,y,pic,mine:st?{status:st,score:s??null}:null});
+
+const DISCOVER=[
+  {k:'pop',title:'Popular movies',via:'TMDB',items:'glass north lantern fires engine saltharbor vesper ferry9 moon calder tavel'},
+  {k:'top',title:'Top rated series',via:'IMDb',here:1,items:'kestrel ward fennick vane ninefold bell orchard wren saltmarsh'},
+  {k:'new',title:'New releases',via:'TMDB, TVmaze, Kitsu, MangaDex and Open Library',items:'tavel gilded kaze tide lily starling vesper lowtide shiosai ashdown hanabi'},
+  {k:'like',title:'Because you liked Saltmarsh Exchange',via:'From your scores and topics',local:1,items:'bright lowtide fennick weight engine mirelock fires borrowed calder'},
+  {k:'season',title:'This season’s anime',via:'Kitsu',items:'kaze lily shiosai hanabi yoake paper ginga'},
+  {k:'crime',title:'Crime and mystery',via:'IMDb',here:1,items:'hollow ward ashgrove vane marrow cartog edda ninefold'},
+  {k:'manga',title:'Manga with new chapters',via:'MangaDex',items:'tide kurogane raincoat shirokuma ninth hikari bonesetter moth'},
+  {k:'books',title:'Books people are reading',via:'Open Library',items:'starling borrowed weight fennel gulls'},
+  {k:'books24',title:'Best rated books of 2024',via:'Open Library',here:1,items:'bells clock heron bread lastwinter elbe starling'},
+];
+const SEARCH=[
+  {k:'list',title:'In your list',items:'saltharbor harborline ledger'},
+  {k:'movie',type:'movie',title:'Movies',via:'IMDb',here:1,total:24,items:'h1 h2 h3 h4 h5 h6 h7 h8'},
+  {k:'series',type:'series',title:'Series',via:'TVmaze',total:4,items:'h9 h10 h11 h12'},
+  {k:'anime',type:'anime',title:'Anime',via:'Kitsu',total:2,items:'h13 h14'},
+  {k:'manga',type:'manga',title:'Manga',via:'MangaDex',total:3,items:'h15 h16 h17'},
+  {k:'book',type:'book',title:'Books',via:'Open Library',here:1,total:0,items:''},
+];
+const HERO={
+  all:['bright','Saltmarsh Exchange','A harbor town votes to sell its water rights, and the clerk who counts the ballots finds one too many. Three seasons of patient small-town politics, with one death in each.','3 seasons · Crime, Politics, Small town'],
+  movie:['glass','Salt Harbor','A glassblower’s apprentice inherits an orchard that grows nothing but glass, and a buyer who will not take no for an answer.','1h 58m · Drama, Fantasy'],
+  series:['bright','Saltmarsh Exchange','A harbor town votes to sell its water rights, and the clerk who counts the ballots finds one too many. Three seasons of patient small-town politics, with one death in each.','3 seasons · Crime, Politics, Small town'],
+  anime:['wander','Hoshiyomi no Hakobiya','A ferry pilot carries one passenger a night across a river that is a little wider each time she crosses it.','24 episodes · Fantasy, Slice of life'],
+  manga:['moth','Winter Moth','A night-market lamp seller shares her stall with the moth spirit who keeps burning her stock.','62 chapters · Supernatural, Romance'],
+  book:['fennel','A Quiet Inventory of Gulls','A widowed botanist keeps a garden diary for one year, and the garden starts writing back.','312 pages · Grief, Nature'],
+};
+const VIA_ICON=r=>r.local?'':r.here?ic('here'):ic('live');
+const viaText=r=>r.local?r.via:r.here?`${r.via}, on this computer`:`via ${r.via}`;
+
+const S={screen:'discover',theme:'dark',type:'all',q:'harbor',qtype:'all',hidden:new Set(['vantage','ginga']),shelf:false,cur:{},menu:null,undo:null};
+{const q=new URLSearchParams(location.search);if(PAL[q.get('theme')])S.theme=q.get('theme');if(q.get('screen')==='search')S.screen='search';if(q.get('q'))S.q=q.get('q');if(TYPE[q.get('type')])S.qtype=q.get('type');if(q.get('shelf'))S.shelf=true;S.show=q.get('show')}
+
+/* ---------- Drawing ---------- */
+function mock(){
+  const b=(a,v,on,l)=>`<button data-a="${a}" data-v="${v}" id="m-${v}" aria-pressed="${on}">${l}</button>`,[bg,pa,ac]=PAL[S.theme];
+  return `<b>Mockup: Discover</b>
+    <span class="grp" role="group" aria-label="Screen">${b('screen','discover',S.screen==='discover','Discover')}${b('screen','search',S.screen==='search','Search results')}</span>
+    <span class="grp" role="group" aria-label="Theme">${b('theme','dark',S.theme==='dark','Dark')}${b('theme','light',S.theme==='light','Light')}${b('theme','latte',S.theme==='latte','Latte')}</span>
+    <span class="sw" aria-label="The three colors of this theme"><span><i style="background:${bg}"></i>${bg}</span><span><i style="background:${pa}"></i>${pa}</span><span><i style="background:${ac}"></i>Accent ${ac}</span></span>
+    <span class="grp"><a href="2026-12-07-home.html?theme=${S.theme}">Home</a><a href="2026-12-06-work-page.html?theme=${S.theme}">Work page</a></span>
+    <span class="mnote" title="Drawn covers, with the title and a type icon, are what the app shows when there is no picture.">Scenes stand for real pictures.</span>`;
+}
+function menu(){
+  const it=(k,l,n,cur)=>`<button data-a="nav" data-v="${k}" title="${l}"${cur?' aria-current="page"':''}>${ic(k)}<span>${l}</span>${n?`<i>${n}</i>`:''}</button>`;
+  return `<div class="brand">MyLarpList</div>${it('home','Home')}${it('discover','Discover',0,1)}${it('progress','Progress')}${it('statistics','Statistics')}${it('journal','Journal')}${it('collections','Collections')}<hr>
+    ${it('all','Everything')}${it('movie','Movies',38)}${it('series','Series',41)}${it('anime','Anime',52)}${it('manga','Manga',23)}${it('book','Books',58)}
+    <button class="end" data-a="nav" data-v="settings" title="Settings">${ic('settings')}<span>Settings</span></button>`;
+}
+
+const showType=()=>S.screen==='discover'?S.type==='all':S.qtype==='all';
+const meta=w=>showType()?`${w.y} · ${TYPE[w.type][0]}`:`${w.y}`;
+function label(w){
+  const m=w.mine;
+  return `${w.t}, ${TYPE[w.type][0]}, ${w.y}${m?`, in your list: ${STATUS(m.status,w.type)}${m.score!=null?`, score ${fmt(m.score)}`:''}`:''}`;
+}
+// One poster. Only the current poster of a row is in the Tab order; the arrows move between posters.
+function item(w,r,i,cur,shelf){
+  const t=esc(w.t),tab=`tabindex="${i===cur?0:-1}"`,m=w.mine,id=`${r}-${w.id}`;
+  const acts=shelf?'':`<div class="acts" role="group" aria-label="${t}">
+      ${m?'':`<button class="act" id="${id}-bm" data-a="bm" data-v="${w.id}" ${tab} aria-label="Bookmark ${t}: add it as Planned" title="Bookmark: add as Planned">${ic('bookmark')}</button>`}
+      <button class="act" id="${id}-add" data-a="menu" data-v="${w.id}" ${tab} aria-haspopup="menu" aria-expanded="${S.menu?.btn===`${id}-add`}" aria-label="${m?`Change the status of ${t}`:`Add ${t} to your list`}" title="${m?'Change status':'Add to list'}">${ic(m?'edit':'plus')}</button>
+      <button class="act" id="${id}-hide" data-a="hide" data-v="${w.id}" ${tab} aria-label="Hide ${t} from Discover" title="Hide from Discover">${ic('hide')}</button></div>`;
+  // ?show=<key> keeps the actions of one poster in view, for a still picture of the mockup.
+  return `<li class="item${S.show===w.id?' show':''}" data-i="${i}">
+    <button class="pick" id="${id}" data-a="open" data-v="${w.id}" ${tab} aria-label="${esc(label(w))}"><span class="art">${cover(w)}${m?.score!=null?plate(m.score):''}</span><b>${t}</b><span class="sub">${meta(w)}</span></button>
+    ${m?`<span class="badge" aria-hidden="true">${ic('check')}${STATUS(m.status,w.type)}</span>`:''}${acts}
+    ${shelf?`<button class="btn sm back" id="${id}-back" data-a="unhide" data-v="${w.id}" ${tab} aria-label="Show ${t} in Discover again">Show again</button>`:''}</li>`;
+}
+function rail(r,list,shelf){
+  const cur=Math.min(S.cur[r]??0,list.length-1);
+  return `<ul class="rail" data-rail="${r}" aria-label="${esc(r)}">${list.map((w,i)=>item(w,r,i,cur,shelf)).join('')}</ul>`;
+}
+function rowHead(r,title,n,via){
+  return `<div class="rh"><h2 id="h-${r}">${esc(title)}${n!=null?`<span class="n">${n}</span>`:''}</h2>${via||''}
+    <span class="arrows" hidden><button class="arrow" id="${r}-prev" data-a="scroll" data-v="${r}" data-d="-1" tabindex="-1" aria-label="Scroll ${esc(title)} back">${ic('left')}</button><button class="arrow" id="${r}-next" data-a="scroll" data-v="${r}" data-d="1" tabindex="-1" aria-label="Scroll ${esc(title)} on">${ic('right')}</button></span></div>`;
+}
+const pickWorks=s=>s.split(' ').filter(Boolean).map(k=>W[k]);
+
+function hero(){
+  const [id,why,syn,more]=HERO[S.type],w=W[id];
+  if(S.hidden.has(id))return '';
+  const m=w.mine;
+  return `<section class="hero" aria-labelledby="hero-t"><span class="glow" aria-hidden="true" style="--h:${hueOf(w.t)+40}"></span>
+    <span class="cv">${cover(w)}</span>
+    <div><h2 class="ht" id="hero-t">${esc(w.t)}</h2>
+      <p class="meta">${TYPE[w.type][0]} · ${w.y} · ${more}</p>
+      <p class="meta">Because you liked ${esc(why)}</p>
+      <p class="syn">${esc(syn)}</p>
+      <div class="row2">${m?`<span class="badge2">${ic('check')}${STATUS(m.status,w.type)}</span>`:`<button class="btn solid" id="hero-bm" data-a="bm" data-v="${id}">${ic('bookmark')}Bookmark</button>`}
+        <button class="btn" id="hero-add" data-a="menu" data-v="${id}" aria-haspopup="menu" aria-expanded="${S.menu?.btn==='hero-add'}">${ic(m?'edit':'plus')}${m?'Change status':'Add to list'}</button>
+        <button class="btn" id="hero-hide" data-a="hide" data-v="${id}">${ic('hide')}Hide from Discover</button>
+        <button class="btn" data-a="open" data-v="${id}">More about it</button></div></div></section>`;
+}
+function discover(){
+  const fit=w=>(S.type==='all'||w.type===S.type)&&!S.hidden.has(w.id);
+  const chips=['all','movie','series','anime','manga','book'].map(t=>`<button class="chip" id="chip-${t}" data-a="type" data-v="${t}" aria-pressed="${S.type===t}">${t==='all'?'All':TYPE[t][1]}</button>`).join('');
+  const hidden=[...S.hidden].map(k=>W[k]);
+  const shelf=S.shelf?`<section class="shelf" id="shelf" aria-labelledby="h-shelf"><div class="rh"><h2 id="h-shelf">Not interested<span class="n">${hidden.length}</span></h2><span class="via">Hidden from Discover only. Search still finds them.</span></div>
+    ${hidden.length?rail('shelf',hidden,1):'<p class="dim">Nothing hidden.</p>'}</section>`:'';
+  const rows=DISCOVER.map(r=>{const l=pickWorks(r.items).filter(fit);if(!l.length)return '';
+    return `<section class="drow" aria-labelledby="h-${r.k}">${rowHead(r.k,r.title,null,`<span class="via">${VIA_ICON(r)}${viaText(r)}</span>`)}${rail(r.k,l)}</section>`}).join('');
+  return `<div class="wrap"><div class="dhead"><h1>Discover</h1><div class="chips" role="group" aria-label="Media type">${chips}</div>
+      <button class="btn" id="shelf-btn" data-a="shelf" aria-expanded="${S.shelf}" aria-controls="shelf">${ic('hide')}Not interested<span class="dim">${hidden.length}</span></button></div>
+    ${shelf}${hero()}${rows||'<p class="dim">Nothing left to suggest here. Hidden works are on the Not interested shelf.</p>'}</div>`;
+}
+function search(){
+  const fit=r=>S.qtype==='all'||r.k==='list'||r.type===S.qtype;
+  const rows=SEARCH.filter(fit).map(r=>{
+    let l=pickWorks(r.items);if(r.k==='list'&&S.qtype!=='all')l=l.filter(w=>w.type===S.qtype);
+    if(r.k==='list'&&!l.length)return '';
+    const via=r.via?`<span class="via">${VIA_ICON(r)}${r.here?`${r.via}, on this computer`:r.via}${r.total?` · ${r.total} ${r.total===1?'result':'results'}`:''}</span>`:'';
+    const more=r.total>l.length?`<button class="btn sm" data-a="say" data-v="Shows all ${r.total} ${TYPE[r.type][1].toLowerCase()} from ${r.via}.">Show all ${r.total}</button>`:'';
+    const body=l.length?rail(r.k,l):`<p class="empty">${ic(r.here?'here':'live')}Nothing found on ${r.via}${r.here?', on this computer':''}.</p>`;
+    return `<section class="drow" aria-labelledby="h-${r.k}">${rowHead(r.k,r.title,r.k==='list'?l.length:null,via).replace('<span class="arrows" hidden>',`${more}<span class="arrows" hidden>`)}${body}</section>`}).join('');
+  const shown=SEARCH.filter(r=>r.type&&fit(r)),here=shown.filter(r=>r.here),live=shown.filter(r=>!r.here);
+  const and=l=>l.length<2?l.join(''):`${l.slice(0,-1).join(', ')} and ${l.at(-1)}`;
+  const told=[here.length?`${(t=>t[0].toUpperCase()+t.slice(1))(and(here.map(r=>r.title.toLowerCase())))} ${here.length>1?'were':'was'} searched on this computer.`:'',live.length?`For ${and(live.map(r=>r.title.toLowerCase()))}, the text was sent to ${and(live.map(r=>r.via))}.`:''].join(' ');
+  return `<div class="wrap"><div class="shead"><h1>Results for “${esc(S.q)}”</h1><p class="dim">${told}</p></div>${rows}
+    <div class="byhand"><p class="dim">Not what you were looking for?</p><button class="btn" data-a="say" data-v="Opens the Add window, with the title already typed.">Add by hand</button></div></div>`;
+}
+function popup(){
+  if(!S.menu)return '';
+  const w=W[S.menu.id],cur=w.mine?.status;
+  return `<div class="menu" role="menu" id="status-menu" aria-label="${w.mine?'Status of':'Add as'} ${esc(w.t)}" style="left:${S.menu.x}px;top:${S.menu.y}px">
+    <p aria-hidden="true">${w.mine?'Change status':'Add as'}</p>
+    ${['planned','progress','finished','dropped'].map(s=>`<button role="menuitemradio" aria-checked="${s===cur}" data-a="set" data-v="${s}" tabindex="-1">${ic('check')}${STATUS(s,w.type)}</button>`).join('')}</div>`;
+}
+
+function render(focus){
+  const f=focus||document.activeElement?.id;
+  document.documentElement.dataset.theme=S.theme;
+  document.getElementById('mock').innerHTML=mock();
+  document.getElementById('menu').innerHTML=menu();
+  const field=document.getElementById('search-field');
+  if(document.activeElement!==field)field.value=S.screen==='search'?S.q:'';
+  document.getElementById('search-type').value=S.screen==='search'?S.qtype:'all';
+  document.getElementById('main').innerHTML=S.screen==='search'?search():discover();
+  document.getElementById('pop').innerHTML=popup();
+  document.querySelectorAll('.rail').forEach(edges);
+  const el=f&&document.getElementById(f);
+  if(el&&!el.disabled)el.focus({preventScroll:true});
+}
+// The fades and the arrows say whether a row goes on.
+function edges(rl){
+  const l=rl.scrollLeft>4,r=rl.scrollLeft+rl.clientWidth<rl.scrollWidth-4,k=rl.dataset.rail;
+  rl.classList.toggle('more-l',l);rl.classList.toggle('more-r',r);
+  const p=document.getElementById(k+'-prev'),n=document.getElementById(k+'-next');
+  if(p){p.disabled=!l;n.disabled=!r;p.parentElement.hidden=!l&&!r}
+}
+
+/* ---------- What the page answers ---------- */
+let toastTimer;
+function toast(text,undo){
+  const e=document.getElementById('toast');
+  S.undo=undo||null;e.innerHTML='';clearTimeout(toastTimer);
+  setTimeout(()=>{e.innerHTML=`<div class="toast"><p>${esc(text)}</p>${undo?'<button class="btn sm" id="undo" data-a="undo">Undo</button>':''}</div>`},30);
+  toastTimer=setTimeout(()=>{e.innerHTML='';S.undo=null},undo?8000:6000);
+}
+const snap=id=>({id,mine:W[id].mine&&{...W[id].mine},hidden:S.hidden.has(id)});
+function openMenu(btn,id){
+  const b=btn.getBoundingClientRect(),x=Math.min(b.left,innerWidth-210),below=b.bottom+6+190<innerHeight;
+  S.menu={id,btn:btn.id,x,y:below?b.bottom+6:b.top-196};
+  render(btn.id);
+  const m=document.getElementById('status-menu'),items=[...m.querySelectorAll('button')];
+  (items.find(x=>x.getAttribute('aria-checked')==='true')||items[0]).focus();
+}
+function closeMenu(back=true){const b=S.menu?.btn;S.menu=null;render(back?b:undefined)}
+
+document.addEventListener('click',ev=>{
+  const b=ev.target.closest('[data-a]');
+  if(S.menu&&!ev.target.closest('.menu')&&b?.dataset.a!=='menu'){closeMenu(false);if(!b)return}
+  if(!b)return;
+  const a=b.dataset.a,v=b.dataset.v;
+  if(a==='theme'){S.theme=v;const u=new URL(location);u.searchParams.set('theme',v);history.replaceState(null,'',u);render();return}
+  if(a==='screen'){S.screen=v;S.menu=null;render();document.getElementById('main').scrollTop=0;return}
+  if(a==='nav'){if(v==='home')location.href=`2026-12-07-home.html?theme=${S.theme}`;else if(v==='discover'){S.screen='discover';render()}else toast(`Opens ${b.title}. Not part of this mockup.`);return}
+  if(a==='say'){toast(v);return}
+  if(a==='open'){toast(`Opens the work page of ${W[v].t}.`);return}
+  if(a==='type'){S.type=v;S.cur={};render(b.id);return}
+  if(a==='shelf'){S.shelf=!S.shelf;render(b.id);return}
+  if(a==='scroll'){const rl=document.querySelector(`[data-rail="${v}"]`);rl.scrollBy({left:+b.dataset.d*(rl.clientWidth-120)});return}
+  if(a==='menu'){if(S.menu?.btn===b.id){closeMenu();return}openMenu(b,v);return}
+  if(a==='set'){
+    const w=W[S.menu.id],before=snap(w.id),was=w.mine?.status,btn=S.menu.btn;
+    w.mine={status:v,score:w.mine?.score??null};S.menu=null;render(btn);
+    toast(was?`${w.t}: ${STATUS(v,w.type)}.`:`${w.t} added as ${STATUS(v,w.type)}.`,before);return}
+  if(a==='bm'){
+    const w=W[v],before=snap(v),next=b.id.replace(/-bm$/,'-add');
+    w.mine={status:'planned',score:null};render(next==='hero-bm'?'hero-add':next);
+    toast(`Bookmarked: ${w.t} is in Planned.`,before);return}
+  if(a==='hide'){
+    const w=W[v],before=snap(v),li=b.closest('.item'),rl=b.closest('[data-rail]'),r=rl?.dataset.rail,i=li?+li.dataset.i:0;
+    S.hidden.add(v);if(r)S.cur[r]=i;
+    render('main');
+    // The keyboard stays in the row, on the poster that took its place.
+    const nr=r&&document.querySelector(`[data-rail="${r}"]`),picks=nr?[...nr.querySelectorAll('.pick')]:[];
+    (picks[Math.min(i,picks.length-1)]||document.getElementById('main')).focus();
+    toast(`${w.t} is hidden from Discover.`,before);return}
+  if(a==='unhide'){S.hidden.delete(v);render('shelf-btn');toast(`${W[v].t} is back in Discover.`);return}
+  if(a==='undo'&&S.undo){const u=S.undo,w=W[u.id];w.mine=u.mine;u.hidden?S.hidden.add(u.id):S.hidden.delete(u.id);render();
+    const back=document.querySelector(`.pick[data-v="${u.id}"]`);back?.focus();toast('Undone.');}
+});
+// Roving focus: the poster the keyboard is on becomes the one Tab comes back to.
+document.addEventListener('focusin',ev=>{
+  const li=ev.target.closest?.('.item'),rl=li?.closest('[data-rail]');if(!rl)return;
+  const i=+li.dataset.i;S.cur[rl.dataset.rail]=i;
+  rl.querySelectorAll('.item').forEach(x=>x.querySelectorAll('button').forEach(btn=>btn.tabIndex=+x.dataset.i===i?0:-1));
+});
+document.addEventListener('scroll',ev=>{if(ev.target.classList?.contains('rail'))edges(ev.target)},true);
+addEventListener('resize',()=>document.querySelectorAll('.rail').forEach(edges));
+document.addEventListener('keydown',ev=>{
+  const t=ev.target;
+  if(ev.ctrlKey&&!ev.altKey&&!ev.shiftKey&&ev.key.toLowerCase()==='k'){ev.preventDefault();t.blur?.();const f=document.getElementById('search-field');f.focus();f.select();return}
+  if(S.menu&&t.closest?.('.menu')){
+    const items=[...document.querySelectorAll('#status-menu button')],i=items.indexOf(t);
+    if(ev.key==='Escape'||ev.key==='Tab'){ev.preventDefault();closeMenu();return}
+    if(ev.key==='ArrowDown'||ev.key==='ArrowUp'){ev.preventDefault();items[(i+(ev.key==='ArrowDown'?1:-1)+items.length)%items.length].focus();return}
+    if(ev.key==='Home'||ev.key==='End'){ev.preventDefault();items[ev.key==='Home'?0:items.length-1].focus();return}
+    return;
+  }
+  if(t.id==='search-field'){
+    if(ev.key==='Enter'&&t.value.trim()&&!ev.isComposing){S.q=t.value.trim();S.qtype=document.getElementById('search-type').value;S.screen='search';S.cur={};render('search-field');return}
+    if(ev.key==='Escape'&&t.value){ev.preventDefault();t.value='';S.screen='discover';render('search-field')}
+    return;
+  }
+  // Left and Right walk the posters of a row; Home and End go to its ends.
+  const li=t.closest?.('.item'),rl=li?.closest('[data-rail]');if(!rl||ev.altKey||ev.ctrlKey||ev.shiftKey)return;
+  const all=[...rl.querySelectorAll('.item')],i=all.indexOf(li),j=ev.key==='ArrowRight'?i+1:ev.key==='ArrowLeft'?i-1:ev.key==='Home'?0:ev.key==='End'?all.length-1:null;
+  if(j==null||!all[j])return;
+  ev.preventDefault();const p=all[j].querySelector('.pick');p.focus({preventScroll:true});all[j].scrollIntoView({block:'nearest',inline:'nearest'});
+});
+document.getElementById('search-type').addEventListener('change',e=>{if(S.screen==='search'){S.qtype=e.target.value;S.cur={};render('search-type')}});
+render();
+// ?at=<row> opens the screen at that row.
+{const at=new URLSearchParams(location.search).get('at'),m=document.getElementById('main'),el=at&&document.getElementById('h-'+at);if(el)m.scrollTop+=el.getBoundingClientRect().top-m.getBoundingClientRect().top-12}
+</script>
+</body>
+</html>

@@ -5,18 +5,21 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>MyLarpList mockup: the work page</title>
 <style>
-/* The app's tokens, from src/app.css */
+/* The proposed palettes, by the three-color rule: two quiet bases (background, panels) and one accent.
+   Fonts, sizes and controls are the app's, from src/app.css. */
 :root{
-  --side:#101216;--bg:#15171c;--panel:#1d2027;--raise:#292d36;--line:#2f343e;--ink:#eff1f5;--dim:#a3a9b6;
-  --accent:#9aa0ff;--on-accent:#12142b;--shade:0 1px 2px #0006,0 10px 28px -14px #000c;
+  --side:#0f0e0c;--bg:#161512;--panel:#201e1a;--raise:#2c2a26;--line:#34312c;--ink:#f2f0eb;--dim:#9c9890;
+  --accent:#a7adff;--on-accent:#131428;--shade:0 1px 2px #0006,0 10px 28px -14px #000c;--cl:.39;
   --font:'Segoe UI Variable Text','Segoe UI',system-ui,sans-serif;
   --num:Bahnschrift,'Segoe UI Variable Display','Segoe UI',sans-serif;
   --fs:14px;--r:12px;--space:1;color-scheme:dark;
 }
-[data-theme=light]{color-scheme:light;--side:#fbfbfd;--bg:#f2f3f7;--panel:#fff;--raise:#e7e9f0;--line:#d8dbe4;--ink:#16181e;--dim:#565d6c;--accent:#4a4fd0;--on-accent:#fff;--shade:0 1px 2px #1a1d2b14,0 10px 24px -16px #1a1d2b59}
+[data-theme=light]{color-scheme:light;--side:#fbfaf7;--bg:#f4f2ee;--panel:#fffefd;--raise:#e9e7e1;--line:#dcd9d2;--ink:#181611;--dim:#67635a;--accent:#4b48ce;--on-accent:#fff;--shade:0 1px 2px #2a241414,0 10px 24px -16px #2a241459;--cl:.47}
+/* Catppuccin Latte keeps its official colors: Base, Mantle, Crust, Surface 1, Text, Subtext 1 and Mauve. */
+[data-theme=latte]{color-scheme:light;--side:#e6e9ef;--bg:#eff1f5;--panel:#e6e9ef;--raise:#dce0e8;--line:#bcc0cc;--ink:#4c4f69;--dim:#5c5f77;--accent:#8839ef;--on-accent:#fff;--shade:0 1px 2px #4c4f6914,0 10px 24px -16px #4c4f6959;--cl:.47}
 *{box-sizing:border-box;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
-html,body{margin:0}
-body{background:var(--bg);color:var(--ink);font:var(--fs)/1.45 var(--font);caret-color:var(--accent)}
+html,body{height:100%;margin:0}
+body{display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font:var(--fs)/1.45 var(--font);caret-color:var(--accent)}
 ::selection{background:color-mix(in srgb,var(--accent) 40%,transparent);color:var(--ink)}
 button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
@@ -30,22 +33,29 @@ svg.ic{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-wid
 h1{font:600 42px/1.08 var(--num);letter-spacing:-.01em;overflow-wrap:anywhere;text-wrap:balance}
 h2{font:600 19px/1.2 var(--num)}
 h3{font:600 15px/1.25 var(--num)}
+/* Section titles of the page carry the accent: they are what the eye should find first. */
+.sec .sh h2{color:var(--accent)}
 
 /* The bar of the mockup: not part of the app */
-.mock{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:8px 14px;background:#f5d547;color:#1d1a05;font:13px/1.3 'Segoe UI',sans-serif}
+.mock{flex:none;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:8px 14px;background:#f5d547;color:#1d1a05;font:13px/1.3 'Segoe UI',sans-serif}
 .mock b{font-weight:700}
 .mock .grp{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
 .mock button{border:1px solid #1d1a0566;background:transparent;border-radius:5px;padding:4px 10px;color:#1d1a05}
 .mock button:hover{background:#1d1a0514}
 .mock button[aria-pressed=true],.mock button[aria-expanded=true]{background:#1d1a05;color:#f5d547}
-.mock .mnote{flex:1 1 300px;max-width:72ch}
+.mock .mnote{flex:1 1 200px;max-width:72ch}
+.mock a{border:1px solid #1d1a0566;border-radius:5px;padding:4px 10px;color:#1d1a05;text-decoration:none}
+.mock a:hover{background:#1d1a0514}
+.mock .sw{display:flex;gap:10px;align-items:center;font-variant-numeric:tabular-nums}
+.mock .sw span{display:inline-flex;gap:5px;align-items:center}
+.mock .sw i{width:14px;height:14px;border-radius:4px;box-shadow:0 0 0 1px #1d1a0580}
 .mock :focus-visible{outline-color:#1d1a05}
 
-/* The app around the page: the menu on the right, only so the page gets its real width */
-.app{display:grid;grid-template-columns:minmax(0,1fr) 216px}
-main{position:relative;min-width:0;padding:26px 30px 80px;overflow:hidden}
-.side{background:var(--side);border-left:1px solid var(--line);color:var(--dim)}
-.side>div{position:sticky;top:0;display:flex;flex-direction:column;gap:2px;padding:0 12px 14px;height:100vh;overflow:hidden}
+/* The app around the page: the menu on the left, as in the app */
+.app{flex:1;min-height:0;display:grid;grid-template-columns:216px minmax(0,1fr)}
+main{position:relative;min-width:0;min-height:0;padding:26px 30px 80px;overflow:auto;scrollbar-gutter:stable;outline:0}
+.side{order:-1;background:var(--side);border-right:1px solid var(--line);color:var(--dim)}
+.side>div{position:sticky;top:0;display:flex;flex-direction:column;gap:2px;padding:0 12px 14px;height:100%;overflow:hidden}
 .brand{font:600 20px/1 var(--num);letter-spacing:-.01em;height:64px;display:flex;align-items:center;gap:9px;padding:0 10px;color:var(--ink);flex:none}
 .brand .ic{width:26px;height:26px;color:var(--accent)}
 .side span{display:flex;gap:11px;align-items:center;padding:8px 10px;border-radius:calc(var(--r)*.7)}
@@ -75,8 +85,8 @@ select,.field{border:1px solid var(--line);background:var(--panel);border-radius
 .field::placeholder{color:var(--dim)}
 .field[aria-invalid=true]{border-color:#d8412f;outline-color:#d8412f}
 .err{color:#e5604f;font-size:.88em;min-height:1.3em}
-[data-theme=light] .err{color:#b02a1a}
-input[type=range],input[type=checkbox]{accent-color:var(--accent)}
+[data-theme=light] .err,[data-theme=latte] .err{color:#b02a1a}
+input[type=range],input[type=checkbox]{accent-color:var(--ink)}
 .via{font-size:12px;color:var(--dim);white-space:nowrap}
 
 /* Scores: a plate takes the color of its tier */
@@ -89,14 +99,16 @@ input[type=range],input[type=checkbox]{accent-color:var(--accent)}
 
 /* 1. The top: the cover blurred behind, the cover, the title */
 .back{position:absolute;inset:0 0 auto;height:520px;overflow:hidden;pointer-events:none;mask:linear-gradient(#000 25%,transparent)}
-.back::before{content:"";position:absolute;inset:-60px;background:var(--art);filter:blur(46px) saturate(1.6);opacity:.42}
-[data-theme=light] .back::before{opacity:.3}
+.back::before{content:"";position:absolute;inset:-60px;background:linear-gradient(165deg,oklch(.6 .08 var(--h)),oklch(.36 .06 calc(var(--h) + 24)));filter:blur(46px);opacity:.4}
+[data-theme=light] .back::before,[data-theme=latte] .back::before{opacity:.28}
 .top{display:grid;grid-template-columns:200px minmax(0,1fr);grid-template-rows:auto 1fr;gap:0 30px;margin-bottom:8px}
-.cover{grid-row:1/3;position:relative;aspect-ratio:2/3;border-radius:var(--r);overflow:hidden;background:var(--art);box-shadow:var(--shade);color:var(--cink,#fff);display:flex;flex-direction:column;justify-content:flex-end;padding:14px;isolation:isolate}
+.cover{grid-row:1/3;position:relative;aspect-ratio:2/3;border-radius:var(--r);overflow:hidden;box-shadow:var(--shade)}
 .cover::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1px #ffffff1f;pointer-events:none}
-.cover svg{position:absolute;inset:0;width:100%;height:100%;z-index:-1}
-.cover b{font:600 22px/1.05 var(--num);letter-spacing:-.01em;overflow-wrap:anywhere}
-.cover small{font-size:11px;letter-spacing:.06em;text-transform:uppercase;opacity:.8;margin-top:6px}
+/* The cover the app draws when there is no picture (src/lib/parts/Cover.svelte) */
+.drawn{container-type:inline-size;position:relative;overflow:hidden;display:block;width:100%;height:100%;color:oklch(.96 .015 var(--h));background:linear-gradient(165deg,oklch(calc(var(--cl) + .05) .05 var(--h)),oklch(calc(var(--cl) - .11) .045 calc(var(--h) + 24)))}
+.drawn>span{position:absolute;inset:9cqi 9cqi 24cqi;overflow:hidden;font:600 var(--size)/1.16 var(--num);letter-spacing:-.01em;overflow-wrap:anywhere}
+.drawn .ic{position:absolute;left:-25cqi;bottom:-27cqi;width:132cqi;height:132cqi;stroke-width:.65;opacity:.11}
+.drawn.thumb{display:grid;place-items:center;font:600 16px/1 var(--num)}
 .about{padding-top:6px;min-width:0}
 .about .meta{color:color-mix(in srgb,var(--ink) 62%,var(--dim))}
 .about h1{margin:4px 0 6px}
@@ -113,10 +125,12 @@ input[type=range],input[type=checkbox]{accent-color:var(--accent)}
 .f .sub,.sync .sub{font-size:.86em;color:var(--dim)}
 .prog{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .prog .field{width:62px;text-align:center;font:600 15px/1.2 var(--num);padding:6px 4px}
-.plus{font:600 14px/1 var(--num);padding:8px 11px;background:color-mix(in srgb,var(--accent) 18%,var(--panel));border-color:color-mix(in srgb,var(--accent) 45%,transparent)}
-.plus:hover:not(:disabled){background:var(--accent);color:var(--on-accent)}
+/* +1 is the main action of the page: the one filled accent. */
+.plus{font:600 14px/1 var(--num);padding:8px 11px;background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.plus:hover:not(:disabled){background:color-mix(in srgb,var(--accent) 86%,var(--ink))}
+.plus:disabled,.plus:disabled:hover{background:var(--panel);border-color:var(--line);color:var(--dim)}
 .bar{height:5px;border-radius:9px;background:var(--raise);overflow:hidden;margin-top:3px}
-.bar i{display:block;height:100%;background:var(--accent)}
+.bar i{display:block;height:100%;background:var(--dim)}
 .si{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 16px;align-items:center}
 .si.solo{grid-template-columns:minmax(0,1fr)}
 .si .tn{grid-column:1/-1;font-weight:600}
@@ -182,8 +196,10 @@ textarea{width:100%;min-height:110px;resize:vertical;line-height:1.5}
 .gridbox{overflow-x:auto;max-width:100%;padding:3px}
 .grid{border-collapse:separate;border-spacing:3px;font-family:var(--num)}
 .grid th{font-weight:600;color:var(--dim);font-size:13px;padding:0 6px;text-align:center}
-.cell{border:0;width:50px;height:28px;border-radius:5px;background:var(--t,var(--raise));color:var(--tk,var(--dim));font:600 14.5px/1 var(--num);padding:0;font-variant-numeric:tabular-nums}
-.cell.none{background:transparent;border:1px dashed var(--line)}
+.cell{position:relative;border:0;width:50px;height:28px;border-radius:5px;background:var(--t,var(--raise));color:var(--tk,var(--dim));font:600 14.5px/1 var(--num);padding:0;font-variant-numeric:tabular-nums}
+.cell.none{background:transparent;border:1px dashed var(--dim)}
+/* A watched episode: a dot in the ink of its band */
+.cell.seen::after{content:"";position:absolute;top:3px;right:3px;width:5px;height:5px;border-radius:50%;background:currentColor}
 .cell[aria-pressed=true]{outline:2px solid var(--ink);outline-offset:1px}
 .cell.duo{width:80px;display:grid;grid-template-columns:1fr 1fr;align-items:center}
 .cell.duo em{font-style:normal;font-weight:400;font-size:12.5px;background:var(--panel);color:var(--ink);height:100%;display:grid;place-items:center;border-radius:0 5px 5px 0;box-shadow:inset 0 0 0 1px var(--line)}
@@ -196,12 +212,37 @@ textarea{width:100%;min-height:110px;resize:vertical;line-height:1.5}
 .edit .ext{display:flex;flex-wrap:wrap;gap:6px 22px}
 .edit .ext strong{font:600 19px/1.2 var(--num)}
 
+.eps{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,360px);gap:26px 36px;align-items:start}
+.eps>.edit{position:sticky;top:16px}
+.eps .lefts{display:grid;gap:30px;min-width:0}
+.bh{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;margin-bottom:12px}
+.bh .big{font:500 15px/1.2 var(--num);color:var(--dim)}
+/* The main number of the block: the accent */
+.bh .big strong{font:600 26px/1 var(--num);color:var(--accent);font-variant-numeric:tabular-nums;margin-right:4px}
+.wgrid{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px 12px;align-items:center;max-width:470px}
+.wl,.wc{font:500 13px/1 var(--num);color:var(--dim);font-variant-numeric:tabular-nums}
+.wc{text-align:right}
+.wc.cur{color:var(--ink)}
+.sqs{display:flex;flex-wrap:wrap;gap:5px}
+.sq{width:20px;height:20px;border:0;padding:0;border-radius:5px;background:transparent;box-shadow:inset 0 0 0 1.5px var(--dim);transition:transform .12s cubic-bezier(.2,.8,.2,1)}
+.sq.on{background:var(--dim);box-shadow:none}
+.sq.next{background:var(--accent);box-shadow:none}
+.sq:hover{transform:scale(1.15)}
+.sq[aria-pressed=true]{outline:2px solid var(--ink);outline-offset:2px}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:10px;max-width:470px}
+.legend span{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.legend i{width:12px;height:12px;border-radius:3px;flex:none}
+.legend .k-on{background:var(--dim)}
+.legend .k-next{background:var(--accent)}
+.legend .k-not{box-shadow:inset 0 0 0 1.5px var(--dim)}
+.legend .k-dot{width:6px;height:6px;border-radius:50%;background:var(--ink)}
+.legend .k-none{border:1px dashed var(--dim)}
 .people{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px 18px}
 .people li{display:grid;grid-template-columns:44px minmax(0,1fr);gap:2px 12px;align-items:center}
 .face{grid-row:1/3;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:oklch(.62 .08 var(--h));color:#fff;font:600 15px/1 var(--num)}
 .people b{font-weight:600;line-height:1.25;align-self:end}
 .people span:last-child{font-size:.86em;color:var(--dim);align-self:start}
-.trailer{position:relative;display:flex;align-items:flex-end;gap:12px;width:100%;max-width:360px;aspect-ratio:16/9;border:0;border-radius:var(--r);padding:14px;text-align:left;color:#fff;background:linear-gradient(transparent 30%,#000a),var(--art);box-shadow:var(--shade)}
+.trailer{position:relative;display:flex;align-items:flex-end;gap:12px;width:100%;max-width:360px;aspect-ratio:16/9;border:0;border-radius:var(--r);padding:14px;text-align:left;color:#fff;background:linear-gradient(transparent 30%,#000a),linear-gradient(165deg,oklch(.5 .06 var(--h)),oklch(.3 .05 calc(var(--h) + 24)));box-shadow:var(--shade)}
 .trailer .pl{display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:#fff;color:#111;flex:none}
 .trailer .pl .ic{fill:currentColor;stroke:none;margin-left:3px}
 .trailer b{display:block;font:600 16px/1.2 var(--num)}
@@ -215,13 +256,13 @@ textarea{width:100%;min-height:110px;resize:vertical;line-height:1.5}
 .rel{display:grid;gap:0;max-width:760px}
 .rel li{display:grid;grid-template-columns:42px minmax(0,1fr) auto;gap:2px 14px;align-items:center;padding:9px 0;border-top:1px solid var(--line)}
 .rel li:first-child{border:0;padding-top:0}
-.mini{display:flex;align-items:flex-end;aspect-ratio:2/3;border-radius:calc(var(--r)*.5);background:linear-gradient(165deg,oklch(.58 .11 var(--h)),oklch(.32 .08 calc(var(--h) + 40)));color:#fff;font:600 7px/1.1 var(--num);padding:4px;overflow:hidden;box-shadow:var(--shade)}
+.mini{display:block;aspect-ratio:2/3;border-radius:calc(var(--r)*.5);overflow:hidden;box-shadow:var(--shade)}
 .rel .mini{grid-row:1/3;width:42px}
 .rel b{line-height:1.25}
 .rel .end{grid-row:1/3;grid-column:3;display:flex;align-items:center;gap:10px}
 .recs{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(120px,148px);gap:16px;overflow-x:auto;padding:2px 2px 8px}
 .recs li{display:grid;gap:3px;align-content:start;min-width:0}
-.recs .mini{font-size:11px;padding:8px;margin-bottom:6px}
+.recs .mini{margin-bottom:6px}
 .recs b{line-height:1.25}
 .recs .btn{justify-self:start;margin-top:5px}
 
@@ -231,7 +272,7 @@ textarea{width:100%;min-height:110px;resize:vertical;line-height:1.5}
 
 /* The panel that stands in for Settings › Work page */
 .sheet{position:fixed;z-index:5;top:12px;right:12px;width:400px;max-width:calc(100vw - 24px);max-height:calc(100vh - 24px);overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);box-shadow:0 2px 6px #0005,0 24px 60px -18px #000d;padding:16px 16px 18px}
-[data-theme=light] .sheet{box-shadow:0 2px 6px #1a1d2b1f,0 24px 60px -18px #1a1d2b66}
+[data-theme=light] .sheet,[data-theme=latte] .sheet{box-shadow:0 2px 6px #1a1d2b1f,0 24px 60px -18px #1a1d2b66}
 .sheet .sh{margin-bottom:6px}
 .sheet .x{display:grid;place-items:center;width:32px;height:32px;border:0;border-radius:calc(var(--r)*.6);background:none;color:var(--dim);padding:0}
 .sheet .x:hover{background:var(--raise);color:var(--ink)}
@@ -247,6 +288,8 @@ textarea{width:100%;min-height:110px;resize:vertical;line-height:1.5}
 .mv:disabled{cursor:default;color:var(--line)}
 
 @media (max-width:1100px){
+  .eps{grid-template-columns:minmax(0,1fr)}
+  .eps>.edit{position:static}
   .top{grid-template-columns:170px minmax(0,1fr)}
   .cover{grid-row:auto}
   .ticket{grid-column:1/-1}
@@ -258,14 +301,13 @@ textarea{width:100%;min-height:110px;resize:vertical;line-height:1.5}
   .tb .score{grid-column:1/-1}
 }
 @media (max-width:720px){
-  .app{grid-template-columns:minmax(0,1fr) 56px}
+  .app{grid-template-columns:56px minmax(0,1fr)}
   .side>div{padding:8px 8px 14px}
   .brand,.side i,.side b{display:none}
   .side span{justify-content:center;padding:10px 0}
   main{padding:16px 14px 60px}
   h1{font-size:30px}
   .top{grid-template-columns:116px minmax(0,1fr);gap:0 16px}
-  .cover{padding:9px}.cover b{font-size:15px}.cover small{font-size:9px}
   .ticket{grid-template-columns:minmax(0,1fr) 96px}
   .tb{gap:12px 14px;padding:14px 14px 0}
   .sync{margin:2px -14px 0;padding:12px 14px}
@@ -297,7 +339,7 @@ const IC={
   logo:'M4 7.5a1.5 1.5 0 011.5-1.5h13A1.5 1.5 0 0120 7.5v3a1.5 1.5 0 000 3v3a1.5 1.5 0 01-1.5 1.5h-13A1.5 1.5 0 014 16.5v-3a1.5 1.5 0 000-3zM15 8v8',
   home:'M4 11l8-7 8 7v9h-5v-6H9v6H4z',progress:'M4 9h16v6H4zM13 9v6',journal:'M5 3h14v18H5zM9 8h6M9 12h6M9 16h3',statistics:'M4 20V10M10 20V4M16 20v-7M22 20H2',collections:'M7 4h13v13H7zM4 7v13h13',
   all:'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',movie:'M4 5h16v14H4zM8 5v14M16 5v14M4 12h16M4 8.5h4M4 15.5h4M16 8.5h4M16 15.5h4',series:'M3 7h18v12H3zM8 3l4 4 4-4',anime:'M12 3a9 9 0 100 18 9 9 0 000-18zM10 8.5l6 3.5-6 3.5z',manga:'M3 5l7 2v13l-7-2zM21 5l-7 2v13l7-2zM10 7l4 0M10 20l4 0',book:'M6 3h13v18H6a2 2 0 01-2-2V5a2 2 0 012-2zM4 18a2 2 0 012-2h13',
-  settings:'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5',up:'M6 14l6-6 6 6',down:'M6 10l6 6 6-6',close:'M6 6l12 12M18 6L6 18',
+  discover:'M12 3a9 9 0 100 18 9 9 0 000-18zM15.5 8.5l-2 5-5 2 2-5z',settings:'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5',up:'M6 14l6-6 6 6',down:'M6 10l6 6 6-6',close:'M6 6l12 12M18 6L6 18',
   sync:'M4 12a8 8 0 0113.7-5.6L20 9M20 4v5h-5M20 12a8 8 0 01-13.7 5.6L4 15M4 20v-5h5',info:'M12 3a9 9 0 100 18 9 9 0 000-18zM12 11v5M12 7.6v.2',play:'M7 4.5v15l12-7.5z',
 };
 const ic=k=>`<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${IC[k]}"/></svg>`;
@@ -331,37 +373,37 @@ const fmt=v=>v==null?'–':v===100?'10':v===0?'0':(v/10).toFixed(1);
 const parseTen=s=>/^(10([.,]0)?|\d([.,]\d)?)$/.test(s.trim())?Math.round(parseFloat(s.trim().replace(',','.'))*10):null;
 const plate=(v,size='s')=>`<span class="plate ${size}${v==null?' none':''}${tc(v)}" style="${tv(v)}">${fmt(v)}</span>`;
 
-const ART={
-  series:'radial-gradient(circle at 70% 30%,#f4c97c 0 8%,#f4c97c00 8.6%),repeating-linear-gradient(180deg,#0000 0 13px,#ffffff16 13px 15px),linear-gradient(172deg,#3d7f8c 0%,#1d4655 52%,#0d2330 100%)',
-  anime:'radial-gradient(circle at 74% 22%,#fff4d0 0 6%,#fff4d000 6.6%),radial-gradient(1.6px 1.6px at 18% 16%,#fff 60%,#0000),radial-gradient(1.4px 1.4px at 38% 34%,#fffd 60%,#0000),radial-gradient(1.8px 1.8px at 58% 12%,#fff 60%,#0000),radial-gradient(1.3px 1.3px at 86% 46%,#fffc 60%,#0000),radial-gradient(1.5px 1.5px at 26% 52%,#fffb 60%,#0000),radial-gradient(1.2px 1.2px at 66% 58%,#fffa 60%,#0000),linear-gradient(165deg,#4a3a96 0%,#241c58 55%,#140f33 100%)',
-  book:'linear-gradient(175deg,#efe7d6 0%,#e2d6bd 100%)',
-};
-const DRAW={
-  series:'<svg viewBox="0 0 200 300" aria-hidden="true"><path d="M0 214 Q50 204 100 214 T200 214 V300 H0z" fill="#0a1c26" opacity=".7"/><path d="M118 214 v-46 h10 v-12 h8 v12 h10 v46" fill="#0a1c26" opacity=".85"/></svg>',
-  anime:'<svg viewBox="0 0 200 300" aria-hidden="true"><path d="M30 250 C70 200 120 236 170 170" stroke="#ffe9a8" stroke-width="2" fill="none" stroke-dasharray="3 6" opacity=".8"/><circle cx="170" cy="170" r="4" fill="#ffe9a8"/></svg>',
-  book:'<svg viewBox="0 0 200 300" aria-hidden="true"><path d="M62 112 q18 -14 36 0 q18 -14 36 0" stroke="#2c2a26" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M96 150 q10 -8 20 0 q10 -8 20 0" stroke="#2c2a26" stroke-width="2.2" fill="none" stroke-linecap="round" opacity=".7"/></svg>',
-};
+// The app's drawn cover: the same title always gets the same hue, from teal to rust the long way around.
+const hueOf=t=>180+([...t].reduce((h,c)=>(h*31+c.codePointAt(0))%997,0)%215);
+const sizeOf=t=>{const x=t.replace(/[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}]/gu,'  '),longest=Math.max(...x.split(/[\s-]+/).map(w=>w.length));return Math.max(7.5,Math.min(17,145/longest,105/Math.sqrt(x.length)))};
+const drawn=(t,type)=>`<span class="drawn" aria-hidden="true" style="--h:${hueOf(t)};--size:${sizeOf(t)}cqi"><span>${esc(t)}</span>${ic(type)}</span>`;
+const thumb=t=>`<span class="drawn thumb" aria-hidden="true" style="--h:${hueOf(t)}">${esc([...t][0])}</span>`;
 
 const W={
 series:{
   key:'series',kind:'Series',kindWord:'series',year:'2021',title:'Saltmarsh Exchange',by:'Created by Odile Faranza',topics:['Crime','Family','Small town'],
   coverVia:'Cover and details via TVmaze',src:'TVmaze',verb:['Watching','Watched','watch','Times watched'],
-  status:'progress',unit:['episode','episodes'],done:17,total:22,score:84,started:'2026-11-02',finished:'',passN:2,synced:'Nov 25',
+  status:'progress',unit:['episode','episodes'],done:40,total:44,score:84,started:'2026-09-14',finished:'',passN:2,synced:'Nov 25',
   pub:{label:'IMDb rating',name:'IMDb',v:'7.9',of:10,pct:79,count:'',src:'IMDb',who:'IMDb voters'},
   pop:{v:'61,204',sub:'votes',src:'IMDb'},
   critics:{list:[['Rotten Tomatoes','91%'],['Metacritic','74']],src:'MDBList'},
   syn:'When the old fish exchange in Saltmarsh burns down, Mara Venn inherits its debts, its ledgers and the reason her father never left town. Every tide brings something back that the town had agreed to forget.',synSrc:'TVmaze',
-  review:'Season two sags in the middle, but the auction episode is the best hour of television I saw this year. Rewatching before season three ends.',
-  facts:[['Format','TV series'],['Episodes','24 in 3 seasons'],['Status','Running'],['Premiered','Mar 14, 2021'],['Schedule','Thursdays at 21:00'],['Network','Northlight One'],['Runtime','52 min'],['Language','English'],['Genres','Crime, Drama, Mystery'],['Also known as',[['Brazil','Troca do Sal'],['France','La Criée']],1]],factsSrc:'TVmaze',
+  review:'Season two sags in the middle, but the auction episode is the best hour of television I saw this year. Rewatching before season five ends.',
+  facts:[['Format','TV series'],['Episodes','44 in 5 seasons'],['Status','Running'],['Premiered','Mar 14, 2021'],['Schedule','Thursdays at 21:00'],['Network','Northlight One'],['Runtime','52 min'],['Language','English'],['Genres','Crime, Drama, Mystery'],['Also known as',[['Brazil','Troca do Sal'],['France','La Criée']],1]],factsSrc:'TVmaze',
   watch:{country:'Brazil',groups:[['Stream',[['Harbor+'],['Vesper']]],['Buy',[['Quayside Store']]]]},
-  eps:{view:'mine',sel:[2,0],aired:[8,8,6],
-    names:[['Low Water','The Ledger','Brine','Sandbar','Spring Tide','Cold Storage','The Weigh House','High Water Mark'],['Undertow','Salt in the Wound','The Auction','Ebb','Moorings','Fog Bell','Dredge','Flood Warning'],['Slack Tide','The Second Ledger','Wreckers','Lighter','Breakwater','Neap','Inventory','The Exchange']],
-    dates:[weekly('2021-03-14',8),weekly('2023-09-07',8),weekly('2026-10-15',8)],
-    imdb:[[78,80,77,74,82,79,81,86],[80,83,94,76,75,81,79,88],[82,79,84,80,85,83,87,91]],
-    mine:[[80,82,76,70,85,78,80,88],[79,84,97,72,68,80,81,90],[86,null,null,null,null,null,null,null]]},
+  eps:{view:'imdb',sel:[4,2],aired:[8,10,13,6,7],
+    names:[['Low Water','The Ledger','Brine','Sandbar','Spring Tide','Cold Storage','The Weigh House','High Water Mark'],
+      ['Undertow','Salt in the Wound','The Auction','Ebb','Moorings','Fog Bell','Dredge','Flood Warning','Bilge','The Long Haul'],
+      ['Slack Tide','The Second Ledger','Wreckers','Lighter','Breakwater','Neap','Inventory','The Exchange','Lantern Watch','Harbor Dues','Gull Island','Tally','Shoal'],
+      ['Dry Dock','Ballast','The Pilot','Riptide','Spar','Landfall'],
+      ['Ice on the Quay','The Third Ledger','Tidewater','Ropewalk','Mudflat','Bell Buoy','The Reckoning','Saltwater','Last Bid']],
+    dates:[weekly('2021-03-14',8),weekly('2022-09-08',10),weekly('2023-09-07',13),weekly('2024-10-03',6),weekly('2026-10-08',9)],
+    // IMDb ratings: S3E11 never got enough votes, S5E7 aired too recently; S5E8 and E9 come with Sync.
+    imdb:[[78,80,77,74,82,79,81,86],[80,83,94,76,75,81,79,88,77,91],[82,79,84,80,85,83,87,91,76,81,null,85,93],[72,68,74,66,70,79],[83,80,85,88,79,90,null,87,null]],
+    mine:[[80,82,76,70,85,78,80,88],[79,84,97,72,68,80,81,90,null,93],[86,80,null,78,84,82,88,95,null,80,79,84,96],[70,null,72,60,66,80],[84,null,86,null,null,null,null,null,null]]},
   people:{title:'Cast',src:'TVmaze',list:[['Ines Calloway','Mara Venn'],['Tobias Rehn','Aldo Venn'],['Priya Lakeworth','Detective Noor Haddad'],['Grant Oyelaran','Fitz Morrow'],['Linnea Sorvik','Edie Venn'],['Marcus Tolle','Harbourmaster Croft']]},
-  trailer:{src:'TMDB',label:'Season 3 trailer',len:'2:14'},
-  passes:[{from:'2024-03-03',to:'2024-04-20',status:'finished',done:16,total:16}],
+  trailer:{src:'TMDB',label:'Season 5 trailer',len:'2:14'},
+  passes:[{from:'2024-03-03',to:'2024-04-20',status:'finished',done:31,total:31}],
   tags:['Rewatch','Winter 2026'],cols:['Comfort crime','Watch with Dad'],
 },
 anime:{
@@ -379,7 +421,7 @@ anime:{
   trailer:{src:'MyAnimeList',label:'Announcement trailer',len:'1:32'},
   passes:[],
   related:{src:'MyAnimeList',list:[
-    {id:'r1',rel:'Adapted from',title:'Hoshiyomi no Hakobiya',sub:'Light novel, 2021'},
+    {id:'r1',rel:'Adapted from',title:'Hoshiyomi no Hakobiya',sub:'Light novel, 2021',type:'book'},
     {id:'r2',rel:'Sequel',title:'Hoshiyomi no Hakobiya: Second Route',sub:'TV, 2027 · Not yet aired'},
     {id:'r3',rel:'Side story',title:'Hoshiyomi no Hakobiya: Postcards',sub:'ONA, 2025 · 3 episodes',mine:{status:'Watched',score:80}},
   ]},
@@ -388,7 +430,7 @@ anime:{
     {id:'c2',title:'Kumo no Ue no Yūbinkyoku',sub:'TV, 2019',n:33,mine:{status:'Planned'}},
     {id:'c3',title:'Wandering Ferry Tales',sub:'TV, 2021',n:27},
     {id:'c4',title:'Tsuki to Kitsune no Ryokan',sub:'TV, 2023',n:18},
-    {id:'c5',title:'The Cartographer of Nowhere',sub:'Movie, 2020',n:12},
+    {id:'c5',title:'The Cartographer of Nowhere',sub:'Movie, 2020',n:12,type:'movie'},
   ]},
   tags:['Comfy'],cols:['Slow and lovely'],
 },
@@ -402,6 +444,7 @@ book:{
   passes:[],tags:[],cols:[],
 },
 };
+const PAL={dark:['#161512','#201e1a','#a7adff'],light:['#f4f2ee','#fffefd','#4b48ce'],latte:['#eff1f5','#e6e9ef','#8839ef']};
 const COLLECTIONS=['Comfort crime','Watch with Dad','Slow and lovely','Best of 2025','Books by the sea'];
 
 // Parts 3 to 10, in the order of the spec. Parts 1 and 2 are fixed and never in this list.
@@ -417,7 +460,7 @@ const SECTIONS={
 };
 const ORDER=Object.keys(SECTIONS);
 const S={work:'series',theme:'dark',order:[...ORDER],hidden:new Set,sheet:false,said:{},syncedAt:{},progErr:''};
-{const q=new URLSearchParams(location.search);if(W[q.get('work')])S.work=q.get('work');if(q.get('theme')==='light')S.theme='light';if(q.get('sheet'))S.sheet=true}
+{const q=new URLSearchParams(location.search);if(W[q.get('work')])S.work=q.get('work');if(['light','latte'].includes(q.get('theme')))S.theme=q.get('theme');if(q.get('sheet'))S.sheet=true}
 const cur=()=>W[S.work];
 const statusName=(s,w)=>({planned:'Planned',progress:w.verb[0],finished:w.verb[1],dropped:'Dropped'})[s];
 const say=t=>{const e=document.getElementById('say');e.textContent='';setTimeout(()=>e.textContent=t,30)};
@@ -425,7 +468,7 @@ const say=t=>{const e=document.getElementById('say');e.textContent='';setTimeout
 /* ---------- 1. The top ---------- */
 function head(w){
   return `<div class="top">
-    <div class="cover" style="--art:${ART[w.key]};${w.cink?`--cink:${w.cink}`:''}" role="img" aria-label="Cover of ${esc(w.title)}">${DRAW[w.key]}<b aria-hidden="true">${esc(w.title)}</b><small aria-hidden="true">${esc(w.key==='book'?w.by:w.kind)}</small></div>
+    <div class="cover" role="img" aria-label="Cover of ${esc(w.title)}">${drawn(w.title,w.key)}</div>
     <div class="about">
       <h1>${esc(w.title)}</h1>
       <p class="meta">${w.kind} · ${w.year} · ${esc(w.by)}</p>
@@ -519,23 +562,37 @@ function watch(w){
 /* ---------- 7. The block of the type ---------- */
 const avg=a=>{const l=a.filter(v=>v!=null);return l.length?Math.round(l.reduce((x,y)=>x+y)/l.length):null};
 function seasons(w){
-  const E=w.eps,[s,e]=E.sel,at=(i,j)=>E.aired.slice(0,i).reduce((a,b)=>a+b,0)+j;
-  const watched=(i,j)=>at(i,j)<w.done,seen=(i,j)=>watched(i,j)||E.mine[i][j]!=null,rows=Math.max(...E.aired);
+  const E=w.eps,[s,e]=E.sel,A=E.aired,at=(i,j)=>A.slice(0,i).reduce((a,b)=>a+b,0)+j,all=at(A.length,0);
+  const watched=(i,j)=>at(i,j)<w.done,seen=(i,j)=>watched(i,j)||E.mine[i][j]!=null,rows=Math.max(...A);
+  let next=null;for(let i=0,left=w.done;i<A.length;i++){if(left<A[i]){next=[i,left];break}left-=A[i]}
+  const isNext=(i,j)=>next&&next[0]===i&&next[1]===j,sel=(i,j)=>i===s&&j===e,tab=(i,j)=>sel(i,j)?0:-1;
+  // Only the chosen episode is in the Tab order of each grid; the arrows move it.
+  const sq=(i,j)=>`<button class="sq${watched(i,j)?' on':isNext(i,j)?' next':''}" id="w${i}-${j}" data-a="cell" data-v="${i}-${j}" data-grid="w" tabindex="${tab(i,j)}" aria-pressed="${sel(i,j)}" aria-label="Season ${i+1}, episode ${j+1}, ${watched(i,j)?'watched':isNext(i,j)?'next to watch':'not watched'}" title="Season ${i+1}, episode ${j+1}"></button>`;
+  const grid=A.map((n,i)=>{const d=Math.max(0,Math.min(n,w.done-at(i,0)));return `<span class="wl" aria-hidden="true">S${i+1}</span><div class="sqs" role="group" aria-label="Season ${i+1}, ${d} of ${n} watched">${Array.from({length:n},(_,j)=>sq(i,j)).join('')}</div><span class="wc${d&&d<n?' cur':''}" aria-hidden="true">${d}/${n}</span>`}).join('');
+  const v=E.view,src=v==='mine'?E.mine:E.imdb;
   const cell=(i,j)=>{
-    if(j>=E.aired[i])return '<td></td>';
-    const m=E.mine[i][j],d=E.imdb[i][j],v=E.view==='imdb'?d:m;
-    const label=`Season ${i+1}, episode ${j+1}, ${m==null?(watched(i,j)?'watched, no score':'not watched'):'your score '+fmt(m)}`;
-    return `<td><button class="cell${v==null&&E.view!=='duo'?' none':''}${E.view==='duo'?' duo':''}${E.view==='imdb'?'':tc(m)}" style="${E.view==='imdb'?'':tv(m)}" id="c${i}-${j}" data-a="cell" data-v="${i}-${j}" aria-pressed="${i===s&&j===e}" aria-label="${label}">${E.view==='duo'?`<span>${fmt(m)}</span><em>${fmt(d)}</em>`:fmt(v)}</button></td>`;
+    if(j>=A[i])return '<td></td>';
+    const m=E.mine[i][j],d=E.imdb[i][j],x=src[i][j],duo=v==='duo',c=duo?m:x;
+    const said=v==='imdb'?(d==null?'no rating yet':fmt(d)):v==='mine'?(m==null?'no score':'your score '+fmt(m)):`your score ${m==null?'none':fmt(m)}, IMDb ${d==null?'no rating yet':fmt(d)}`;
+    return `<td><button class="cell${duo?' duo':x==null?' none':''}${watched(i,j)?' seen':''}${tc(c)}" style="${tv(c)}" id="h${i}-${j}" data-a="cell" data-v="${i}-${j}" data-grid="h" tabindex="${tab(i,j)}" aria-pressed="${sel(i,j)}" aria-label="Season ${i+1}, episode ${j+1}, ${watched(i,j)?'watched':'not watched'}, ${said}">${duo?`<span>${fmt(m)}</span><em>${fmt(d)}</em>`:fmt(x)}</button></td>`;
   };
-  const m=E.mine[s][e];
-  return `<div><div class="sh"><h2>Seasons and episodes</h2><span class="via">Names and dates via TVmaze · episode ratings via IMDb</span></div>
-    <div class="seg" style="margin-bottom:12px" role="group" aria-label="Show in the grid">${[['mine','My scores'],['imdb','IMDb'],['duo','Side by side']].map(([k,l])=>`<button id="g-${k}" data-a="grid" data-v="${k}" aria-pressed="${E.view===k}">${l}</button>`).join('')}</div>
-    <div class="scores"><div class="gridbox"><table class="grid"><thead><tr><th></th>${E.aired.map((_,i)=>`<th scope="col">S${i+1}</th>`).join('')}</tr></thead><tbody>
-      ${Array.from({length:rows},(_,j)=>`<tr><th scope="row">E${j+1}</th>${E.aired.map((_,i)=>cell(i,j)).join('')}</tr>`).join('')}
-      <tr class="avg"><th scope="row">Average</th>${E.aired.map((n,i)=>`<td>${fmt(avg((E.view==='imdb'?E.imdb:E.mine)[i].slice(0,n)))}</td>`).join('')}</tr></tbody></table></div>
-    <div class="edit"><div><h3 style="font-size:18px">${seen(s,e)?esc(E.names[s][e]):'Name hidden until you watch it'}</h3><p class="small dim">Season ${s+1}, episode ${e+1} · Aired ${day(E.dates[s][e])} · 52 min${watched(s,e)?'':' · Not watched yet'}</p></div>
-      <div class="ext"><div><span class="small dim">IMDb</span> <strong>${fmt(E.imdb[s][e])}/10</strong> <span class="via">via IMDb</span></div></div>
-      ${scoreInput('ep',m)}</div></div></div>`;
+  const vals=src.flatMap((c,i)=>c.slice(0,A[i])).filter(x=>x!=null),bands=TIERS.filter(t=>vals.some(x=>tierOf(x)===t)),m=E.mine[s][e],pub=E.imdb[s][e];
+  return `<div><div class="sh"><h2>Episodes</h2><span class="via">Names and dates via TVmaze · episode ratings from IMDb, on this computer</span></div>
+  <p class="sr" id="grid-keys">The arrow keys move between episodes.</p>
+  <div class="eps"><div class="lefts">
+    <div><div class="bh"><h3>Watched</h3><p class="big"><strong>${Math.min(w.done,all)}</strong>of ${all} episodes</p><p class="small dim">${next?`Next: season ${next[0]+1}, episode ${next[1]+1}`:'All caught up'}</p></div>
+      <div class="wgrid" aria-describedby="grid-keys">${grid}</div>
+      <p class="legend small dim" aria-hidden="true"><span><i class="k-on"></i>Watched</span><span><i class="k-next"></i>Next to watch</span><span><i class="k-not"></i>Not watched</span></p></div>
+    <div><div class="bh"><h3>Episode ratings</h3>
+      <div class="seg" role="group" aria-label="Show in the grid">${[['imdb','IMDb'],['mine','My scores'],['duo','Side by side']].map(([k,l])=>`<button id="g-${k}" data-a="grid" data-v="${k}" aria-pressed="${v===k}">${l}</button>`).join('')}</div></div>
+      <div class="gridbox"><table class="grid" aria-describedby="grid-keys"><caption class="sr">${v==='mine'?'Your episode scores':v==='duo'?'Your episode scores beside the IMDb ratings':'IMDb episode ratings'}, one column per season</caption><thead><tr><th></th>${A.map((_,i)=>`<th scope="col">S${i+1}</th>`).join('')}</tr></thead><tbody>
+      ${Array.from({length:rows},(_,j)=>`<tr><th scope="row">E${j+1}</th>${A.map((_,i)=>cell(i,j)).join('')}</tr>`).join('')}
+      <tr class="avg"><th scope="row">Average</th>${A.map((n,i)=>`<td>${fmt(avg((v==='mine'?E.mine:E.imdb)[i].slice(0,n)))}</td>`).join('')}</tr></tbody></table></div>
+      <p class="legend small dim" aria-hidden="true"><span><i class="k-dot"></i>Watched</span><span><i class="k-none"></i>${v==='mine'?'No score':'No rating yet'}</span>${bands.map(t=>`<span><i style="background:${t.c}"></i>${t.n}</span>`).join('')}</p></div>
+  </div>
+  <div class="edit"><div><h3 style="font-size:18px">${seen(s,e)?esc(E.names[s][e]):'Name hidden until you watch it'}</h3><p class="small dim">Season ${s+1}, episode ${e+1} · Aired ${day(E.dates[s][e])} · 52 min · ${watched(s,e)?'Watched':'Not watched yet'}</p></div>
+    <div class="ext"><div><span class="small dim">IMDb rating</span> <strong>${pub==null?'No rating yet':fmt(pub)+'/10'}</strong></div></div>
+    ${scoreInput('ep',m)}</div></div></div>`;
 }
 function episodes(w){
   const P=w.parts,i=P.sel,v=P.mine[i];
@@ -554,7 +611,7 @@ function times(w){
 function people(w){
   const P=w.people;
   const ppl=P?`<div><div class="sh"><h2>${P.title}</h2><span class="via">via ${P.src}</span></div><ul class="people">${P.list.map(([a,b])=>`<li><span class="face" style="--h:${hue(a)}" aria-hidden="true">${initials(a)}</span><b>${esc(a)}</b><span>${P.roleFirst?'':'as '}${esc(b)}</span></li>`).join('')}</ul></div>`:'';
-  const side=[w.trailer?`<div><div class="sh"><h2>Trailer</h2><span class="via">via ${w.trailer.src}</span></div><button class="trailer" id="trailer" data-a="trailer" style="--art:${ART[w.key]}"><span class="pl">${ic('play')}</span><span><b>${w.trailer.label}</b><span class="small">${w.trailer.len} · Opens in your browser</span></span></button></div>`:'',w.passes.length?times(w):''].join('');
+  const side=[w.trailer?`<div><div class="sh"><h2>Trailer</h2><span class="via">via ${w.trailer.src}</span></div><button class="trailer" id="trailer" data-a="trailer" style="--h:${hueOf(w.title)}"><span class="pl">${ic('play')}</span><span><b>${w.trailer.label}</b><span class="small">${w.trailer.len} · Opens in your browser</span></span></button></div>`:'',w.passes.length?times(w):''].join('');
   return `<div class="cols2" style="display:grid;gap:26px 34px">${ppl}${side?`<div style="display:grid;grid-template-columns:minmax(0,1fr);gap:26px;align-content:start">${side}</div>`:''}</div>`;
 }
 
@@ -567,8 +624,8 @@ function addBtn(x){
 function links(w){
   const R=w.related,C=w.recs;
   return `<div style="display:grid;grid-template-columns:minmax(0,1fr);gap:30px">
-    ${R?`<div><div class="sh"><h2>Related</h2><span class="via">via ${R.src}</span></div><ul class="rel">${R.list.map(x=>`<li><span class="mini" style="--h:${hue(x.title)}" aria-hidden="true"></span><span class="small dim">${x.rel}</span><span><b>${esc(x.title)}</b> <span class="small dim">${x.sub}</span></span><span class="end">${addBtn(x)}</span></li>`).join('')}</ul></div>`:''}
-    ${C?`<div><div class="sh"><h2>Recommendations</h2><span class="via">via ${C.src}</span></div><ul class="recs">${C.list.map(x=>`<li><span class="mini" style="--h:${hue(x.title)}" aria-hidden="true">${esc(x.title)}</span><b>${esc(x.title)}</b><span class="small dim">${x.sub}</span><span class="small dim">${x.n} users recommend it</span><span style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">${addBtn(x)}</span></li>`).join('')}</ul></div>`:''}
+    ${R?`<div><div class="sh"><h2>Related</h2><span class="via">via ${R.src}</span></div><ul class="rel">${R.list.map(x=>`<li><span class="mini" aria-hidden="true">${thumb(x.title)}</span><span class="small dim">${x.rel}</span><span><b>${esc(x.title)}</b> <span class="small dim">${x.sub}</span></span><span class="end">${addBtn(x)}</span></li>`).join('')}</ul></div>`:''}
+    ${C?`<div><div class="sh"><h2>Recommendations</h2><span class="via">via ${C.src}</span></div><ul class="recs">${C.list.map(x=>`<li><span class="mini" aria-hidden="true">${drawn(x.title,x.type||'anime')}</span><b>${esc(x.title)}</b><span class="small dim">${x.sub}</span><span class="small dim">${x.n} users recommend it</span><span style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">${addBtn(x)}</span></li>`).join('')}</ul></div>`:''}
   </div>`;
 }
 
@@ -587,22 +644,24 @@ const DRAWN={numbers,story,facts,watch,parts,people,links,mine2};
 
 function page(){
   const w=cur();
-  const secs=S.order.filter(k=>!S.hidden.has(k)&&SECTIONS[k].has(w)).map(k=>`<section class="sec" data-sec="${k}" aria-label="${SECTIONS[k].name}">${DRAWN[k](w)}</section>`).join('');
-  return `<div class="back" style="--art:${ART[w.key]}"></div><div class="wrap">${head(w)}${secs}</div>`;
+  const secs=S.order.filter(k=>!S.hidden.has(k)&&SECTIONS[k].has(w)).map(k=>`<section class="sec" id="sec-${k}" data-sec="${k}" aria-label="${SECTIONS[k].name}">${DRAWN[k](w)}</section>`).join('');
+  return `<div class="back" style="--h:${hueOf(w.title)}"></div><div class="wrap">${head(w)}${secs}</div>`;
 }
 
 function menu(){
   const w=cur(),it=(k,l,n)=>`<span class="${k===w.key?'on':''}">${ic(k)}<b style="font-weight:inherit">${l}</b>${n?`<i>${n}</i>`:''}</span>`;
-  return `<div class="brand">${ic('logo')}MyLarpList</div>${it('home','Home')}${it('progress','Progress')}${it('journal','Journal')}${it('statistics','Statistics')}${it('collections','Collections')}<hr>${it('all','Everything',212)}${it('movie','Movies',38)}${it('series','Series',41)}${it('anime','Anime',52)}${it('manga','Manga',23)}${it('book','Books',58)}<span class="end">${ic('settings')}<b style="font-weight:inherit">Settings</b></span>`;
+  return `<div class="brand">MyLarpList</div>${it('home','Home')}${it('discover','Discover')}${it('progress','Progress')}${it('statistics','Statistics')}${it('journal','Journal')}${it('collections','Collections')}<hr>${it('all','Everything',212)}${it('movie','Movies',38)}${it('series','Series',41)}${it('anime','Anime',52)}${it('manga','Manga',23)}${it('book','Books',58)}<span class="end">${ic('settings')}<b style="font-weight:inherit">Settings</b></span>`;
 }
 
 function mock(){
   const b=(a,v,on,l)=>`<button id="m-${a}-${v}" data-a="${a}" data-v="${v}" aria-pressed="${on}">${l}</button>`;
   return `<b>Mockup: the work page</b>
     <span class="grp" role="group" aria-label="Work">${b('work','series',S.work==='series','Series')}${b('work','anime',S.work==='anime','Anime')}${b('work','book',S.work==='book','Book with little data')}</span>
-    <span class="grp" role="group" aria-label="Theme">${b('theme','dark',S.theme==='dark','Dark')}${b('theme','light',S.theme==='light','Light')}</span>
+    <span class="grp" role="group" aria-label="Theme">${b('theme','dark',S.theme==='dark','Dark')}${b('theme','light',S.theme==='light','Light')}${b('theme','latte',S.theme==='latte','Latte')}</span>
+    <span class="sw" aria-label="The three colors of this theme">${PAL[S.theme].map((c,i)=>`<span><i style="background:${c}"></i>${i===2?'Accent ':''}${c}</span>`).join('')}</span>
     <button id="m-sheet" data-a="sheet" aria-expanded="${S.sheet}" aria-controls="sheet">Hide and reorder sections</button>
-    <span class="mnote">Works, people, services and numbers are invented. Nothing is saved. Scores are kept from 0 to 100 and shown in the chosen format: here, 0 to 10.</span>`;
+    <span class="grp"><a href="2026-12-07-home.html?theme=${S.theme}">Home</a><a href="2026-12-07-discover.html?theme=${S.theme}">Discover</a></span>
+    <span class="mnote" title="Scores are kept from 0 to 100 and shown in the chosen format: here, 0 to 10.">Invented works and numbers. Nothing is saved.</span>`;
 }
 
 function sheet(){
@@ -658,7 +717,7 @@ function sync(){
   if(now-(S.syncedAt[w.key]||0)<10000){S.said[w.key]='Synced a moment ago. Try again in a few seconds.'}
   else{
     S.syncedAt[w.key]=now;w.synced='just now';
-    if(w.key==='series'&&w.eps.aired[2]<8){w.eps.aired[2]=8;w.total=24;S.said.series='2 new episodes since Nov 25: season 3, episodes 7 and 8. The total is now 24. Your status, progress, score and review stay as they were.'}
+    if(w.key==='series'&&w.eps.aired[4]<9){w.eps.aired[4]=9;w.total=46;S.said.series='2 new episodes since Nov 25: season 5, episodes 8 and 9. The total is now 46. Your status, progress, score and review stay as they were.'}
     else S.said[w.key]=w.key==='anime'?'Nothing new. MyAnimeList lists it as finished airing.':w.key==='book'?'Nothing new from Open Library.':'Nothing new since you last synced.';
   }
   render('sync');say(S.said[w.key]);
@@ -667,7 +726,7 @@ function sync(){
 document.addEventListener('click',ev=>{
   const b=ev.target.closest('[data-a]');if(!b)return;
   const a=b.dataset.a,v=b.dataset.v,w=cur();
-  if(a==='work'){S.work=v;S.progErr='';S.progBad=null;S.saved=0;render();scrollTo(0,0);return}
+  if(a==='work'){S.work=v;S.progErr='';S.progBad=null;S.saved=0;render();document.getElementById('main').scrollTop=0;return}
   if(a==='theme')S.theme=v;
   else if(a==='sheet'){S.sheet=!S.sheet;render(S.sheet?'sheet-h':'m-sheet');return}
   else if(a==='move'){move(v,+b.dataset.d,b.id);return}
@@ -710,6 +769,16 @@ document.addEventListener('change',ev=>{
 });
 document.addEventListener('keydown',ev=>{
   const e=ev.target;
+  // In the two episode grids the arrows move the chosen episode; Tab leaves the grid.
+  if(e.dataset?.grid&&!ev.altKey&&!ev.ctrlKey&&!ev.shiftKey&&['ArrowRight','ArrowLeft','ArrowUp','ArrowDown','Home','End'].includes(ev.key)){
+    ev.preventDefault();
+    const E=cur().eps,A=E.aired,[i,j]=e.dataset.v.split('-').map(Number),k=ev.key,near=(x,y)=>x>=0&&x<A.length?[x,Math.min(y,A[x]-1)]:null;
+    const n=k==='Home'?[i,0]:k==='End'?[i,A[i]-1]:e.dataset.grid==='w'
+      ?(k==='ArrowRight'?(j+1<A[i]?[i,j+1]:near(i+1,0)):k==='ArrowLeft'?(j>0?[i,j-1]:near(i-1,99)):near(i+(k==='ArrowDown'?1:-1),j))
+      :(k==='ArrowDown'?(j+1<A[i]?[i,j+1]:null):k==='ArrowUp'?(j>0?[i,j-1]:null):near(i+(k==='ArrowRight'?1:-1),j));
+    if(n){E.sel=n;render(`${e.dataset.grid}${n[0]}-${n[1]}`)}
+    return;
+  }
   if(ev.key==='Escape'&&S.sheet){S.sheet=false;render('m-sheet');return}
   if(ev.altKey&&(ev.key==='ArrowUp'||ev.key==='ArrowDown')){const row=e.closest?.('[data-row]');if(row){ev.preventDefault();move(row.dataset.row,ev.key==='ArrowUp'?-1:1,e.id)}}
   if(ev.key==='Enter'&&'tag' in e.dataset){const t=e.value.trim(),w=cur();if(!t)return;
@@ -717,6 +786,8 @@ document.addEventListener('keydown',ev=>{
     render('tag-in')}
 });
 render();
+// ?at=parts opens the page at that section.
+{const at=new URLSearchParams(location.search).get('at'),m=document.getElementById('main'),el=at&&document.getElementById('sec-'+at);if(el)m.scrollTop+=el.getBoundingClientRect().top-m.getBoundingClientRect().top-6}
 </script>
 </body>
 </html>
