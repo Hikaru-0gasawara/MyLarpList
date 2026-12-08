@@ -180,6 +180,8 @@ export interface Settings {
   imdb_cast: boolean;
   /** Catalogs the app already offered to download. */
   catalogs_offered: string[];
+  /** Whether works from a Source are checked in the background when the app opens. */
+  check_at_open: boolean;
 }
 
 export interface Boot {

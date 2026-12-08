@@ -148,7 +148,7 @@ fn in_order(settings: &Settings, t: MediaType) -> Vec<&'static SourceDef> {
 }
 
 /// Ready: on, with its key saved when it needs one, and no refused key. Answers it with that key.
-fn ready(conn: &Connection, vault: &dyn Vault, settings: &Settings, def: &'static SourceDef) -> Result<Option<Asked>, SourceError> {
+pub(crate) fn ready(conn: &Connection, vault: &dyn Vault, settings: &Settings, def: &'static SourceDef) -> Result<Option<Asked>, SourceError> {
     let refused: Option<bool> = conn.query_row("SELECT auth_failed FROM source_status WHERE source = ?1", [def.id], |r| r.get(0)).optional()?;
     if refused == Some(true) || settings.sources_off.iter().any(|o| o == def.id) {
         return Ok(None);

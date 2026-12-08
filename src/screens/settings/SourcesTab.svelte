@@ -247,6 +247,11 @@
       {t.sources.catalog.refresh}
     </label>
     <p class="dim hint" id="{uid}-refresh">{t.sources.catalog.refreshHint}</p>
+    <label class="switch">
+      <input type="checkbox" role="switch" checked={app.settings.check_at_open} aria-describedby="{uid}-check" onchange={(e) => void set({ check_at_open: e.currentTarget.checked })} />
+      {t.sources.checkAtOpen}
+    </label>
+    <p class="dim hint" id="{uid}-check">{t.sources.checkAtOpenHint}</p>
   </section>
 
   <search class="tools">

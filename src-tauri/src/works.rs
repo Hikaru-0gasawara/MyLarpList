@@ -180,7 +180,7 @@ pub enum Error {
     Sql(#[from] rusqlite::Error),
 }
 
-const STAMP: &str = "%Y-%m-%d %H:%M:%S";
+pub(crate) const STAMP: &str = "%Y-%m-%d %H:%M:%S";
 const TIME: &str = "%H:%M";
 
 fn check(title: &str, year: Option<i32>) -> Result<String, Error> {

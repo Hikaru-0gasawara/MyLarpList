@@ -159,6 +159,8 @@ pub struct Settings {
     pub imdb_cast: bool,
     /// The Catalogs the app already offered to download, so it offers each once.
     pub catalogs_offered: Vec<String>,
+    /// Whether works from a Source are checked in the background when the app opens.
+    pub check_at_open: bool,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -238,6 +240,7 @@ impl Default for Settings {
             catalog_refresh: true,
             imdb_cast: false,
             catalogs_offered: vec![],
+            check_at_open: true,
         }
     }
 }
@@ -453,7 +456,7 @@ mod tests {
         let (_d, conn) = setup();
         put(&conn, r#"{"font":"mono"}"#);
         let s = load(&conn).unwrap();
-        assert!(s.catalog_refresh && !s.imdb_cast && s.catalogs_offered.is_empty());
+        assert!(s.catalog_refresh && !s.imdb_cast && s.catalogs_offered.is_empty() && s.check_at_open);
         conn.execute("UPDATE settings SET json = ?1", [r#"{"catalog_refresh":"yes","imdb_cast":true,"catalogs_offered":["imdb","tmdb","imdb","manami"]}"#]).unwrap();
         let s = load(&conn).unwrap();
         assert!(s.catalog_refresh && s.imdb_cast);

@@ -48,7 +48,7 @@ pub struct Boot {
     version: String,
 }
 
-fn text(e: impl Display) -> String {
+pub(crate) fn text(e: impl Display) -> String {
     e.to_string()
 }
 
@@ -57,12 +57,16 @@ pub(crate) fn now() -> chrono::NaiveDateTime {
 }
 
 /// A panic in one command must not lock the person out of the list for good.
-fn with<T>(state: &AppState, f: impl FnOnce(&mut Connection) -> Result<T, String>) -> Result<T, String> {
-    let mut guard = state.conn.lock().unwrap_or_else(|e| e.into_inner());
+pub(crate) fn locked<T>(conn: &Mutex<Result<Connection, String>>, f: impl FnOnce(&mut Connection) -> Result<T, String>) -> Result<T, String> {
+    let mut guard = conn.lock().unwrap_or_else(|e| e.into_inner());
     match &mut *guard {
         Ok(conn) => f(conn),
         Err(problem) => Err(problem.clone()),
     }
+}
+
+fn with<T>(state: &AppState, f: impl FnOnce(&mut Connection) -> Result<T, String>) -> Result<T, String> {
+    locked(&state.conn, f)
 }
 
 /// Answers every change with the work as it is now.

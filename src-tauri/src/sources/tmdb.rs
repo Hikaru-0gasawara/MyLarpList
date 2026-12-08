@@ -1,4 +1,7 @@
 //! TMDB: movies and series, with the person's key.
+use std::collections::HashSet;
+
+use chrono::NaiveDate;
 use serde_json::Value;
 
 use super::text::{encode, get_json_with, rating, year_of};
@@ -126,6 +129,13 @@ pub fn details(f: &dyn Fetch, key: Option<&str>, t: MediaType, code: &str) -> Re
         codes: imdb.map(|i| ("imdb".to_string(), i.to_string())).into_iter().collect(),
         ratings: d["vote_average"].as_f64().filter(|_| votes > 0).map(|v| rating("tmdb", v, 10, Some(votes as u32), None)).into_iter().collect(),
     })
+}
+
+/// One page of the works of `kind` ("movie" or "tv") changed from `from` to `to` (14 days at most): their codes and how many pages there are.
+pub fn changes(f: &dyn Fetch, key: Option<&str>, kind: &str, from: NaiveDate, to: NaiveDate, page: u32) -> Result<(HashSet<String>, u32), NetError> {
+    let reply = get(f, key, &format!("{}/changes?start_date={from}&end_date={to}&page={page}", encode(kind)))?;
+    let (results, pages) = (reply["results"].as_array().ok_or(NetError::Unreadable)?, reply["total_pages"].as_u64().ok_or(NetError::Unreadable)?);
+    Ok((results.iter().filter_map(|r| r["id"].as_u64()).map(|id| format!("{kind}/{id}")).collect(), pages.min(u32::MAX.into()) as u32))
 }
 
 /// By the `imdb` code: the first match of the type, read again with `details`.

@@ -28,6 +28,7 @@ export const DEFAULTS: Settings = {
   catalog_refresh: true,
   imdb_cast: false,
   catalogs_offered: [],
+  check_at_open: true,
   source_order: {
     movie: ["tmdb", "imdb", "mdblist"],
     series: ["tvmaze", "tmdb", "imdb", "mdblist"],

@@ -524,6 +524,8 @@ export const t = {
     order: "Source order",
     adult: "Show adult works in search",
     adultHint: "Off by default. Applies to TMDB, MyAnimeList, Kitsu, MangaDex and MangaUpdates, and to the IMDb and manami Catalogs.",
+    checkAtOpen: "Check for news when the app opens",
+    checkAtOpenHint: "Works from a Source are checked in the background: shows and manga airing now every day, finished works every month.",
     catalog: {
       refresh: "Refresh downloaded Catalogs when the app opens",
       refreshHint: "IMDb at most once a week, Open Library once a month. The manami database no longer changes.",

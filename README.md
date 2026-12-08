@@ -22,7 +22,7 @@ A private, local tracker for 12 kinds of media: movies, series, anime, manga, bo
 
 ## What Stage B adds
 
-Stage B1 adds the Sources tab in Settings: the list of every known Source, which types each one serves, and the order they are tried in for each type. Stage B2 adds searching and adding Works from a Source. Stage B3 adds Catalogs.
+Stage B1 adds the Sources tab in Settings: the list of every known Source, which types each one serves, and the order they are tried in for each type. Stage B2 adds searching and adding Works from a Source. Stage B3 adds Catalogs. Stage B4 adds Sync and the check at open.
 
 - The search text is sent only when you press Enter, never while you type.
 - When you add a Work, the Work's codes (such as its TMDB or IMDb id) and the address of its cover are sent to the Sources, to fill in what the first one lacks. External ratings and the Source are shown on the Work's page.
@@ -50,10 +50,16 @@ A Catalog is a file of titles kept on your computer, so that a search is answere
 - With a Catalog, a search runs on your computer. The live Source gets only the code of the Work you choose to add, or the search text when the Catalog finds nothing or cannot be read.
 - A Catalog you downloaded renews itself when the app opens: IMDb at most once a week, Open Library once a month, and manami never (it no longer changes). Turn this off in Settings, Sources, "Refresh downloaded Catalogs when the app opens". A Source that is turned off is never renewed.
 
+### Sync and the check at open
+
+- The Sync button on a Work's page fetches the Work again from its Source and says what changed, such as "2 new episodes" or "Nothing new". It brings the release state, the latest episode or chapter, the total and the external ratings up to date, fills in the original title, year, creator or synopsis only where they are empty, and brings back a missing cover. It never changes your score, review, status, progress, dates, topics, tags or collections, and never replaces a cover you chose.
+- When the app opens, Works from a Source are checked in the background, one at a time, the most overdue first: series, anime, manga and podcasts still coming out every day, books, comics, music and audiobooks every 7 days, Works not out yet every 3 days, and finished Works, movies, games and videos every 30 days. Dropped Works are not checked. Turn this off in Settings, Sources, "Check for news when the app opens".
+- The check sends only the Works' codes, and only to the Sources that are on. It also asks TVmaze and TMDB for their lists of what changed lately, so a Work that did not change needs no call. Those lists carry nothing of yours.
+
 What leaves your computer from stage B on:
 
 - Nothing taken from a Catalog leaves your computer. Downloading a Catalog talks only to that Catalog's own site.
-- Only the search text (when you press Enter), Work codes (such as an IMDb or TMDB id), and the address of a cover or of a result's thumbnail, and only to the Sources that are on. Open Library covers come through archive.org. Topics are not sent. Your scores, reviews, statuses, dates, name and e-mail are never sent.
+- Only the search text (when you press Enter), Work codes (such as an IMDb or TMDB id), and the address of a cover or of a result's thumbnail, and only to the Sources that are on. A Sync and the check at open send only Work codes and the address of a missing cover; the TVmaze and TMDB lists of what changed are asked only for a span of days. Open Library covers come through archive.org. Topics are not sent. Your scores, reviews, statuses, dates, name and e-mail are never sent.
 - Only the Rust side of the app talks to the internet. The screen itself cannot.
 - No key is required. A key only unlocks a Source that asks for one.
 - A key you add is kept in the Windows Credential Manager. It is never written to the database, the settings, a backup or an export, and once saved it is never shown again.

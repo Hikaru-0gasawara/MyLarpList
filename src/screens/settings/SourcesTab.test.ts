@@ -277,6 +277,20 @@ test("the_refresh_switch_saves_catalog_refresh", async () => {
   await vi.waitFor(() => expect(stored.catalog_refresh).toBe(!LIBRARY.catalog_refresh));
 });
 
+test("the_check_at_open_switch_saves_the_setting", async () => {
+  await open();
+  const box = screen.getByRole("switch", { name: "Check for news when the app opens" }) as HTMLInputElement;
+  expect(box.checked).toBe(true);
+  expect(box.getAttribute("aria-describedby")).toBeTruthy();
+  expect(document.getElementById(box.getAttribute("aria-describedby")!)!.textContent).toBe(
+    "Works from a Source are checked in the background: shows and manga airing now every day, finished works every month.",
+  );
+  await fireEvent.click(box);
+  await vi.waitFor(() => expect(stored.check_at_open).toBe(false));
+  await fireEvent.click(box);
+  await vi.waitFor(() => expect(stored.check_at_open).toBe(true));
+});
+
 test("the_grid_card_shows_the_catalog_line", async () => {
   const { line } = t.sources.catalog;
   vi.mocked(api.catalogsState).mockResolvedValue([

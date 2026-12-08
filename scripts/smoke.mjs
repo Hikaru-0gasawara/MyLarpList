@@ -728,6 +728,25 @@ try {
 
     ok = (await run("progress, journal and themes", folder(), pages)) && ok;
 
+    // A work from a Source, checked long ago: offline, the check at open does not run, so nothing about it changes and no Source is asked.
+    const sourced = folder();
+    ok = (await run("an empty list, to make the file", sourced, [])) && ok;
+    const LONG_AGO = "2026-01-01 10:00:00";
+    let db = new DatabaseSync(join(sourced, "mylarplist.db"));
+    const { lastInsertRowid: id } = db
+      .prepare("INSERT INTO work (media_type, title, status, added_on, changed_at, source, fetched_at, checked_at) VALUES ('series', 'From a Source', 'finished', '2026-01-01', ?, 'tvmaze', ?, ?)")
+      .run(LONG_AGO, LONG_AGO, LONG_AGO);
+    db.prepare("INSERT INTO pass (work_id) VALUES (?)").run(id);
+    db.prepare("INSERT INTO work_code (work_id, source, code) VALUES (?, 'tvmaze', '169')").run(id);
+    db.close();
+    ok = (await run("the same folder, with a work from a Source", sourced, [])) && ok;
+    db = new DatabaseSync(join(sourced, "mylarplist.db"));
+    const left = db.prepare("SELECT checked_at FROM work WHERE id = ?").get(id)?.checked_at === LONG_AGO;
+    const quiet = db.prepare("SELECT (SELECT count(*) FROM news) + (SELECT count(*) FROM source_status) AS n").get().n === 0;
+    db.close();
+    console.log(`${left && quiet ? "ok  " : "FAIL"} offline, the check at open changed no checked_at, wrote no news and asked no Source`);
+    ok = left && quiet && ok;
+
     const bad = folder();
     const garbage = Buffer.from("this is text, not a database");
     writeFileSync(join(bad, "mylarplist.db"), garbage);

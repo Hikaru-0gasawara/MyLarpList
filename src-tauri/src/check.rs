@@ -1,0 +1,495 @@
+//! The check at open: in a thread of its own, brings the works whose check is due up to date through Sync, one at a time, the most late first.
+//! The TVmaze and TMDB lists of what changed spare the call for a work they say did not change. They carry nothing of the person.
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::path::Path;
+use std::sync::Mutex;
+
+use chrono::{Duration, NaiveDate, NaiveDateTime};
+use rusqlite::{params, Connection};
+use tauri::Manager;
+
+use crate::catalog::Catalogs;
+use crate::commands::{self, locked, text, AppState};
+use crate::found::Release;
+use crate::net::{Fetch, NetError};
+use crate::settings;
+use crate::sources::{order, tmdb, tvmaze, SOURCES};
+use crate::sync;
+use crate::vault::Vault;
+use crate::works::{self, MediaType};
+
+/// TMDB data this old is fetched again, whatever the lists say.
+const KEEP_DAYS: i64 = 150;
+/// The TVmaze windows, the smallest first.
+const WINDOWS: [(&str, i64); 3] = [("day", 1), ("week", 7), ("month", 30)];
+/// The longest span TMDB's lists of what changed answer.
+const TMDB_DAYS: i64 = 14;
+
+/// How many days go by between two checks of a work.
+pub fn days(t: MediaType, release: Option<Release>) -> i64 {
+    use MediaType::*;
+    match (t, release) {
+        (BoardGame, _) | (_, Some(Release::Ended)) => 30,
+        (_, Some(Release::Upcoming)) => 3,
+        // Without a known state, a work that comes out in parts is checked as one coming out.
+        (Series | Anime | Manga | Podcast, _) => 1,
+        (Book | Comic | Music | Audiobook, _) => 7,
+        (Movie | Game | Video, _) => 30,
+    }
+}
+
+/// A work whose check is due.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Due {
+    pub work_id: i64,
+    pub source: String,
+    /// Its code at `source`.
+    pub code: String,
+    pub checked_at: Option<NaiveDateTime>,
+    /// It holds TMDB data fetched 150 days ago or more: it is fetched, whatever the lists say.
+    pub keep_by: bool,
+}
+
+fn stamp(s: Option<String>) -> Option<NaiveDateTime> {
+    s.and_then(|s| NaiveDateTime::parse_from_str(&s, works::STAMP).ok())
+}
+
+/// The works from a Source, but the Dropped, whose check is due: the never checked first, then the most late.
+pub fn due(conn: &Connection, now: NaiveDateTime) -> Result<Vec<Due>, rusqlite::Error> {
+    let mut stmt = conn.prepare(
+        "SELECT w.id, w.media_type, w.release, w.source, c.code, w.checked_at, w.fetched_at,
+                w.source = 'tmdb' OR EXISTS (SELECT 1 FROM work_code t WHERE t.work_id = w.id AND t.source = 'tmdb')
+                  OR EXISTS (SELECT 1 FROM external_rating r WHERE r.work_id = w.id AND r.origin = 'tmdb')
+         FROM work w JOIN work_code c ON c.work_id = w.id AND c.source = w.source
+         WHERE w.status <> 'dropped' ORDER BY w.id",
+    )?;
+    let mut due = stmt
+        .query_map([], |r| {
+            let (t, release): (MediaType, Option<Release>) = (works::from_text(r.get(1)?)?, r.get::<_, Option<String>>(2)?.map(works::from_text).transpose()?);
+            let (checked_at, fetched_at, tmdb) = (stamp(r.get(5)?), stamp(r.get(6)?), r.get::<_, bool>(7)?);
+            let keep_by = tmdb && fetched_at.is_none_or(|f| now - f >= Duration::days(KEEP_DAYS));
+            // How far past its day the check is; never checked is the latest of all.
+            let late = checked_at.map_or(i64::MAX, |c| (now - c - Duration::days(days(t, release))).num_seconds());
+            Ok((late, Due { work_id: r.get(0)?, source: r.get(3)?, code: r.get(4)?, checked_at, keep_by }))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    due.retain(|(late, d)| *late >= 0 || d.keep_by);
+    due.sort_by_key(|(late, _)| std::cmp::Reverse(*late));
+    Ok(due.into_iter().map(|(_, d)| d).collect())
+}
+
+/// The lists of what changed, each with what it covers: the days of the TVmaze window and the TMDB `start_date`.
+/// `None`: no list, so the works of that Source are fetched.
+pub struct Lists {
+    pub tvmaze: Option<(HashSet<String>, i64)>,
+    pub tmdb: Option<(HashSet<String>, NaiveDate)>,
+}
+
+/// What to fetch, and what only gets `checked_at`: a work a list covers since its last check, and leaves out, did not change.
+pub fn to_fetch(due: &[Due], lists: &Lists, now: NaiveDateTime) -> (Vec<i64>, Vec<i64>) {
+    let unchanged = |d: &Due| {
+        let Some(c) = d.checked_at.filter(|_| !d.keep_by) else { return false };
+        match d.source.as_str() {
+            "tvmaze" => lists.tvmaze.as_ref().is_some_and(|(codes, days)| now - c <= Duration::days(*days) && !codes.contains(&d.code)),
+            "tmdb" => lists.tmdb.as_ref().is_some_and(|(codes, from)| c.date() >= *from && !codes.contains(&d.code)),
+            _ => false,
+        }
+    };
+    let (skip, fetch): (Vec<&Due>, Vec<&Due>) = due.iter().partition(|d| unchanged(d));
+    let ids = |list: Vec<&Due>| list.into_iter().map(|d| d.work_id).collect();
+    (ids(fetch), ids(skip))
+}
+
+/// The smallest window that covers the oldest check of the last month. A list that does not come is no list.
+fn tvmaze_list(f: &dyn Fetch, due: &[Due], now: NaiveDateTime) -> Option<(HashSet<String>, i64)> {
+    let oldest = due.iter().filter(|d| d.source == "tvmaze" && !d.keep_by).filter_map(|d| d.checked_at).filter(|c| now - *c <= Duration::days(30)).min()?;
+    let (since, days) = WINDOWS.into_iter().find(|(_, days)| now - oldest <= Duration::days(*days))?;
+    Some((tvmaze::updates(f, since).ok()?, days))
+}
+
+/// From the oldest check of the last 14 days. Read past its first page only while it has fewer pages than the works it speaks for:
+/// each page is a call, so beyond that fetching each work costs less.
+fn tmdb_list(f: &dyn Fetch, key: &str, due: &[Due], now: NaiveDateTime) -> Result<Option<(HashSet<String>, NaiveDate)>, NetError> {
+    let limit = now.date() - Duration::days(TMDB_DAYS);
+    let covered: Vec<&Due> = due.iter().filter(|d| d.source == "tmdb" && !d.keep_by && d.checked_at.is_some_and(|c| c.date() >= limit)).collect();
+    let Some(from) = covered.iter().filter_map(|d| d.checked_at).min().map(|c| c.date()) else { return Ok(None) };
+    let kinds: BTreeSet<&str> = covered.iter().filter_map(|d| d.code.split_once('/')).map(|(kind, _)| kind).collect();
+    let (mut codes, mut pages) = (HashSet::new(), vec![]);
+    for kind in kinds {
+        let (first, total) = tmdb::changes(f, Some(key), kind, from, now.date(), 1)?;
+        codes.extend(first);
+        pages.push((kind, total));
+    }
+    if pages.iter().map(|(_, n)| u64::from(*n)).sum::<u64>() >= covered.len() as u64 {
+        return Ok(None);
+    }
+    for (kind, total) in pages {
+        for page in 2..=total {
+            codes.extend(tmdb::changes(f, Some(key), kind, from, now.date(), page)?.0);
+        }
+    }
+    Ok(Some((codes, from)))
+}
+
+/// Whether the check runs at this opening: the list opened, the app is online and the setting is on.
+pub fn wanted(conn: &Mutex<Result<Connection, String>>, offline: bool) -> bool {
+    !offline && locked(conn, |c| settings::load(c).map_err(text)).is_ok_and(|s| s.check_at_open)
+}
+
+/// The steps of a Sync, as the button runs them: the type, its Catalog with no lock, the plan, the calls with no lock, the write.
+fn sync_one(conn: &Mutex<Result<Connection, String>>, f: &dyn Fetch, vault: &dyn Vault, catalogs: &Catalogs, data_dir: &Path, id: i64, now: NaiveDateTime) -> Result<(), String> {
+    let (s, t) = locked(conn, |c| Ok((settings::load(c).map_err(text)?, works::media_type_of(c, id).map_err(text)?)))?;
+    let Some(t) = t else { return Ok(()) };
+    let catalog = order::plan_catalog(&s, catalogs, t);
+    let plan = locked(conn, |c| sync::plan_sync(c, vault, &s, catalog, data_dir, id, now.date()).map_err(text))?;
+    let fetched = sync::run_sync(f, catalogs, &plan);
+    locked(conn, |c| sync::finish_sync(c, data_dir, &plan, fetched, now).map(drop).map_err(text))
+}
+
+/// The body of the check. The list is locked to read what is due, to write `checked_at` and for each work's plan and write; never during a call.
+pub fn check_all(conn: &Mutex<Result<Connection, String>>, f: &dyn Fetch, vault: &dyn Vault, catalogs: &Catalogs, data_dir: &Path, now: NaiveDateTime) -> Result<(), String> {
+    let (due, tmdb_key) = locked(conn, |c| {
+        let s = settings::load(c).map_err(text)?;
+        let mut due = due(c, now).map_err(text)?;
+        let mut ready = HashMap::new();
+        for def in SOURCES.iter().filter(|def| due.iter().any(|d| d.source == def.id)) {
+            if let Some(asked) = order::ready(c, vault, &s, def).map_err(text)? {
+                ready.insert(def.id, asked);
+            }
+        }
+        // A Source that is off, or has no key, gets no call: its works wait in silence.
+        due.retain(|d| ready.contains_key(d.source.as_str()));
+        Ok((due, ready.get("tmdb").and_then(|a| a.key()).map(str::to_owned)))
+    })?;
+    let (tmdb, failed) = match tmdb_key.as_deref().map(|key| tmdb_list(f, key, &due, now)) {
+        Some(Err(e)) => (None, Some(e)),
+        Some(Ok(list)) => (list, None),
+        None => (None, None),
+    };
+    let (fetch, unchanged) = to_fetch(&due, &Lists { tvmaze: tvmaze_list(f, &due, now), tmdb }, now);
+    locked(conn, |c| {
+        if let (Some(e), Some(def)) = (failed, SOURCES.iter().find(|d| d.id == "tmdb")) {
+            // A refused key marks TMDB, as an add does; no answer writes nothing.
+            let _ = order::failure(c, def, e, now);
+        }
+        let tx = c.transaction().map_err(text)?;
+        for d in due.iter().filter(|d| unchanged.contains(&d.work_id)) {
+            // Only the work that still owns the code: a deleted work's id may be another's by now.
+            tx.execute(
+                "UPDATE work SET checked_at = ?1 WHERE id = ?2 AND id = (SELECT work_id FROM work_code WHERE source = ?3 AND code = ?4)",
+                params![now.format(works::STAMP).to_string(), d.work_id, d.source, d.code],
+            )
+            .map_err(text)?;
+        }
+        tx.commit().map_err(text)
+    })?;
+    for id in fetch {
+        // One work that fails, or was deleted meanwhile, never stops the others: it is checked again at the next opening.
+        let _ = sync_one(conn, f, vault, catalogs, data_dir, id, now);
+    }
+    Ok(())
+}
+
+/// Starts the check in a thread of its own, once the app state is managed.
+pub fn run_at_open(app: tauri::AppHandle) {
+    std::thread::spawn(move || {
+        let state = app.state::<AppState>();
+        let _ = check_all(&state.conn, state.fetch.as_ref(), state.vault.as_ref(), &state.catalogs, &state.data_dir, commands::now());
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::found::Details;
+    use crate::net::Recorded;
+    use crate::vault::MemoryVault;
+    use crate::works::{MediaType::*, Status};
+    use Release::*;
+
+    const TMDB_KEY: &str = "0123456789abcdef0123456789abcdef";
+    const SHOW: &str = "https://api.tvmaze.com/shows/";
+    const EMBED: &str = "?embed%5B%5D=episodes&embed%5B%5D=crew&embed%5B%5D=previousepisode";
+    const UPDATES_WEEK: &str = "https://api.tvmaze.com/updates/shows?since=week";
+    const TMDB_DETAILS: &str = "?append_to_response=external_ids,translations,credits&language=en-US&api_key=";
+    const TV_CHANGES: &str = "https://api.themoviedb.org/3/tv/changes?start_date=2026-12-06&end_date=2026-12-08&page=1&api_key=";
+
+    fn now() -> NaiveDateTime {
+        NaiveDate::from_ymd_opt(2026, 12, 8).unwrap().and_hms_opt(10, 0, 0).unwrap()
+    }
+
+    fn stamp(at: NaiveDateTime) -> String {
+        at.format(works::STAMP).to_string()
+    }
+
+    fn setup() -> (tempfile::TempDir, Mutex<Result<Connection, String>>, MemoryVault, Catalogs) {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = crate::db::open(dir.path()).unwrap();
+        let cat = Catalogs::new(dir.path().join("catalogs"));
+        (dir, Mutex::new(Ok(conn)), MemoryVault::default(), cat)
+    }
+
+    fn sql<T>(conn: &Mutex<Result<Connection, String>>, f: impl FnOnce(&mut Connection) -> T) -> T {
+        locked(conn, |c| Ok(f(c))).unwrap()
+    }
+
+    /// A work from `source`, fetched 60 days ago and checked `ago` before now (never when `None`), with an own cover so none is fetched.
+    fn work(c: &mut Connection, t: MediaType, source: &str, code: &str, release: Option<Release>, ago: Option<Duration>) -> i64 {
+        let d = Details { title: format!("Work {code}"), release, ..order::empty(source, code, t) };
+        let works::Created::New(id) = works::create_from_source(c, &d, now() - Duration::days(60)).unwrap() else { panic!() };
+        works::set_cover(c, id, Some("own-1-1.png"), now()).unwrap();
+        c.execute("UPDATE work SET checked_at = ?2 WHERE id = ?1", params![id, ago.map(|a| stamp(now() - a))]).unwrap();
+        id
+    }
+
+    /// (fetched_at, checked_at)
+    fn stamps(conn: &Mutex<Result<Connection, String>>, id: i64) -> (Option<String>, Option<String>) {
+        sql(conn, |c| c.query_row("SELECT fetched_at, checked_at FROM work WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?))).unwrap())
+    }
+
+    fn run(conn: &Mutex<Result<Connection, String>>, dir: &Path, vault: &MemoryVault, cat: &Catalogs, f: &dyn Fetch) {
+        check_all(conn, f, vault, cat, dir, now()).unwrap();
+    }
+
+    fn set(codes: &[&str]) -> HashSet<String> {
+        codes.iter().map(|c| c.to_string()).collect()
+    }
+
+    fn day(d: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(2026, 12, d).unwrap()
+    }
+
+    #[test]
+    fn days_follow_the_table() {
+        let cases = [
+            (Series, Some(Ended), 30),
+            (BoardGame, None, 30),
+            (BoardGame, Some(Upcoming), 30),
+            (Movie, Some(Upcoming), 3),
+            (Book, Some(Upcoming), 3),
+            (Anime, Some(Running), 1),
+            (Manga, None, 1),
+            (Podcast, Some(Running), 1),
+            (Book, Some(Running), 7),
+            (Comic, None, 7),
+            (Music, Some(Running), 7),
+            (Audiobook, None, 7),
+            (Movie, Some(Running), 30),
+            (Game, None, 30),
+            (Video, Some(Running), 30),
+            // Without a known state, a series is checked as one on air, and a film as one that is out.
+            (Series, None, 1),
+            (Movie, None, 30),
+        ];
+        for (t, release, n) in cases {
+            assert_eq!(days(t, release), n, "{t:?} {release:?}");
+        }
+    }
+
+    #[test]
+    fn due_skips_dropped_and_hand_made_works_and_orders_the_most_late_first() {
+        let (_d, conn, ..) = setup();
+        let ids = sql(&conn, |c| {
+            let new = works::NewWork { media_type: Movie, title: "Mine".into(), year: None, creator: String::new(), synopsis: String::new(), topics: vec![], status: Status::Planned, finished_on: None, finished_now: false };
+            works::create(c, &new, now()).unwrap();
+            let dropped = work(c, Series, "tvmaze", "9104", Some(Running), None);
+            works::set_status(c, dropped, Status::Dropped, now()).unwrap();
+            let never = work(c, Series, "tvmaze", "9101", Some(Running), None);
+            let two_late = work(c, Series, "tvmaze", "9102", Some(Running), Some(Duration::days(3)));
+            let ten_late = work(c, Movie, "tmdb", "movie/603", Some(Ended), Some(Duration::days(40)));
+            work(c, Series, "tvmaze", "169", Some(Running), Some(Duration::hours(12)));
+            let one_late = work(c, Book, "openlibrary", "OL1W", None, Some(Duration::days(8)));
+            [never, ten_late, two_late, one_late]
+        });
+        let due = sql(&conn, |c| due(c, now()).unwrap());
+        assert_eq!(due.iter().map(|d| d.work_id).collect::<Vec<_>>(), ids);
+        assert_eq!(due[1], Due { work_id: ids[1], source: "tmdb".into(), code: "movie/603".into(), checked_at: Some(now() - Duration::days(40)), keep_by: false });
+        assert_eq!(due[0].checked_at, None);
+    }
+
+    #[test]
+    fn tmdb_data_older_than_150_days_is_due_even_when_the_list_says_nothing_changed() {
+        let (_d, conn, ..) = setup();
+        let yesterday = Some(Duration::days(1));
+        let ids = sql(&conn, |c| {
+            let by_source = work(c, Movie, "tmdb", "movie/603", Some(Ended), yesterday);
+            let by_code = work(c, Series, "tvmaze", "169", Some(Ended), yesterday);
+            c.execute("INSERT INTO work_code (work_id, source, code) VALUES (?1, 'tmdb', 'tv/1396')", [by_code]).unwrap();
+            let by_rating = work(c, Series, "tvmaze", "9101", Some(Ended), yesterday);
+            c.execute("INSERT INTO external_rating (work_id, origin, value, out_of, shown, fetched_on) VALUES (?1, 'tmdb', 8, 10, '8/10', '2026-01-01')", [by_rating]).unwrap();
+            let kept = work(c, Movie, "tmdb", "movie/9301", Some(Ended), yesterday);
+            let not_tmdb = work(c, Series, "tvmaze", "9102", Some(Ended), yesterday);
+            let fetched = |id: i64, ago: i64| c.execute("UPDATE work SET fetched_at = ?2 WHERE id = ?1", params![id, stamp(now() - Duration::days(ago))]).unwrap();
+            for id in [by_source, by_code, by_rating] {
+                fetched(id, 150);
+            }
+            fetched(kept, 149);
+            fetched(not_tmdb, 200);
+            [by_source, by_code, by_rating]
+        });
+        let due = sql(&conn, |c| due(c, now()).unwrap());
+        assert_eq!(due.iter().map(|d| (d.work_id, d.keep_by)).collect::<Vec<_>>(), ids.map(|id| (id, true)));
+        // Both lists cover the last check and leave every work out: they are fetched all the same.
+        let lists = Lists { tvmaze: Some((set(&[]), 1)), tmdb: Some((set(&[]), day(6))) };
+        assert_eq!(to_fetch(&due, &lists, now()), (ids.to_vec(), vec![]));
+    }
+
+    fn due_one(work_id: i64, source: &str, code: &str, ago: Option<Duration>) -> Due {
+        Due { work_id, source: source.into(), code: code.into(), checked_at: ago.map(|a| now() - a), keep_by: false }
+    }
+
+    #[test]
+    fn the_tvmaze_list_decides_only_inside_its_window() {
+        let due = [
+            due_one(1, "tvmaze", "1", Some(Duration::days(2))),
+            due_one(2, "tvmaze", "2", Some(Duration::days(40))),
+            due_one(3, "tvmaze", "3", Some(Duration::days(2))),
+            due_one(4, "tvmaze", "4", None),
+            due_one(5, "kitsu", "5", Some(Duration::days(2))),
+        ];
+        let week = Lists { tvmaze: Some((set(&["3"]), 7)), tmdb: None };
+        assert_eq!(to_fetch(&due, &week, now()), (vec![2, 3, 4, 5], vec![1]));
+        // A day does not reach back two days.
+        let a_day = Lists { tvmaze: Some((set(&["3"]), 1)), tmdb: None };
+        assert_eq!(to_fetch(&due, &a_day, now()).1, Vec::<i64>::new());
+
+        // The whole check: the oldest check inside a month is 5 days ago, so the week's list is asked.
+        let (d, conn, vault, cat) = setup();
+        let (skipped, listed, old) = sql(&conn, |c| {
+            (
+                work(c, Series, "tvmaze", "9103", Some(Running), Some(Duration::days(2))),
+                work(c, Series, "tvmaze", "9101", Some(Running), Some(Duration::days(5))),
+                work(c, Series, "tvmaze", "9102", Some(Running), Some(Duration::days(40))),
+            )
+        });
+        // Show 9103 is not recorded: a call for it would panic.
+        let rec = Recorded::new(&[
+            (UPDATES_WEEK, 200, Some("tvmaze-updates.json")),
+            (&format!("{SHOW}9101{EMBED}"), 200, Some("tvmaze-show-running.json")),
+            (&format!("{SHOW}9102{EMBED}"), 200, Some("tvmaze-show-to-be-determined.json")),
+        ]);
+        run(&conn, d.path(), &vault, &cat, &rec);
+        let (fresh, before) = (Some(stamp(now())), Some(stamp(now() - Duration::days(60))));
+        assert_eq!(stamps(&conn, skipped), (before, fresh.clone()));
+        assert_eq!(stamps(&conn, listed), (fresh.clone(), fresh.clone()));
+        assert_eq!(stamps(&conn, old), (fresh.clone(), fresh));
+    }
+
+    #[test]
+    fn the_tmdb_list_is_dropped_when_it_costs_more_pages_than_works() {
+        let (d, conn, vault, cat) = setup();
+        vault.set("tmdb", TMDB_KEY).unwrap();
+        let (a, b) = sql(&conn, |c| (work(c, Series, "tmdb", "tv/1396", Some(Running), Some(Duration::days(2))), work(c, Series, "tmdb", "tv/9201", Some(Running), Some(Duration::days(2)))));
+        let (fresh, old) = (Some(stamp(now())), Some(stamp(now() - Duration::days(60))));
+        let back = |conn: &Mutex<Result<Connection, String>>| {
+            sql(conn, |c| c.execute("UPDATE work SET checked_at = ?1, fetched_at = ?2", params![stamp(now() - Duration::days(2)), stamp(now() - Duration::days(60))]).unwrap());
+        };
+        let tv = |id: &str| format!("https://api.themoviedb.org/3/tv/{id}{TMDB_DETAILS}");
+
+        // One page for two works: the list is read, and 1396 is not on it.
+        let rec = Recorded::new(&[(TV_CHANGES, 200, Some("tmdb-tv-changes.json")), (&tv("9201"), 200, Some("tmdb-tv-returning.json"))]);
+        run(&conn, d.path(), &vault, &cat, &rec);
+        assert_eq!(stamps(&conn, a), (old.clone(), fresh.clone()));
+        assert_eq!(stamps(&conn, b), (fresh.clone(), fresh.clone()));
+
+        // Three pages for two works: page 2 is never asked, and both are fetched.
+        back(&conn);
+        let rec = Recorded::new(&[(TV_CHANGES, 200, Some("tmdb-tv-changes-three-pages.json")), (&tv("1396"), 200, Some("tmdb-tv-details.json")), (&tv("9201"), 200, Some("tmdb-tv-returning.json"))]);
+        run(&conn, d.path(), &vault, &cat, &rec);
+        assert_eq!((stamps(&conn, a), stamps(&conn, b)), ((fresh.clone(), fresh.clone()), (fresh.clone(), fresh)));
+
+        // A refused key marks TMDB, as an add does, and nothing more is asked.
+        back(&conn);
+        run(&conn, d.path(), &vault, &cat, &Recorded::new(&[(TV_CHANGES, 401, Some("tmdb-invalid-key-example.json"))]));
+        assert_eq!((stamps(&conn, a), stamps(&conn, b)), ((old.clone(), Some(stamp(now() - Duration::days(2)))), (old, Some(stamp(now() - Duration::days(2))))));
+        let refused: bool = sql(&conn, |c| c.query_row("SELECT auth_failed FROM source_status WHERE source = 'tmdb'", [], |r| r.get(0)).unwrap());
+        assert!(refused);
+    }
+
+    #[test]
+    fn tvmaze_updates_and_tmdb_changes_read_their_codes() {
+        let movies = "https://api.themoviedb.org/3/movie/changes?start_date=2026-12-01&end_date=2026-12-08&page=1&api_key=";
+        let tv_page_2 = "https://api.themoviedb.org/3/tv/changes?start_date=2026-12-01&end_date=2026-12-08&page=2&api_key=";
+        let rec = Recorded::new(&[
+            (UPDATES_WEEK, 200, Some("tvmaze-updates.json")),
+            ("https://api.tvmaze.com/updates/shows?since=day", 200, Some("not-json-example.html")),
+            (movies, 200, Some("tmdb-movie-changes.json")),
+            (tv_page_2, 200, Some("tmdb-tv-changes-three-pages.json")),
+        ]);
+        assert_eq!(tvmaze::updates(&rec, "week").unwrap(), set(&["169", "9101"]));
+        assert_eq!(tvmaze::updates(&rec, "day").unwrap_err(), NetError::Unreadable);
+        // A result without an id is passed over.
+        assert_eq!(tmdb::changes(&rec, Some(TMDB_KEY), "movie", day(1), day(8), 1).unwrap(), (set(&["movie/603", "movie/9301"]), 1));
+        assert_eq!(tmdb::changes(&rec, Some(TMDB_KEY), "tv", day(1), day(8), 2).unwrap(), (set(&["tv/9201"]), 3));
+        // Without a key nothing is asked.
+        assert_eq!(tmdb::changes(&rec, None, "tv", day(1), day(8), 1).unwrap_err(), NetError::Refused);
+    }
+
+    #[test]
+    fn the_check_skips_works_whose_source_is_not_ready() {
+        let (d, conn, vault, cat) = setup();
+        let (series, movie) = sql(&conn, |c| {
+            let mut s = crate::settings::load(c).unwrap();
+            s.sources_off = vec!["tvmaze".into()];
+            crate::settings::save(c, &s).unwrap();
+            (work(c, Series, "tvmaze", "169", Some(Running), Some(Duration::days(2))), work(c, Movie, "tmdb", "movie/603", None, None))
+        });
+        // TVmaze is off and TMDB has no key: any call would panic.
+        run(&conn, d.path(), &vault, &cat, &Recorded::new(&[]));
+        assert_eq!(stamps(&conn, series).1, Some(stamp(now() - Duration::days(2))));
+        assert_eq!(stamps(&conn, movie).1, None);
+        let counted: i64 = sql(&conn, |c| c.query_row("SELECT count(*) FROM source_status", [], |r| r.get(0)).unwrap());
+        assert_eq!(counted, 0);
+    }
+
+    #[test]
+    fn the_check_does_not_run_offline_or_when_turned_off() {
+        let (_d, conn, ..) = setup();
+        assert!(wanted(&conn, false));
+        assert!(!wanted(&conn, true));
+        sql(&conn, |c| {
+            let mut s = crate::settings::load(c).unwrap();
+            s.check_at_open = false;
+            crate::settings::save(c, &s).unwrap();
+        });
+        assert!(!wanted(&conn, false));
+        // A list that could not be opened: nothing runs, nothing is asked, nothing is made in the data folder.
+        let failed = Mutex::new(Err("Nope.".to_owned()));
+        assert!(!wanted(&failed, false));
+        let empty = tempfile::tempdir().unwrap();
+        let cat = Catalogs::new(empty.path().join("catalogs"));
+        assert_eq!(check_all(&failed, &Recorded::new(&[]), &MemoryVault::default(), &cat, empty.path(), now()), Err("Nope.".to_owned()));
+        assert_eq!(std::fs::read_dir(empty.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn one_failed_work_does_not_stop_the_check() {
+        let (d, conn, vault, cat) = setup();
+        vault.set("tmdb", TMDB_KEY).unwrap();
+        // Never checked, so they go in the order they were added, and no list is asked.
+        let ids = sql(&conn, |c| {
+            [
+                work(c, Series, "tvmaze", "9101", Some(Running), None),
+                work(c, Series, "tvmaze", "9102", Some(Running), None),
+                work(c, Movie, "tmdb", "movie/603", Some(Upcoming), None),
+                work(c, Movie, "tmdb", "movie/9301", Some(Upcoming), None),
+                work(c, Series, "tvmaze", "169", Some(Running), None),
+            ]
+        });
+        let rec = Recorded::new(&[
+            (&format!("{SHOW}9101{EMBED}"), 200, None),
+            (&format!("{SHOW}9102{EMBED}"), 500, Some("not-json-example.html")),
+            (&format!("https://api.themoviedb.org/3/movie/603{TMDB_DETAILS}"), 401, Some("tmdb-invalid-key-example.json")),
+            // 9301 is not recorded: once the key is refused, TMDB is not asked again.
+            (&format!("{SHOW}169{EMBED}"), 200, Some("tvmaze-show-breaking-bad.json")),
+        ]);
+        run(&conn, d.path(), &vault, &cat, &rec);
+        let checked: Vec<Option<String>> = ids.iter().map(|id| stamps(&conn, *id).1).collect();
+        assert_eq!(checked, [None, None, None, None, Some(stamp(now()))]);
+        assert_eq!(sql(&conn, |c| works::get(c, ids[4]).unwrap()).latest.as_deref(), Some("62"));
+        // No answer writes nothing; a refused key marks the Source.
+        let status = |source: &str| sql(&conn, |c| c.query_row("SELECT problem, auth_failed FROM source_status WHERE source = ?1", [source], |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, bool>(1)?))).unwrap());
+        assert_eq!(status("tvmaze"), (None, false));
+        assert!(status("tmdb").1);
+    }
+}

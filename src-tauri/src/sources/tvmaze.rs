@@ -1,4 +1,6 @@
 //! TVmaze: series, no key.
+use std::collections::HashSet;
+
 use serde_json::Value;
 
 use super::text::{encode, get_json, plain, rating, year_of};
@@ -79,6 +81,13 @@ pub fn details(f: &dyn Fetch, _key: Option<&str>, t: MediaType, code: &str) -> R
         codes: str_at(&show, &["externals", "imdb"]).map(|i| ("imdb".to_string(), i.to_string())).into_iter().collect(),
         ratings: show["rating"]["average"].as_f64().map(|v| rating("tvmaze", v, 10, None, None)).into_iter().collect(),
     })
+}
+
+/// The shows changed in the last `since` ("day", "week" or "month"): their codes. Asks nothing about the person.
+pub fn updates(f: &dyn Fetch, since: &str) -> Result<HashSet<String>, NetError> {
+    // `{ "<show id>": <seconds since 1970> }`
+    let reply = get_json(f, &format!("{API}/updates/shows?since={}", encode(since)))?;
+    Ok(reply.as_object().ok_or(NetError::Unreadable)?.keys().cloned().collect())
 }
 
 /// By the `imdb` code. The address answers with a redirect to the show, which `details` then reads again.

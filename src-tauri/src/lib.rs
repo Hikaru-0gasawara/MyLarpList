@@ -1,5 +1,6 @@
 pub mod backup;
 pub mod catalog;
+pub mod check;
 pub mod collections;
 pub mod commands;
 pub mod covers;
@@ -65,13 +66,17 @@ pub fn run() {
                 }
                 Err(e) => Err(open_problem(&e, &data_dir)),
             };
-            let fetch = Arc::new(net::Web::new(env!("CARGO_PKG_VERSION"), std::env::var_os("MYLARPLIST_OFFLINE").is_some()));
+            let offline = std::env::var_os("MYLARPLIST_OFFLINE").is_some();
+            let fetch = Arc::new(net::Web::new(env!("CARGO_PKG_VERSION"), offline));
             let vault = Arc::new(vault::WindowsVault::new(&data_dir));
             let catalogs = Arc::new(catalog::Catalogs::new(data_dir.join("catalogs")));
             // Nothing is being built at start: what a build left half-done goes.
             catalogs.tidy();
             app.manage(AppState { data_dir, conn: Mutex::new(conn), backup_problem, fetch, vault, catalogs, synced: Default::default() });
             commands::refresh_at_open(&app.state::<AppState>());
+            if check::wanted(&app.state::<AppState>().conn, offline) {
+                check::run_at_open(app.handle().clone());
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
