@@ -318,6 +318,8 @@ export interface CatalogState {
   installed: Installed | null;
   /** On disk of its files, finished or not. */
   partial_bytes: number;
+  /** Any file of this Catalog is on disk, whatever its age or cast choice. */
+  on_disk: boolean;
   download_bytes: number;
   need_bytes: number;
   job: JobView | null;

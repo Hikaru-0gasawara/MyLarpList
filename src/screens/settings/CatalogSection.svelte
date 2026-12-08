@@ -103,14 +103,14 @@
           <button class="btn main" disabled={!on} onclick={download}>{catalog.partial_bytes ? c.resume(sizeText(catalog.partial_bytes), sizeText(catalog.download_bytes)) : c.download(sizeText(catalog.download_bytes))}</button>
         {/if}
         <!-- What is on disk can go too when the Catalog was never finished: a half download, or a job that failed. -->
-        {#if catalog.installed || catalog.partial_bytes || catalog.problem}<button class="btn" onclick={() => sure?.show()}>{c.delete}</button>{/if}
+        {#if catalog.installed || catalog.on_disk || catalog.problem}<button class="btn" onclick={() => sure?.show()}>{c.delete}</button>{/if}
       {/if}
     </div>
     {#if !job && !catalog.installed}<p class="dim hint">{c.need(sizeUp(catalog.need_bytes))}</p>{/if}
     {#if !on && !job}<p class="dim hint">{c.off(info.name)}</p>{/if}
     <p class="said" class:err={!!(refused || catalog.problem)} role="status">{status}</p>
   </section>
-  <Confirm bind:this={sure} title={c.deleteTitle(info.name)} text={c.deleteText(types)} yes={c.delete} onyes={remove} />
+  <Confirm bind:this={sure} title={c.deleteTitle(info.name)} text={catalog.installed ? c.deleteText(types) : c.deleteLeftovers(info.name)} yes={c.delete} onyes={remove} />
 {/if}
 
 <style>

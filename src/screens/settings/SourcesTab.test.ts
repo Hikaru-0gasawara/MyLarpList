@@ -267,7 +267,7 @@ test("the_adult_switch_saves_show_adult", async () => {
   await vi.waitFor(() => expect(stored.show_adult).toBe(false));
 });
 
-const catalog = (id: string, extra: Partial<CatalogState> = {}): CatalogState => ({ id, installed: null, partial_bytes: 0, download_bytes: 59_000_000, need_bytes: 100_000_000, job: null, problem: null, refresh_days: 7, ...extra });
+const catalog = (id: string, extra: Partial<CatalogState> = {}): CatalogState => ({ id, installed: null, partial_bytes: 0, on_disk: false, download_bytes: 59_000_000, need_bytes: 100_000_000, job: null, problem: null, refresh_days: 7, ...extra });
 
 test("the_refresh_switch_saves_catalog_refresh", async () => {
   await open();

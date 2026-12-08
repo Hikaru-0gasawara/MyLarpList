@@ -12,7 +12,7 @@ vi.mock("../../lib/api");
 
 const c = t.sources.catalog;
 let stored: Settings;
-const base = (id: string, extra: Partial<CatalogState> = {}): CatalogState => ({ id, installed: null, partial_bytes: 0, download_bytes: 59_000_000, need_bytes: 1_300_000_000, job: null, problem: null, refresh_days: 7, ...extra });
+const base = (id: string, extra: Partial<CatalogState> = {}): CatalogState => ({ id, installed: null, partial_bytes: 0, on_disk: false, download_bytes: 59_000_000, need_bytes: 1_300_000_000, job: null, problem: null, refresh_days: 7, ...extra });
 
 beforeEach(async () => {
   stored = structuredClone(LIBRARY);
@@ -213,7 +213,7 @@ test("a_part_left_over_can_be_deleted", async () => {
   expect(button(c.delete)).toBeTruthy();
   shown.unmount();
   const onstates = vi.fn();
-  card(base("openlibrary", { partial_bytes: 2_000_000_000, download_bytes: 3_400_000_000 }), onstates);
+  card(base("openlibrary", { partial_bytes: 2_000_000_000, on_disk: true, download_bytes: 3_400_000_000 }), onstates);
   await fireEvent.click(button(c.delete));
   await fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: c.delete }));
   await vi.waitFor(() => expect(onstates).toHaveBeenCalledWith([base("openlibrary")]));
@@ -222,13 +222,25 @@ test("a_part_left_over_can_be_deleted", async () => {
 
 test("a_job_that_ends_while_the_source_is_off_focuses_what_still_works", async () => {
   const running = (extra: Partial<CatalogState> = {}) => base("imdb", { job: { step: "download", done: 1, total: 2 }, ...extra });
-  const { rerender } = render(CatalogSection, { info: IMDB, catalog: running({ partial_bytes: 10_000_000 }), on: false, onstates: vi.fn() });
+  const { rerender } = render(CatalogSection, { info: IMDB, catalog: running({ partial_bytes: 10_000_000, on_disk: true }), on: false, onstates: vi.fn() });
   button(c.stop).focus();
-  await rerender({ catalog: base("imdb", { partial_bytes: 10_000_000 }) });
+  await rerender({ catalog: base("imdb", { partial_bytes: 10_000_000, on_disk: true }) });
   await vi.waitFor(() => expect(document.activeElement).toBe(button(c.delete)));
   // Nothing on disk and the Source off: no button works, so the heading takes the focus.
   await rerender({ catalog: running() });
   button(c.stop).focus();
   await rerender({ catalog: base("imdb") });
   await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: c.title })));
+});
+
+test("delete_shows_for_any_file_on_disk", () => {
+  show("imdb", base("imdb", { on_disk: true }));
+  expect(button(c.delete)).toBeTruthy();
+});
+
+test("the_delete_confirm_of_a_catalog_never_installed_does_not_mention_search", async () => {
+  show("imdb", base("imdb", { on_disk: true }));
+  await fireEvent.click(button(c.delete));
+  expect(screen.getByText(c.deleteLeftovers(IMDB.name))).toBeTruthy();
+  expect(screen.queryByText(c.deleteText("movies and series"))).toBeNull();
 });

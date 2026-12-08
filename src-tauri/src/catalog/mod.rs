@@ -188,6 +188,8 @@ pub struct CatalogState {
     pub installed: Option<Installed>,
     /// What a Download would use of what is on disk, for the cast option as it is now.
     pub partial_bytes: u64,
+    /// Any file of this Catalog is on disk, of any age or cast choice, so the card can offer Delete.
+    pub on_disk: bool,
     pub download_bytes: u64,
     pub need_bytes: u64,
     pub job: Option<JobView>,
@@ -273,6 +275,12 @@ impl Catalogs {
         names.into_iter().try_for_each(|name| ignore_missing(std::fs::remove_file(self.downloads().join(name))))
     }
 
+    fn on_disk(&self, def: &CatalogDef) -> bool {
+        let _read = self.files.read().unwrap_or_else(|e| e.into_inner());
+        self.path(def.id).exists()
+            || def.files.iter().any(|f| [f.name.to_string(), format!("{}.part", f.name), format!("{}.part.tag", f.name)].iter().any(|n| self.downloads().join(n).exists()))
+    }
+
     pub fn state(&self, cast: bool) -> Vec<CatalogState> {
         let jobs = self.jobs.lock().unwrap_or_else(|e| e.into_inner());
         let (views, problems): (Vec<_>, Vec<_>) = CATALOGS.iter().map(|d| (jobs.view(d.id), jobs.problems.get(d.id).cloned())).unzip();
@@ -283,6 +291,7 @@ impl Catalogs {
             .map(|(def, (job, problem))| CatalogState {
                 id: def.id,
                 installed: self.installed(def.id),
+                on_disk: self.on_disk(def),
                 partial_bytes: fetch::kept(def, cast, &self.downloads()).map(|(_, bytes, _)| bytes).sum(),
                 download_bytes: def.files.iter().filter(|f| cast || !f.cast).map(|f| f.approx).sum(),
                 need_bytes: fetch::room_needed(def, cast, &self.downloads()) + SLACK,
@@ -369,6 +378,28 @@ mod tests {
         assert_eq!(s.iter().map(|s| s.id).collect::<Vec<_>>(), ["imdb", "openlibrary", "manami"]);
         assert_eq!(s[0].download_bytes, (232 + 9 + 56) * MB);
         assert_eq!(c.state(true)[0].download_bytes, (232 + 9 + 56 + 314 + 794) * MB);
+    }
+
+    #[test]
+    fn on_disk_sees_an_old_schema_db_an_expired_download_and_cast_leftovers() {
+        let d = tempfile::tempdir().unwrap();
+        let c = Catalogs::new(d.path().join("catalogs"));
+        assert!(c.state(false).iter().all(|s| !s.on_disk));
+        // An old-schema file.
+        std::fs::write(c.path("manami"), b"not sqlite").unwrap();
+        // A finished download past its period.
+        std::fs::write(c.downloads().join("title.basics.tsv.gz"), b"x").unwrap();
+        fetch::age_file(&c.downloads().join("title.basics.tsv.gz"), 40);
+        // Cast leftovers with cast unticked.
+        std::fs::write(c.downloads().join("title.principals.tsv.gz.part"), b"x").unwrap();
+        std::fs::write(c.downloads().join("title.principals.tsv.gz.part.tag"), b"x").unwrap();
+        let s = c.state(false);
+        assert!(s[2].on_disk && s[2].installed.is_none(), "old db");
+        assert!(s[0].on_disk && s[0].installed.is_none() && s[0].partial_bytes == 0, "expired download and cast part");
+        std::fs::remove_file(c.downloads().join("title.basics.tsv.gz")).unwrap();
+        assert!(c.state(false)[0].on_disk, "cast leftovers alone");
+        c.delete("imdb").unwrap();
+        assert!(!c.state(false)[0].on_disk);
     }
 
     #[test]

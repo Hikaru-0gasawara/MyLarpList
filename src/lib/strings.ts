@@ -551,6 +551,7 @@ export const t = {
       notNow: "Not now",
       started: "Downloading. Follow it in Settings › Sources.",
       deleteText: (types: string) => `Search for ${types} goes back to the live Sources. You can download it again.`,
+      deleteLeftovers: (name: string) => `This removes what was downloaded for the ${name} Catalog.`,
     },
     orderHint: "For each type, a downloaded Catalog answers a search first, then the first Source that is ready. The Sources after it fill in what is missing.",
   },

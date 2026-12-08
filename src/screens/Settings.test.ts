@@ -570,7 +570,7 @@ test("Open data folder asks Rust to open it", async () => {
 });
 
 // Settings › Menu: the offer of a Catalog when a type is turned on.
-const catalog = (id: string, extra: Partial<CatalogState> = {}): CatalogState => ({ id, installed: null, partial_bytes: 0, download_bytes: 59_000_000, need_bytes: 1_300_000_000, job: null, problem: null, refresh_days: 7, ...extra });
+const catalog = (id: string, extra: Partial<CatalogState> = {}): CatalogState => ({ id, installed: null, partial_bytes: 0, on_disk: false, download_bytes: 59_000_000, need_bytes: 1_300_000_000, job: null, problem: null, refresh_days: 7, ...extra });
 const served = (id: string, on = true): SourceState => ({ id, types: [], needs_key: false, key_saved: false, on, checked_at: null, problem: null, auth_failed: false });
 const offline = (...keys: string[]) => use({ menu_types: LIBRARY.menu_types.map((x) => ({ ...x, shown: !keys.includes(x.key) && x.shown })) });
 const turnOn = (type: MediaType) => fireEvent.click(screen.getByRole("checkbox", { name: t.types[type].many }));

@@ -128,7 +128,7 @@ pub fn restore_from(state: &AppState, zip: &Path) -> Result<PathBuf, String> {
 
 /// Catalog file work waits while a Catalog is swapped or deleted, so it runs off the async thread, like the Catalog search.
 async fn off_thread<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(work).await.map_err(|_| "The Catalogs could not be read.".to_owned())?
+    tauri::async_runtime::spawn_blocking(work).await.map_err(|_| "Something went wrong. Try again.".to_owned())?
 }
 
 /// Imports the file, sets it, then deletes the old one. A failure leaves no new file behind.
