@@ -2,7 +2,7 @@
 use serde_json::Value;
 
 use super::text::{encode, get_json, plain, post_json, rating, year_of};
-use crate::found::{Details, Found};
+use crate::found::{Details, Found, Release};
 use crate::net::{Fetch, NetError};
 use crate::works::MediaType;
 
@@ -47,6 +47,8 @@ pub fn details(f: &dyn Fetch, _key: Option<&str>, t: MediaType, code: &str) -> R
         return Err(NetError::Unreadable);
     }
     let authors: Vec<&str> = series["authors"].as_array().map(|a| a.iter().filter(|a| a["type"] == "Author").filter_map(|a| a["name"].as_str()).collect()).unwrap_or_default();
+    let latest = series["latest_chapter"].as_number().map(|n| n.to_string());
+    let completed = series["completed"].as_bool();
     Ok(Details {
         source: "mangaupdates".into(),
         code: code.to_string(),
@@ -59,8 +61,11 @@ pub fn details(f: &dyn Fetch, _key: Option<&str>, t: MediaType, code: &str) -> R
         synopsis_pt: false,
         cover: series["image"]["url"]["original"].as_str().map(str::to_string),
         genres: genres(&series),
-        total: series["latest_chapter"].as_u64().map(|n| n as u32),
-        release: None, latest: None, latest_from: None,
+        // The latest chapter is the whole story only once the series is complete.
+        total: series["latest_chapter"].as_u64().filter(|_| completed == Some(true)).map(|n| n as u32),
+        release: completed.map(|done| if done { Release::Ended } else { Release::Running }),
+        latest_from: latest.as_ref().map(|_| "mangaupdates".to_string()),
+        latest,
         codes: Vec::new(),
         ratings: series["bayesian_rating"].as_f64().map(|v| rating("mangaupdates", v, 10, None, None)).into_iter().collect(),
     })
@@ -100,8 +105,20 @@ mod tests {
         assert_eq!((d.title.as_str(), d.year, d.creator.as_str(), d.original_title), ("One Piece", Some(1997), "ODA Eiichiro", None));
         assert!(d.synopsis.starts_with("From Viz:") && !d.synopsis.contains('<'));
         assert_eq!(d.cover.as_deref(), Some("https://cdn.mangaupdates.com/image/i543411.jpg"));
-        assert_eq!((d.total, d.genres[0].as_str()), (Some(1201), "Action"));
+        assert_eq!((d.total, d.genres[0].as_str()), (None, "Action"));
         assert_eq!((d.ratings[0].origin.as_str(), d.ratings[0].shown.as_str(), d.ratings[0].out_of), ("mangaupdates", "8.9/10", 10));
+    }
+
+    #[test]
+    fn mangaupdates_latest_chapter_is_latest_and_total_only_when_completed() {
+        let rec = Recorded::new(&[
+            (&format!("{API}/series/55099564912"), 200, Some("mangaupdates-series-one-piece.json")),
+            (&format!("{API}/series/2"), 200, Some("mangaupdates-series-completed.json")),
+        ]);
+        let running = details(&rec, None, Manga, "55099564912").unwrap();
+        assert_eq!((running.latest.as_deref(), running.latest_from.as_deref(), running.release, running.total), (Some("1201"), Some("mangaupdates"), Some(Release::Running), None));
+        let done = details(&rec, None, Manga, "2").unwrap();
+        assert_eq!((done.latest.as_deref(), done.latest_from.as_deref(), done.release, done.total), (Some("1131"), Some("mangaupdates"), Some(Release::Ended), Some(1131)));
     }
 
     #[test]

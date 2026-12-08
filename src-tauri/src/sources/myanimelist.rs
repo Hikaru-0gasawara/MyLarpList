@@ -2,7 +2,7 @@
 use serde_json::Value;
 
 use super::text::{encode, get_json_with, rating, year_of};
-use crate::found::{Details, Found};
+use crate::found::{Details, Found, Release};
 use crate::net::{Fetch, NetError};
 use crate::works::MediaType;
 
@@ -63,7 +63,7 @@ pub fn search(f: &dyn Fetch, key: Option<&str>, t: MediaType, text: &str, adult:
 pub fn details(f: &dyn Fetch, key: Option<&str>, t: MediaType, code: &str) -> Result<Details, NetError> {
     let k = kind(t);
     let id = code.rsplit('/').next().unwrap_or(code);
-    let d = get(f, key, &format!("{k}/{}?fields=id,title,main_picture,alternative_titles,start_date,synopsis,mean,num_scoring_users,genres,media_type,num_episodes,studios,num_chapters,authors{{first_name,last_name}}", encode(id)))?;
+    let d = get(f, key, &format!("{k}/{}?fields=id,title,main_picture,alternative_titles,start_date,synopsis,mean,num_scoring_users,genres,media_type,num_episodes,studios,num_chapters,status,authors{{first_name,last_name}}", encode(id)))?;
     if !d.is_object() {
         return Err(NetError::Unreadable);
     }
@@ -74,6 +74,12 @@ pub fn details(f: &dyn Fetch, key: Option<&str>, t: MediaType, code: &str) -> Re
     if creators.is_empty() {
         creators = names(&d["authors"], &|a| format!("{} {}", str_at(&a["node"], "first_name").unwrap_or_default(), str_at(&a["node"], "last_name").unwrap_or_default()).trim().to_string());
     }
+    let release = match str_at(&d, "status") {
+        Some("currently_airing" | "currently_publishing" | "on_hiatus") => Some(Release::Running),
+        Some("finished_airing" | "finished" | "discontinued") => Some(Release::Ended),
+        Some("not_yet_aired" | "not_yet_published") => Some(Release::Upcoming),
+        _ => None,
+    };
     let votes = d["num_scoring_users"].as_u64().filter(|n| *n > 0).map(|n| n as u32);
     Ok(Details {
         source: "myanimelist".into(),
@@ -87,8 +93,11 @@ pub fn details(f: &dyn Fetch, key: Option<&str>, t: MediaType, code: &str) -> Re
         synopsis_pt: false,
         cover: str_at(&d["main_picture"], "large").or_else(|| str_at(&d["main_picture"], "medium")).map(str::to_string),
         genres: d["genres"].as_array().map(|g| g.iter().filter_map(|x| str_at(x, "name").map(str::to_string)).collect()).unwrap_or_default(),
-        total: d["num_episodes"].as_u64().or_else(|| d["num_chapters"].as_u64()).filter(|n| *n > 0).map(|n| n as u32),
-        release: None, latest: None, latest_from: None,
+        // The count of a running work is a guess, so it is a total only once the work is over.
+        total: d["num_episodes"].as_u64().or_else(|| d["num_chapters"].as_u64()).filter(|n| *n > 0 && release == Some(Release::Ended)).map(|n| n as u32),
+        release,
+        latest: None,
+        latest_from: None,
         codes: vec![],
         ratings: d["mean"].as_f64().filter(|v| *v > 0.0).map(|v| rating("myanimelist", v, 10, votes, None)).into_iter().collect(),
     })
@@ -139,8 +148,34 @@ mod tests {
     }
 
     fn details_rec() -> Recorded {
-        let f = "fields=id,title,main_picture,alternative_titles,start_date,synopsis,mean,num_scoring_users,genres,media_type,num_episodes,studios,num_chapters,authors{first_name,last_name}";
+        let f = "fields=id,title,main_picture,alternative_titles,start_date,synopsis,mean,num_scoring_users,genres,media_type,num_episodes,studios,num_chapters,status,authors{first_name,last_name}";
         Recorded::new(&[(&format!("{API}/anime/21?{f}"), 200, Some("myanimelist-anime.json")), (&format!("{API}/manga/13?{f}"), 200, Some("myanimelist-manga.json"))])
+    }
+
+    #[test]
+    fn myanimelist_reads_status_and_gives_a_total_only_when_finished() {
+        let f = "fields=id,title,main_picture,alternative_titles,start_date,synopsis,mean,num_scoring_users,genres,media_type,num_episodes,studios,num_chapters,status,authors{first_name,last_name}";
+        let rec = Recorded::new(&[
+            (&format!("{API}/anime/22?{f}"), 200, Some("myanimelist-anime-airing.json")),
+            (&format!("{API}/anime/23?{f}"), 200, Some("myanimelist-anime-finished.json")),
+            (&format!("{API}/anime/24?{f}"), 200, Some("myanimelist-anime-upcoming.json")),
+            (&format!("{API}/manga/14?{f}"), 200, Some("myanimelist-manga-hiatus.json")),
+            (&format!("{API}/manga/15?{f}"), 200, Some("myanimelist-manga-discontinued.json")),
+            (&format!("{API}/manga/13?{f}"), 200, Some("myanimelist-manga.json")),
+        ]);
+        let read = |t, c: &str| details(&rec, Some(KEY), t, c).unwrap();
+        // Twenty-four episodes are listed, but the work is still airing.
+        let airing = read(Anime, "anime/22");
+        assert_eq!((airing.release, airing.total), (Some(Release::Running), None));
+        let finished = read(Anime, "anime/23");
+        assert_eq!((finished.release, finished.total), (Some(Release::Ended), Some(12)));
+        assert_eq!(read(Anime, "anime/24").release, Some(Release::Upcoming));
+        let hiatus = read(Manga, "manga/14");
+        assert_eq!((hiatus.release, hiatus.total), (Some(Release::Running), None));
+        let dropped = read(Manga, "manga/15");
+        assert_eq!((dropped.release, dropped.total), (Some(Release::Ended), Some(30)));
+        let done = read(Manga, "manga/13");
+        assert_eq!((done.release, done.total, done.latest, done.latest_from), (Some(Release::Ended), Some(1100), None, None));
     }
 
     #[test]

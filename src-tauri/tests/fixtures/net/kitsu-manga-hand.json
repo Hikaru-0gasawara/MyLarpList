@@ -4,6 +4,7 @@
   "type": "manga",
   "attributes": {
    "synopsis": "A manga example.",
+   "status": "finished",
    "chapterCount": 5,
    "episodeCount": null,
    "averageRating": "78.5",

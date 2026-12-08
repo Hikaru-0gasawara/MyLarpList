@@ -478,7 +478,7 @@ mod tests {
         ]);
         let mal = Recorded::new(&[
             ("https://api.myanimelist.net/v2/anime?q=one%20piece&limit=20&nsfw=true&fields=id,title,main_picture,alternative_titles,start_date,media_type,nsfw", 200, Some("myanimelist-search-anime.json")),
-            ("https://api.myanimelist.net/v2/anime/21?fields=id,title,main_picture,alternative_titles,start_date,synopsis,mean,num_scoring_users,genres,media_type,num_episodes,studios,num_chapters,authors{first_name,last_name}", 200, Some("myanimelist-anime.json")),
+            ("https://api.myanimelist.net/v2/anime/21?fields=id,title,main_picture,alternative_titles,start_date,synopsis,mean,num_scoring_users,genres,media_type,num_episodes,studios,num_chapters,status,authors{first_name,last_name}", 200, Some("myanimelist-anime.json")),
         ]);
         let mdb = Recorded::new(&[("https://api.mdblist.com/imdb/movie/tt0133093?apikey=", 200, Some("mdblist-imdb-movie.json"))]);
         let codes: Vec<(String, String)> = IMDB.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();

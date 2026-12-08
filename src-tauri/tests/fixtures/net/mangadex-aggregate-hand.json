@@ -1,0 +1,27 @@
+{
+ "result": "ok",
+ "volumes": {
+  "1": {
+   "volume": "1",
+   "chapters": {
+    "12": {
+     "chapter": "12"
+    },
+    "12.5": {
+     "chapter": "12.5"
+    },
+    "100": {
+     "chapter": "100"
+    }
+   }
+  },
+  "none": {
+   "volume": "none",
+   "chapters": {
+    "extra": {
+     "chapter": "extra"
+    }
+   }
+  }
+ }
+}

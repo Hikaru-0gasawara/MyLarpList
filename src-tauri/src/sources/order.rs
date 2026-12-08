@@ -906,6 +906,7 @@ mod tests {
         let manga = [
             (format!("https://api.mangadex.org/manga/{id}?includes%5B%5D=cover_art&includes%5B%5D=author"), 200, Some("mangadex-manga-hand.json")),
             (format!("https://api.mangadex.org/statistics/manga/{id}"), 200, Some("mangadex-stats-hand.json")),
+            (format!("https://api.mangadex.org/manga/{id}/aggregate"), 200, Some("mangadex-aggregate-hand.json")),
             (format!("https://uploads.mangadex.org/covers/{id}/abc.jpg.512.jpg"), 200, Some("image-example.png")),
         ];
         let kitsu = "https://kitsu.app/api/edge/manga/123?include=categories,mappings";

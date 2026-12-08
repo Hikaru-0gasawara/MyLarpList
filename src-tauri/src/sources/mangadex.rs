@@ -2,7 +2,7 @@
 use serde_json::Value;
 
 use super::text::{encode, get_json, rating};
-use crate::found::{Details, Found};
+use crate::found::{Details, Found, Release};
 use crate::net::{Fetch, NetError};
 use crate::works::MediaType;
 
@@ -37,6 +37,25 @@ fn cover(manga: &Value, size: u16) -> Option<String> {
 
 fn number(text: Option<&str>) -> Option<&str> {
     text.filter(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// The highest chapter number in the aggregate, as written; text that is not a number is ignored.
+fn highest_chapter(aggregate: &Value) -> Option<String> {
+    // The API answers an object keyed by number, or an array when the keys happen to run 0, 1, 2...
+    fn items(v: &Value) -> Vec<&Value> {
+        match v {
+            Value::Object(o) => o.values().collect(),
+            Value::Array(a) => a.iter().collect(),
+            _ => vec![],
+        }
+    }
+    items(&aggregate["volumes"])
+        .into_iter()
+        .flat_map(|volume| items(&volume["chapters"]))
+        .filter_map(|c| str_at(c, "chapter"))
+        .filter_map(|text| Some((text.parse::<f64>().ok().filter(|n| n.is_finite())?, text)))
+        .max_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, text)| text.to_string())
 }
 
 pub fn search(f: &dyn Fetch, _key: Option<&str>, t: MediaType, text: &str, adult: bool) -> Result<Vec<Found>, NetError> {
@@ -79,6 +98,13 @@ pub fn details(f: &dyn Fetch, _key: Option<&str>, t: MediaType, code: &str) -> R
     }
     let attrs = &manga["attributes"];
     let stats = get_json(f, &format!("{API}/statistics/manga/{id}"))?;
+    // A chapter list that fails to load costs only `latest`.
+    let latest = get_json(f, &format!("{API}/manga/{id}/aggregate")).ok().and_then(|a| highest_chapter(&a));
+    let release = match str_at(attrs, "status") {
+        Some("ongoing" | "hiatus") => Some(Release::Running),
+        Some("completed" | "cancelled") => Some(Release::Ended),
+        _ => None,
+    };
     let bayesian = stats["statistics"][code]["rating"]["bayesian"].as_f64();
     let (synopsis, synopsis_pt) = match str_at(&attrs["description"], "pt-br") {
         Some(pt) => (pt, true),
@@ -108,7 +134,9 @@ pub fn details(f: &dyn Fetch, _key: Option<&str>, t: MediaType, code: &str) -> R
             .map(|tags| tags.iter().filter(|g| matches!(g["attributes"]["group"].as_str(), Some("genre" | "theme"))).filter_map(|g| str_at(&g["attributes"]["name"], "en").map(str::to_string)).collect())
             .unwrap_or_default(),
         total: number(str_at(attrs, "lastChapter")).and_then(|n| n.parse().ok()),
-        release: None, latest: None, latest_from: None,
+        release,
+        latest_from: latest.as_ref().map(|_| "mangadex".to_string()),
+        latest,
         codes,
         ratings: bayesian.map(|v| rating("mangadex", v, 10, None, None)).into_iter().collect(),
     })
@@ -149,14 +177,20 @@ mod tests {
         assert_eq!((hand[1].title.as_str(), hand[1].creator.as_str()), ("Nihongo Only", "Author One, Author Two"));
     }
 
+    fn aggregate_url(id: &str) -> String {
+        format!("{API}/manga/{id}/aggregate")
+    }
+
     #[test]
     fn mangadex_details_prefer_the_portuguese_description() {
         let id = "00000000-0000-0000-0000-000000000002";
         let rec = Recorded::new(&[
             (&manga_url(ONE_PIECE), 200, Some("mangadex-manga-one-piece.json")),
             (&format!("{API}/statistics/manga/{ONE_PIECE}"), 200, Some("mangadex-stats-one-piece.json")),
+            (&aggregate_url(ONE_PIECE), 500, None),
             (&manga_url(id), 200, Some("mangadex-manga-hand.json")),
             (&format!("{API}/statistics/manga/{id}"), 200, Some("mangadex-stats-hand.json")),
+            (&aggregate_url(id), 200, Some("mangadex-aggregate-hand.json")),
         ]);
         let d = details(&rec, None, Manga, ONE_PIECE).unwrap();
         assert!(d.synopsis_pt && !d.synopsis.is_empty());
@@ -175,12 +209,52 @@ mod tests {
         let rec = Recorded::new(&[
             (&manga_url(ONE_PIECE), 200, Some("mangadex-manga-one-piece.json")),
             (&format!("{API}/statistics/manga/{ONE_PIECE}"), 200, Some("mangadex-stats-one-piece.json")),
+            (&aggregate_url(ONE_PIECE), 500, None),
             (&manga_url(id), 200, Some("mangadex-manga-hand.json")),
             (&format!("{API}/statistics/manga/{id}"), 200, Some("mangadex-stats-hand.json")),
+            (&aggregate_url(id), 200, Some("mangadex-aggregate-hand.json")),
         ]);
         // the recorded kt is a slug, so only the myanimelist code comes through
         assert_eq!(details(&rec, None, Manga, ONE_PIECE).unwrap().codes, vec![("myanimelist".to_string(), "manga/13".to_string())]);
         assert_eq!(details(&rec, None, Manga, id).unwrap().codes, vec![("myanimelist".to_string(), "manga/55".to_string()), ("kitsu".to_string(), "manga/123".to_string())]);
+    }
+
+    #[test]
+    fn mangadex_reads_status_and_the_highest_chapter_of_the_aggregate() {
+        let hand = "00000000-0000-0000-0000-000000000002";
+        let rec = Recorded::new(&[
+            (&manga_url(ONE_PIECE), 200, Some("mangadex-manga-one-piece.json")),
+            (&format!("{API}/statistics/manga/{ONE_PIECE}"), 200, Some("mangadex-stats-one-piece.json")),
+            (&aggregate_url(ONE_PIECE), 500, None),
+            (&manga_url(hand), 200, Some("mangadex-manga-hand.json")),
+            (&format!("{API}/statistics/manga/{hand}"), 200, Some("mangadex-stats-hand.json")),
+            (&aggregate_url(hand), 200, Some("mangadex-aggregate-hand.json")),
+            (&manga_url("hiatus"), 200, Some("mangadex-manga-hiatus.json")),
+            (&format!("{API}/statistics/manga/hiatus"), 200, Some("mangadex-stats-hand.json")),
+            (&aggregate_url("hiatus"), 200, Some("not-json-example.html")),
+            (&manga_url("cancelled"), 200, Some("mangadex-manga-cancelled.json")),
+            (&format!("{API}/statistics/manga/cancelled"), 200, Some("mangadex-stats-hand.json")),
+            (&aggregate_url("cancelled"), 500, None),
+        ]);
+        let read = |c: &str| details(&rec, None, Manga, c).unwrap();
+        // "12", "12.5" and "100" are listed, and "extra" is no number; the highest number wins, written as the Source wrote it.
+        let h = read(hand);
+        assert_eq!((h.release, h.latest.as_deref(), h.latest_from.as_deref(), h.total), (Some(Release::Ended), Some("100"), Some("mangadex"), Some(12)));
+        // A failed aggregate leaves `latest` empty and the details whole.
+        let op = read(ONE_PIECE);
+        assert_eq!((op.release, op.latest, op.latest_from, op.title.as_str()), (Some(Release::Running), None, None, "One Piece"));
+        assert_eq!(read("hiatus").release, Some(Release::Running));
+        assert_eq!(read("hiatus").latest, None);
+        assert_eq!(read("cancelled").release, Some(Release::Ended));
+    }
+
+    #[test]
+    fn the_highest_chapter_is_a_number_not_the_last_text() {
+        let agg = |s: &str| highest_chapter(&serde_json::from_str(s).unwrap());
+        assert_eq!(agg(r#"{"volumes":{"2":{"chapters":{"9":{"chapter":"9"},"10":{"chapter":"10"}}},"1":{"chapters":{"2":{"chapter":"2"}}}}}"#).as_deref(), Some("10"));
+        // An empty aggregate is an array, and a chapter list may be one too.
+        assert_eq!(agg(r#"{"volumes":[]}"#), None);
+        assert_eq!(agg(r#"{"volumes":{"1":{"chapters":[{"chapter":"3"},{"chapter":"3.5"}]}}}"#).as_deref(), Some("3.5"));
     }
 
     #[test]

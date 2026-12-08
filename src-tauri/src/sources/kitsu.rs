@@ -2,7 +2,7 @@
 use serde_json::Value;
 
 use super::text::{encode, get_json_with, rating, year_of};
-use crate::found::{Details, Found};
+use crate::found::{Details, Found, Release};
 use crate::net::{Fetch, NetError};
 use crate::works::MediaType;
 
@@ -65,6 +65,12 @@ pub fn details(f: &dyn Fetch, _key: Option<&str>, t: MediaType, code: &str) -> R
             Some(("myanimelist".to_string(), format!("{site}/{}", m["externalId"].as_str()?)))
         })
         .collect();
+    let release = match str_at(attrs, "status") {
+        Some("current") => Some(Release::Running),
+        Some("finished") => Some(Release::Ended),
+        Some("tba" | "unreleased" | "upcoming") => Some(Release::Upcoming),
+        _ => None,
+    };
     let average = str_at(attrs, "averageRating").and_then(|v| v.parse::<f64>().ok());
     Ok(Details {
         source: "kitsu".into(),
@@ -79,7 +85,9 @@ pub fn details(f: &dyn Fetch, _key: Option<&str>, t: MediaType, code: &str) -> R
         cover: str_at(&attrs["posterImage"], "large").map(str::to_string),
         genres: of_type("categories").filter_map(|c| str_at(c, "title").map(str::to_string)).collect(),
         total: attrs["episodeCount"].as_u64().or_else(|| attrs["chapterCount"].as_u64()).map(|n| n as u32),
-        release: None, latest: None, latest_from: None,
+        release,
+        latest: None,
+        latest_from: None,
         codes,
         ratings: average.map(|v| rating("kitsu", v, 100, None, None)).into_iter().collect(),
     })
@@ -138,6 +146,26 @@ mod tests {
         let m = details(&rec, None, Manga, "manga/7").unwrap();
         assert_eq!((m.total, m.codes), (Some(5), vec![("myanimelist".to_string(), "manga/99".to_string())]));
         assert_eq!(m.ratings[0].shown, "78.5%");
+    }
+
+    #[test]
+    fn kitsu_reads_status() {
+        let path = |id: &str| format!("{SEARCH}/anime/{id}?include=categories,mappings");
+        let rec = Recorded::new(&[
+            (&path("12"), 200, Some("kitsu-anime-one-piece.json")),
+            (&path("91"), 200, Some("kitsu-anime-tba.json")),
+            (&path("92"), 200, Some("kitsu-anime-unreleased.json")),
+            (&path("93"), 200, Some("kitsu-anime-upcoming.json")),
+            (&format!("{SEARCH}/manga/7?include=categories,mappings"), 200, Some("kitsu-manga-hand.json")),
+        ]);
+        let release = |t, c: &str| details(&rec, None, t, c).unwrap().release;
+        assert_eq!(release(Anime, "anime/12"), Some(Release::Running));
+        assert_eq!(release(Manga, "manga/7"), Some(Release::Ended));
+        for id in ["91", "92", "93"] {
+            assert_eq!(release(Anime, &format!("anime/{id}")), Some(Release::Upcoming));
+        }
+        let d = details(&rec, None, Anime, "anime/12").unwrap();
+        assert_eq!((d.latest, d.latest_from), (None, None));
     }
 
     /// Remembers the headers of every GET.
