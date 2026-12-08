@@ -1,6 +1,8 @@
+use std::collections::HashMap;
 use std::fmt::Display;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use chrono::NaiveDate;
 use rusqlite::Connection;
@@ -22,8 +24,9 @@ use crate::catalog::{self, CatalogError, CatalogState, Catalogs, CATALOGS};
 use crate::net::Fetch;
 use crate::sources::order::{self, Added, CatalogTurn, SearchReply};
 use crate::sources::{self, Saved, SourceState};
+use crate::sync::SyncError;
 use crate::vault::Vault;
-use crate::{backup, covers, db};
+use crate::{backup, covers, db, sync};
 
 /// The connection, or the sentence that says why the list could not be opened.
 pub struct AppState {
@@ -33,6 +36,8 @@ pub struct AppState {
     pub fetch: Arc<dyn Fetch>,
     pub vault: Arc<dyn Vault>,
     pub catalogs: Arc<Catalogs>,
+    /// When each work was last synced by the person, for the 10-second rule.
+    pub synced: Mutex<HashMap<i64, Instant>>,
 }
 
 #[derive(Serialize)]
@@ -473,6 +478,55 @@ pub async fn add_from_source(state: State<'_, AppState>, media_type: MediaType, 
     with(&state, |c| order::finish_add(c, &state.data_dir, &plan, fetched, now()).map_err(text))
 }
 
+/// A second Sync of the same work within this many seconds is ignored.
+const SYNC_GAP: Duration = Duration::from_secs(10);
+
+fn too_soon(last: Option<Instant>, now: Instant) -> bool {
+    last.is_some_and(|l| now.saturating_duration_since(l) < SYNC_GAP)
+}
+
+/// The same three steps as `add_from_source`; the list is locked only to plan and to write.
+async fn sync_steps(state: &AppState, id: i64) -> Result<String, String> {
+    const FAILED: &str = "The work could not be synced.";
+    let (s, t) = with(state, |c| Ok((settings::load(c).map_err(text)?, works::media_type_of(c, id).map_err(text)?)))?;
+    let t = t.ok_or_else(|| SyncError::Gone.to_string())?;
+    let catalogs = state.catalogs.clone();
+    let (s, catalog) = tauri::async_runtime::spawn_blocking(move || {
+        let catalog = order::plan_catalog(&s, &catalogs, t);
+        (s, catalog)
+    })
+    .await
+    .map_err(|_| FAILED.to_owned())?;
+    let plan = with(state, |c| sync::plan_sync(c, state.vault.as_ref(), &s, catalog, &state.data_dir, id, now().date()).map_err(text))?;
+    let (fetch, catalogs) = (state.fetch.clone(), state.catalogs.clone());
+    let (plan, fetched) = tauri::async_runtime::spawn_blocking(move || {
+        let fetched = sync::run_sync(fetch.as_ref(), &catalogs, &plan);
+        (plan, fetched)
+    })
+    .await
+    .map_err(|_| FAILED.to_owned())?;
+    with(state, |c| sync::finish_sync(c, &state.data_dir, &plan, fetched, now()).map(|done| done.said).map_err(text))
+}
+
+/// `None`: ignored, because the same work was synced a moment ago.
+#[tauri::command]
+pub async fn sync_work(state: State<'_, AppState>, id: i64) -> Result<Option<String>, String> {
+    let begun = Instant::now();
+    {
+        let mut last = state.synced.lock().unwrap_or_else(|e| e.into_inner());
+        if too_soon(last.get(&id).copied(), begun) {
+            return Ok(None);
+        }
+        last.insert(id, begun);
+    }
+    let said = sync_steps(&state, id).await;
+    if said.is_err() {
+        // A refusal is worth asking again at once, once the person has put it right.
+        state.synced.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
+    }
+    said.map(Some)
+}
+
 /// Needs no lock: only the network and the `search` folder.
 #[tauri::command]
 pub async fn search_thumb(state: State<'_, AppState>, source: String, url: String) -> Result<String, String> {
@@ -851,6 +905,14 @@ mod tests {
     }
 
     #[test]
+    fn a_second_sync_within_ten_seconds_is_ignored() {
+        let t0 = Instant::now();
+        assert!(!too_soon(None, t0));
+        assert!(too_soon(Some(t0), t0 + Duration::from_millis(9_900)));
+        assert!(!too_soon(Some(t0), t0 + Duration::from_secs(10)));
+    }
+
+    #[test]
     fn a_poisoned_lock_still_works() {
         let (d, conn) = setup();
         let state = AppState {
@@ -860,6 +922,7 @@ mod tests {
             fetch: Arc::new(crate::net::Recorded::new(&[])),
             vault: Arc::new(crate::vault::MemoryVault::default()),
             catalogs: Arc::new(Catalogs::new(d.path().join("catalogs"))),
+            synced: Default::default(),
         };
         let _ = std::thread::scope(|s| s.spawn(|| with(&state, |_| -> Result<(), String> { panic!("boom") })).join());
         assert!(state.conn.is_poisoned());
@@ -876,6 +939,7 @@ mod tests {
             fetch: Arc::new(crate::net::Recorded::new(&[])),
             vault: Arc::new(crate::vault::MemoryVault::default()),
             catalogs: Arc::new(Catalogs::new(d.path().join("catalogs"))),
+            synced: Default::default(),
         };
         assert_eq!(with(&state, |c| works::list(c).map_err(text)).unwrap_err(), "Nope.");
     }
@@ -937,6 +1001,7 @@ mod tests {
             fetch: Arc::new(crate::net::Recorded::new(&[])),
             vault: Arc::new(crate::vault::MemoryVault::default()),
             catalogs: Arc::new(Catalogs::new(d.path().join("catalogs"))),
+            synced: Default::default(),
         };
         let g = manami_downloading(&state.catalogs);
         restore_from(&state, &zip).unwrap();

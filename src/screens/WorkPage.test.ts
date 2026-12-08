@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/svelte";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import * as api from "../lib/api";
 import { app, drafts, go, saveAll, start } from "../lib/state.svelte";
@@ -809,4 +809,49 @@ test("a_work_made_by_hand_shows_no_ratings_and_no_source_line", async () => {
   await open();
   expect(screen.queryByRole("list", { name: t.work.externalRatings })).toBeNull();
   expect(screen.queryByText(/^Data from/)).toBeNull();
+});
+
+test("the_sync_button_shows_only_for_a_work_from_a_source", async () => {
+  await open();
+  expect(screen.queryByRole("button", { name: t.work.sync })).toBeNull();
+  cleanup();
+  put({ source: "tmdb" });
+  await open();
+  expect(button(t.work.sync)).toBeTruthy();
+});
+
+test("sync_says_the_sentence_politely_and_reloads_the_work", async () => {
+  put({ source: "tmdb" });
+  vi.mocked(api.syncWork).mockImplementation(async () => {
+    put({ latest: "12" });
+    return "2 new episodes";
+  });
+  await open();
+  const loads = vi.mocked(api.getWork).mock.calls.length;
+  await press(t.work.sync);
+  await vi.waitFor(() => expect(screen.getAllByRole("status").map((x) => x.textContent)).toContain("2 new episodes"));
+  expect(api.syncWork).toHaveBeenCalledWith(ID);
+  expect(vi.mocked(api.getWork).mock.calls.length).toBeGreaterThan(loads);
+});
+
+test("the_button_is_disabled_while_syncing_and_keeps_focus", async () => {
+  put({ source: "tmdb" });
+  let finish!: (said: string | null) => void;
+  vi.mocked(api.syncWork).mockReturnValue(new Promise((done) => (finish = done)));
+  await open();
+  button(t.work.sync).focus();
+  await press(t.work.sync);
+  const busy = button(t.work.syncing) as HTMLButtonElement;
+  expect(busy.disabled).toBe(true);
+  await act(() => finish("Nothing new"));
+  await vi.waitFor(() => expect((button(t.work.sync) as HTMLButtonElement).disabled).toBe(false));
+  expect(document.activeElement).toBe(button(t.work.sync));
+});
+
+test("a_refused_sync_shows_its_sentence", async () => {
+  put({ source: "tmdb" });
+  vi.mocked(api.syncWork).mockRejectedValue("TMDB is off. Turn it on in Settings › Sources to sync this work.");
+  await open();
+  await press(t.work.sync);
+  await vi.waitFor(() => expect(screen.getAllByRole("status").map((x) => x.textContent)).toContain("TMDB is off. Turn it on in Settings › Sources to sync this work."));
 });

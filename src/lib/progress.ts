@@ -1,11 +1,18 @@
 import { KINDS, type Unit } from "./library";
 import type { MediaType, WorkCard } from "./types";
 
-export type Line = { work: WorkCard; unit: Unit | null; done: number; total: number | null; percent: number | null; left: number | null };
+/** `soFar`: the total is the latest chapter or episode, not one the Source gave. */
+export type Line = { work: WorkCard; unit: Unit | null; done: number; total: number | null; soFar: boolean; percent: number | null; left: number | null };
 export type Order = "left" | "closest" | "recent";
 
 /** Whole percent, never past 100. */
 export const percentOf = (done: number, total: number) => Math.min(100, Math.floor((done * 100) / total));
+
+/** The whole part of a latest written as a number ("12.5" is 12); anything else ("S02E05") is no number. */
+function wholeLatest(latest: string | null) {
+  const n = latest !== null && /^\d+(\.\d+)?$/.test(latest.trim()) ? Math.floor(Number(latest)) : 0;
+  return n > 0 ? n : null;
+}
 
 const NONE = Infinity; // a line without a total goes last in the orders that need one
 
@@ -14,8 +21,10 @@ export function progressLines(works: WorkCard[], type: MediaType | "all", order:
   const lines = works
     .filter((w) => w.status === "in_progress" && (type === "all" || w.media_type === type))
     .map((work): Line => {
-      const { done, total } = work;
-      return { work, unit: KINDS[work.media_type].unit, done, total, percent: total ? percentOf(done, total) : null, left: total ? Math.max(total - done, 0) : null };
+      const { done } = work;
+      const latest = work.total ? null : wholeLatest(work.latest);
+      const total = work.total || latest;
+      return { work, unit: KINDS[work.media_type].unit, done, total, soFar: !work.total && latest !== null, percent: total ? percentOf(done, total) : null, left: total ? Math.max(total - done, 0) : null };
     });
   if (order === "left") lines.sort((a, b) => (a.left ?? NONE) - (b.left ?? NONE));
   if (order === "closest") lines.sort((a, b) => (b.percent ?? -NONE) - (a.percent ?? -NONE) || (a.left ?? NONE) - (b.left ?? NONE));

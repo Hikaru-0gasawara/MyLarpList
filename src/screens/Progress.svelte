@@ -37,13 +37,13 @@
 
 {#if lines.length}
   <ul>
-    {#each lines as { work, unit, done, total, percent, left } (work.id)}
+    {#each lines as { work, unit, done, total, soFar, percent, left } (work.id)}
       <li>
         <button data-work={work.id} onclick={() => go({ screen: "work", id: work.id })}>
           <span class="art"><Cover {work} thumb /></span>
           <b>{work.title}</b>
           {#if total !== null && percent !== null && left !== null}
-            <span class="nums">{t.progress.of(done, total)}</span>
+            <span class="nums">{soFar ? t.progress.ofSoFar(done, total) : t.progress.of(done, total)}</span>
             <span class="pct">{t.progress.percent(percent)}</span>
             <span class="bar" aria-hidden="true"><i style:width="{percent}%"></i></span>
             <span class="dim">{unit ? t.progress.left(t.units[unit](left)) : ""}</span>

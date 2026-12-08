@@ -58,6 +58,8 @@ export const t = {
     percent: (n: number) => `${n}%`,
     left: (amount: string) => `${amount} left`,
     noTotal: "no total yet",
+    // The latest chapter or episode stands in for a total the Source did not give.
+    ofSoFar: (done: number, latest: number) => `${done.toLocaleString("en-US")} of ${latest.toLocaleString("en-US")} so far`,
     empty: "Nothing in progress.",
     emptyType: "Nothing in progress for this type.",
   },
@@ -254,6 +256,8 @@ export const t = {
     externalRatings: "External ratings",
     ratingVia: (name: string) => `via ${name}`,
     dataFrom: (name: string) => `Data from ${name}`,
+    sync: "Sync",
+    syncing: "Syncing…",
     origins: { imdb: "IMDb", rotten_tomatoes: "Rotten Tomatoes", metacritic: "Metacritic", letterboxd: "Letterboxd", myanimelist: "MyAnimeList", kitsu: "Kitsu", mangadex: "MangaDex", mangaupdates: "MangaUpdates", openlibrary: "Open Library", tmdb: "TMDB", tvmaze: "TVmaze" } as Record<string, string>,
     chooseCover: "Choose cover",
     removeCover: "Remove cover",

@@ -245,6 +245,27 @@
     if (document.activeElement === document.body) chooseButton?.focus(); // a button that is off loses the focus
   }
 
+  let syncing = $state(false);
+  let syncSaid = $state(""); // the last answer: a refused Sync is shown the same way
+  let syncButton = $state<HTMLButtonElement>();
+
+  async function sync() {
+    syncing = true;
+    try {
+      // Outside the line, because it can wait on a site; only reading the work again goes in it.
+      const said = await api.syncWork(id);
+      if (said !== null) {
+        syncSaid = said;
+        await change(() => api.getWork(id));
+      }
+    } catch (e) {
+      syncSaid = sentence(e);
+    }
+    syncing = false;
+    await tick();
+    if (document.activeElement === document.body) syncButton?.focus(); // a button that is off loses the focus
+  }
+
   async function edit() {
     editing = true;
     await tick();
@@ -321,7 +342,13 @@
               {/each}
             </ul>
           {/if}
-          {#if work.source}<p class="dim from">{t.work.dataFrom(sourceName(work.source))}</p>{/if}
+          {#if work.source}
+            <div class="sync">
+              <p class="dim from">{t.work.dataFrom(sourceName(work.source))}</p>
+              <button class="btn" disabled={syncing} bind:this={syncButton} onclick={sync}>{syncing ? t.work.syncing : t.work.sync}</button>
+              <p class="dim" role="status">{syncSaid}</p>
+            </div>
+          {/if}
           <button class="btn" bind:this={editButton} onclick={edit}><Icon name="edit" />{t.work.edit}</button>
         </div>
       {/if}
@@ -476,7 +503,10 @@
   .about p{overflow-wrap:anywhere}
   .syn{max-width:66ch;margin:14px 0 0;white-space:pre-line}
   .ext{list-style:none;margin:14px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:4px 18px}
-  .from{margin:10px 0 0;font-size:.86em}
+  .sync{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin-top:10px}
+  .sync p{margin:0;font-size:.86em}
+  .sync [role=status]{flex-basis:100%}
+  .sync [role=status]:empty{display:none}
   .about>.btn{margin-top:18px}
   .work>.panel{container-type:inline-size}
 

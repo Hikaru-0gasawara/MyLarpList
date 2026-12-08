@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import { progressLines } from "./progress";
+import { t } from "./strings";
 import { card } from "./test-works";
 
 const manga = (title: string, done: number, total: number | null) => card(title, { media_type: "manga", status: "in_progress", done, total });
@@ -43,4 +44,22 @@ test("the order recent keeps the order given", () => {
 test("a movie in progress shows with no unit", () => {
   const [line] = progressLines([card("Dune", { status: "in_progress" })], "all", "left");
   expect(line.unit).toBeNull();
+});
+
+test("latest_is_a_provisional_total_marked_so_far", () => {
+  const [line] = progressLines([card("Berserk", { media_type: "manga", status: "in_progress", done: 12, total: null, latest: "1131" })], "all", "left");
+  expect(line).toMatchObject({ total: 1131, soFar: true, left: 1119 });
+  expect(t.progress.ofSoFar(line.done, line.total!)).toBe("12 of 1,131 so far");
+});
+
+test("a_non_integer_latest_uses_its_whole_part", () => {
+  const [line] = progressLines([card("A", { media_type: "manga", status: "in_progress", done: 5, total: null, latest: "12.5" })], "all", "left");
+  expect(line).toMatchObject({ total: 12, soFar: true });
+  const [odd] = progressLines([card("B", { media_type: "series", status: "in_progress", done: 5, total: null, latest: "S02E05" })], "all", "left");
+  expect(odd).toMatchObject({ total: null, soFar: false });
+});
+
+test("a_real_total_wins_over_latest", () => {
+  const [line] = progressLines([card("A", { media_type: "manga", status: "in_progress", done: 5, total: 120, latest: "130" })], "all", "left");
+  expect(line).toMatchObject({ total: 120, soFar: false });
 });

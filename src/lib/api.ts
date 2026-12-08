@@ -92,5 +92,7 @@ export const openLink = (url: string) => invoke<void>("open_link", { url });
 export const searchSources = (mediaType: MediaType, text: string) => invoke<SearchReply>("search_sources", { mediaType, text });
 /** Adds a result as a Planned work; the ready Sources after it fill the gaps. A work already in the list answers with `existing`. */
 export const addFromSource = (mediaType: MediaType, source: string, code: string) => invoke<Added>("add_from_source", { mediaType, source, code });
+/** Brings a work up to date from its Source and answers what changed; `null` when it was synced a moment ago. */
+export const syncWork = (id: number) => invoke<string | null>("sync_work", { id });
 /** Downloads a result's thumbnail into `<data>/search` and answers its file name, for `thumbUrl`. */
 export const searchThumb = (source: string, url: string) => invoke<string>("search_thumb", { source, url });
