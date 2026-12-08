@@ -432,8 +432,8 @@ mod tests {
     const MDB_KEY: &str = "mdb-SEGREDO-key";
 
     const TVMAZE_SEARCH: &str = "https://api.tvmaze.com/search/shows?q=breaking%20bad";
-    const TVMAZE_SHOW: &str = "https://api.tvmaze.com/shows/169?embed%5B%5D=episodes&embed%5B%5D=crew";
-    const TVMAZE_BARE: &str = "https://api.tvmaze.com/shows/170?embed%5B%5D=episodes&embed%5B%5D=crew";
+    const TVMAZE_SHOW: &str = "https://api.tvmaze.com/shows/169?embed%5B%5D=episodes&embed%5B%5D=crew&embed%5B%5D=previousepisode";
+    const TVMAZE_BARE: &str = "https://api.tvmaze.com/shows/170?embed%5B%5D=episodes&embed%5B%5D=crew&embed%5B%5D=previousepisode";
     const TVMAZE_COVER: &str = "https://static.tvmaze.com/uploads/images/original_untouched/501/1253519.jpg";
     const TMDB_SEARCH_TV: &str = "https://api.themoviedb.org/3/search/tv?query=breaking%20bad&include_adult=false&language=en-US&page=1&api_key=";
     const TMDB_SEARCH_MOVIE: &str = "https://api.themoviedb.org/3/search/movie?query=matrix&include_adult=false&language=en-US&page=1&api_key=";
@@ -447,7 +447,7 @@ mod tests {
     const MDB_SHOW: &str = "https://api.mdblist.com/imdb/show/tt0903747?apikey=";
     const MDB_MOVIE: &str = "https://api.mdblist.com/imdb/movie/tt0133093?apikey=";
     const TVMAZE_BY_IMDB: &str = "https://api.tvmaze.com/lookup/shows?imdb=tt0903747";
-    const TVMAZE_OTHER: &str = "https://api.tvmaze.com/shows/1690?embed%5B%5D=episodes&embed%5B%5D=crew";
+    const TVMAZE_OTHER: &str = "https://api.tvmaze.com/shows/1690?embed%5B%5D=episodes&embed%5B%5D=crew&embed%5B%5D=previousepisode";
     const OL_WORK: &str = "https://openlibrary.org/works/OL893414W.json";
     const OL_EXTRA: &str = "https://openlibrary.org/search.json?q=key%3A%2Fworks%2FOL893414W&fields=author_name%2Cfirst_publish_year%2Cnumber_of_pages_median%2Cratings_average%2Cratings_count";
     const OL_COVER: &str = "https://covers.openlibrary.org/b/id/11481354-L.jpg";
@@ -932,7 +932,7 @@ mod tests {
     #[test]
     fn a_live_record_with_no_title_is_refused_and_nothing_is_written() {
         let (d, mut conn, vault) = setup();
-        let rec = Recorded::new(&[("https://api.tvmaze.com/shows/171?embed%5B%5D=episodes&embed%5B%5D=crew", 200, Some("tvmaze-show-no-name.json"))]);
+        let rec = Recorded::new(&[("https://api.tvmaze.com/shows/171?embed%5B%5D=episodes&embed%5B%5D=crew&embed%5B%5D=previousepisode", 200, Some("tvmaze-show-no-name.json"))]);
         let e = add(&mut conn, d.path(), &vault, &rec, Series, "tvmaze", "171").unwrap_err();
         assert_eq!(e.to_string(), "TVmaze no longer has this work. Search again.");
         assert!(works::list(&conn).unwrap().is_empty() && files(d.path(), "covers").is_empty());

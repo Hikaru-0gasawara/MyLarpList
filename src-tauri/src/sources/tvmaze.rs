@@ -2,7 +2,7 @@
 use serde_json::Value;
 
 use super::text::{encode, get_json, plain, rating, year_of};
-use crate::found::{Details, Found};
+use crate::found::{Details, Found, Release};
 use crate::net::{Fetch, NetError};
 use crate::works::MediaType;
 
@@ -41,7 +41,7 @@ pub fn search(f: &dyn Fetch, _key: Option<&str>, t: MediaType, text: &str, _adul
 }
 
 pub fn details(f: &dyn Fetch, _key: Option<&str>, t: MediaType, code: &str) -> Result<Details, NetError> {
-    let show = get_json(f, &format!("{API}/shows/{}?embed%5B%5D=episodes&embed%5B%5D=crew", encode(code)))?;
+    let show = get_json(f, &format!("{API}/shows/{}?embed%5B%5D=episodes&embed%5B%5D=crew&embed%5B%5D=previousepisode", encode(code)))?;
     if !show.is_object() {
         return Err(NetError::Unreadable);
     }
@@ -49,6 +49,17 @@ pub fn details(f: &dyn Fetch, _key: Option<&str>, t: MediaType, code: &str) -> R
         .as_array()
         .map(|crew| crew.iter().filter(|c| c["type"] == "Creator").filter_map(|c| str_at(c, &["person", "name"])).collect())
         .unwrap_or_default();
+    let release = match str_at(&show, &["status"]) {
+        Some("Running" | "To Be Determined") => Some(Release::Running),
+        Some("Ended") => Some(Release::Ended),
+        Some("In Development") => Some(Release::Upcoming),
+        _ => None,
+    };
+    // The episodes aired are those up to the previous one, so its place in the list is the count.
+    let latest = show["_embedded"]["previousepisode"]["id"].as_u64().and_then(|prev| {
+        let at = show["_embedded"]["episodes"].as_array()?.iter().position(|e| e["id"].as_u64() == Some(prev))?;
+        Some((at + 1).to_string())
+    });
     Ok(Details {
         source: "tvmaze".into(),
         code: code.to_string(),
@@ -62,7 +73,9 @@ pub fn details(f: &dyn Fetch, _key: Option<&str>, t: MediaType, code: &str) -> R
         cover: str_at(&show, &["image", "original"]).map(str::to_string),
         genres: show["genres"].as_array().map(|g| g.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default(),
         total: show["_embedded"]["episodes"].as_array().map(|e| e.len() as u32),
-        release: None, latest: None, latest_from: None,
+        latest_from: latest.as_ref().map(|_| "tvmaze".to_string()),
+        release,
+        latest,
         codes: str_at(&show, &["externals", "imdb"]).map(|i| ("imdb".to_string(), i.to_string())).into_iter().collect(),
         ratings: show["rating"]["average"].as_f64().map(|v| rating("tvmaze", v, 10, None, None)).into_iter().collect(),
     })
@@ -89,7 +102,7 @@ mod tests {
 
     const SEARCH: &str = "https://api.tvmaze.com/search/shows?q=";
     const SHOW: &str = "https://api.tvmaze.com/shows/";
-    const EMBED: &str = "?embed%5B%5D=episodes&embed%5B%5D=crew";
+    const EMBED: &str = "?embed%5B%5D=episodes&embed%5B%5D=crew&embed%5B%5D=previousepisode";
 
     #[test]
     fn tvmaze_search_reads_titles_years_and_thumbs() {
@@ -127,6 +140,27 @@ mod tests {
         let m = details(&rec, None, Series, "9004").unwrap();
         assert_eq!(m.synopsis, "Tom & Jerry <3\nsecond line\nend 'ok' A");
         assert_eq!((m.year, m.cover, m.total, m.codes.len(), m.ratings.len()), (None, None, Some(0), 0, 0));
+    }
+
+    #[test]
+    fn tvmaze_reads_the_status_and_counts_aired_episodes_to_the_previous_one() {
+        let rec = Recorded::new(&[
+            (&format!("{SHOW}169{EMBED}"), 200, Some("tvmaze-show-breaking-bad.json")),
+            (&format!("{SHOW}9101{EMBED}"), 200, Some("tvmaze-show-running.json")),
+            (&format!("{SHOW}9102{EMBED}"), 200, Some("tvmaze-show-to-be-determined.json")),
+            (&format!("{SHOW}9103{EMBED}"), 200, Some("tvmaze-show-in-development.json")),
+            (&format!("{SHOW}9004{EMBED}"), 200, Some("tvmaze-show-messy.json")),
+        ]);
+        let read = |c: &str| details(&rec, None, Series, c).unwrap();
+        let (ended, running) = (read("169"), read("9101"));
+        assert_eq!((ended.release, ended.latest.as_deref(), ended.latest_from.as_deref()), (Some(Release::Ended), Some("62"), Some("tvmaze")));
+        // Three episodes are listed but only the first two have aired.
+        assert_eq!((running.total, running.release, running.latest.as_deref()), (Some(3), Some(Release::Running), Some("2")));
+        assert_eq!(read("9102").release, Some(Release::Running));
+        let dev = read("9103");
+        assert_eq!((dev.release, dev.latest, dev.latest_from), (Some(Release::Upcoming), None, None));
+        let none = read("9004");
+        assert_eq!((none.release, none.latest, none.latest_from), (None, None, None));
     }
 
     #[test]

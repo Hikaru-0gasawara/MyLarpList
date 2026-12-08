@@ -215,6 +215,10 @@
      "name": "Vince Gilligan"
     }
    }
-  ]
- }
+  ],
+  "previousepisode": {
+   "id": 12253
+  }
+ },
+ "status": "Ended"
 }

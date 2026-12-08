@@ -2,7 +2,7 @@
 use serde_json::Value;
 
 use super::text::{encode, get_json_with, rating, year_of};
-use crate::found::{Details, Found};
+use crate::found::{Details, Found, Release};
 use crate::net::{Fetch, NetError};
 use crate::works::MediaType;
 
@@ -65,6 +65,13 @@ pub fn search(f: &dyn Fetch, key: Option<&str>, t: MediaType, text: &str, adult:
         .collect())
 }
 
+/// Episodes of the seasons before the last aired one, plus its episode number. Season 0 (specials) never counts.
+fn aired_episodes(d: &Value) -> Option<String> {
+    let (season, episode) = (d["last_episode_to_air"]["season_number"].as_u64()?, d["last_episode_to_air"]["episode_number"].as_u64()?);
+    let before: u64 = d["seasons"].as_array()?.iter().filter(|s| s["season_number"].as_u64().is_some_and(|n| n >= 1 && n < season)).filter_map(|s| s["episode_count"].as_u64()).sum();
+    Some((before + episode).to_string())
+}
+
 pub fn details(f: &dyn Fetch, key: Option<&str>, t: MediaType, code: &str) -> Result<Details, NetError> {
     let k = kind(t);
     let id = code.rsplit('/').next().unwrap_or(code);
@@ -85,6 +92,21 @@ pub fn details(f: &dyn Fetch, key: Option<&str>, t: MediaType, code: &str) -> Re
     let creators = if k == "movie" { names(&d["credits"]["crew"], true) } else { names(&d["created_by"], false) };
     let imdb = str_at(&d["external_ids"], "imdb_id").or_else(|| str_at(&d, "imdb_id"));
     let votes = d["vote_count"].as_u64().unwrap_or(0);
+    let status = str_at(&d, "status");
+    let (release, latest) = if k == "movie" {
+        let release = status.map(|s| if matches!(s, "Released" | "Canceled") { Release::Ended } else { Release::Upcoming });
+        (release, None)
+    } else {
+        let last = &d["last_episode_to_air"];
+        let release = match status {
+            Some("Returning Series") => Some(Release::Running),
+            Some("Ended" | "Canceled") => Some(Release::Ended),
+            Some(_) if last.is_object() => Some(Release::Running),
+            Some(_) => Some(Release::Upcoming),
+            None => None,
+        };
+        (release, aired_episodes(&d))
+    };
     Ok(Details {
         source: "tmdb".into(),
         code: code.to_string(),
@@ -98,7 +120,9 @@ pub fn details(f: &dyn Fetch, key: Option<&str>, t: MediaType, code: &str) -> Re
         cover: thumb(&d, "w500"),
         genres: d["genres"].as_array().map(|g| g.iter().filter_map(|x| str_at(x, "name").map(str::to_string)).collect()).unwrap_or_default(),
         total: if k == "tv" { d["number_of_episodes"].as_u64().filter(|n| *n > 0).map(|n| n as u32) } else { None },
-        release: None, latest: None, latest_from: None,
+        latest_from: latest.as_ref().map(|_| "tmdb".to_string()),
+        release,
+        latest,
         codes: imdb.map(|i| ("imdb".to_string(), i.to_string())).into_iter().collect(),
         ratings: d["vote_average"].as_f64().filter(|_| votes > 0).map(|v| rating("tmdb", v, 10, Some(votes as u32), None)).into_iter().collect(),
     })
@@ -204,6 +228,44 @@ mod tests {
         let s = details(&rec, Some(V3), Series, "tv/1396").unwrap();
         assert_eq!((s.synopsis.as_str(), s.synopsis_pt, s.creator.as_str(), s.total), ("A teacher turns to crime.", false, "Vince Gilligan", Some(62)));
         assert!(s.ratings.is_empty());
+    }
+
+    #[test]
+    fn tmdb_tv_reads_the_status_and_sums_aired_episodes() {
+        let q = "?append_to_response=external_ids,translations,credits&language=en-US&api_key=";
+        let rec = Recorded::new(&[
+            (&format!("{API}/tv/1396{q}"), 200, Some("tmdb-tv-details.json")),
+            (&format!("{API}/tv/9201{q}"), 200, Some("tmdb-tv-returning.json")),
+            (&format!("{API}/tv/9202{q}"), 200, Some("tmdb-tv-planned.json")),
+            (&format!("{API}/tv/9203{q}"), 200, Some("tmdb-tv-in-production-aired.json")),
+            (&format!("{API}/tv/9204{q}"), 200, Some("tmdb-tv-canceled.json")),
+        ]);
+        let read = |id: &str| details(&rec, Some(V3), Series, &format!("tv/{id}")).unwrap();
+        // Season 0 (9 specials) never counts: 7 + 13 + 13 + 13 + 16.
+        let ended = read("1396");
+        assert_eq!((ended.release, ended.latest.as_deref(), ended.latest_from.as_deref()), (Some(Release::Ended), Some("62"), Some("tmdb")));
+        // Season 1 has 10 episodes, then 3 of season 2.
+        let running = read("9201");
+        assert_eq!((running.release, running.latest.as_deref()), (Some(Release::Running), Some("13")));
+        let planned = read("9202");
+        assert_eq!((planned.release, planned.latest, planned.latest_from), (Some(Release::Upcoming), None, None));
+        assert_eq!((read("9203").release, read("9203").latest.as_deref()), (Some(Release::Running), Some("1")));
+        assert_eq!((read("9204").release, read("9204").latest.as_deref()), (Some(Release::Ended), Some("4")));
+    }
+
+    #[test]
+    fn tmdb_movie_reads_released_as_ended_and_the_rest_as_upcoming() {
+        let q = "?append_to_response=external_ids,translations,credits&language=en-US&api_key=";
+        let rec = Recorded::new(&[
+            (&format!("{API}/movie/603{q}"), 200, Some("tmdb-movie-details.json")),
+            (&format!("{API}/movie/9301{q}"), 200, Some("tmdb-movie-planned.json")),
+            (&format!("{API}/movie/9302{q}"), 200, Some("tmdb-movie-canceled.json")),
+        ]);
+        let read = |id: &str| details(&rec, Some(V3), Movie, &format!("movie/{id}")).unwrap();
+        assert_eq!(read("603").release, Some(Release::Ended));
+        assert_eq!(read("9301").release, Some(Release::Upcoming));
+        assert_eq!(read("9302").release, Some(Release::Ended));
+        assert_eq!((read("603").latest, read("603").latest_from), (None, None));
     }
 
     #[test]

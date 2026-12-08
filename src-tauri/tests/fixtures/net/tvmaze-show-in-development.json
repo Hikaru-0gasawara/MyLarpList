@@ -1,0 +1,21 @@
+{
+ "id": 9103,
+ "name": "Planned Example",
+ "type": "Scripted",
+ "language": "English",
+ "genres": [],
+ "premiered": null,
+ "summary": "",
+ "image": null,
+ "externals": {
+  "imdb": null
+ },
+ "rating": {
+  "average": null
+ },
+ "status": "In Development",
+ "_embedded": {
+  "episodes": [],
+  "crew": []
+ }
+}
