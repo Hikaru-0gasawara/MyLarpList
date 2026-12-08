@@ -1,0 +1,515 @@
+//! Sync: brings one work up to date from its Sources, never touching what the person recorded.
+//! Three steps, like an add: plan with the list locked, fetch with no lock, write with the list locked.
+use std::path::Path;
+
+use chrono::{NaiveDate, NaiveDateTime};
+use rusqlite::{params, Connection, OptionalExtension};
+
+use crate::catalog::Catalogs;
+use crate::covers;
+use crate::found::Release;
+use crate::net::Fetch;
+use crate::settings::Settings;
+use crate::sources::order::{self, AddPlan, Fetched};
+use crate::sources::{KeyKind, SourceError, SOURCES};
+use crate::vault::Vault;
+use crate::works::{self, MediaType, Status};
+
+#[derive(Debug, thiserror::Error)]
+pub enum SyncError {
+    #[error("This work was made by hand, so it has nothing to sync.")]
+    HandMade,
+    #[error("{0} is off. Turn it on in Settings › Sources to sync this work.")]
+    Off(&'static str),
+    #[error("{0} needs its key. Add it in Settings › Sources.")]
+    NoKey(&'static str),
+    /// Deleted since the plan: the check at open passes over it in silence.
+    #[error("This work is not in your list any more.")]
+    Gone,
+    #[error("{0}")]
+    Source(#[from] SourceError),
+}
+
+impl From<rusqlite::Error> for SyncError {
+    fn from(e: rusqlite::Error) -> Self {
+        SyncError::Source(e.into())
+    }
+}
+
+/// What a Sync asks. Holds keys: never serialized.
+pub struct SyncPlan {
+    pub work_id: i64,
+    pub plan: AddPlan,
+    /// The work has no cover, or its `src-…` file is gone.
+    pub need_cover: bool,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct Synced {
+    /// What changed, in one sentence.
+    pub said: String,
+    /// The release, the latest or the total changed.
+    pub changed: bool,
+}
+
+/// What the sentence compares.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Snapshot {
+    pub release: Option<Release>,
+    pub latest: Option<String>,
+    pub total: Option<u32>,
+}
+
+/// A cover is missing when there is none, or when its `src-…` file is gone (after restoring a copy). An `own-…` one never is.
+fn missing(data_dir: &Path, cover: Option<&str>) -> bool {
+    cover.is_none_or(|c| c.starts_with("src-") && !data_dir.join("covers").join(c).is_file())
+}
+
+/// The work's Source and its code there, asked the same way an add asks: the base, then who fills gaps, every call counted.
+/// The Catalog is the base when it is downloaded, or when the Source only exists as a Catalog.
+pub fn plan_sync(conn: &Connection, vault: &dyn Vault, settings: &Settings, catalogs: &Catalogs, data_dir: &Path, work_id: i64, today: NaiveDate) -> Result<SyncPlan, SyncError> {
+    let (kind, source, cover): (String, Option<String>, Option<String>) =
+        conn.query_row("SELECT media_type, source, cover FROM work WHERE id = ?1", [work_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()?.ok_or(SyncError::Gone)?;
+    let t: MediaType = works::from_text(kind)?;
+    let source = source.ok_or(SyncError::HandMade)?;
+    let code: String = conn.query_row("SELECT code FROM work_code WHERE work_id = ?1 AND source = ?2", params![work_id, source], |r| r.get(0)).optional()?.ok_or(SyncError::HandMade)?;
+    if let Some(def) = SOURCES.iter().find(|d| d.id == source) {
+        if settings.sources_off.iter().any(|o| o == def.id) {
+            return Err(SyncError::Off(def.name));
+        }
+        // An unreadable vault counts as no key, as everywhere else.
+        if def.key == KeyKind::Key && vault.get(def.id).ok().flatten().is_none() {
+            return Err(SyncError::NoKey(def.name));
+        }
+    }
+    let plan = order::plan_fetch(conn, vault, settings, order::plan_catalog(settings, catalogs, t), t, &source, &code, None, today)?;
+    Ok(SyncPlan { work_id, plan, need_cover: missing(data_dir, cover.as_deref()) })
+}
+
+/// The calls of a Sync. Needs no lock.
+pub fn run_sync(f: &dyn Fetch, catalogs: &Catalogs, p: &SyncPlan) -> Fetched {
+    order::run_fetch(f, catalogs, &p.plan, p.need_cover)
+}
+
+fn snapshot(conn: &Connection, id: i64) -> rusqlite::Result<Option<(MediaType, Status, Option<String>, Snapshot)>> {
+    conn.query_row("SELECT media_type, status, cover, release, latest, total FROM work WHERE id = ?1", [id], |r| {
+        let release = r.get::<_, Option<String>>(3)?.map(works::from_text).transpose()?;
+        Ok((works::from_text(r.get(0)?)?, works::from_text(r.get(1)?)?, r.get(2)?, Snapshot { release, latest: r.get(4)?, total: r.get(5)? }))
+    })
+    .optional()
+}
+
+/// Marks refused keys, then writes what came back in one transaction, reading the work as it is now.
+/// A finished work that comes back (Ended → Running or Upcoming) or whose total grows gets a line in "New for you".
+pub fn finish_sync(conn: &mut Connection, data_dir: &Path, p: &SyncPlan, fetched: Fetched, now: NaiveDateTime) -> Result<Synced, SyncError> {
+    for (def, e) in fetched.failed {
+        // Only a refused key is written; the Sync goes on without this Source.
+        let _ = order::failure(conn, def, e, now);
+    }
+    let d = fetched.details.map_err(|e| order::failure(conn, p.plan.source(), e, now))?;
+    let tx = conn.transaction()?;
+    let (t, status, cover, before) = snapshot(&tx, p.work_id)?.ok_or(SyncError::Gone)?;
+    // The person may have chosen a cover since the plan: only a cover still missing is replaced.
+    let saved = fetched.cover.filter(|_| missing(data_dir, cover.as_deref())).and_then(|(bytes, ext)| covers::save_source_cover(data_dir, p.work_id, &bytes, ext, now).ok());
+    let written = (|| {
+        works::refresh_from_source(&tx, p.work_id, &d, saved.as_deref(), now)?;
+        let (.., after) = snapshot(&tx, p.work_id)?.ok_or(SyncError::Gone)?;
+        let said = sentence(t, &before, &after);
+        let came_back = before.release == Some(Release::Ended) && matches!(after.release, Some(Release::Running | Release::Upcoming));
+        let grew = matches!((before.total, after.total), (Some(b), Some(a)) if a > b);
+        if status == Status::Finished && (came_back || grew) {
+            tx.execute("INSERT INTO news (work_id, said, found_on) VALUES (?1, ?2, ?3)", params![p.work_id, said, now.date().to_string()])?;
+        }
+        Ok::<_, SyncError>(Synced { said, changed: before != after })
+    })();
+    let done = written.and_then(|synced| {
+        tx.commit()?;
+        Ok(synced)
+    });
+    if done.is_err() {
+        if let Some(name) = &saved {
+            covers::remove(data_dir, name);
+        }
+    }
+    done
+}
+
+/// 1,131: the separator the screen uses.
+fn grouped(n: u64) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// How many new, when the latest grew: `Some(None)` when it grew but cannot be counted (a chapter like "12.5").
+/// A latest first known, or one that went back, is not growth.
+fn growth(before: Option<&str>, after: Option<&str>) -> Option<Option<u64>> {
+    let (b, a) = (before?.trim(), after?.trim());
+    let number = |s: &str| s.parse::<f64>().ok().filter(|x| x.is_finite());
+    if number(a)? <= number(b)? {
+        return None;
+    }
+    Some(a.parse::<u64>().ok().zip(b.parse::<u64>().ok()).map(|(a, b)| a - b))
+}
+
+/// What changed, in one sentence: new episodes or chapters, the release, then the total. "Nothing new" when nothing did.
+pub fn sentence(t: MediaType, before: &Snapshot, after: &Snapshot) -> String {
+    let aired = matches!(t, MediaType::Series | MediaType::Anime);
+    let mut parts = vec![];
+    let grew = growth(before.latest.as_deref(), after.latest.as_deref());
+    if let Some(n) = grew {
+        let latest = after.latest.as_deref().unwrap_or_default().trim();
+        let shown = latest.parse::<u64>().map_or_else(|_| latest.to_owned(), grouped);
+        parts.push(match (aired, n) {
+            (true, Some(1)) => "1 new episode".to_owned(),
+            (true, Some(n)) => format!("{} new episodes", grouped(n)),
+            (true, None) => "New episodes".to_owned(),
+            (false, Some(1)) => format!("1 new chapter, latest is {shown}"),
+            (false, Some(n)) => format!("{} new chapters, latest is {shown}", grouped(n)),
+            (false, None) => format!("New chapters, latest is {shown}"),
+        });
+    }
+    if before.release != after.release {
+        if let Some(r) = after.release {
+            parts.push(format!(
+                "Status: {}",
+                match (r, aired) {
+                    (Release::Upcoming, _) => "not out yet",
+                    (Release::Running, true) => "airing",
+                    (Release::Running, false) => "publishing",
+                    (Release::Ended, true) => "finished airing",
+                    (Release::Ended, false) => "finished",
+                }
+            ));
+        }
+    }
+    // A new episode or chapter says enough: the new total is not named with it.
+    if let Some(n) = after.total.filter(|n| grew.is_none() && before.total != Some(*n)) {
+        parts.push(format!("Now {} in total", grouped(n.into())));
+    }
+    // Every part starts with a capital or a digit, so the sentence does too.
+    if parts.is_empty() { "Nothing new".to_owned() } else { parts.join("; ") }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::found::Details;
+    use crate::net::Recorded;
+    use crate::vault::MemoryVault;
+    use crate::works::MediaType::*;
+
+    const TMDB_KEY: &str = "0123456789abcdef0123456789abcdef";
+    const TVMAZE_SHOW: &str = "https://api.tvmaze.com/shows/169?embed%5B%5D=episodes&embed%5B%5D=crew&embed%5B%5D=previousepisode";
+    const TVMAZE_RUNNING: &str = "https://api.tvmaze.com/shows/9101?embed%5B%5D=episodes&embed%5B%5D=crew&embed%5B%5D=previousepisode";
+    const TVMAZE_TBD: &str = "https://api.tvmaze.com/shows/9102?embed%5B%5D=episodes&embed%5B%5D=crew&embed%5B%5D=previousepisode";
+    const TVMAZE_COVER: &str = "https://static.tvmaze.com/uploads/images/original_untouched/501/1253519.jpg";
+    const TMDB_FIND: &str = "https://api.themoviedb.org/3/find/tt0903747?external_source=imdb_id&api_key=";
+    const TMDB_TV: &str = "https://api.themoviedb.org/3/tv/1396?append_to_response=external_ids,translations,credits&language=en-US&api_key=";
+    const TMDB_MOVIE: &str = "https://api.themoviedb.org/3/movie/603?append_to_response=external_ids,translations,credits&language=en-US&api_key=";
+    const TMDB_MOVIE_COVER: &str = "https://image.tmdb.org/t/p/w500/f89U3ADr1oiB1s9GkdPOEpXUk5H.jpg";
+
+    fn today() -> NaiveDate {
+        NaiveDate::from_ymd_opt(2026, 12, 8).unwrap()
+    }
+
+    fn now() -> NaiveDateTime {
+        today().and_hms_opt(10, 0, 0).unwrap()
+    }
+
+    fn setup() -> (tempfile::TempDir, Connection, MemoryVault, Catalogs) {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = crate::db::open(dir.path()).unwrap();
+        let cat = Catalogs::new(dir.path().join("catalogs"));
+        (dir, conn, MemoryVault::default(), cat)
+    }
+
+    fn change(conn: &Connection, f: impl FnOnce(&mut Settings)) {
+        let mut s = crate::settings::load(conn).unwrap();
+        f(&mut s);
+        crate::settings::save(conn, &s).unwrap();
+    }
+
+    /// Adds a work the way the add command does, on the day before.
+    fn add(conn: &mut Connection, dir: &Path, vault: &MemoryVault, cat: &Catalogs, rec: &Recorded, t: MediaType, source: &str, code: &str) -> i64 {
+        let s = crate::settings::load(conn).unwrap();
+        let before = now() - chrono::Duration::days(1);
+        let plan = order::plan_add(conn, vault, &s, order::plan_catalog(&s, cat, t), t, source, code, before.date()).unwrap();
+        let fetched = order::run_add(rec, cat, &plan);
+        order::finish_add(conn, dir, &plan, fetched, before).unwrap().id
+    }
+
+    fn breaking_bad(conn: &mut Connection, dir: &Path, vault: &MemoryVault, cat: &Catalogs) -> i64 {
+        add(conn, dir, vault, cat, &Recorded::new(&[(TVMAZE_SHOW, 200, Some("tvmaze-show-breaking-bad.json")), (TVMAZE_COVER, 200, Some("image-example.png"))]), Series, "tvmaze", "169")
+    }
+
+    /// The three steps of a Sync, as the command runs them.
+    fn sync(conn: &mut Connection, dir: &Path, vault: &MemoryVault, cat: &Catalogs, f: &dyn Fetch, id: i64) -> Result<Synced, SyncError> {
+        let s = crate::settings::load(conn).unwrap();
+        let p = plan_sync(conn, vault, &s, cat, dir, id, today())?;
+        let fetched = run_sync(f, cat, &p);
+        finish_sync(conn, dir, &p, fetched, now())
+    }
+
+    fn codes_of(conn: &Connection, id: i64) -> Vec<(String, String)> {
+        conn.prepare("SELECT source, code FROM work_code WHERE work_id = ?1 ORDER BY source").unwrap().query_map([id], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().collect::<Result<_, _>>().unwrap()
+    }
+
+    fn covers(dir: &Path) -> Vec<String> {
+        match std::fs::read_dir(dir.join("covers")) {
+            Ok(r) => r.map(|e| e.unwrap().file_name().into_string().unwrap()).collect(),
+            Err(_) => vec![],
+        }
+    }
+
+    fn news(conn: &Connection, id: i64) -> Vec<(String, String)> {
+        conn.prepare("SELECT said, found_on FROM news WHERE work_id = ?1 ORDER BY id").unwrap().query_map([id], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().collect::<Result<_, _>>().unwrap()
+    }
+
+    fn calls(conn: &Connection, source: &str) -> i64 {
+        conn.query_row("SELECT coalesce(max(calls), 0) FROM source_status WHERE source = ?1", [source], |r| r.get(0)).unwrap()
+    }
+
+    #[test]
+    fn sync_refreshes_release_latest_total_ratings_and_fetched_at_and_never_the_persons_fields() {
+        let (d, mut conn, vault, cat) = setup();
+        let id = breaking_bad(&mut conn, d.path(), &vault, &cat);
+        let at = now() - chrono::Duration::hours(1);
+        works::set_score(&mut conn, id, Some(90), at).unwrap();
+        works::set_review(&mut conn, id, "Mine.", at).unwrap();
+        works::set_progress(&mut conn, id, 30, at).unwrap();
+        let edit = works::WorkEdit { title: "Breaking Bad".into(), year: Some(2008), creator: "Vince Gilligan".into(), synopsis: "Mine too.".into(), topics: vec!["Crime".into(), "Mine".into()] };
+        works::edit(&mut conn, id, &edit, at).unwrap();
+        works::set_tags(&mut conn, id, &["Rewatch".into()], at).unwrap();
+        let shelf = crate::collections::create(&conn, "Favourites", "", at).unwrap();
+        crate::collections::add(&conn, shelf, id).unwrap();
+        // What the Source said a while ago.
+        conn.execute(
+            "UPDATE work SET release = 'running', latest = '60', latest_from = 'tmdb', latest_on = '2026-01-01', total = NULL, fetched_at = '2026-01-01 00:00:00', checked_at = '2026-01-01 00:00:00' WHERE id = ?1",
+            [id],
+        )
+        .unwrap();
+        conn.execute("UPDATE external_rating SET shown = '1.0/10', value = 1, fetched_on = '2026-01-01' WHERE work_id = ?1", [id]).unwrap();
+        let before = works::get(&conn, id).unwrap();
+        let card = |conn: &Connection| works::list(conn).unwrap().into_iter().find(|c| c.id == id).unwrap();
+        let changed_at = card(&conn).changed_at;
+
+        // The cover is there, so it is not asked for: Recorded panics on any other address.
+        let rec = Recorded::new(&[(TVMAZE_SHOW, 200, Some("tvmaze-show-breaking-bad.json"))]);
+        let synced = sync(&mut conn, d.path(), &vault, &cat, &rec, id).unwrap();
+        assert_eq!(synced, Synced { said: "2 new episodes; Status: finished airing".into(), changed: true });
+
+        let w = works::get(&conn, id).unwrap();
+        assert_eq!((w.release, w.latest.as_deref(), w.total), (Some(Release::Ended), Some("62"), Some(62)));
+        let (from, on): (String, String) = conn.query_row("SELECT latest_from, latest_on FROM work WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        assert_eq!((from.as_str(), on.as_str()), ("tvmaze", "2026-12-08"));
+        assert_eq!(w.ratings.iter().map(|r| (r.origin.as_str(), r.shown.as_str(), r.fetched_on)).collect::<Vec<_>>(), [("tvmaze", "9.2/10", today())]);
+        let stamps: (String, String) = conn.query_row("SELECT fetched_at, checked_at FROM work WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        assert_eq!(stamps, ("2026-12-08 10:00:00".to_string(), "2026-12-08 10:00:00".to_string()));
+        // Everything the person recorded is as it was.
+        assert_eq!((w.score, w.review.as_str(), w.status, w.synopsis.as_str()), (before.score, before.review.as_str(), before.status, "Mine too."));
+        assert_eq!((w.passes, w.topics, w.tags, w.cover), (before.passes, before.topics, before.tags, before.cover));
+        assert_eq!(crate::collections::get(&conn, shelf).unwrap().work_ids, [id]);
+        assert_eq!(card(&conn).changed_at, changed_at, "a Sync is not something the person did");
+        assert!(news(&conn, id).is_empty(), "the work is in progress");
+    }
+
+    #[test]
+    fn sync_fills_empty_text_fields_and_keeps_filled_ones() {
+        let (d, mut conn, vault, cat) = setup();
+        let id = breaking_bad(&mut conn, d.path(), &vault, &cat);
+        conn.execute("UPDATE work SET title = 'My title', original_title = NULL, year = NULL, creator = ' ', synopsis = 'My synopsis.' WHERE id = ?1", [id]).unwrap();
+        // TVmaze has no original title: TMDB fills it.
+        vault.set("tmdb", TMDB_KEY).unwrap();
+        let rec = Recorded::new(&[(TVMAZE_SHOW, 200, Some("tvmaze-show-breaking-bad.json")), (TMDB_FIND, 200, Some("tmdb-find-tv.json")), (TMDB_TV, 200, Some("tmdb-tv-details-pt.json"))]);
+        sync(&mut conn, d.path(), &vault, &cat, &rec, id).unwrap();
+        let w = works::get(&conn, id).unwrap();
+        assert_eq!((w.title.as_str(), w.original_title.as_deref(), w.year, w.creator.as_str(), w.synopsis.as_str()), ("My title", Some("Breaking Bad"), Some(2008), "Vince Gilligan", "My synopsis."));
+        // Filled ones stay, even when the Source says something else.
+        conn.execute("UPDATE work SET original_title = 'Mine', year = 1999, creator = 'Someone' WHERE id = ?1", [id]).unwrap();
+        sync(&mut conn, d.path(), &vault, &cat, &rec, id).unwrap();
+        let w = works::get(&conn, id).unwrap();
+        assert_eq!((w.original_title.as_deref(), w.year, w.creator.as_str()), (Some("Mine"), Some(1999), "Someone"));
+    }
+
+    #[test]
+    fn a_total_below_the_progress_is_not_taken() {
+        let (d, mut conn, vault, cat) = setup();
+        let id = breaking_bad(&mut conn, d.path(), &vault, &cat);
+        works::set_total(&mut conn, id, Some(100), now()).unwrap();
+        works::set_progress(&mut conn, id, 70, now()).unwrap();
+        let rec = Recorded::new(&[(TVMAZE_SHOW, 200, Some("tvmaze-show-breaking-bad.json"))]);
+        let synced = sync(&mut conn, d.path(), &vault, &cat, &rec, id).unwrap();
+        assert_eq!((works::get(&conn, id).unwrap().total, synced.said.as_str()), (Some(100), "Nothing new"));
+        // At or above the progress, it is taken.
+        works::set_progress(&mut conn, id, 62, now()).unwrap();
+        let synced = sync(&mut conn, d.path(), &vault, &cat, &rec, id).unwrap();
+        assert_eq!((works::get(&conn, id).unwrap().total, synced.said.as_str()), (Some(62), "Now 62 in total"));
+    }
+
+    #[test]
+    fn a_code_another_work_owns_is_skipped() {
+        let (d, mut conn, vault, cat) = setup();
+        let id = breaking_bad(&mut conn, d.path(), &vault, &cat);
+        assert_eq!(codes_of(&conn, id), [("imdb".to_string(), "tt0903747".to_string()), ("tvmaze".to_string(), "169".to_string())]);
+        // Another work already has the TMDB code, and this one lost its IMDb code.
+        let other = Details { title: "Other".into(), ..order::empty("tmdb", "tv/1396", Series) };
+        let works::Created::New(other) = works::create_from_source(&mut conn, &other, now()).unwrap() else { panic!() };
+        conn.execute("DELETE FROM work_code WHERE work_id = ?1 AND source = 'imdb'", [id]).unwrap();
+        vault.set("tmdb", TMDB_KEY).unwrap();
+        let rec = Recorded::new(&[(TVMAZE_SHOW, 200, Some("tvmaze-show-breaking-bad.json")), (TMDB_FIND, 200, Some("tmdb-find-tv.json")), (TMDB_TV, 200, Some("tmdb-tv-details-pt.json"))]);
+        sync(&mut conn, d.path(), &vault, &cat, &rec, id).unwrap();
+        assert_eq!(codes_of(&conn, id), [("imdb".to_string(), "tt0903747".to_string()), ("tvmaze".to_string(), "169".to_string())]);
+        assert_eq!(codes_of(&conn, other), [("tmdb".to_string(), "tv/1396".to_string())]);
+        // The rest of the Sync is written.
+        let w = works::get(&conn, id).unwrap();
+        assert_eq!(w.ratings.iter().map(|r| r.origin.as_str()).collect::<Vec<_>>(), ["tvmaze", "tmdb"]);
+    }
+
+    #[test]
+    fn a_work_deleted_during_the_check_is_left_alone() {
+        let (d, mut conn, vault, cat) = setup();
+        let id = breaking_bad(&mut conn, d.path(), &vault, &cat);
+        // No cover, so one is fetched; TMDB brings a code and a rating.
+        let old = works::set_cover(&mut conn, id, None, now()).unwrap().unwrap();
+        crate::covers::remove(d.path(), &old);
+        vault.set("tmdb", TMDB_KEY).unwrap();
+        let rec = Recorded::new(&[
+            (TVMAZE_SHOW, 200, Some("tvmaze-show-breaking-bad.json")),
+            (TVMAZE_COVER, 200, Some("image-example.png")),
+            (TMDB_FIND, 200, Some("tmdb-find-tv.json")),
+            (TMDB_TV, 200, Some("tmdb-tv-details-pt.json")),
+        ]);
+        let s = crate::settings::load(&conn).unwrap();
+        let p = plan_sync(&conn, &vault, &s, &cat, d.path(), id, today()).unwrap();
+        assert!(p.need_cover);
+        let fetched = run_sync(&rec, &cat, &p);
+        works::delete(&mut conn, id).unwrap();
+        assert!(matches!(finish_sync(&mut conn, d.path(), &p, fetched, now()), Err(SyncError::Gone)));
+        assert!(covers(d.path()).is_empty());
+        for table in ["work", "work_code", "external_rating", "news"] {
+            let n: i64 = conn.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0)).unwrap();
+            assert_eq!(n, 0, "{table}");
+        }
+        assert_eq!(SyncError::Gone.to_string(), "This work is not in your list any more.");
+    }
+
+    #[test]
+    fn a_missing_source_cover_comes_back_and_an_own_cover_stays() {
+        let (d, mut conn, vault, cat) = setup();
+        let id = breaking_bad(&mut conn, d.path(), &vault, &cat);
+        let old = works::get(&conn, id).unwrap().cover.unwrap();
+        // As after restoring a copy: the work names a `src-…` file that is not there.
+        std::fs::remove_file(d.path().join("covers").join(&old)).unwrap();
+        let rec = Recorded::new(&[(TVMAZE_SHOW, 200, Some("tvmaze-show-breaking-bad.json")), (TVMAZE_COVER, 200, Some("image-example.png"))]);
+        sync(&mut conn, d.path(), &vault, &cat, &rec, id).unwrap();
+        let cover = works::get(&conn, id).unwrap().cover.unwrap();
+        assert!(cover.starts_with(&format!("src-{id}-")) && cover != old, "{cover}");
+        assert_eq!(covers(d.path()), [cover]);
+        // An own cover is never replaced, even when its file is gone.
+        works::set_cover(&mut conn, id, Some("own-1-1.png"), now()).unwrap();
+        let no_cover = Recorded::new(&[(TVMAZE_SHOW, 200, Some("tvmaze-show-breaking-bad.json"))]);
+        sync(&mut conn, d.path(), &vault, &cat, &no_cover, id).unwrap();
+        assert_eq!(works::get(&conn, id).unwrap().cover.as_deref(), Some("own-1-1.png"));
+    }
+
+    #[test]
+    fn sync_of_a_work_whose_source_is_off_calls_nothing_and_says_so() {
+        let (d, mut conn, vault, cat) = setup();
+        let none = Recorded::new(&[]); // panics on any call
+        let series = breaking_bad(&mut conn, d.path(), &vault, &cat);
+        change(&conn, |s| s.sources_off = vec!["tvmaze".into()]);
+        let e = sync(&mut conn, d.path(), &vault, &cat, &none, series).unwrap_err();
+        assert_eq!(e.to_string(), "TVmaze is off. Turn it on in Settings › Sources to sync this work.");
+        assert_eq!(calls(&conn, "tvmaze"), 1, "only the add's call");
+        // A Source whose key was removed.
+        vault.set("tmdb", TMDB_KEY).unwrap();
+        let rec = Recorded::new(&[(TMDB_MOVIE, 200, Some("tmdb-movie-details.json")), (TMDB_MOVIE_COVER, 200, Some("image-example.png"))]);
+        let movie = add(&mut conn, d.path(), &vault, &cat, &rec, Movie, "tmdb", "movie/603");
+        vault.remove("tmdb").unwrap();
+        let e = sync(&mut conn, d.path(), &vault, &cat, &none, movie).unwrap_err();
+        assert_eq!(e.to_string(), "TMDB needs its key. Add it in Settings › Sources.");
+        assert_eq!(calls(&conn, "tmdb"), 1);
+        // A work made by hand.
+        let new = works::NewWork { media_type: Movie, title: "Mine".into(), year: None, creator: String::new(), synopsis: String::new(), topics: vec![], status: Status::Planned, finished_on: None, finished_now: false };
+        let hand = works::create(&mut conn, &new, now()).unwrap();
+        let e = sync(&mut conn, d.path(), &vault, &cat, &none, hand).unwrap_err();
+        assert_eq!(e.to_string(), "This work was made by hand, so it has nothing to sync.");
+        // A work deleted before the plan.
+        assert!(matches!(sync(&mut conn, d.path(), &vault, &cat, &none, 999), Err(SyncError::Gone)));
+    }
+
+    fn snap(release: Option<Release>, latest: Option<&str>, total: Option<u32>) -> Snapshot {
+        Snapshot { release, latest: latest.map(str::to_owned), total }
+    }
+
+    #[test]
+    fn the_sentence_names_each_change() {
+        use Release::*;
+        let cases: [(MediaType, Snapshot, Snapshot, &str); 14] = [
+            (Manga, snap(Some(Running), Some("1129"), None), snap(Some(Running), Some("1131"), None), "2 new chapters, latest is 1,131"),
+            (Manga, snap(Some(Running), Some("1130"), None), snap(Some(Running), Some("1131"), None), "1 new chapter, latest is 1,131"),
+            (Manga, snap(Some(Running), Some("12"), None), snap(Some(Running), Some("12.5"), None), "New chapters, latest is 12.5"),
+            (Series, snap(Some(Running), Some("10"), Some(12)), snap(Some(Ended), Some("10"), Some(12)), "Status: finished airing"),
+            (Series, snap(Some(Running), Some("9"), Some(12)), snap(Some(Ended), Some("12"), Some(12)), "3 new episodes; Status: finished airing"),
+            (Anime, snap(Some(Running), Some("11"), Some(12)), snap(Some(Running), Some("12"), Some(12)), "1 new episode"),
+            (Series, snap(Some(Running), Some("10"), Some(12)), snap(Some(Running), Some("10"), Some(24)), "Now 24 in total"),
+            // A new episode says enough: the new total is not named.
+            (Series, snap(Some(Running), Some("10"), Some(12)), snap(Some(Running), Some("11"), Some(24)), "1 new episode"),
+            (Series, snap(Some(Running), Some("10"), Some(12)), snap(Some(Running), Some("10"), Some(12)), "Nothing new"),
+            (Series, snap(Some(Ended), None, None), snap(Some(Upcoming), None, None), "Status: not out yet"),
+            (Manga, snap(Some(Upcoming), None, None), snap(Some(Running), None, None), "Status: publishing"),
+            (Book, snap(Some(Running), None, None), snap(Some(Ended), None, None), "Status: finished"),
+            (Anime, snap(None, None, None), snap(Some(Running), None, Some(1200)), "Status: airing; Now 1,200 in total"),
+            // A latest first known, or one that went back, is not news.
+            (Manga, snap(Some(Running), None, None), snap(Some(Running), Some("50"), None), "Nothing new"),
+        ];
+        for (t, before, after, said) in cases {
+            assert_eq!(sentence(t, &before, &after), said, "{t:?} {before:?} → {after:?}");
+        }
+        for (from, to) in [("50", "49"), ("50", "NaN"), ("50", "Chapter 51")] {
+            assert_eq!(sentence(Manga, &snap(None, Some(from), None), &snap(None, Some(to), None)), "Nothing new", "{from} → {to}");
+        }
+    }
+
+    /// A work from TVmaze with an own cover (so no cover is fetched), its release and total as the Source said them before.
+    fn tracked(conn: &mut Connection, code: &str, release: Release, total: u32, status: Status) -> i64 {
+        let d = Details { title: "Show".into(), release: Some(release), total: Some(total), ..order::empty("tvmaze", code, Series) };
+        let works::Created::New(id) = works::create_from_source(conn, &d, now()).unwrap() else { panic!() };
+        works::set_cover(conn, id, Some("own-1-1.png"), now()).unwrap();
+        works::set_status(conn, id, status, now()).unwrap();
+        id
+    }
+
+    #[test]
+    fn a_finished_work_that_comes_back_or_grows_writes_news() {
+        let (d, mut conn, vault, cat) = setup();
+        let rec = Recorded::new(&[
+            (TVMAZE_RUNNING, 200, Some("tvmaze-show-running.json")),
+            (TVMAZE_SHOW, 200, Some("tvmaze-show-breaking-bad.json")),
+            (TVMAZE_TBD, 200, Some("tvmaze-show-to-be-determined.json")),
+        ]);
+        // Ended → Running.
+        let back = tracked(&mut conn, "9101", Release::Ended, 3, Status::Finished);
+        sync(&mut conn, d.path(), &vault, &cat, &rec, back).unwrap();
+        assert_eq!(news(&conn, back), [("Status: airing".to_string(), "2026-12-08".to_string())]);
+        // 60 → 62.
+        let grown = tracked(&mut conn, "169", Release::Ended, 60, Status::Finished);
+        sync(&mut conn, d.path(), &vault, &cat, &rec, grown).unwrap();
+        assert_eq!(news(&conn, grown), [("Now 62 in total".to_string(), "2026-12-08".to_string())]);
+        // Nothing new is not news, even for a finished work.
+        sync(&mut conn, d.path(), &vault, &cat, &rec, grown).unwrap();
+        assert_eq!(news(&conn, grown).len(), 1);
+        // A work the person is still on is not news either.
+        let watching = tracked(&mut conn, "9102", Release::Ended, 1, Status::InProgress);
+        sync(&mut conn, d.path(), &vault, &cat, &rec, watching).unwrap();
+        assert_eq!(works::get(&conn, watching).unwrap().release, Some(Release::Running));
+        assert!(news(&conn, watching).is_empty());
+    }
+}

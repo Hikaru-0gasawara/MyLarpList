@@ -10,6 +10,7 @@ pub mod net;
 pub mod settings;
 pub mod sources;
 pub mod stats;
+pub mod sync;
 pub mod tags;
 pub mod topics;
 pub mod vault;

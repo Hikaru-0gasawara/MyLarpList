@@ -59,6 +59,11 @@ impl Asked {
     pub fn source(&self) -> &'static str {
         self.def.id
     }
+
+    /// For the lists of what changed. Never leaves the crate.
+    pub(crate) fn key(&self) -> Option<&str> {
+        self.key.as_deref()
+    }
 }
 
 /// Where the record of the result comes from: its Source live, or a Catalog on this computer.
@@ -90,7 +95,7 @@ fn owner(def: &CatalogDef) -> &'static SourceDef {
 
 impl AddPlan {
     /// The Source of the result.
-    fn source(&self) -> &'static SourceDef {
+    pub(crate) fn source(&self) -> &'static SourceDef {
         match &self.base {
             Base::Live(asked, _) => asked.def,
             Base::Catalog(def) => owner(def),
@@ -100,10 +105,10 @@ impl AddPlan {
 
 /// What the calls of an add brought back.
 pub struct Fetched {
-    details: Result<Details, NetError>,
+    pub(crate) details: Result<Details, NetError>,
     /// The Sources that fill gaps and failed.
-    failed: Vec<(&'static SourceDef, NetError)>,
-    cover: Option<(Vec<u8>, &'static str)>,
+    pub(crate) failed: Vec<(&'static SourceDef, NetError)>,
+    pub(crate) cover: Option<(Vec<u8>, &'static str)>,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -155,7 +160,7 @@ fn ready(conn: &Connection, vault: &dyn Vault, settings: &Settings, def: &'stati
 }
 
 /// What a failed call says. A Source whose saved key is refused (401 or 403) is also marked as needing attention.
-fn failure(conn: &Connection, def: &SourceDef, e: NetError, now: NaiveDateTime) -> SourceError {
+pub(crate) fn failure(conn: &Connection, def: &SourceDef, e: NetError, now: NaiveDateTime) -> SourceError {
     match e {
         NetError::Status(code @ (401 | 403)) if def.key == KeyKind::Key => match record(conn, def.id, now, Some(&format!("The site refused the saved key (status {code}).")), true) {
             Ok(()) => SourceError::Refused(format!("{} refused the saved key. Check it in Settings › Sources.", def.name)),
@@ -237,11 +242,16 @@ pub fn finish_catalog_search(conn: &Connection, def: &'static CatalogDef, hits: 
     Ok(SearchReply { source: Some(def.id), catalog: true, found })
 }
 
-/// The base of the result and who fills its gaps. `catalog` is what `plan_catalog` answered for the type.
-/// A live base is filled by the ready Sources after it in the order, and by the Catalog in its place; a Catalog base by every ready Source that fills gaps, its own included.
-/// Every call is counted; one over its daily cap is left out.
+/// What an add asks. A work already listed under the result's own code is answered without a call.
 pub fn plan_add(conn: &Connection, vault: &dyn Vault, settings: &Settings, catalog: Option<&'static CatalogDef>, t: MediaType, source: &str, code: &str, today: NaiveDate) -> Result<AddPlan, SourceError> {
     let listed = conn.query_row("SELECT work_id FROM work_code WHERE source = ?1 AND code = ?2", [source, code], |r| r.get(0)).optional()?;
+    plan_fetch(conn, vault, settings, catalog, t, source, code, listed, today)
+}
+
+/// The base of the result and who fills its gaps. `catalog` is what `plan_catalog` answered for the type.
+/// A live base is filled by the ready Sources after it in the order, and by the Catalog in its place; a Catalog base by every ready Source that fills gaps, its own included.
+/// Every call is counted; one over its daily cap is left out. With `existing`, nothing is asked or counted.
+pub(crate) fn plan_fetch(conn: &Connection, vault: &dyn Vault, settings: &Settings, catalog: Option<&'static CatalogDef>, t: MediaType, source: &str, code: &str, existing: Option<i64>, today: NaiveDate) -> Result<AddPlan, SourceError> {
     let order = in_order(settings, t);
     let at = order.iter().position(|d| d.id == source).ok_or(SourceError::Said("That Source does not serve this type of work."))?;
     let def = order[at];
@@ -257,8 +267,8 @@ pub fn plan_add(conn: &Connection, vault: &dyn Vault, settings: &Settings, catal
         Base::Live(..) => (&order[at + 1..], catalog),
         Base::Catalog(_) => (&order[..], None),
     };
-    let mut plan = AddPlan { t, code: code.to_owned(), base, fill: vec![], existing: listed };
-    if listed.is_some() {
+    let mut plan = AddPlan { t, code: code.to_owned(), base, fill: vec![], existing };
+    if existing.is_some() {
         return Ok(plan);
     }
     if let Base::Live(..) = plan.base {
@@ -282,7 +292,7 @@ pub fn plan_add(conn: &Connection, vault: &dyn Vault, settings: &Settings, catal
 }
 
 /// A record with only a Source and a code, for the Sources that fill gaps to complete.
-fn empty(source: &str, code: &str, t: MediaType) -> Details {
+pub(crate) fn empty(source: &str, code: &str, t: MediaType) -> Details {
     Details {
         source: source.to_owned(),
         code: code.to_owned(),
@@ -302,13 +312,18 @@ fn empty(source: &str, code: &str, t: MediaType) -> Details {
     }
 }
 
-/// The calls of an add, with no lock on the list: the base, then each that fills gaps, by the codes gathered so far, then the cover.
+/// The calls of an add, with no lock on the list.
 pub fn run_add(f: &dyn Fetch, catalogs: &Catalogs, plan: &AddPlan) -> Fetched {
+    run_fetch(f, catalogs, plan, true)
+}
+
+/// The base, then each that fills gaps, by the codes gathered so far, then the cover when `cover`. Needs no lock.
+pub(crate) fn run_fetch(f: &dyn Fetch, catalogs: &Catalogs, plan: &AddPlan, cover: bool) -> Fetched {
     if plan.existing.is_some() {
         return Fetched { details: Err(NetError::NoAnswer), failed: vec![], cover: None };
     }
     let mut d = match &plan.base {
-        Base::Live(asked, read) => match read(f, asked.key.as_deref(), plan.t, &plan.code) {
+        Base::Live(asked, read) => match read(f, asked.key(), plan.t, &plan.code) {
             Ok(d) => d,
             Err(e) => return Fetched { details: Err(e), failed: vec![], cover: None },
         },
@@ -321,7 +336,7 @@ pub fn run_add(f: &dyn Fetch, catalogs: &Catalogs, plan: &AddPlan) -> Fetched {
     for fill in &plan.fill {
         let codes: Vec<(String, String)> = std::iter::once((d.source.clone(), d.code.clone())).chain(d.codes.iter().cloned()).collect();
         let (by, more) = match fill {
-            Fill::Live(asked, lookup) => (asked.def, lookup(f, asked.key.as_deref(), plan.t, &codes)),
+            Fill::Live(asked, lookup) => (asked.def, lookup(f, asked.key(), plan.t, &codes)),
             // Only a Catalog that cannot be read fails here; it is named in `missed` like a Source that did not answer.
             Fill::Catalog(def) => (owner(def), find::lookup(catalogs, def, plan.t, &codes).map_err(|_| NetError::Unreadable)),
         };
@@ -336,7 +351,7 @@ pub fn run_add(f: &dyn Fetch, catalogs: &Catalogs, plan: &AddPlan) -> Fetched {
             Err(e) => failed.push((by, e)),
         }
     }
-    let cover = d.cover.as_deref().and_then(|url| fetch_image(f, cover_from, url).ok());
+    let cover = d.cover.as_deref().filter(|_| cover).and_then(|url| fetch_image(f, cover_from, url).ok());
     Fetched { details: Ok(d), failed, cover }
 }
 

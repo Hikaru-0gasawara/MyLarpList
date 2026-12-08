@@ -289,6 +289,48 @@ pub fn create_from_source(conn: &mut Connection, d: &Details, now: NaiveDateTime
     Ok(Created::New(id))
 }
 
+/// What a Sync writes, inside the caller's transaction. Never touches what the person recorded, nor `changed_at`.
+/// Empty text is filled; release and latest (with its Source and today) when the record has them; a total not below the progress;
+/// each External Rating replaced by origin; new codes, skipping one another work owns; a missing cover; `fetched_at` and `checked_at`.
+pub(crate) fn refresh_from_source(tx: &rusqlite::Transaction, id: i64, d: &Details, cover: Option<&str>, now: NaiveDateTime) -> rusqlite::Result<()> {
+    let today = now.date().to_string();
+    let stamp = now.format(STAMP).to_string();
+    let year = d.year.filter(|y| (1..=9999).contains(y));
+    let total = d.total.filter(|n| d.media_type.has_progress() && (1..=1_000_000).contains(n));
+    let latest = d.latest.as_deref().map(str::trim).filter(|l| !l.is_empty());
+    tx.execute(
+        "UPDATE work SET
+           original_title = coalesce(original_title, ?2),
+           year = coalesce(year, ?3),
+           creator = CASE WHEN trim(creator) = '' THEN ?4 ELSE creator END,
+           synopsis = CASE WHEN trim(synopsis) = '' THEN ?5 ELSE synopsis END,
+           total = CASE WHEN ?6 >= coalesce((SELECT done FROM pass WHERE work_id = ?1 ORDER BY id DESC LIMIT 1), 0) THEN ?6 ELSE total END,
+           release = coalesce(?7, release),
+           latest = coalesce(?8, latest),
+           latest_from = CASE WHEN ?8 IS NULL THEN latest_from ELSE ?9 END,
+           latest_on = CASE WHEN ?8 IS NULL THEN latest_on ELSE ?10 END,
+           cover = coalesce(?11, cover),
+           fetched_at = ?12,
+           checked_at = ?12
+         WHERE id = ?1",
+        params![id, d.original_title, year, d.creator, d.synopsis, total, d.release.as_ref().map(to_text), latest, d.latest_from, today, cover, stamp],
+    )?;
+    for (source, code) in std::iter::once((&d.source, &d.code)).chain(d.codes.iter().map(|(s, c)| (s, c))) {
+        let code = code.trim();
+        if !code.is_empty() {
+            tx.execute("INSERT OR IGNORE INTO work_code (work_id, source, code) VALUES (?1, ?2, ?3)", params![id, source, code])?;
+        }
+    }
+    for r in d.ratings.iter().filter(|r| matches!(r.out_of, 5 | 10 | 100) && r.value.is_finite()) {
+        tx.execute(
+            "INSERT INTO external_rating (work_id, origin, value, out_of, shown, votes, via, fetched_on) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+             ON CONFLICT (work_id, origin) DO UPDATE SET value = excluded.value, out_of = excluded.out_of, shown = excluded.shown, votes = excluded.votes, via = excluded.via, fetched_on = excluded.fetched_on",
+            params![id, r.origin, r.value, r.out_of, r.shown, r.votes, r.via, today],
+        )?;
+    }
+    Ok(())
+}
+
 /// Every (Source, code) already in the list, so a search can mark what is there.
 pub fn codes_in_list(conn: &Connection) -> Result<HashSet<(String, String)>, Error> {
     Ok(conn.prepare("SELECT source, code FROM work_code")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?)
