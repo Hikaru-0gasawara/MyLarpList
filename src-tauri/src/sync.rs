@@ -5,7 +5,7 @@ use std::path::Path;
 use chrono::{NaiveDate, NaiveDateTime};
 use rusqlite::{params, Connection, OptionalExtension};
 
-use crate::catalog::Catalogs;
+use crate::catalog::{self, CatalogDef, Catalogs};
 use crate::covers;
 use crate::found::Release;
 use crate::net::Fetch;
@@ -66,8 +66,9 @@ fn missing(data_dir: &Path, cover: Option<&str>) -> bool {
 }
 
 /// The work's Source and its code there, asked the same way an add asks: the base, then who fills gaps, every call counted.
+/// `catalog` is what `plan_catalog` answered for the work's type (see `works::media_type_of`), worked out with no list lock.
 /// The Catalog is the base when it is downloaded, or when the Source only exists as a Catalog.
-pub fn plan_sync(conn: &Connection, vault: &dyn Vault, settings: &Settings, catalogs: &Catalogs, data_dir: &Path, work_id: i64, today: NaiveDate) -> Result<SyncPlan, SyncError> {
+pub fn plan_sync(conn: &Connection, vault: &dyn Vault, settings: &Settings, catalog: Option<&'static CatalogDef>, data_dir: &Path, work_id: i64, today: NaiveDate) -> Result<SyncPlan, SyncError> {
     let (kind, source, cover): (String, Option<String>, Option<String>) =
         conn.query_row("SELECT media_type, source, cover FROM work WHERE id = ?1", [work_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()?.ok_or(SyncError::Gone)?;
     let t: MediaType = works::from_text(kind)?;
@@ -82,7 +83,9 @@ pub fn plan_sync(conn: &Connection, vault: &dyn Vault, settings: &Settings, cata
             return Err(SyncError::NoKey(def.name));
         }
     }
-    let plan = order::plan_fetch(conn, vault, settings, order::plan_catalog(settings, catalogs, t), t, &source, &code, None, today)?;
+    // An answer worked out for another type would attach the wrong Catalog.
+    let catalog = catalog.filter(|c| catalog::for_type(t).is_some_and(|own| own.id == c.id));
+    let plan = order::plan_fetch(conn, vault, settings, catalog, t, &source, &code, None, today)?;
     Ok(SyncPlan { work_id, plan, need_cover: missing(data_dir, cover.as_deref()) })
 }
 
@@ -100,15 +103,25 @@ fn snapshot(conn: &Connection, id: i64) -> rusqlite::Result<Option<(MediaType, S
 }
 
 /// Marks refused keys, then writes what came back in one transaction, reading the work as it is now.
+/// A work deleted since the plan is `Gone`, even when its id was given to another work since.
 /// A finished work that comes back (Ended → Running or Upcoming) or whose total grows gets a line in "New for you".
 pub fn finish_sync(conn: &mut Connection, data_dir: &Path, p: &SyncPlan, fetched: Fetched, now: NaiveDateTime) -> Result<Synced, SyncError> {
     for (def, e) in fetched.failed {
         // Only a refused key is written; the Sync goes on without this Source.
         let _ = order::failure(conn, def, e, now);
     }
-    let d = fetched.details.map_err(|e| order::failure(conn, p.plan.source(), e, now))?;
     let tx = conn.transaction()?;
-    let (t, status, cover, before) = snapshot(&tx, p.work_id)?.ok_or(SyncError::Gone)?;
+    // SQLite gives a deleted id to the next work: the work is the one that still owns the code it was planned with.
+    let owner: Option<i64> = tx.query_row("SELECT work_id FROM work_code WHERE source = ?1 AND code = ?2", params![p.plan.source().id, p.plan.code()], |r| r.get(0)).optional()?;
+    let Some((t, status, cover, before)) = snapshot(&tx, p.work_id)?.filter(|_| owner == Some(p.work_id)) else { return Err(SyncError::Gone) };
+    let d = match fetched.details {
+        Ok(d) => d,
+        Err(e) => {
+            let e = order::failure(&tx, p.plan.source(), e, now);
+            tx.commit()?;
+            return Err(e.into());
+        }
+    };
     // The person may have chosen a cover since the plan: only a cover still missing is replaced.
     let saved = fetched.cover.filter(|_| missing(data_dir, cover.as_deref())).and_then(|(bytes, ext)| covers::save_source_cover(data_dir, p.work_id, &bytes, ext, now).ok());
     let written = (|| {
@@ -236,23 +249,27 @@ mod tests {
         crate::settings::save(conn, &s).unwrap();
     }
 
-    /// Adds a work the way the add command does, on the day before.
+    /// Adds a work the way the add command does, today.
     fn add(conn: &mut Connection, dir: &Path, vault: &MemoryVault, cat: &Catalogs, rec: &Recorded, t: MediaType, source: &str, code: &str) -> i64 {
         let s = crate::settings::load(conn).unwrap();
-        let before = now() - chrono::Duration::days(1);
-        let plan = order::plan_add(conn, vault, &s, order::plan_catalog(&s, cat, t), t, source, code, before.date()).unwrap();
+        let plan = order::plan_add(conn, vault, &s, order::plan_catalog(&s, cat, t), t, source, code, today()).unwrap();
         let fetched = order::run_add(rec, cat, &plan);
-        order::finish_add(conn, dir, &plan, fetched, before).unwrap().id
+        order::finish_add(conn, dir, &plan, fetched, now()).unwrap().id
     }
 
     fn breaking_bad(conn: &mut Connection, dir: &Path, vault: &MemoryVault, cat: &Catalogs) -> i64 {
         add(conn, dir, vault, cat, &Recorded::new(&[(TVMAZE_SHOW, 200, Some("tvmaze-show-breaking-bad.json")), (TVMAZE_COVER, 200, Some("image-example.png"))]), Series, "tvmaze", "169")
     }
 
-    /// The three steps of a Sync, as the command runs them.
-    fn sync(conn: &mut Connection, dir: &Path, vault: &MemoryVault, cat: &Catalogs, f: &dyn Fetch, id: i64) -> Result<Synced, SyncError> {
+    /// The steps of a Sync, as the command runs them: the work's type and its Catalog first.
+    fn plan(conn: &Connection, dir: &Path, vault: &MemoryVault, cat: &Catalogs, id: i64) -> Result<SyncPlan, SyncError> {
         let s = crate::settings::load(conn).unwrap();
-        let p = plan_sync(conn, vault, &s, cat, dir, id, today())?;
+        let catalog = works::media_type_of(conn, id).unwrap().and_then(|t| order::plan_catalog(&s, cat, t));
+        plan_sync(conn, vault, &s, catalog, dir, id, today())
+    }
+
+    fn sync(conn: &mut Connection, dir: &Path, vault: &MemoryVault, cat: &Catalogs, f: &dyn Fetch, id: i64) -> Result<Synced, SyncError> {
+        let p = plan(conn, dir, vault, cat, id)?;
         let fetched = run_sync(f, cat, &p);
         finish_sync(conn, dir, &p, fetched, now())
     }
@@ -324,7 +341,7 @@ mod tests {
     fn sync_fills_empty_text_fields_and_keeps_filled_ones() {
         let (d, mut conn, vault, cat) = setup();
         let id = breaking_bad(&mut conn, d.path(), &vault, &cat);
-        conn.execute("UPDATE work SET title = 'My title', original_title = NULL, year = NULL, creator = ' ', synopsis = 'My synopsis.' WHERE id = ?1", [id]).unwrap();
+        conn.execute("UPDATE work SET title = 'My title', original_title = ' ', year = NULL, creator = ' ', synopsis = 'My synopsis.' WHERE id = ?1", [id]).unwrap();
         // TVmaze has no original title: TMDB fills it.
         vault.set("tmdb", TMDB_KEY).unwrap();
         let rec = Recorded::new(&[(TVMAZE_SHOW, 200, Some("tvmaze-show-breaking-bad.json")), (TMDB_FIND, 200, Some("tmdb-find-tv.json")), (TMDB_TV, 200, Some("tmdb-tv-details-pt.json"))]);
@@ -386,8 +403,7 @@ mod tests {
             (TMDB_FIND, 200, Some("tmdb-find-tv.json")),
             (TMDB_TV, 200, Some("tmdb-tv-details-pt.json")),
         ]);
-        let s = crate::settings::load(&conn).unwrap();
-        let p = plan_sync(&conn, &vault, &s, &cat, d.path(), id, today()).unwrap();
+        let p = plan(&conn, d.path(), &vault, &cat, id).unwrap();
         assert!(p.need_cover);
         let fetched = run_sync(&rec, &cat, &p);
         works::delete(&mut conn, id).unwrap();
@@ -401,6 +417,38 @@ mod tests {
     }
 
     #[test]
+    fn a_sync_never_writes_into_a_new_work_that_took_the_deleted_ones_id() {
+        let (d, mut conn, vault, cat) = setup();
+        let id = breaking_bad(&mut conn, d.path(), &vault, &cat);
+        let p = plan(&conn, d.path(), &vault, &cat, id).unwrap();
+        let fetched = run_sync(&Recorded::new(&[(TVMAZE_SHOW, 200, Some("tvmaze-show-breaking-bad.json"))]), &cat, &p);
+        works::delete(&mut conn, id).unwrap();
+        let other = Details { title: "Other".into(), release: Some(Release::Ended), total: Some(3), ..order::empty("tvmaze", "9101", Series) };
+        let works::Created::New(reused) = works::create_from_source(&mut conn, &other, now()).unwrap() else { panic!() };
+        works::set_status(&mut conn, reused, Status::Finished, now()).unwrap();
+        assert_eq!(reused, id, "SQLite gave the deleted id to the new work");
+        assert!(matches!(finish_sync(&mut conn, d.path(), &p, fetched, now()), Err(SyncError::Gone)));
+        let w = works::get(&conn, reused).unwrap();
+        assert_eq!(codes_of(&conn, reused), [("tvmaze".to_string(), "9101".to_string())]);
+        assert_eq!((w.title.as_str(), w.release, w.latest, w.total, w.ratings.len()), ("Other", Some(Release::Ended), None, Some(3), 0));
+        assert!(news(&conn, reused).is_empty());
+    }
+
+    #[test]
+    fn a_deleted_work_is_gone_even_when_its_source_failed() {
+        let (d, mut conn, vault, cat) = setup();
+        let id = breaking_bad(&mut conn, d.path(), &vault, &cat);
+        let p = plan(&conn, d.path(), &vault, &cat, id).unwrap();
+        let fetched = run_sync(&Recorded::new(&[(TVMAZE_SHOW, 500, Some("not-json-example.html"))]), &cat, &p);
+        works::delete(&mut conn, id).unwrap();
+        assert!(matches!(finish_sync(&mut conn, d.path(), &p, fetched, now()), Err(SyncError::Gone)));
+        // The same failure for a work still listed is said.
+        let id = breaking_bad(&mut conn, d.path(), &vault, &cat);
+        let e = sync(&mut conn, d.path(), &vault, &cat, &Recorded::new(&[(TVMAZE_SHOW, 500, Some("not-json-example.html"))]), id).unwrap_err();
+        assert_eq!(e.to_string(), "The site answered with an error (status 500). Try again later.");
+    }
+
+    #[test]
     fn a_missing_source_cover_comes_back_and_an_own_cover_stays() {
         let (d, mut conn, vault, cat) = setup();
         let id = breaking_bad(&mut conn, d.path(), &vault, &cat);
@@ -410,8 +458,8 @@ mod tests {
         let rec = Recorded::new(&[(TVMAZE_SHOW, 200, Some("tvmaze-show-breaking-bad.json")), (TVMAZE_COVER, 200, Some("image-example.png"))]);
         sync(&mut conn, d.path(), &vault, &cat, &rec, id).unwrap();
         let cover = works::get(&conn, id).unwrap().cover.unwrap();
-        assert!(cover.starts_with(&format!("src-{id}-")) && cover != old, "{cover}");
-        assert_eq!(covers(d.path()), [cover]);
+        assert!(cover.starts_with(&format!("src-{id}-")), "{cover}");
+        assert_eq!(covers(d.path()), [cover], "the file is back");
         // An own cover is never replaced, even when its file is gone.
         works::set_cover(&mut conn, id, Some("own-1-1.png"), now()).unwrap();
         let no_cover = Recorded::new(&[(TVMAZE_SHOW, 200, Some("tvmaze-show-breaking-bad.json"))]);
@@ -427,7 +475,7 @@ mod tests {
         change(&conn, |s| s.sources_off = vec!["tvmaze".into()]);
         let e = sync(&mut conn, d.path(), &vault, &cat, &none, series).unwrap_err();
         assert_eq!(e.to_string(), "TVmaze is off. Turn it on in Settings › Sources to sync this work.");
-        assert_eq!(calls(&conn, "tvmaze"), 1, "only the add's call");
+        assert_eq!(calls(&conn, "tvmaze"), 1, "only the add's call, made today");
         // A Source whose key was removed.
         vault.set("tmdb", TMDB_KEY).unwrap();
         let rec = Recorded::new(&[(TMDB_MOVIE, 200, Some("tmdb-movie-details.json")), (TMDB_MOVIE_COVER, 200, Some("image-example.png"))]);

@@ -300,7 +300,7 @@ pub(crate) fn refresh_from_source(tx: &rusqlite::Transaction, id: i64, d: &Detai
     let latest = d.latest.as_deref().map(str::trim).filter(|l| !l.is_empty());
     tx.execute(
         "UPDATE work SET
-           original_title = coalesce(original_title, ?2),
+           original_title = CASE WHEN trim(coalesce(original_title, '')) = '' THEN ?2 ELSE original_title END,
            year = coalesce(year, ?3),
            creator = CASE WHEN trim(creator) = '' THEN ?4 ELSE creator END,
            synopsis = CASE WHEN trim(synopsis) = '' THEN ?5 ELSE synopsis END,
@@ -329,6 +329,11 @@ pub(crate) fn refresh_from_source(tx: &rusqlite::Transaction, id: i64, d: &Detai
         )?;
     }
     Ok(())
+}
+
+/// The type of a work; `None` when there is no such work.
+pub fn media_type_of(conn: &Connection, id: i64) -> rusqlite::Result<Option<MediaType>> {
+    conn.query_row("SELECT media_type FROM work WHERE id = ?1", [id], |r| from_text(r.get(0)?)).optional()
 }
 
 /// Every (Source, code) already in the list, so a search can mark what is there.
@@ -714,6 +719,13 @@ mod tests {
         assert_eq!(get(&c, book).unwrap().tags, ["Owned"]);
         assert_eq!(crate::collections::get(&c, both).unwrap().work_ids, [book]);
         assert_eq!(delete_type(&mut c, MediaType::Movie).unwrap(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn media_type_of_reads_one_work() {
+        let (_d, mut c) = setup();
+        let id = create(&mut c, &NewWork { media_type: MediaType::Book, ..new_work("Dune") }, now()).unwrap();
+        assert_eq!((media_type_of(&c, id).unwrap(), media_type_of(&c, id + 1).unwrap()), (Some(MediaType::Book), None));
     }
 
     #[test]

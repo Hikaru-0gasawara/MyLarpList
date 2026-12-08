@@ -94,6 +94,11 @@ fn owner(def: &CatalogDef) -> &'static SourceDef {
 }
 
 impl AddPlan {
+    /// The code of the result at its Source.
+    pub(crate) fn code(&self) -> &str {
+        &self.code
+    }
+
     /// The Source of the result.
     pub(crate) fn source(&self) -> &'static SourceDef {
         match &self.base {
