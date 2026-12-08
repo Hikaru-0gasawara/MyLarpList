@@ -407,6 +407,7 @@ pub struct Recorded {
     served: HashMap<String, (Served, Vec<u8>)>,
     streamed: Mutex<Vec<(String, u64, Option<String>)>>,
     no_total: Vec<String>,
+    bad_resume: Vec<String>,
 }
 
 /// A file `Recorded` serves to `stream`. `ranges` and `tag` work the way the real site's `Accept-Ranges` and ETag do.
@@ -468,7 +469,7 @@ impl Recorded {
                 (Self::key(url), (*status, body))
             })
             .collect();
-        Recorded { answers, served: HashMap::new(), streamed: Mutex::new(Vec::new()), no_total: Vec::new() }
+        Recorded { answers, served: HashMap::new(), streamed: Mutex::new(Vec::new()), no_total: Vec::new(), bad_resume: Vec::new() }
     }
 
     pub fn serving(mut self, url: &str, served: Served) -> Self {
@@ -487,6 +488,12 @@ impl Recorded {
     /// The file at `url` comes with no size, like a 200 with no Content-Length.
     pub fn without_total(mut self, url: &str) -> Self {
         self.no_total.push(url.to_string());
+        self
+    }
+
+    /// A resume of the file at `url` gets a 206 that `judge` cannot trust (another start or another validator).
+    pub fn resume_unreadable(mut self, url: &str) -> Self {
+        self.bad_resume.push(url.to_string());
         self
     }
 
@@ -510,6 +517,9 @@ impl Fetch for Recorded {
             log.iter().filter(|(u, ..)| u == url).count() - 1
         };
         let resume = from > 0 && served.ranges && tag.is_some() && tag == served.tag;
+        if resume && self.bad_resume.iter().any(|u| u == url) {
+            return Err(NetError::Unreadable);
+        }
         if resume && from >= bytes.len() as u64 {
             return Err(NetError::Status(416));
         }

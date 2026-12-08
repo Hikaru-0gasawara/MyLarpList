@@ -186,6 +186,7 @@ pub struct JobView {
 pub struct CatalogState {
     pub id: &'static str,
     pub installed: Option<Installed>,
+    /// What a Download would use of what is on disk, for the cast option as it is now.
     pub partial_bytes: u64,
     pub download_bytes: u64,
     pub need_bytes: u64,
@@ -242,14 +243,12 @@ impl Catalogs {
         let bytes = std::fs::metadata(&path).ok()?.len();
         let conn = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
         let meta = |key: &str| conn.query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| r.get::<_, String>(0)).ok();
+        // A Catalog built for another schema cannot be searched: it reads as not downloaded, so the card offers it again.
+        if meta("schema").as_deref() != Some(build::VERSION) {
+            return None;
+        }
         let built_at = NaiveDateTime::parse_from_str(&meta("built_at")?, STAMP).ok()?;
         Some(Installed { bytes, built_at, cast: meta("cast")? == "1" })
-    }
-
-    /// What is on disk of the files of `def`, finished or not.
-    pub fn partial_bytes(&self, def: &CatalogDef) -> u64 {
-        let size = |name: String| std::fs::metadata(self.downloads().join(name)).map_or(0, |m| m.len());
-        def.files.iter().map(|f| size(f.name.to_string()) + size(format!("{}.part", f.name))).sum()
     }
 
     /// Removes the Catalog, its downloads and its half-built pieces. A Catalog with a job waiting or running is `Busy`.
@@ -284,7 +283,7 @@ impl Catalogs {
             .map(|(def, (job, problem))| CatalogState {
                 id: def.id,
                 installed: self.installed(def.id),
-                partial_bytes: self.partial_bytes(def),
+                partial_bytes: fetch::kept(def, cast, &self.downloads()).map(|(_, bytes, _)| bytes).sum(),
                 download_bytes: def.files.iter().filter(|f| cast || !f.cast).map(|f| f.approx).sum(),
                 need_bytes: fetch::room_needed(def, cast, &self.downloads()) + SLACK,
                 job,
@@ -357,14 +356,31 @@ mod tests {
         assert!(c.installed("imdb").is_none());
         let conn = Connection::open(c.path("imdb")).unwrap();
         conn.execute_batch("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID; INSERT INTO meta VALUES ('built_at', '2026-12-07 10:30:00'), ('cast', '1')").unwrap();
-        drop(conn);
+        assert!(c.installed("imdb").is_none(), "a Catalog with no schema is not used");
+        conn.execute("INSERT INTO meta VALUES ('schema', ?1)", [build::VERSION]).unwrap();
         let i = c.installed("imdb").unwrap();
         assert!(i.cast && i.bytes > 0 && i.built_at.to_string() == "2026-12-07 10:30:00");
+        conn.execute("UPDATE meta SET value = 'other' WHERE key = 'schema'", []).unwrap();
+        drop(conn);
+        assert!(c.installed("imdb").is_none(), "a Catalog of another schema is not used");
         std::fs::write(c.path("manami"), b"not sqlite").unwrap();
         assert!(c.installed("manami").is_none());
         let s = c.state(false);
         assert_eq!(s.iter().map(|s| s.id).collect::<Vec<_>>(), ["imdb", "openlibrary", "manami"]);
         assert_eq!(s[0].download_bytes, (232 + 9 + 56) * MB);
         assert_eq!(c.state(true)[0].download_bytes, (232 + 9 + 56 + 314 + 794) * MB);
+    }
+
+    #[test]
+    fn partial_bytes_counts_only_what_a_download_of_this_choice_would_use() {
+        let d = tempfile::tempdir().unwrap();
+        let c = Catalogs::new(d.path().join("catalogs"));
+        for (n, len) in [("title.basics.tsv.gz", 5), ("title.ratings.tsv.gz.part", 3), ("name.basics.tsv.gz", 7), ("title.principals.tsv.gz.part", 11)] {
+            std::fs::write(c.downloads().join(n), vec![0u8; len]).unwrap();
+        }
+        assert_eq!(c.state(false)[0].partial_bytes, 5 + 3, "the cast files are not this choice");
+        assert_eq!(c.state(true)[0].partial_bytes, 5 + 3 + 7 + 11);
+        fetch::age_file(&c.downloads().join("title.basics.tsv.gz"), 8);
+        assert_eq!(c.state(false)[0].partial_bytes, 3, "a finished file past the period is downloaded again");
     }
 }

@@ -849,6 +849,7 @@ mod tests {
         let cat = Catalogs::new(c.path().join("catalogs"));
         let broken = Connection::open(cat.path("imdb")).unwrap();
         broken.execute_batch("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL); INSERT INTO meta VALUES ('built_at', '2026-12-07 10:30:00'), ('cast', '0')").unwrap();
+        broken.execute("INSERT INTO meta VALUES ('schema', ?1)", [crate::catalog::build::VERSION]).unwrap();
         (c, cat)
     }
 

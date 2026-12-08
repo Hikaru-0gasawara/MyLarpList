@@ -30,20 +30,24 @@ pub(super) fn write_error(e: io::Error) -> CatalogError {
     }
 }
 
+/// A finished download that `fetch_file` uses again instead of downloading it: younger than the Catalog's period, or any age when it has none.
+fn reusable(def: &CatalogDef, done: &fs::Metadata, now: SystemTime) -> bool {
+    let age = done.modified().ok().and_then(|m| now.duration_since(m).ok()).unwrap_or_default();
+    def.refresh_days.is_none_or(|d| age < Duration::from_secs(d.max(0) as u64 * 86_400))
+}
+
+/// What is on disk for this choice, file by file: the bytes of a finished file `fetch_file` would use again (`true`), or else of its part.
+pub fn kept<'a>(def: &'a CatalogDef, cast: bool, downloads: &'a Path) -> impl Iterator<Item = (&'static FileDef, u64, bool)> + 'a {
+    let files: &'static [FileDef] = def.files;
+    files.iter().filter(move |f| cast || !f.cast).map(move |f| match fs::metadata(downloads.join(f.name)) {
+        Ok(m) if reusable(def, &m, SystemTime::now()) => (f, m.len(), true),
+        _ => (f, fs::metadata(downloads.join(format!("{}.part", f.name))).map_or(0, |m| m.len()), false),
+    })
+}
+
 /// Bytes still to download and build: what is not on disk yet, the Catalog itself and its scratch file. Never counts the slack.
 pub fn room_needed(def: &CatalogDef, cast: bool, downloads: &Path) -> u64 {
-    let left: u64 = def
-        .files
-        .iter()
-        .filter(|f| cast || !f.cast)
-        .map(|f| {
-            if downloads.join(f.name).exists() {
-                return 0;
-            }
-            let part = fs::metadata(downloads.join(format!("{}.part", f.name))).map_or(0, |m| m.len());
-            f.approx.saturating_sub(part)
-        })
-        .sum();
+    let left: u64 = kept(def, cast, downloads).map(|(f, have, done)| if done { 0 } else { f.approx.saturating_sub(have) }).sum();
     left + def.built_approx + if cast { def.cast_built_approx } else { 0 } + def.scratch_approx
 }
 
@@ -97,8 +101,7 @@ pub fn fetch_file(
     let tag_file = downloads.join(format!("{}.part.tag", file.name));
 
     if let Ok(meta) = fs::metadata(&done) {
-        let age = meta.modified().ok().and_then(|m| now.duration_since(m).ok()).unwrap_or_default();
-        if def.refresh_days.is_none_or(|d| age < Duration::from_secs(d.max(0) as u64 * 86_400)) {
+        if reusable(def, &meta, now) {
             progress(meta.len(), Some(meta.len()));
             return Ok(done);
         }
@@ -116,8 +119,8 @@ pub fn fetch_file(
         let from = if tag.is_some() { have } else { 0 };
         let opened = match f.stream(file.url, def.hosts, from, tag.as_deref()) {
             Ok(o) => o,
-            // The part is as long as the whole file or longer: start over, once.
-            Err(NetError::Status(416)) if from > 0 && !restarted => {
+            // The part is as long as the whole file or longer, or the answer to the resume cannot be trusted: start over, once.
+            Err(NetError::Status(416) | NetError::Unreadable) if from > 0 && !restarted => {
                 restarted = true;
                 drop_part(&part, &tag_file);
                 continue;
@@ -184,6 +187,12 @@ pub fn fetch_file(
             return Err(CatalogError::Net(site, NetError::NoAnswer));
         }
     }
+}
+
+/// For the tests: a file written `days` ago.
+#[cfg(test)]
+pub(crate) fn age_file(path: &Path, days: u64) {
+    fs::File::options().write(true).open(path).unwrap().set_modified(SystemTime::now() - Duration::from_secs(days * 86_400)).unwrap();
 }
 
 #[cfg(test)]
@@ -358,6 +367,17 @@ mod tests {
     }
 
     #[test]
+    fn a_resume_answered_wrongly_starts_over_once() {
+        let d = tempfile::tempdir().unwrap();
+        fs::write(d.path().join("test.tsv.gz.part"), &ALL[..40]).unwrap();
+        fs::write(d.path().join("test.tsv.gz.part.tag"), "t").unwrap();
+        let rec = serving(true, Some("t"), &[]).resume_unreadable(URL);
+        let path = run(&rec, d.path(), &TEST.files[0], SystemTime::now()).unwrap();
+        assert_eq!(fs::read(path).unwrap(), ALL);
+        assert_eq!(rec.streamed().iter().map(|c| c.1).collect::<Vec<_>>(), [40, 0]);
+    }
+
+    #[test]
     fn the_cap_holds_while_streaming_with_no_total() {
         let d = tempfile::tempdir().unwrap();
         let rec = serving(true, Some("t"), &[]).without_total(URL);
@@ -398,6 +418,9 @@ mod tests {
         fs::write(d.path().join("test.tsv.gz.part"), [0u8; 30]).unwrap();
         fs::write(d.path().join("cast.tsv.gz"), b"done").unwrap();
         assert_eq!(room_needed(&TEST, true, d.path()), 70 + 300 + 50 + 1000);
+        // Past the period it is downloaded again, so it counts as left.
+        age_file(&d.path().join("cast.tsv.gz"), 8);
+        assert_eq!(room_needed(&TEST, true, d.path()), 70 + 400 + 300 + 50 + 1000);
     }
 
     #[test]

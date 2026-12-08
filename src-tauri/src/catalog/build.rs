@@ -25,6 +25,9 @@ CREATE VIRTUAL TABLE work_text USING fts5(title, original_title, creator, also,
   content='work', content_rowid='id', tokenize='unicode61 remove_diacritics 2');
 ";
 
+/// Written in `meta` as `schema`. A Catalog of any other version reads as not downloaded: raise it when `SCHEMA` changes.
+pub const VERSION: &str = "1";
+
 const BUF: usize = 1 << 20;
 const MAX_LINE: usize = 4 << 20;
 const BATCH: u64 = 50_000;
@@ -32,9 +35,12 @@ const BATCH: u64 = 50_000;
 impl From<rusqlite::Error> for CatalogError {
     fn from(e: rusqlite::Error) -> Self {
         if sql_full(&e) {
-            CatalogError::DiskFull
-        } else {
-            CatalogError::Write(e.to_string())
+            return CatalogError::DiskFull;
+        }
+        match e {
+            // The message of a failed open or ATTACH holds the file's path: only the code's own text is said.
+            rusqlite::Error::SqliteFailure(f, _) => CatalogError::Write(rusqlite::ffi::code_to_str(f.extended_code).to_string()),
+            e => CatalogError::Write(e.to_string()),
         }
     }
 }
@@ -303,6 +309,7 @@ pub fn finish(mut build: Build, catalogs: &Catalogs, meta: &[(&str, &str)], now:
     {
         let mut put = build.conn.prepare("INSERT OR REPLACE INTO meta VALUES (?1, ?2)")?;
         put.execute(("built_at", now.format(STAMP).to_string()))?;
+        put.execute(("schema", VERSION))?;
         for (key, value) in meta {
             put.execute((key, value))?;
         }
@@ -313,8 +320,11 @@ pub fn finish(mut build: Build, catalogs: &Catalogs, meta: &[(&str, &str)], now:
     let _ = fs::remove_file(&scratch);
     let _ = fs::remove_file(format!("{}-journal", scratch.display()));
     build.close()?;
+    let next = Build::named(&build.dir, build.id, "next.db");
+    // It was written without syncing, so it goes to the disk before it takes the place of a good Catalog. Windows flushes only a handle open for writing.
+    fs::OpenOptions::new().write(true).open(&next).and_then(|f| f.sync_all()).map_err(write_error)?;
     let _write = catalogs.files.write().unwrap_or_else(|e| e.into_inner());
-    fs::rename(Build::named(&build.dir, build.id, "next.db"), catalogs.path(build.id)).map_err(write_error)?;
+    fs::rename(&next, catalogs.path(build.id)).map_err(write_error)?;
     build.done = true;
     Ok(())
 }
@@ -417,6 +427,18 @@ mod tests {
         assert!(matches!(r, Err(CatalogError::DiskFull)), "{r:?}");
         drop(build);
         assert!(!d.path().join("imdb.next.db").exists() && !d.path().join("imdb.scratch.db").exists());
+    }
+
+    #[test]
+    fn a_failed_open_or_attach_never_says_the_path() {
+        let d = tempfile::tempdir().unwrap();
+        let missing = d.path().join("missing");
+        let open = Build::begin(&missing, "imdb").err().unwrap().to_string();
+        let memory = Connection::open_in_memory().unwrap();
+        let attach = memory.execute("ATTACH DATABASE ?1 AS scratch", [missing.join("x.db").to_string_lossy()]).unwrap_err();
+        for said in [open, CatalogError::from(attach).to_string()] {
+            assert!(said.starts_with("The Catalog could not be written: ") && !said.contains(['\\', '/']), "{said}");
+        }
     }
 
     #[test]

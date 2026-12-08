@@ -51,8 +51,8 @@ pub fn run_job(
         finish(build, catalogs, &[("cast", if cast { "1" } else { "0" })], now()).map_err(|e| ctx.fail(e))
     })();
     match &result {
-        // The parts of the files not fetched this time (the cast, turned off since) go too.
-        Ok(()) => def.files.iter().for_each(|f| drop(catalogs.clear_download(f, files.contains_key(f.name)))),
+        // Every download goes, those not used this time too (the cast, turned off since): finished files and parts.
+        Ok(()) => def.files.iter().for_each(|f| drop(catalogs.clear_download(f, true))),
         Err(CatalogError::BadFile(name)) => drop(std::fs::remove_file(downloads.join(name))),
         Err(_) => {}
     }
@@ -387,7 +387,7 @@ mod tests {
         let _ = std::fs::remove_file(c.path(id));
         let conn = Connection::open(c.path(id)).unwrap();
         conn.execute_batch("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID").unwrap();
-        conn.execute("INSERT INTO meta VALUES ('built_at', ?1), ('cast', ?2)", (built_at.format("%Y-%m-%d %H:%M:%S").to_string(), if cast { "1" } else { "0" })).unwrap();
+        conn.execute("INSERT INTO meta VALUES ('built_at', ?1), ('cast', ?2), ('schema', ?3)", (built_at.format("%Y-%m-%d %H:%M:%S").to_string(), if cast { "1" } else { "0" }, super::super::build::VERSION)).unwrap();
         drop(conn);
         c.installed(id).unwrap()
     }
@@ -519,7 +519,7 @@ mod tests {
     #[test]
     fn a_job_without_cast_asks_for_no_cast_file_and_clears_stale_parts() {
         let (_d, c) = setup();
-        for n in ["title.principals.tsv.gz.part", "title.principals.tsv.gz.part.tag"] {
+        for n in ["title.principals.tsv.gz", "title.principals.tsv.gz.part", "title.principals.tsv.gz.part.tag"] {
             std::fs::write(c.downloads().join(n), b"stale").unwrap();
         }
         let rec = serving(&TINY);
