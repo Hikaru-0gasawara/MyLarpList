@@ -222,7 +222,9 @@ Substitui a página da versão 1, que lembrava demais o Floppy **(você)**. Mist
 4. Sinopse, com a sua resenha ao lado.
 5. **Ficha de fatos**, como no MyAnimeList: formato (TV, filme, OVA, capa dura…), episódios ou páginas, situação de publicação, datas, estúdio ou editora, **obra de origem** (mangá, light novel, original…), gêneros e títulos alternativos.
 6. Onde assistir.
-7. O bloco do tipo: grade de episódios, quadrados de capítulos, faixas do álbum, partidas do jogo de tabuleiro.
+7. O bloco do tipo: grade de episódios, quadrados de capítulos, faixas do álbum, partidas do jogo de tabuleiro. Na série, o bloco tem duas partes **(você)**:
+   - **Episódios vistos:** uma grade por temporada, um quadrado por episódio, que mostra de longe o que já foi visto e o que falta.
+   - **Notas dos episódios**, como no SeriesGraph: um mapa de calor com as temporadas em colunas e os episódios em linhas. Cada célula traz a nota do público e a cor da faixa de nota. As notas vêm do catálogo do IMDb, que já baixa `title.episode` e `title.ratings`, então o mapa não manda nada para fora. Sem o catálogo, vêm do TMDB, se houver chave.
 8. Pessoas, trailer (abre no navegador) e histórico de passadas.
 9. **Related** e **Recommendations**, em blocos separados.
 10. Suas tags e coleções.
@@ -355,6 +357,8 @@ Traz o histórico de outros serviços sem redigitar **(você)**. A ordem de cons
 
 A cor de faixa continua só nas notas, como na versão 1. Esta seção trata das outras cores da interface.
 
+**A regra das três cores (você).** Cada tema usa duas cores de base que combinam entre si e chamam pouca atenção: fundo, painéis, linhas e texto secundário, o que a pessoa não precisa ler. Uma terceira cor, o destaque, combina com essas duas mas contrasta muito com elas. O destaque vai só no que a pessoa deve ler primeiro: títulos de seção, o número principal de um bloco, a ação principal, o item ativo e os avisos. Ele é usado com pouca frequência, para não perder a força. Os temas prontos escolhem o destaque por essa regra, e o cálculo das 5 cores segue a mesma combinação.
+
 - A pessoa escolhe **4 cores**: fundo, painéis, texto e destaque. O app calcula as outras 5: menu, realce, linhas, texto secundário e texto sobre o destaque. Um modo avançado deixa editar as 9 **(você)**.
 - Cada cor tem campo em hexadecimal, como nas faixas. Aceita `#rgb` e `#rrggbb`, com ou sem `#`.
 - **Temas prontos:** Dark (o atual), Light, Catppuccin Mocha, Catppuccin Latte, Dracula, Nord e Gruvbox Dark. Todos têm licença livre (MIT).
@@ -408,6 +412,7 @@ Tudo vale na hora, sem botão de salvar, como na versão 1. Cada aba mostra só 
 ## Home, Journal e Statistics
 
 - **Home** continua como na versão 1, com uma fileira nova, "Up next", que mostra as obras da Progress que estão mais perto do fim **(minha)**.
+- A Home fica mais perto da maquete inicial (`docs/mockups/2026-12-04-prototype.html`) **(você)**. "In progress" vira uma fileira de cartões baixos, lado a lado, cada um com capa pequena, título e progresso; o "+1" entra na etapa C. Abaixo vêm "New for you" e "Suggested from your ratings" (etapa D) e "Recently finished" em capas. Uma maquete da Home nova é mostrada antes de construir.
 - **Journal** continua como na versão 1.
 - **Statistics** ganha os blocos de tempo gasto: o total, por tipo e por tema, com o selo de estimativa, e quanto do total é medido e quanto é estimado. Os outros blocos da versão 1 continuam, aplicados aos tipos novos quando fizer sentido.
 - Na etapa A, essas três páginas funcionam com o que o app já guarda: situação, nota, passadas e eventos. Os blocos que dependem de partes ou de fontes aparecem quando elas chegam.
@@ -428,8 +433,8 @@ Cada etapa termina utilizável e testada, e ganha o próprio plano antes de come
 | Etapa | O que entra | Internet |
 |---|---|---|
 | A | menu em duas ilhas; Home, Journal, Statistics e Progress com o que já existe; cores e paletas; ajustes pequenos; tags e coleções; migração 002 | não |
-| B | página de provedores com todos os cartões; busca e adição de filme, série, anime, mangá e livro, sem chave onde der; TMDB, MyAnimeList e MDBList para quem colar a chave; catálogos do IMDb, da Open Library e do manami, com busca local; página da obra nova (maquete primeiro); créditos; sincronizar e checagem ao abrir; lista de testes com umas 100 obras conhecidas | sim |
-| C | temporadas, episódios e volumes com nota; +1; grade de episódios; Progress completo; calendário | sim |
+| B | página de provedores com todos os cartões; busca e adição de filme, série, anime, mangá e livro, sem chave onde der; TMDB, MyAnimeList e MDBList para quem colar a chave; catálogos do IMDb, da Open Library e do manami, com busca local; página da obra nova, Home nova e regra das três cores (maquetes primeiro); créditos; sincronizar e checagem ao abrir; lista de testes com umas 100 obras conhecidas | sim |
+| C | temporadas, episódios e volumes com nota; +1; grade de episódios vistos e mapa de notas dos episódios; Progress completo; calendário | sim |
 | D | Discover: sugestões, avisos, "New for you" e "New releases" | sim |
 | E | importação | só para casar obras |
 | F | os sete tipos novos, com as fontes deles e os catálogos do VNDB e do Podcast Index | sim |
