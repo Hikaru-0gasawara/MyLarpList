@@ -506,7 +506,6 @@
   .sync{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin-top:10px}
   .sync p{margin:0;font-size:.86em}
   .sync [role=status]{flex-basis:100%}
-  .sync [role=status]:empty{display:none}
   .about>.btn{margin-top:18px}
   .work>.panel{container-type:inline-size}
 
