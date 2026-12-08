@@ -213,14 +213,21 @@ fn ignore_missing(r: std::io::Result<()>) -> Result<(), CatalogError> {
 }
 
 impl Catalogs {
-    /// Folders that cannot be made show up later, as the error of whatever needs them.
+    /// Makes no folder: a list that could not be opened must leave the data folder as it was.
+    /// The downloads folder is made when a Catalog is first downloaded (`make_downloads`).
     pub fn new(dir: PathBuf) -> Catalogs {
-        let _ = std::fs::create_dir_all(dir.join("downloads"));
         Catalogs { dir, files: RwLock::new(()), jobs: Mutex::new(job::Jobs::default()) }
     }
 
     pub fn downloads(&self) -> PathBuf {
         self.dir.join("downloads")
+    }
+
+    /// The downloads folder, made if it is not there yet.
+    pub(crate) fn make_downloads(&self) -> Result<PathBuf, CatalogError> {
+        let dir = self.downloads();
+        std::fs::create_dir_all(&dir).map_err(|e| CatalogError::Write(e.to_string()))?;
+        Ok(dir)
     }
 
     /// Removes the files of builds that did not finish. Downloads stay.
@@ -329,9 +336,21 @@ mod tests {
     }
 
     #[test]
+    fn new_makes_no_folder() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("catalogs");
+        let c = Catalogs::new(root.clone());
+        c.tidy();
+        assert!(c.state(false).iter().all(|s| !s.on_disk && s.installed.is_none() && s.partial_bytes == 0));
+        assert!(!root.exists());
+        assert!(c.make_downloads().unwrap().is_dir());
+    }
+
+    #[test]
     fn tidy_removes_half_built_files_and_keeps_downloads() {
         let d = tempfile::tempdir().unwrap();
         let c = Catalogs::new(d.path().join("catalogs"));
+        c.make_downloads().unwrap();
         let root = d.path().join("catalogs");
         for n in ["imdb.next.db", "imdb.next.db-journal", "imdb.scratch.db", "imdb.scratch.db-journal", "imdb.db", "downloads/title.basics.tsv.gz.part"] {
             std::fs::write(root.join(n), b"x").unwrap();
@@ -346,6 +365,7 @@ mod tests {
     fn delete_frees_the_catalog_and_its_downloads() {
         let d = tempfile::tempdir().unwrap();
         let c = Catalogs::new(d.path().join("catalogs"));
+        c.make_downloads().unwrap();
         let root = d.path().join("catalogs");
         for n in ["imdb.db", "imdb.next.db", "manami.db", "downloads/title.basics.tsv.gz", "downloads/title.ratings.tsv.gz.part", "downloads/title.ratings.tsv.gz.part.tag", "downloads/anime-offline-database.jsonl"] {
             std::fs::write(root.join(n), b"x").unwrap();
@@ -362,6 +382,7 @@ mod tests {
     fn installed_reads_meta_and_state_lists_every_catalog() {
         let d = tempfile::tempdir().unwrap();
         let c = Catalogs::new(d.path().join("catalogs"));
+        c.make_downloads().unwrap();
         assert!(c.installed("imdb").is_none());
         let conn = Connection::open(c.path("imdb")).unwrap();
         conn.execute_batch("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID; INSERT INTO meta VALUES ('built_at', '2026-12-07 10:30:00'), ('cast', '1')").unwrap();
@@ -384,15 +405,16 @@ mod tests {
     fn on_disk_sees_an_old_schema_db_an_expired_download_and_cast_leftovers() {
         let d = tempfile::tempdir().unwrap();
         let c = Catalogs::new(d.path().join("catalogs"));
+        c.make_downloads().unwrap();
         assert!(c.state(false).iter().all(|s| !s.on_disk));
         // An old-schema file.
         std::fs::write(c.path("manami"), b"not sqlite").unwrap();
         // A finished download past its period.
-        std::fs::write(c.downloads().join("title.basics.tsv.gz"), b"x").unwrap();
+        std::fs::write(c.make_downloads().unwrap().join("title.basics.tsv.gz"), b"x").unwrap();
         fetch::age_file(&c.downloads().join("title.basics.tsv.gz"), 40);
         // Cast leftovers with cast unticked.
-        std::fs::write(c.downloads().join("title.principals.tsv.gz.part"), b"x").unwrap();
-        std::fs::write(c.downloads().join("title.principals.tsv.gz.part.tag"), b"x").unwrap();
+        std::fs::write(c.make_downloads().unwrap().join("title.principals.tsv.gz.part"), b"x").unwrap();
+        std::fs::write(c.make_downloads().unwrap().join("title.principals.tsv.gz.part.tag"), b"x").unwrap();
         let s = c.state(false);
         assert!(s[2].on_disk && s[2].installed.is_none(), "old db");
         assert!(s[0].on_disk && s[0].installed.is_none() && s[0].partial_bytes == 0, "expired download and cast part");
@@ -406,8 +428,9 @@ mod tests {
     fn partial_bytes_counts_only_what_a_download_of_this_choice_would_use() {
         let d = tempfile::tempdir().unwrap();
         let c = Catalogs::new(d.path().join("catalogs"));
+        c.make_downloads().unwrap();
         for (n, len) in [("title.basics.tsv.gz", 5), ("title.ratings.tsv.gz.part", 3), ("name.basics.tsv.gz", 7), ("title.principals.tsv.gz.part", 11)] {
-            std::fs::write(c.downloads().join(n), vec![0u8; len]).unwrap();
+            std::fs::write(c.make_downloads().unwrap().join(n), vec![0u8; len]).unwrap();
         }
         assert_eq!(c.state(false)[0].partial_bytes, 5 + 3, "the cast files are not this choice");
         assert_eq!(c.state(true)[0].partial_bytes, 5 + 3 + 7 + 11);

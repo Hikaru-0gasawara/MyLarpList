@@ -156,6 +156,7 @@ pub fn catalogs_with(ids: &[&str]) -> (tempfile::TempDir, Catalogs) {
     fn no_progress(_: Step, _: u64, _: Option<u64>) {}
     let d = tempfile::tempdir().unwrap();
     let cat = Catalogs::new(d.path().join("catalogs"));
+    cat.make_downloads().unwrap();
     let stop = AtomicBool::new(false);
     let ctx = Ctx { stop: &stop, progress: &no_progress };
     let now = chrono::NaiveDate::from_ymd_opt(2026, 12, 7).unwrap().and_hms_opt(10, 30, 0).unwrap();
@@ -166,7 +167,7 @@ pub fn catalogs_with(ids: &[&str]) -> (tempfile::TempDir, Catalogs) {
             .files
             .iter()
             .map(|f| {
-                let to = cat.downloads().join(f.name);
+                let to = cat.make_downloads().unwrap().join(f.name);
                 let bytes = std::fs::read(src.join(f.name.replace("_latest.txt.gz", ".txt").trim_end_matches(".gz"))).unwrap();
                 if f.name.ends_with(".gz") {
                     gz_file(&to, &bytes);
@@ -205,6 +206,7 @@ mod tests {
     fn small(rows: &[(&str, Option<i64>)]) -> (tempfile::TempDir, Catalogs) {
         let d = tempfile::tempdir().unwrap();
         let cat = Catalogs::new(d.path().join("catalogs"));
+        cat.make_downloads().unwrap();
         let conn = Connection::open(cat.path("imdb")).unwrap();
         conn.execute_batch(SCHEMA).unwrap();
         for (i, (title, votes)) in rows.iter().enumerate() {
@@ -319,6 +321,7 @@ mod tests {
     fn a_catalog_that_is_not_there_is_an_error_not_a_panic() {
         let d = tempfile::tempdir().unwrap();
         let c = Catalogs::new(d.path().join("catalogs"));
+        c.make_downloads().unwrap();
         let imdb = def("imdb").unwrap();
         let bad = |r: Result<Vec<Hit>, CatalogError>| matches!(r, Err(CatalogError::Unreadable("IMDb")));
         assert!(bad(search(&c, imdb, Movie, "amelie", false)));

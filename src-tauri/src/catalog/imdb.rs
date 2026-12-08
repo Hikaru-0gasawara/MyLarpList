@@ -170,6 +170,7 @@ mod tests {
     fn setup() -> (tempfile::TempDir, Catalogs, HashMap<&'static str, PathBuf>) {
         let d = tempfile::tempdir().unwrap();
         let cat = Catalogs::new(d.path().join("catalogs"));
+        cat.make_downloads().unwrap();
         let files = packed(&d.path().join("catalogs/downloads"));
         (d, cat, files)
     }

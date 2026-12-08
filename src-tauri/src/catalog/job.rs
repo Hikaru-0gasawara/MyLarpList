@@ -26,7 +26,7 @@ pub fn run_job(
     now: impl Fn() -> NaiveDateTime,
     built: &dyn Fn(InterruptHandle),
 ) -> Result<(), CatalogError> {
-    let downloads = catalogs.downloads();
+    let downloads = catalogs.make_downloads()?;
     check_room(room_needed(def, cast, &downloads), free_bytes(&downloads))?;
     let mut files = HashMap::new();
     for file in def.files.iter().filter(|x| cast || !x.cast) {
@@ -122,7 +122,8 @@ impl Catalogs {
         if jobs.busy(def.id) {
             return Err(CatalogError::Busy);
         }
-        check_room(room_needed(def, cast, &self.downloads()), free_bytes(&self.downloads()))?;
+        let downloads = self.make_downloads()?;
+        check_room(room_needed(def, cast, &downloads), free_bytes(&downloads))?;
         jobs.problems.remove(def.id);
         jobs.queue.push_back(Queued { def, cast, f });
         if !jobs.thread {
@@ -331,6 +332,7 @@ mod tests {
     fn setup() -> (tempfile::TempDir, Arc<Catalogs>) {
         let d = tempfile::tempdir().unwrap();
         let c = Arc::new(Catalogs::new(d.path().join("catalogs")));
+        c.make_downloads().unwrap();
         (d, c)
     }
 
@@ -431,6 +433,7 @@ mod tests {
             std::fs::write(c.dir.join(n), b"half").unwrap();
         }
         let reopened = Catalogs::new(d.path().join("catalogs"));
+        reopened.make_downloads().unwrap();
         reopened.tidy();
         assert!(!c.dir.join("imdb.next.db").exists() && !c.dir.join("imdb.scratch.db").exists() && !c.dir.join("imdb.next.db-journal").exists());
         assert_eq!(reopened.installed("imdb").unwrap().built_at, at(7));
@@ -520,7 +523,7 @@ mod tests {
     fn a_job_without_cast_asks_for_no_cast_file_and_clears_stale_parts() {
         let (_d, c) = setup();
         for n in ["title.principals.tsv.gz", "title.principals.tsv.gz.part", "title.principals.tsv.gz.part.tag"] {
-            std::fs::write(c.downloads().join(n), b"stale").unwrap();
+            std::fs::write(c.make_downloads().unwrap().join(n), b"stale").unwrap();
         }
         let rec = serving(&TINY);
         run(&c, &rec, &TINY_CAST, false).unwrap();

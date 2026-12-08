@@ -240,6 +240,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let conn = crate::db::open(dir.path()).unwrap();
         let cat = Catalogs::new(dir.path().join("catalogs"));
+        cat.make_downloads().unwrap();
         (dir, conn, MemoryVault::default(), cat)
     }
 

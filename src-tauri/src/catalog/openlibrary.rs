@@ -127,11 +127,12 @@ mod tests {
     fn setup() -> (tempfile::TempDir, Catalogs, HashMap<&'static str, PathBuf>) {
         let d = tempfile::tempdir().unwrap();
         let cat = Catalogs::new(d.path().join("catalogs"));
+        cat.make_downloads().unwrap();
         let src = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/catalogs/openlibrary");
         let files = [(AUTHORS, "ol_dump_authors.txt"), (WORKS, "ol_dump_works.txt"), (RATINGS, "ol_dump_ratings.txt")]
             .into_iter()
             .map(|(name, fixture)| {
-                let to = cat.downloads().join(name);
+                let to = cat.make_downloads().unwrap().join(name);
                 gz_file(&to, &std::fs::read(src.join(fixture)).unwrap());
                 (name, to)
             })

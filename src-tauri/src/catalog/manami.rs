@@ -71,7 +71,7 @@ mod tests {
     fn built() -> (tempfile::TempDir, Connection, (u64, u64)) {
         let d = tempfile::tempdir().unwrap();
         let cat = Catalogs::new(d.path().join("catalogs"));
-        let to = cat.downloads().join(FILE);
+        let to = cat.make_downloads().unwrap().join(FILE);
         std::fs::copy(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/catalogs/manami").join(FILE), &to).unwrap();
         let files = HashMap::from([(FILE, to)]);
         let stop = AtomicBool::new(false);
