@@ -218,16 +218,18 @@ Cabem a quem constrói. Cada uma diz o que custa se estiver errada.
 **Interfaces:**
 - Consumes: `plan_add`, `run_add`, `Fetched`, `failure`, `merge` e `fetch_image` (B2/B3); `Release` e `latest` (Task 2).
 - Produces:
-  - `pub fn plan_sync(conn: &Connection, vault: &dyn Vault, settings: &Settings, catalogs: &Catalogs, work_id: i64, today: NaiveDate) -> Result<AddPlan, SyncError>`. Lê `work.source` e o código daquela Source em `work_code`. Monta o plano com a mesma parte comum da adição, sem a volta antecipada de "já está na lista". O Catalog entra como base quando está baixado ou quando a Source só existe como Catalog.
-  - `pub fn run_sync(f: &dyn Fetch, catalogs: &Catalogs, plan: &AddPlan, data_dir: &Path, cover: Option<&str>) -> Fetched` baixa a capa só quando `cover` está faltando. A regra de "faltando" é a das Decisões.
-  - `pub fn finish_sync(conn: &mut Connection, data_dir: &Path, work_id: i64, plan: &AddPlan, fetched: Fetched, now: NaiveDateTime) -> Result<Synced, SyncError>`
+  - `pub struct SyncPlan { pub work_id: i64, pub plan: AddPlan, pub need_cover: bool }`. `need_cover` segue a regra de "faltando" das Decisões.
+  - `pub fn plan_sync(conn: &Connection, vault: &dyn Vault, settings: &Settings, catalogs: &Catalogs, data_dir: &Path, work_id: i64, today: NaiveDate) -> Result<SyncPlan, SyncError>`. Lê `work.source` e o código daquela Source em `work_code`. Monta o plano com a mesma parte comum da adição, sem a volta antecipada de "já está na lista". O Catalog entra como base quando está baixado ou quando a Source só existe como Catalog.
+  - `pub fn run_sync(f: &dyn Fetch, catalogs: &Catalogs, p: &SyncPlan) -> Fetched` chama o mesmo `run_fetch(f, catalogs, plan, cover: bool)` que o `run_add` passa a usar com `true`. Aqui ele recebe `p.need_cover`.
+  - `pub fn finish_sync(conn: &mut Connection, data_dir: &Path, p: &SyncPlan, fetched: Fetched, now: NaiveDateTime) -> Result<Synced, SyncError>`. Lê o "antes" da obra com a trava, na hora de gravar.
+  - `Asked` ganha `pub(crate) fn key(&self) -> Option<&str>`, para a Task 7 pedir a lista do TMDB. A chave nunca sai do crate.
   - `pub struct Synced { pub said: String, pub changed: bool }`
   - `pub fn sentence(t: MediaType, before: &Snapshot, after: &Snapshot) -> String`, onde `Snapshot { release, latest, total }`.
   - `SyncError` dá as frases:
     - "This work was made by hand, so it has nothing to sync.";
     - "{Source} is off. Turn it on in Settings › Sources to sync this work.";
     - "{Source} needs its key. Add it in Settings › Sources.";
-    - "This work is not in your list any more.";
+    - "This work is not in your list any more." (`SyncError::Gone`, que a checagem ao abrir ignora em silêncio);
     - e as de `SourceError` para falhas de rede.
 
 - [ ] **Step 1: Testes primeiro**, com `Recorded` e uma lista temporária:
@@ -235,7 +237,7 @@ Cabem a quem constrói. Cada uma diz o que custa se estiver errada.
   - `sync_fills_empty_text_fields_and_keeps_filled_ones`.
   - `a_total_below_the_progress_is_not_taken`.
   - `a_code_another_work_owns_is_skipped`.
-  - `a_work_deleted_during_the_check_is_left_alone`: a obra é apagada entre o `run_sync` e o `finish_sync`, e a resposta é `Ok` com "This work is not in your list any more." sem gravar nada.
+  - `a_work_deleted_during_the_check_is_left_alone`: a obra é apagada entre o `run_sync` e o `finish_sync`. A resposta é `Err(SyncError::Gone)`, e nada é gravado: nem capa, nem código, nem nota.
   - `a_missing_source_cover_comes_back_and_an_own_cover_stays`.
   - `sync_of_a_work_whose_source_is_off_calls_nothing_and_says_so`, e o mesmo para uma Source sem chave e para uma obra feita à mão.
   - `the_sentence_names_each_change`. Todos os exemplos das Decisões, entre eles "2 new chapters, latest is 1,131", "Status: finished airing", "3 new episodes; Status: finished airing", "New chapters, latest is 12.5", "Now 24 in total" e "Nothing new".
