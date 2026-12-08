@@ -39,7 +39,7 @@
     try {
       const [states, live] = await Promise.all([api.catalogsState(), api.sourcesState()]);
       const fresh = SOURCE_CATALOG.filter((x) => x.types.some((k) => turned.includes(k)) && !offers.some((o) => o.info.id === x.id) && !app.settings.catalogs_offered.includes(x.id) && live.some((l) => l.id === x.id && l.on))
-        .flatMap((info) => states.filter((c) => c.id === info.id && !c.installed).map((c) => ({ info, size: sizeText(c.download_bytes) })));
+        .flatMap((info) => states.filter((c) => c.id === info.id && !c.installed && !c.job).map((c) => ({ info, size: sizeText(c.download_bytes) })));
       offers = [...offers, ...fresh.filter((f) => !offers.some((o) => o.info.id === f.info.id))];
     } catch {
       // the offer is a courtesy: when the Catalogs cannot be read, there is none
@@ -47,11 +47,14 @@
   }
 
   async function answer(id: string, download: boolean) {
+    const at = offers.findIndex((o) => o.info.id === id);
     offers = offers.filter((o) => o.info.id !== id);
     await set({ catalogs_offered: [...app.settings.catalogs_offered, id] });
     if (download) said = await api.downloadCatalog(id).then(() => t.sources.catalog.started, sentence);
     await tick();
-    line?.focus(); // the buttons are gone: the line takes the focus
+    // The next line's first button (each follows its sentence), or the line itself when no buttons are left.
+    const firsts = line?.querySelectorAll<HTMLElement>("p + button");
+    (firsts?.[Math.min(at, firsts.length - 1)] ?? line)?.focus();
   }
 </script>
 

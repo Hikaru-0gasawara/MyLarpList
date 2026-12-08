@@ -154,14 +154,27 @@ test("each_step_is_named_in_the_polite_region", async () => {
   expect(screen.getByRole("status").textContent).toBe(c.steps.index);
 });
 
-test("done_is_announced_and_an_installed_catalog_never_says_stopped", async () => {
+test("a_late_stop_that_still_built_the_catalog_says_it_is_ready", async () => {
   vi.mocked(api.cancelCatalog).mockResolvedValue([]);
   const { rerender } = render(CatalogSection, { info: IMDB, catalog: base("imdb", { job: { step: "download", done: 1, total: 2 } }), on: true, onstates: vi.fn() });
   await fireEvent.click(button(c.stop)); // the job finished anyway
   await rerender({ catalog: here });
-  expect(screen.getByRole("status").textContent).toBe("");
-  await rerender({ catalog: base("imdb", { job: { step: "download", done: 1, total: 2 } }) });
+  expect(screen.getByRole("status").textContent).toBe(c.ready);
+});
+
+test("an_update_says_ready_only_when_a_new_catalog_came", async () => {
+  vi.mocked(api.cancelCatalog).mockResolvedValue([]);
+  const updating = { ...here, job: { step: "download" as const, done: 1, total: 2 } };
+  const { rerender } = render(CatalogSection, { info: IMDB, catalog: updating, on: true, onstates: vi.fn() });
+  await fireEvent.click(button(c.stop));
   await rerender({ catalog: here });
+  expect(screen.getByRole("status").textContent).toBe(c.stopped);
+  // The Source was turned off mid-Update: no Stop was pressed, and nothing new came.
+  await rerender({ catalog: updating });
+  await rerender({ catalog: here, on: false });
+  expect(screen.getByRole("status").textContent).toBe("");
+  await rerender({ catalog: updating, on: true });
+  await rerender({ catalog: { ...here, installed: { ...here.installed!, built_at: "2026-12-07T10:00:00" } } });
   expect(screen.getByRole("status").textContent).toBe(c.ready);
 });
 
@@ -177,6 +190,7 @@ test("stopping_keeps_the_stop_button_focused_and_inert", async () => {
   await fireEvent.click(stop);
   expect(api.cancelCatalog).not.toHaveBeenCalled();
   expect(screen.getByRole("status").textContent).toBe(c.steps.stopping);
+  expect(screen.getByText(c.stoppingHint)).toBeTruthy();
 });
 
 test("an_off_source_cannot_download_or_update", () => {
@@ -187,4 +201,34 @@ test("an_off_source_cannot_download_or_update", () => {
   render(CatalogSection, { info: IMDB, catalog: here, on: false, onstates: vi.fn() });
   expect((button(c.update) as HTMLButtonElement).disabled).toBe(true);
   expect((button(c.delete) as HTMLButtonElement).disabled).toBe(false);
+});
+
+test("a_part_left_over_can_be_deleted", async () => {
+  vi.mocked(api.deleteCatalog).mockResolvedValue([base("openlibrary")]);
+  const card = (catalog: CatalogState, onstates = vi.fn()) => render(CatalogSection, { info: SOURCE_CATALOG.find((x) => x.id === "openlibrary")!, catalog, on: true, onstates });
+  let shown = card(base("openlibrary"));
+  expect(screen.queryByRole("button", { name: c.delete })).toBeNull(); // nothing on disk
+  shown.unmount();
+  shown = card(base("openlibrary", { problem: "The disk filled up." }));
+  expect(button(c.delete)).toBeTruthy();
+  shown.unmount();
+  const onstates = vi.fn();
+  card(base("openlibrary", { partial_bytes: 2_000_000_000, download_bytes: 3_400_000_000 }), onstates);
+  await fireEvent.click(button(c.delete));
+  await fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: c.delete }));
+  await vi.waitFor(() => expect(onstates).toHaveBeenCalledWith([base("openlibrary")]));
+  expect(api.deleteCatalog).toHaveBeenCalledWith("openlibrary");
+});
+
+test("a_job_that_ends_while_the_source_is_off_focuses_what_still_works", async () => {
+  const running = (extra: Partial<CatalogState> = {}) => base("imdb", { job: { step: "download", done: 1, total: 2 }, ...extra });
+  const { rerender } = render(CatalogSection, { info: IMDB, catalog: running({ partial_bytes: 10_000_000 }), on: false, onstates: vi.fn() });
+  button(c.stop).focus();
+  await rerender({ catalog: base("imdb", { partial_bytes: 10_000_000 }) });
+  await vi.waitFor(() => expect(document.activeElement).toBe(button(c.delete)));
+  // Nothing on disk and the Source off: no button works, so the heading takes the focus.
+  await rerender({ catalog: running() });
+  button(c.stop).focus();
+  await rerender({ catalog: base("imdb") });
+  await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: c.title })));
 });

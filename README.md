@@ -47,7 +47,7 @@ A Catalog is a file of titles kept on your computer, so that a search is answere
 
 - Nothing is downloaded until you press Download on the Source's card in Settings, Sources (or on the offer that appears when you turn a type on). The IMDb files are for personal, non-commercial use only.
 - Catalogs are kept in the `catalogs` folder of the data folder. They are not in a backup or an export, and each one can be deleted on its card.
-- With a Catalog, a search runs on your computer. The live Source gets only the code of the Work you choose to add, or the search text when the Catalog finds nothing.
+- With a Catalog, a search runs on your computer. The live Source gets only the code of the Work you choose to add, or the search text when the Catalog finds nothing or cannot be read.
 - A Catalog you downloaded renews itself when the app opens: IMDb at most once a week, Open Library once a month, and manami never (it no longer changes). Turn this off in Settings, Sources, "Refresh downloaded Catalogs when the app opens". A Source that is turned off is never renewed.
 
 What leaves your computer from stage B on:

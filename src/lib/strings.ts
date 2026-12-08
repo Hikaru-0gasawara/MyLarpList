@@ -538,6 +538,7 @@ export const t = {
       progress: (name: string) => `${name} Catalog progress`,
       of: (done: string, total: string) => `${done} of ${total}`,
       stop: "Stop",
+      stoppingHint: "Stopping can take a while when the connection is slow.",
       ready: "The Catalog is ready.",
       off: (name: string) => `${name} is turned off. Turn it on to download its Catalog.`,
       stopped: "Stopped. What was downloaded is kept.",
@@ -551,6 +552,6 @@ export const t = {
       started: "Downloading. Follow it in Settings › Sources.",
       deleteText: (types: string) => `Search for ${types} goes back to the live Sources. You can download it again.`,
     },
-    orderHint: "For each type, the first source that is ready answers a search. The ones after it fill in what is missing.",
+    orderHint: "For each type, a downloaded Catalog answers a search first, then the first Source that is ready. The Sources after it fill in what is missing.",
   },
 };

@@ -16,11 +16,14 @@
   const uid = $props.id();
   const c = t.sources.catalog;
   const types = $derived(info.types.map((x) => t.types[x].many.toLowerCase()).join(" and "));
-  let acts = $state<HTMLElement>();
+  let card = $state<HTMLElement>();
   let sure = $state<Confirm>();
   let refused = $state("");
   let stopAsked = $state(false);
-  let finished = $state(false);
+  // How the last job ended, said once it is over.
+  let ended = $state("");
+  // `installed.built_at` when the job was first seen: a job that changed it put a new Catalog in place.
+  let builtBefore: string | null = null;
 
   const job = $derived(catalog?.job ?? null);
   const progress = $derived.by(() => {
@@ -28,21 +31,23 @@
     return job.total ? { now: job.done, max: job.total, text: c.of(sizeText(job.done), sizeText(job.total)) } : { text: sizeText(job.done) };
   });
   // The one polite region: a refusal, a problem, the step that runs, or how the job ended.
-  const status = $derived(refused || catalog?.problem || (job ? c.steps[job.step] : stopAsked && !catalog?.installed ? c.stopped : finished ? c.ready : ""));
+  const status = $derived(refused || catalog?.problem || (job ? c.steps[job.step] : ended));
 
-  /** The button that took the place of the one that was pressed (or went away with its job). */
+  /** The first action that works now (it took the place of the one pressed, or of the job's Stop); the heading when none does. */
   async function focusActs() {
     await tick();
-    acts?.querySelector("button")?.focus();
+    (card?.querySelector<HTMLElement>("button:not(:disabled)") ?? card?.querySelector("h3"))?.focus();
   }
 
   let wasBusy = false;
   $effect(() => {
     const busy = !!job;
+    const built = catalog?.installed?.built_at ?? null;
     const at = document.activeElement;
     if (wasBusy && !busy && (!at || at === document.body)) void focusActs();
-    if (busy && !wasBusy) (stopAsked = false), (finished = false);
-    if (wasBusy && !busy) finished = !stopAsked && !!catalog?.installed && !catalog.problem;
+    if (busy && !wasBusy) (stopAsked = false), (ended = ""), (builtBefore = built);
+    // A new Catalog is ready, even after a late Stop. Without one, only a Stop the person asked for is said: a Source turned off says nothing.
+    if (wasBusy && !busy) ended = built !== builtBefore ? c.ready : stopAsked ? c.stopped : "";
     wasBusy = busy;
   });
 
@@ -56,21 +61,22 @@
     await focusActs();
   }
 
-  const download = () => ((stopAsked = false), (finished = false), run(() => api.downloadCatalog(info.id)));
+  const download = () => ((stopAsked = false), (ended = ""), run(() => api.downloadCatalog(info.id)));
   const stop = () => (job?.step === "stopping" ? undefined : ((stopAsked = true), run(() => api.cancelCatalog(info.id))));
   const remove = () => (sure?.close(), run(() => api.deleteCatalog(info.id)));
   const castChanged = (on: boolean) => set({ imdb_cast: on }).then(() => api.catalogsState().then(onstates, fail));
 </script>
 
 {#if catalog}
-  <section aria-labelledby="{uid}-title">
-    <h3 id="{uid}-title">{c.title}</h3>
+  <section aria-labelledby="{uid}-title" bind:this={card}>
+    <h3 id="{uid}-title" tabindex="-1">{c.title}</h3>
 
     {#if job}
       <div class="bar" role="progressbar" aria-label={c.progress(info.name)} aria-valuemin={0} aria-valuemax={progress?.max} aria-valuenow={progress?.now} aria-valuetext={progress?.text ?? c.steps[job.step]}>
         <span style:width={progress?.max ? `${(100 * progress.now!) / progress.max}%` : undefined} class:wait={!progress?.max}></span>
       </div>
       {#if progress}<p class="dim">{progress.text}</p>{/if}
+      {#if job.step === "stopping"}<p class="dim hint">{c.stoppingHint}</p>{/if}
     {:else if catalog.installed}
       <p>{c.installed(sizeText(catalog.installed.bytes), formatDay(catalog.installed.built_at.slice(0, 10), app.settings))}</p>
       {#if info.id === "imdb" && app.settings.imdb_cast && !catalog.installed.cast}<p class="dim">{c.castHint}</p>{/if}
@@ -87,14 +93,17 @@
       {#if info.credit}<p class="dim hint">{info.credit.text}</p>{/if}
     {/if}
 
-    <div class="acts" bind:this={acts}>
+    <div class="acts">
       {#if job}
         <button class="btn" aria-disabled={job.step === "stopping" || undefined} onclick={stop}>{c.stop}</button>
-      {:else if catalog.installed}
-        {#if info.id !== "manami"}<button class="btn main" disabled={!on} onclick={download}>{c.update}</button>{/if}
-        <button class="btn" onclick={() => sure?.show()}>{c.delete}</button>
       {:else}
-        <button class="btn main" disabled={!on} onclick={download}>{catalog.partial_bytes ? c.resume(sizeText(catalog.partial_bytes), sizeText(catalog.download_bytes)) : c.download(sizeText(catalog.download_bytes))}</button>
+        {#if catalog.installed}
+          {#if info.id !== "manami"}<button class="btn main" disabled={!on} onclick={download}>{c.update}</button>{/if}
+        {:else}
+          <button class="btn main" disabled={!on} onclick={download}>{catalog.partial_bytes ? c.resume(sizeText(catalog.partial_bytes), sizeText(catalog.download_bytes)) : c.download(sizeText(catalog.download_bytes))}</button>
+        {/if}
+        <!-- What is on disk can go too when the Catalog was never finished: a half download, or a job that failed. -->
+        {#if catalog.installed || catalog.partial_bytes || catalog.problem}<button class="btn" onclick={() => sure?.show()}>{c.delete}</button>{/if}
       {/if}
     </div>
     {#if !job && !catalog.installed}<p class="dim hint">{c.need(sizeUp(catalog.need_bytes))}</p>{/if}

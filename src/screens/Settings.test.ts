@@ -628,6 +628,13 @@ test("no_offer_when_downloaded_source_off_or_already_offered: already offered", 
   await noOfferAfter("movie");
 });
 
+test("no_offer_when_downloaded_source_off_or_already_offered: being downloaded", async () => {
+  eligible("imdb", { job: { step: "download", done: 0, total: null } });
+  offline("movie");
+  open("menu");
+  await noOfferAfter("movie");
+});
+
 test("no offer when the menu save was refused", async () => {
   eligible("imdb");
   offline("movie");
@@ -662,6 +669,22 @@ test("movies then books offer both Catalogs, each answered on its own", async ()
   await vi.waitFor(() => expect(stored.catalogs_offered).toEqual(["imdb"]));
   expect(screen.queryByText(offered("Movies and series"))).toBeNull();
   expect(screen.getByText(offered("Books", "Open Library"))).toBeTruthy();
+});
+
+test("answering a line puts the focus on the next line's first button, the last one on the offer region", async () => {
+  vi.mocked(api.catalogsState).mockResolvedValue([catalog("imdb"), catalog("openlibrary")]);
+  vi.mocked(api.sourcesState).mockResolvedValue([served("imdb"), served("openlibrary")]);
+  offline("movie", "book");
+  open("menu");
+  await turnOn("movie");
+  await screen.findByText(offered("Movies and series"));
+  await turnOn("book");
+  await screen.findByText(offered("Books", "Open Library"));
+  await fireEvent.click(screen.getAllByRole("button", { name: t.sources.catalog.notNow })[0]);
+  await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: t.sources.catalog.offerDownload })));
+  await press(t.sources.catalog.notNow);
+  await vi.waitFor(() => expect(stored.catalogs_offered).toEqual(["imdb", "openlibrary"]));
+  await vi.waitFor(() => expect(document.activeElement?.getAttribute("role")).toBe("status"));
 });
 
 test("a line goes away when none of its types is on any more", async () => {
