@@ -67,7 +67,7 @@ pub fn search(f: &dyn Fetch, key: Option<&str>, t: MediaType, text: &str, adult:
 
 /// Episodes of the seasons before the last aired one, plus its episode number. Season 0 (specials) never counts.
 fn aired_episodes(d: &Value) -> Option<String> {
-    let (season, episode) = (d["last_episode_to_air"]["season_number"].as_u64()?, d["last_episode_to_air"]["episode_number"].as_u64()?);
+    let (season, episode) = (d["last_episode_to_air"]["season_number"].as_u64().filter(|s| *s >= 1)?, d["last_episode_to_air"]["episode_number"].as_u64()?);
     let before: u64 = d["seasons"].as_array()?.iter().filter(|s| s["season_number"].as_u64().is_some_and(|n| n >= 1 && n < season)).filter_map(|s| s["episode_count"].as_u64()).sum();
     Some((before + episode).to_string())
 }
@@ -101,9 +101,9 @@ pub fn details(f: &dyn Fetch, key: Option<&str>, t: MediaType, code: &str) -> Re
         let release = match status {
             Some("Returning Series") => Some(Release::Running),
             Some("Ended" | "Canceled") => Some(Release::Ended),
-            Some(_) if last.is_object() => Some(Release::Running),
-            Some(_) => Some(Release::Upcoming),
-            None => None,
+            Some("Planned" | "In Production" | "Pilot") if last.is_object() => Some(Release::Running),
+            Some("Planned" | "In Production" | "Pilot") => Some(Release::Upcoming),
+            _ => None,
         };
         (release, aired_episodes(&d))
     };
@@ -251,6 +251,30 @@ mod tests {
         assert_eq!((planned.release, planned.latest, planned.latest_from), (Some(Release::Upcoming), None, None));
         assert_eq!((read("9203").release, read("9203").latest.as_deref()), (Some(Release::Running), Some("1")));
         assert_eq!((read("9204").release, read("9204").latest.as_deref()), (Some(Release::Ended), Some("4")));
+    }
+
+    #[test]
+    fn tmdb_tv_leaves_odd_replies_empty_instead_of_guessing() {
+        let q = "?append_to_response=external_ids,translations,credits&language=en-US&api_key=";
+        let rec = Recorded::new(&[
+            (&format!("{API}/tv/9205{q}"), 200, Some("tmdb-tv-season-gap.json")),
+            (&format!("{API}/tv/9206{q}"), 200, Some("tmdb-tv-special-last.json")),
+            (&format!("{API}/tv/9207{q}"), 200, Some("tmdb-tv-pilot.json")),
+            (&format!("{API}/tv/9208{q}"), 200, Some("tmdb-tv-in-production.json")),
+            (&format!("{API}/tv/9209{q}"), 200, Some("tmdb-tv-unknown-status.json")),
+        ]);
+        let read = |id: &str| details(&rec, Some(V3), Series, &format!("tv/{id}")).unwrap();
+        // Season 2 has no entry, so only season 1 (5) and the 2 of season 3 count.
+        assert_eq!(read("9205").latest.as_deref(), Some("7"));
+        // A special as the last episode gives no count at all.
+        let special = read("9206");
+        assert_eq!((special.release, special.latest, special.latest_from), (Some(Release::Running), None, None));
+        for id in ["9207", "9208"] {
+            let d = read(id);
+            assert_eq!((d.release, d.latest), (Some(Release::Upcoming), None), "{id}");
+        }
+        let unknown = read("9209");
+        assert_eq!((unknown.release, unknown.latest.as_deref()), (None, Some("1")));
     }
 
     #[test]

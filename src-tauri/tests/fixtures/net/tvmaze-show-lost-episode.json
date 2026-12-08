@@ -1,0 +1,34 @@
+{
+ "id": 9104,
+ "name": "Running Example",
+ "type": "Scripted",
+ "language": "English",
+ "genres": [],
+ "premiered": null,
+ "summary": "",
+ "image": null,
+ "externals": {
+  "imdb": null
+ },
+ "rating": {
+  "average": null
+ },
+ "status": "Running",
+ "_embedded": {
+  "episodes": [
+   {
+    "id": 1
+   },
+   {
+    "id": 2
+   },
+   {
+    "id": 3
+   }
+  ],
+  "crew": [],
+  "previousepisode": {
+   "id": 99
+  }
+ }
+}

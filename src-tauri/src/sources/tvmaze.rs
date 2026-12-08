@@ -150,6 +150,7 @@ mod tests {
             (&format!("{SHOW}9102{EMBED}"), 200, Some("tvmaze-show-to-be-determined.json")),
             (&format!("{SHOW}9103{EMBED}"), 200, Some("tvmaze-show-in-development.json")),
             (&format!("{SHOW}9004{EMBED}"), 200, Some("tvmaze-show-messy.json")),
+            (&format!("{SHOW}9104{EMBED}"), 200, Some("tvmaze-show-lost-episode.json")),
         ]);
         let read = |c: &str| details(&rec, None, Series, c).unwrap();
         let (ended, running) = (read("169"), read("9101"));
@@ -159,6 +160,9 @@ mod tests {
         assert_eq!(read("9102").release, Some(Release::Running));
         let dev = read("9103");
         assert_eq!((dev.release, dev.latest, dev.latest_from), (Some(Release::Upcoming), None, None));
+        // A previous episode that is not in the list gives no count.
+        let lost = read("9104");
+        assert_eq!((lost.release, lost.latest, lost.latest_from), (Some(Release::Running), None, None));
         let none = read("9004");
         assert_eq!((none.release, none.latest, none.latest_from), (None, None, None));
     }
