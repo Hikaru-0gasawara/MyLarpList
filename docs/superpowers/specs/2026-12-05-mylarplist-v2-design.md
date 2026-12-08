@@ -327,6 +327,22 @@ Estimativas iniciais. São suposições, editáveis nos ajustes **(minha, aceita
 - "Not interested" com uma prateleira para desfazer, que vem do Floppy;
 - a aba "New releases", descrita em [Lançamentos](#lançamentos).
 
+**Navegar como num streaming (você).** O Discover é também o lugar de passar o olho por filmes, séries e os outros tipos, como no catálogo da Netflix ou do Telecine:
+
+- No alto, filtros por tipo (All e os tipos ligados).
+- Abaixo, fileiras de capas que correm de lado: populares, mais bem avaliados, lançamentos, "Because you liked <obra>" e gêneros.
+- Cada capa oferece três ações:
+  - **Bookmark:** põe a obra na lista como Planned, num clique;
+  - **Add to list:** a pessoa escolhe a situação;
+  - **Hide from Discover:** a obra vai para a prateleira "Not interested", com Undo.
+- Uma obra que já está na lista mostra a situação dela no lugar do Bookmark.
+- Os dados:
+  - As listas de populares e de lançamentos vêm das Sources ao vivo que estiverem ligadas: TMDB com chave para filmes, e TVmaze, Kitsu, MangaDex e Open Library para os outros tipos. Essas chamadas não levam nada da pessoa.
+  - Um catálogo baixado preenche no computador as fileiras de mais bem avaliados, por gênero e por ano. Ele não tem imagens; a capa vem pelo código, de uma Source ligada, ou é desenhada.
+- Uma maquete é mostrada antes de construir.
+
+**A busca no mesmo estilo (você).** O resultado da barra de busca também vira fileiras de capas, com as mesmas três ações. "In your list" vem primeiro, e depois uma fileira por tipo. Capa vem antes do texto; o texto fica curto: título, ano e o tipo.
+
 ## Importar
 
 Traz o histórico de outros serviços sem redigitar **(você)**. A ordem de construção é a da lista:
@@ -433,9 +449,9 @@ Cada etapa termina utilizável e testada, e ganha o próprio plano antes de come
 | Etapa | O que entra | Internet |
 |---|---|---|
 | A | menu em duas ilhas; Home, Journal, Statistics e Progress com o que já existe; cores e paletas; ajustes pequenos; tags e coleções; migração 002 | não |
-| B | página de provedores com todos os cartões; busca e adição de filme, série, anime, mangá e livro, sem chave onde der; TMDB, MyAnimeList e MDBList para quem colar a chave; catálogos do IMDb, da Open Library e do manami, com busca local; página da obra nova, Home nova e regra das três cores (maquetes primeiro); créditos; sincronizar e checagem ao abrir; lista de testes com umas 100 obras conhecidas | sim |
+| B | página de provedores com todos os cartões; busca e adição de filme, série, anime, mangá e livro, sem chave onde der; TMDB, MyAnimeList e MDBList para quem colar a chave; catálogos do IMDb, da Open Library e do manami, com busca local; página da obra nova, Home nova, busca em capas e regra das três cores (maquetes primeiro); créditos; sincronizar e checagem ao abrir; lista de testes com umas 100 obras conhecidas | sim |
 | C | temporadas, episódios e volumes com nota; +1; grade de episódios vistos e mapa de notas dos episódios; Progress completo; calendário | sim |
-| D | Discover: sugestões, avisos, "New for you" e "New releases" | sim |
+| D | Discover: sugestões, avisos, "New for you", "New releases" e a navegação em fileiras de capas | sim |
 | E | importação | só para casar obras |
 | F | os sete tipos novos, com as fontes deles e os catálogos do VNDB e do Podcast Index | sim |
 | G | estatísticas completas com tempo gasto; polimento, logo e animações | não |
