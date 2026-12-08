@@ -60,6 +60,7 @@ pub fn details(f: &dyn Fetch, _key: Option<&str>, t: MediaType, code: &str) -> R
         cover: series["image"]["url"]["original"].as_str().map(str::to_string),
         genres: genres(&series),
         total: series["latest_chapter"].as_u64().map(|n| n as u32),
+        release: None, latest: None, latest_from: None,
         codes: Vec::new(),
         ratings: series["bayesian_rating"].as_f64().map(|v| rating("mangaupdates", v, 10, None, None)).into_iter().collect(),
     })

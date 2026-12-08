@@ -32,6 +32,15 @@ pub struct Rating {
     pub via: Option<String>,
 }
 
+/// Where a work is in its release: not out yet, still coming out, or done.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Release {
+    Upcoming,
+    Running,
+    Ended,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Details {
     pub source: String,
@@ -46,6 +55,11 @@ pub struct Details {
     pub cover: Option<String>,
     pub genres: Vec<String>,
     pub total: Option<u32>,
+    pub release: Option<Release>,
+    /// The latest aired episode or available chapter, as the Source wrote it.
+    pub latest: Option<String>,
+    /// The Source that gave `latest`.
+    pub latest_from: Option<String>,
     /// Codes in other Sources, like `("imdb", "tt0903747")`.
     pub codes: Vec<(String, String)>,
     pub ratings: Vec<Rating>,

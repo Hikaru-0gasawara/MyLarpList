@@ -4,7 +4,7 @@ use chrono::{NaiveDate, NaiveDateTime};
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 
-use crate::found::Details;
+use crate::found::{Details, Release};
 use crate::{tags, topics};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -120,6 +120,8 @@ pub struct Work {
     /// The Source it came from; `None` when made by hand.
     pub source: Option<String>,
     pub original_title: Option<String>,
+    pub release: Option<Release>,
+    pub latest: Option<String>,
     /// In the order they were saved.
     pub ratings: Vec<ExternalRating>,
 }
@@ -150,6 +152,8 @@ pub struct WorkCard {
     /// Progress of the newest pass.
     pub done: u32,
     pub total: Option<u32>,
+    pub release: Option<Release>,
+    pub latest: Option<String>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -261,10 +265,11 @@ pub fn create_from_source(conn: &mut Connection, d: &Details, now: NaiveDateTime
     let today = now.date().to_string();
     let stamp = now.format(STAMP).to_string();
     let total = d.total.filter(|n| d.media_type.has_progress() && (1..=1_000_000).contains(n));
+    let latest = d.latest.as_deref().map(str::trim).filter(|l| !l.is_empty());
     tx.execute(
-        "INSERT INTO work (media_type, title, year, creator, synopsis, status, added_on, changed_at, total, source, original_title, fetched_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, 'planned', ?6, ?7, ?8, ?9, ?10, ?7)",
-        params![to_text(&d.media_type), title, year, d.creator, d.synopsis, today, stamp, total, d.source, d.original_title],
+        "INSERT INTO work (media_type, title, year, creator, synopsis, status, added_on, changed_at, total, source, original_title, fetched_at, release, latest, latest_from, latest_on, checked_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, 'planned', ?6, ?7, ?8, ?9, ?10, ?7, ?11, ?12, ?13, ?14, ?7)",
+        params![to_text(&d.media_type), title, year, d.creator, d.synopsis, today, stamp, total, d.source, d.original_title, d.release.as_ref().map(to_text), latest, latest.and(d.latest_from.as_ref()), latest.map(|_| &today)],
     )?;
     let id = tx.last_insert_rowid();
     tx.execute("INSERT INTO pass (work_id) VALUES (?1)", [id])?;
@@ -292,7 +297,7 @@ pub fn codes_in_list(conn: &Connection) -> Result<HashSet<(String, String)>, Err
 pub fn get(conn: &Connection, id: i64) -> Result<Work, Error> {
     let mut work = conn
         .query_row(
-            "SELECT id, media_type, title, year, creator, synopsis, cover, status, score, review, added_on, total, source, original_title
+            "SELECT id, media_type, title, year, creator, synopsis, cover, status, score, review, added_on, total, source, original_title, release, latest
              FROM work WHERE id = ?1",
             [id],
             |r: &Row| {
@@ -314,6 +319,8 @@ pub fn get(conn: &Connection, id: i64) -> Result<Work, Error> {
                     total: r.get(11)?,
                     source: r.get(12)?,
                     original_title: r.get(13)?,
+                    release: r.get::<_, Option<String>>(14)?.map(from_text).transpose()?,
+                    latest: r.get(15)?,
                     ratings: vec![],
                 })
             },
@@ -355,7 +362,7 @@ pub fn list(conn: &Connection) -> Result<Vec<WorkCard>, Error> {
     }
     tags.values_mut().for_each(|v| v.sort_by_cached_key(|t| t.to_lowercase()));
     let cards = conn
-        .prepare("SELECT w.id, w.media_type, w.title, w.year, w.creator, w.cover, w.status, w.score, w.changed_at, g.finished_on, coalesce(p.done, 0), w.total
+        .prepare("SELECT w.id, w.media_type, w.title, w.year, w.creator, w.cover, w.status, w.score, w.changed_at, g.finished_on, coalesce(p.done, 0), w.total, w.release, w.latest
              FROM work w
              LEFT JOIN (SELECT work_id, max(finished_on) AS finished_on, max(id) AS newest FROM pass GROUP BY work_id) g ON g.work_id = w.id
              LEFT JOIN pass p ON p.id = g.newest
@@ -377,6 +384,8 @@ pub fn list(conn: &Connection) -> Result<Vec<WorkCard>, Error> {
                 finished_on: date(r.get(9)?)?,
                 done: r.get(10)?,
                 total: r.get(11)?,
+                release: r.get::<_, Option<String>>(12)?.map(from_text).transpose()?,
+                latest: r.get(13)?,
             })
         })?
         .collect::<rusqlite::Result<_>>()?;
@@ -1291,12 +1300,29 @@ mod tests {
             cover: None,
             genres: vec!["Drama".into(), "Crime".into()],
             total: Some(62),
+            release: None, latest: None, latest_from: None,
             codes: vec![("imdb".into(), "tt0903747".into()), ("tmdb".into(), "9999".into())],
             ratings: vec![
                 crate::found::Rating { origin: "imdb".into(), value: 9.5, out_of: 10, shown: "9.5/10".into(), votes: Some(2_000_000), via: Some("mdblist".into()) },
                 crate::found::Rating { origin: "tmdb".into(), value: 89.0, out_of: 100, shown: "89%".into(), votes: None, via: None },
             ],
         }
+    }
+
+    #[test]
+    fn create_from_source_keeps_release_latest_and_when() {
+        let (_d, mut c) = setup();
+        let mut d = details("Breaking Bad");
+        d.release = Some(Release::Running);
+        d.latest = Some("S05E16".into());
+        d.latest_from = Some("tvmaze".into());
+        let Created::New(id) = create_from_source(&mut c, &d, now()).unwrap() else { panic!("expected a new work") };
+        let w = get(&c, id).unwrap();
+        assert_eq!((w.release, w.latest.as_deref()), (Some(Release::Running), Some("S05E16")));
+        assert_eq!((list(&c).unwrap()[0].release, list(&c).unwrap()[0].latest.clone()), (Some(Release::Running), Some("S05E16".to_owned())));
+        let row: (String, String, String) = c.query_row("SELECT latest_from, latest_on, checked_at FROM work WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap();
+        assert_eq!((row.0.as_str(), row.1.as_str()), ("tvmaze", now().date().to_string().as_str()));
+        assert!(row.2.starts_with(&now().date().to_string()));
     }
 
     #[test]

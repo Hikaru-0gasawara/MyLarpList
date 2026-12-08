@@ -79,6 +79,7 @@ pub fn details(f: &dyn Fetch, _key: Option<&str>, t: MediaType, code: &str) -> R
         cover: str_at(&attrs["posterImage"], "large").map(str::to_string),
         genres: of_type("categories").filter_map(|c| str_at(c, "title").map(str::to_string)).collect(),
         total: attrs["episodeCount"].as_u64().or_else(|| attrs["chapterCount"].as_u64()).map(|n| n as u32),
+        release: None, latest: None, latest_from: None,
         codes,
         ratings: average.map(|v| rating("kitsu", v, 100, None, None)).into_iter().collect(),
     })

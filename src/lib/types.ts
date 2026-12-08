@@ -2,6 +2,8 @@
 // Dates are local days written "YYYY-MM-DD". Option<T> is T | null.
 
 export type MediaType = "movie" | "series" | "anime" | "manga" | "book" | "comic" | "music" | "game" | "podcast" | "audiobook" | "board_game" | "video";
+/** Where a work is in its release. */
+export type Release = "upcoming" | "running" | "ended";
 export type Status = "planned" | "in_progress" | "finished" | "dropped";
 export type ScoreFormat = "ten" | "hundred" | "percent" | "letters" | "stars";
 export type Base = "dark" | "light";
@@ -62,6 +64,9 @@ export interface Work {
   /** The Source it came from; null when made by hand. */
   source: string | null;
   original_title: string | null;
+  release: Release | null;
+  /** The latest aired episode or available chapter, as the Source wrote it. */
+  latest: string | null;
   /** In the order they were saved. */
   ratings: ExternalRating[];
 }
@@ -90,6 +95,8 @@ export interface WorkCard {
   /** Progress of the newest pass. */
   done: number;
   total: number | null;
+  release: Release | null;
+  latest: string | null;
 }
 
 /** `color` is "#rrggbb" in lowercase, or null. */

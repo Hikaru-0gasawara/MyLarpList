@@ -69,6 +69,7 @@ pub fn details(f: &dyn Fetch, _key: Option<&str>, t: MediaType, code: &str) -> R
         cover: work["covers"].as_array().and_then(|c| c.iter().filter_map(Value::as_i64).find(|id| *id > 0)).map(|id| cover(id, 'L')),
         genres: work["subjects"].as_array().map(|s| s.iter().filter_map(|x| x.as_str().map(str::to_string)).take(10).collect()).unwrap_or_default(),
         total: doc["number_of_pages_median"].as_u64().map(|p| p as u32),
+        release: None, latest: None, latest_from: None,
         codes: Vec::new(),
         ratings: doc["ratings_average"].as_f64().map(|v| rating("openlibrary", v, 5, votes, None)).into_iter().collect(),
     })

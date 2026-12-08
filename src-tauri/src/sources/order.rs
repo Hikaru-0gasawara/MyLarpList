@@ -296,6 +296,7 @@ fn empty(source: &str, code: &str, t: MediaType) -> Details {
         cover: None,
         genres: vec![],
         total: None,
+        release: None, latest: None, latest_from: None,
         codes: vec![],
         ratings: vec![],
     }
@@ -391,6 +392,11 @@ pub fn merge(mut base: Details, more: Details) -> Details {
         base.genres = more.genres;
     }
     base.total = base.total.or(more.total);
+    base.release = base.release.or(more.release);
+    if base.latest.is_none() {
+        base.latest = more.latest;
+        base.latest_from = more.latest_from;
+    }
     for (source, code) in std::iter::once((more.source, more.code)).chain(more.codes) {
         if !code.trim().is_empty() && source != base.source && !base.codes.iter().any(|(s, _)| *s == source) {
             base.codes.push((source, code));
@@ -416,6 +422,7 @@ pub fn thumb(f: &dyn Fetch, data_dir: &Path, source: &str, url: &str) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::found::Release;
     use crate::catalog::find::catalogs_with;
     use crate::net::Recorded;
     use crate::vault::MemoryVault;
@@ -516,6 +523,16 @@ mod tests {
             Created::New(id) => id,
             other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn merge_keeps_the_base_release_and_takes_latest_from_whoever_has_it() {
+        let t = MediaType::Series;
+        let with = |source: &str, release, latest: Option<&str>| Details { release, latest: latest.map(str::to_owned), latest_from: latest.map(|_| source.to_owned()), ..empty(source, "1", t) };
+        let m = merge(with("tmdb", Some(Release::Running), None), with("tvmaze", Some(Release::Ended), Some("S02E03")));
+        assert_eq!((m.release, m.latest.as_deref(), m.latest_from.as_deref()), (Some(Release::Running), Some("S02E03"), Some("tvmaze")));
+        let m = merge(with("tvmaze", None, Some("S01E01")), with("tmdb", Some(Release::Ended), Some("S09E09")));
+        assert_eq!((m.release, m.latest.as_deref(), m.latest_from.as_deref()), (Some(Release::Ended), Some("S01E01"), Some("tvmaze")));
     }
 
     fn found_codes(found: &[Found]) -> Vec<(&str, &str)> {

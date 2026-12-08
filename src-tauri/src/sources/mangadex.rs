@@ -108,6 +108,7 @@ pub fn details(f: &dyn Fetch, _key: Option<&str>, t: MediaType, code: &str) -> R
             .map(|tags| tags.iter().filter(|g| matches!(g["attributes"]["group"].as_str(), Some("genre" | "theme"))).filter_map(|g| str_at(&g["attributes"]["name"], "en").map(str::to_string)).collect())
             .unwrap_or_default(),
         total: number(str_at(attrs, "lastChapter")).and_then(|n| n.parse().ok()),
+        release: None, latest: None, latest_from: None,
         codes,
         ratings: bayesian.map(|v| rating("mangadex", v, 10, None, None)).into_iter().collect(),
     })

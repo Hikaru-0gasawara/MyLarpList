@@ -62,6 +62,7 @@ pub fn details(f: &dyn Fetch, _key: Option<&str>, t: MediaType, code: &str) -> R
         cover: str_at(&show, &["image", "original"]).map(str::to_string),
         genres: show["genres"].as_array().map(|g| g.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default(),
         total: show["_embedded"]["episodes"].as_array().map(|e| e.len() as u32),
+        release: None, latest: None, latest_from: None,
         codes: str_at(&show, &["externals", "imdb"]).map(|i| ("imdb".to_string(), i.to_string())).into_iter().collect(),
         ratings: show["rating"]["average"].as_f64().map(|v| rating("tvmaze", v, 10, None, None)).into_iter().collect(),
     })

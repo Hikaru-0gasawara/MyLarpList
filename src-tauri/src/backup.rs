@@ -1024,6 +1024,21 @@ mod tests {
     }
 
     #[test]
+    fn a_v1_backup_still_restores_and_news_rides_in_the_backup() {
+        let (dir, mut conn) = setup();
+        restore(&mut conn, dir.path(), Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/v1-backup.zip")), now()).unwrap();
+        assert_eq!(db::version(&conn).unwrap(), db::LATEST);
+        let id: i64 = conn.query_row("SELECT id FROM work LIMIT 1", [], |r| r.get(0)).unwrap();
+        conn.execute("INSERT INTO news (work_id, said, found_on) VALUES (?1, 'New season', '2026-12-07')", [id]).unwrap();
+        let zip = dir.path().join("with-news.zip");
+        write_zip(&conn, dir.path(), &zip).unwrap();
+        conn.execute("DELETE FROM work", []).unwrap();
+        assert_eq!(conn.query_row("SELECT count(*) FROM news", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+        restore(&mut conn, dir.path(), &zip, now()).unwrap();
+        assert_eq!(conn.query_row("SELECT said FROM news", [], |r| r.get::<_, String>(0)).unwrap(), "New season");
+    }
+
+    #[test]
     fn a_backup_from_before_migration_004_restores() {
         let (dir, mut conn) = setup();
         let mut old = Connection::open_in_memory().unwrap();
@@ -1043,7 +1058,7 @@ mod tests {
         let (dir, mut conn) = setup();
         let d = crate::found::Details {
             source: "tmdb".into(), code: "1".into(), media_type: works::MediaType::Movie, title: "From a Source".into(), original_title: None, year: None, creator: String::new(),
-            synopsis: String::new(), synopsis_pt: false, cover: None, genres: vec![], total: None, codes: vec![("imdb".into(), "tt1".into())],
+            synopsis: String::new(), synopsis_pt: false, cover: None, genres: vec![], total: None, release: None, latest: None, latest_from: None, codes: vec![("imdb".into(), "tt1".into())],
             ratings: vec![crate::found::Rating { origin: "imdb".into(), value: 8.5, out_of: 10, shown: "8.5/10".into(), votes: Some(10), via: None }],
         };
         works::create_from_source(&mut conn, &d, now()).unwrap();
