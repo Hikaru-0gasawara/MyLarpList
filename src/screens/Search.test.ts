@@ -260,3 +260,21 @@ test("two results with the same code do not break the list", async () => {
   await enter();
   await vi.waitFor(() => expect(screen.getAllByText("Twin", { selector: "b" }).length).toBe(2));
 });
+
+test("a_catalog_answer_is_labelled_on_this_computer", async () => {
+  vi.mocked(api.searchSources).mockImplementation(async (type) =>
+    type === "movie" ? { source: "imdb", catalog: true, found: [found("movie", "imdb", "Hereditary")] } : type === "book" ? { source: "openlibrary", catalog: true, found: [] } : reply("tmdb"));
+  await typeText("hereditary");
+  await enter();
+  expect(await screen.findByText(t.found.here(t.types.movie.many, "IMDb"))).toBeTruthy();
+  expect(screen.getByText(t.found.count(1, "IMDb", true))).toBeTruthy();
+  expect(screen.getByText(t.found.nothing("Open Library", true))).toBeTruthy();
+});
+
+test("a_catalog_result_asks_for_no_thumbnail", async () => {
+  vi.mocked(api.searchSources).mockResolvedValue({ source: "imdb", catalog: true, found: [found("movie", "imdb", "Hereditary")] });
+  await typeText("hereditary");
+  await enter();
+  await screen.findAllByText("Hereditary", { selector: "b" });
+  expect(api.searchThumb).not.toHaveBeenCalled();
+});

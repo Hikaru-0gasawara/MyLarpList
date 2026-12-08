@@ -7,7 +7,7 @@ import { t } from "../lib/strings";
 import { formatDay, today } from "../lib/dates";
 import { DEFAULTS, LIBRARY } from "../lib/test-settings";
 import { DUNE, WORKS } from "../lib/test-works";
-import type { Settings } from "../lib/types";
+import type { CatalogState, MediaType, Settings, SourceState } from "../lib/types";
 import SettingsScreen from "./Settings.svelte";
 
 vi.mock("../lib/api");
@@ -37,6 +37,7 @@ beforeEach(async () => {
   vi.mocked(api.getSettings).mockImplementation(async () => stored);
   vi.mocked(api.listTags).mockResolvedValue([]);
   vi.mocked(api.sourcesState).mockResolvedValue([]);
+  vi.mocked(api.catalogsState).mockResolvedValue([]);
   vi.mocked(api.saveSettings).mockImplementation(async (s) => save(s));
   vi.mocked(api.resetTiers).mockImplementation(async () => (stored = { ...stored, tiers: structuredClone(DEFAULTS.tiers) }));
   // jsdom does not open dialogs.
@@ -566,4 +567,69 @@ test("Open data folder asks Rust to open it", async () => {
   open("data");
   await press(t.settings.openFolder);
   expect(api.openDataFolder).toHaveBeenCalled();
+});
+
+// Settings › Menu: the offer of a Catalog when a type is turned on.
+const catalog = (id: string, extra: Partial<CatalogState> = {}): CatalogState => ({ id, installed: null, partial_bytes: 0, download_bytes: 59_000_000, need_bytes: 1_300_000_000, job: null, problem: null, refresh_days: 7, ...extra });
+const served = (id: string, on = true): SourceState => ({ id, types: [], needs_key: false, key_saved: false, on, checked_at: null, problem: null, auth_failed: false });
+const offline = (...keys: string[]) => use({ menu_types: LIBRARY.menu_types.map((x) => ({ ...x, shown: !keys.includes(x.key) && x.shown })) });
+const turnOn = (type: MediaType) => fireEvent.click(screen.getByRole("checkbox", { name: t.types[type].many }));
+const offered = (types: string, source = "IMDb") => t.sources.catalog.offered(types, source, "59 MB");
+
+test("turning_a_type_on_offers_its_catalog_once", async () => {
+  vi.mocked(api.catalogsState).mockResolvedValue([catalog("imdb"), catalog("openlibrary")]);
+  vi.mocked(api.sourcesState).mockResolvedValue([served("imdb"), served("openlibrary")]);
+  offline("movie", "series");
+  open("menu");
+  expect(screen.queryByText(/can be searched on this computer/)).toBeNull(); // not at first open
+  await turnOn("movie");
+  await turnOn("series");
+  expect(await screen.findByText(offered("Movies and series"))).toBeTruthy();
+  expect(screen.getAllByText(/can be searched on this computer/)).toHaveLength(1);
+  expect(stored.catalogs_offered).toEqual([]);
+  await press(t.sources.catalog.notNow);
+  await vi.waitFor(() => expect(stored.catalogs_offered).toEqual(["imdb"]));
+  expect(api.downloadCatalog).not.toHaveBeenCalled();
+  expect(screen.queryByText(/can be searched on this computer/)).toBeNull();
+});
+
+test("no_offer_when_downloaded_source_off_or_already_offered", async () => {
+  vi.mocked(api.sourcesState).mockResolvedValue([served("imdb"), served("openlibrary", false), served("manami")]);
+  vi.mocked(api.catalogsState).mockResolvedValue([catalog("imdb", { installed: { bytes: 1, built_at: "2026-01-01T00:00:00", cast: false } }), catalog("openlibrary"), catalog("manami")]);
+  offline("movie", "book", "anime");
+  open("menu");
+  await turnOn("movie"); // downloaded
+  await turnOn("book"); // the Source is off
+  await vi.waitFor(() => expect(api.catalogsState).toHaveBeenCalledTimes(2));
+  expect(screen.queryByText(/can be searched on this computer/)).toBeNull();
+  use({ catalogs_offered: ["manami"] });
+  await turnOn("anime"); // already offered
+  await vi.waitFor(() => expect(api.catalogsState).toHaveBeenCalledTimes(3));
+  expect(screen.queryByText(/can be searched on this computer/)).toBeNull();
+});
+
+test("download_from_the_offer_starts_the_catalog", async () => {
+  vi.mocked(api.catalogsState).mockResolvedValue([catalog("manami")]);
+  vi.mocked(api.sourcesState).mockResolvedValue([served("manami")]);
+  vi.mocked(api.downloadCatalog).mockResolvedValue([]);
+  offline("anime");
+  open("menu");
+  await turnOn("anime");
+  await screen.findByText(offered("Anime", "manami"));
+  await press(t.sources.catalog.offerDownload);
+  expect(await screen.findByText(t.sources.catalog.started)).toBeTruthy();
+  expect(api.downloadCatalog).toHaveBeenCalledWith("manami");
+  expect(stored.catalogs_offered).toEqual(["manami"]);
+});
+
+test("a refused download is said in the offer line", async () => {
+  vi.mocked(api.catalogsState).mockResolvedValue([catalog("manami")]);
+  vi.mocked(api.sourcesState).mockResolvedValue([served("manami")]);
+  vi.mocked(api.downloadCatalog).mockRejectedValue("There is not enough room on the disk.");
+  offline("anime");
+  open("menu");
+  await turnOn("anime");
+  await screen.findByText(offered("Anime", "manami"));
+  await press(t.sources.catalog.offerDownload);
+  expect(await screen.findByText("There is not enough room on the disk.")).toBeTruthy();
 });

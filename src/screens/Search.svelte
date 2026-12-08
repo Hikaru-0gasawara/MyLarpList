@@ -21,7 +21,7 @@
     return () => say("");
   });
 
-  type Section = { type: MediaType; id: number; state: "busy" | "found" | "error" | "none"; source: string | null; found: Found[]; error: string };
+  type Section = { type: MediaType; id: number; state: "busy" | "found" | "error" | "none"; source: string | null; catalog: boolean; found: Found[]; error: string };
   let sections = $state<Section[]>([]);
   let ran = $state<{ text: string; type: string } | null>(null);
   let gen = 0; // searches started: an answer to an older one is dropped
@@ -51,7 +51,7 @@
       if (served) types = types.filter((type) => served.has(type));
     }
     ran = asked;
-    sections = types.map((type) => ({ type, id: 0, state: "busy", source: null, found: [], error: "" }));
+    sections = types.map((type) => ({ type, id: 0, state: "busy", source: null, catalog: false, found: [], error: "" }));
     await Promise.all(types.map((type) => ask(type, mine)));
   }
 
@@ -63,7 +63,7 @@
     try {
       const reply = await api.searchSources(type, ran!.text);
       if (mine !== gen || section.id !== id) return;
-      Object.assign(section, { source: reply.source, found: reply.found, state: reply.source === null ? "none" : "found" });
+      Object.assign(section, { source: reply.source, catalog: reply.catalog, found: reply.found, state: reply.source === null ? "none" : "found" });
     } catch (error) {
       if (mine !== gen || section.id !== id) return;
       Object.assign(section, { state: "error", error: sentence(error) });
@@ -119,7 +119,7 @@
       {#each sections as section (section.type)}
         {@const kind = t.types[section.type].many}
         <section class="type" aria-label={kind} aria-busy={section.state === "busy"}>
-          <h3 id="found-{section.type}" tabindex="-1">{section.source ? t.found.section(kind, sourceName(section.source)) : kind}</h3>
+          <h3 id="found-{section.type}" tabindex="-1">{section.source ? (section.catalog ? t.found.here(kind, sourceName(section.source)) : t.found.section(kind, sourceName(section.source))) : kind}</h3>
           {#if section.state === "busy"}
             <p class="dim">{t.found.busy(kind.toLowerCase())}</p>
           {/if}
@@ -131,9 +131,9 @@
               <p class="dim">{t.found.noSource(kind.toLowerCase())}</p>
             {:else if section.state === "found"}
               {#if section.found.length}
-                <p class="sr">{t.found.count(section.found.length, sourceName(section.source!))}</p>
+                <p class="sr">{t.found.count(section.found.length, sourceName(section.source!), section.catalog)}</p>
               {:else}
-                <p class="dim">{t.found.nothing(sourceName(section.source!))}</p>
+                <p class="dim">{t.found.nothing(sourceName(section.source!), section.catalog)}</p>
               {/if}
             {/if}
           </div>

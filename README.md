@@ -22,7 +22,7 @@ A private, local tracker for 12 kinds of media: movies, series, anime, manga, bo
 
 ## What Stage B adds
 
-Stage B1 adds the Sources tab in Settings: the list of every known Source, which types each one serves, and the order they are tried in for each type. Stage B2 adds searching and adding Works from a Source; Catalogs arrive in B3.
+Stage B1 adds the Sources tab in Settings: the list of every known Source, which types each one serves, and the order they are tried in for each type. Stage B2 adds searching and adding Works from a Source. Stage B3 adds Catalogs.
 
 - The search text is sent only when you press Enter, never while you type.
 - When you add a Work, the Work's codes (such as its TMDB or IMDb id) and the address of its cover are sent to the Sources, to fill in what the first one lacks. External ratings and the Source are shown on the Work's page.
@@ -35,8 +35,24 @@ Stage B1 adds the Sources tab in Settings: the list of every known Source, which
 
   It prints the Works it did not find and fails if more than 10% are missing. It uses only the Sources that need no key. To also check movies, set your own TMDB key in that terminal first (`$env:MYLARPLIST_TMDB_KEY = "..."` in PowerShell); otherwise movies are skipped. It never reads the Windows Credential Manager.
 
+### Catalogs
+
+A Catalog is a file of titles kept on your computer, so that a search is answered here and not by the internet. There is one for each of these Sources:
+
+| Catalog | Types | Download |
+|---|---|---|
+| IMDb | movies and series | about 300 MB (1.1 GB more for cast and crew names, if you choose them) |
+| Open Library | books | about 3.4 GB |
+| manami | anime | about 60 MB |
+
+- Nothing is downloaded until you press Download on the Source's card in Settings, Sources (or on the offer that appears when you turn a type on). The IMDb files are for personal, non-commercial use only.
+- Catalogs are kept in the `catalogs` folder of the data folder. They are not in a backup or an export, and each one can be deleted on its card.
+- With a Catalog, a search runs on your computer. The live Source gets only the code of the Work you choose to add, or the search text when the Catalog finds nothing.
+- A Catalog you downloaded renews itself when the app opens: IMDb at most once a week, Open Library once a month, and manami never (it no longer changes). Turn this off in Settings, Sources, "Refresh downloaded Catalogs when the app opens". A Source that is turned off is never renewed.
+
 What leaves your computer from stage B on:
 
+- Nothing taken from a Catalog leaves your computer. Downloading a Catalog talks only to that Catalog's own site.
 - Only the search text (when you press Enter), Work codes (such as an IMDb or TMDB id), and the address of a cover or of a result's thumbnail, and only to the Sources that are on. Open Library covers come through archive.org. Topics are not sent. Your scores, reviews, statuses, dates, name and e-mail are never sent.
 - Only the Rust side of the app talks to the internet. The screen itself cannot.
 - No key is required. A key only unlocks a Source that asks for one.

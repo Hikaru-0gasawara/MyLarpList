@@ -740,6 +740,14 @@ try {
     writeFileSync(join(odd, "covers"), "a file where the folder should be");
     ok = (await run("a file named covers in the data folder", odd, blocked)) && ok;
   }
+  // The smoke is offline and never presses Download, Resume or Update: no Catalog may have been fetched or built.
+  const fetched = tmp.flatMap((d) => {
+    const at = join(d, "catalogs");
+    const left = existsSync(join(at, "downloads")) ? readdirSync(join(at, "downloads")) : [];
+    return [...left, ...(existsSync(at) ? readdirSync(at).filter((f) => f.endsWith(".db")) : [])].map((f) => join(at, f));
+  });
+  console.log(`${fetched.length ? "FAIL" : "ok  "} nothing of a Catalog was downloaded or built${fetched.length ? `: ${fetched.length} file(s) left` : ""}`);
+  ok = !fetched.length && ok;
 } finally {
   for (const d of tmp) try { rmSync(d, { recursive: true, force: true }); } catch {}
 }
