@@ -593,19 +593,85 @@ test("turning_a_type_on_offers_its_catalog_once", async () => {
   expect(screen.queryByText(/can be searched on this computer/)).toBeNull();
 });
 
-test("no_offer_when_downloaded_source_off_or_already_offered", async () => {
-  vi.mocked(api.sourcesState).mockResolvedValue([served("imdb"), served("openlibrary", false), served("manami")]);
-  vi.mocked(api.catalogsState).mockResolvedValue([catalog("imdb", { installed: { bytes: 1, built_at: "2026-01-01T00:00:00", cast: false } }), catalog("openlibrary"), catalog("manami")]);
-  offline("movie", "book", "anime");
+/** One toggle, then waits until the offer was computed (both reads answered) before looking. */
+async function noOfferAfter(type: MediaType, refused = false) {
+  vi.mocked(api.sourcesState).mockClear();
+  await turnOn(type);
+  await vi.waitFor(() => (refused ? expect(api.saveSettings).toHaveBeenCalled() : expect(api.sourcesState).toHaveBeenCalled()));
+  await new Promise((r) => setTimeout(r, 0));
+  expect(screen.queryByText(/can be searched on this computer/)).toBeNull();
+}
+const eligible = (id: string, over: Partial<CatalogState> = {}, on = true) => {
+  vi.mocked(api.catalogsState).mockResolvedValue([catalog(id, over)]);
+  vi.mocked(api.sourcesState).mockResolvedValue([served(id, on)]);
+};
+
+test("no_offer_when_downloaded_source_off_or_already_offered: downloaded", async () => {
+  eligible("imdb", { installed: { bytes: 1, built_at: "2026-01-01T00:00:00", cast: false } });
+  offline("movie");
   open("menu");
-  await turnOn("movie"); // downloaded
-  await turnOn("book"); // the Source is off
-  await vi.waitFor(() => expect(api.catalogsState).toHaveBeenCalledTimes(2));
-  expect(screen.queryByText(/can be searched on this computer/)).toBeNull();
-  use({ catalogs_offered: ["manami"] });
-  await turnOn("anime"); // already offered
-  await vi.waitFor(() => expect(api.catalogsState).toHaveBeenCalledTimes(3));
-  expect(screen.queryByText(/can be searched on this computer/)).toBeNull();
+  await noOfferAfter("movie");
+});
+
+test("no_offer_when_downloaded_source_off_or_already_offered: Source off", async () => {
+  eligible("imdb", {}, false);
+  offline("movie");
+  open("menu");
+  await noOfferAfter("movie");
+});
+
+test("no_offer_when_downloaded_source_off_or_already_offered: already offered", async () => {
+  eligible("imdb");
+  offline("movie");
+  use({ catalogs_offered: ["imdb"] });
+  open("menu");
+  await noOfferAfter("movie");
+});
+
+test("no offer when the menu save was refused", async () => {
+  eligible("imdb");
+  offline("movie");
+  open("menu");
+  vi.mocked(api.saveSettings).mockRejectedValueOnce("The menu could not be saved.");
+  await noOfferAfter("movie", true);
+});
+
+test("turning on an unrelated type keeps an unanswered line", async () => {
+  eligible("imdb");
+  offline("movie", "comic");
+  open("menu");
+  await turnOn("movie");
+  await screen.findByText(offered("Movies and series"));
+  await turnOn("comic");
+  await vi.waitFor(() => expect(stored.menu_types.find((x) => x.key === "comic")?.shown).toBe(true));
+  await new Promise((r) => setTimeout(r, 0));
+  expect(screen.getByText(offered("Movies and series"))).toBeTruthy();
+});
+
+test("movies then books offer both Catalogs, each answered on its own", async () => {
+  vi.mocked(api.catalogsState).mockResolvedValue([catalog("imdb"), catalog("openlibrary")]);
+  vi.mocked(api.sourcesState).mockResolvedValue([served("imdb"), served("openlibrary")]);
+  offline("movie", "book");
+  open("menu");
+  await turnOn("movie");
+  await screen.findByText(offered("Movies and series"));
+  await turnOn("book");
+  await screen.findByText(offered("Books", "Open Library"));
+  expect(screen.getByText(offered("Movies and series"))).toBeTruthy();
+  await fireEvent.click(screen.getAllByRole("button", { name: t.sources.catalog.notNow })[0]);
+  await vi.waitFor(() => expect(stored.catalogs_offered).toEqual(["imdb"]));
+  expect(screen.queryByText(offered("Movies and series"))).toBeNull();
+  expect(screen.getByText(offered("Books", "Open Library"))).toBeTruthy();
+});
+
+test("a line goes away when none of its types is on any more", async () => {
+  eligible("imdb");
+  offline("movie");
+  open("menu");
+  await turnOn("movie");
+  await screen.findByText(offered("Movies and series"));
+  await turnOn("movie"); // off again
+  await vi.waitFor(() => expect(screen.queryByText(offered("Movies and series"))).toBeNull());
 });
 
 test("download_from_the_offer_starts_the_catalog", async () => {
