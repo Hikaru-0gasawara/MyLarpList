@@ -46,7 +46,7 @@ pub struct Due {
     /// Its code at `source`.
     pub code: String,
     pub checked_at: Option<NaiveDateTime>,
-    /// It holds TMDB data fetched 150 days ago or more: it is fetched, whatever the lists say.
+    /// It holds TMDB data fetched 150 days ago or more, and TMDB is ready: it is fetched, whatever the lists say.
     pub keep_by: bool,
 }
 
@@ -54,28 +54,33 @@ fn stamp(s: Option<String>) -> Option<NaiveDateTime> {
     s.and_then(|s| NaiveDateTime::parse_from_str(&s, works::STAMP).ok())
 }
 
-/// The works from a Source, but the Dropped, whose check is due: the never checked first, then the most late.
-pub fn due(conn: &Connection, now: NaiveDateTime) -> Result<Vec<Due>, rusqlite::Error> {
+/// The works from a Source whose check is due: the never checked first, then the most late.
+/// A Dropped work is left out of the rhythm, but its TMDB data is still renewed.
+pub fn due(conn: &Connection, now: NaiveDateTime, tmdb_ready: bool) -> Result<Vec<Due>, rusqlite::Error> {
     let mut stmt = conn.prepare(
-        "SELECT w.id, w.media_type, w.release, w.source, c.code, w.checked_at, w.fetched_at,
-                w.source = 'tmdb' OR EXISTS (SELECT 1 FROM work_code t WHERE t.work_id = w.id AND t.source = 'tmdb')
-                  OR EXISTS (SELECT 1 FROM external_rating r WHERE r.work_id = w.id AND r.origin = 'tmdb')
+        "SELECT w.id, w.media_type, w.release, w.source, c.code, w.checked_at, w.fetched_at, w.status = 'dropped',
+                w.source = 'tmdb' OR EXISTS (SELECT 1 FROM work_code t WHERE t.work_id = w.id AND t.source = 'tmdb'),
+                (SELECT r.fetched_on FROM external_rating r WHERE r.work_id = w.id AND r.origin = 'tmdb')
          FROM work w JOIN work_code c ON c.work_id = w.id AND c.source = w.source
-         WHERE w.status <> 'dropped' ORDER BY w.id",
+         ORDER BY w.id",
     )?;
+    let old = |age: Duration| age >= Duration::days(KEEP_DAYS);
     let mut due = stmt
         .query_map([], |r| {
             let (t, release): (MediaType, Option<Release>) = (works::from_text(r.get(1)?)?, r.get::<_, Option<String>>(2)?.map(works::from_text).transpose()?);
-            let (checked_at, fetched_at, tmdb) = (stamp(r.get(5)?), stamp(r.get(6)?), r.get::<_, bool>(7)?);
-            let keep_by = tmdb && fetched_at.is_none_or(|f| now - f >= Duration::days(KEEP_DAYS));
+            let (checked_at, fetched_at, dropped, tmdb_work) = (stamp(r.get(5)?), stamp(r.get(6)?), r.get::<_, bool>(7)?, r.get::<_, bool>(8)?);
+            // Each part by its own date: the work by its fetch, a TMDB rating by its own day (an unreadable one counts as old).
+            let rating_old = r.get::<_, Option<String>>(9)?.is_some_and(|on| NaiveDate::parse_from_str(&on, "%Y-%m-%d").map_or(true, |on| old(now.date() - on)));
+            // Only a ready TMDB can renew its data: without it, the work would be fetched at every opening for nothing.
+            let keep_by = tmdb_ready && (rating_old || (tmdb_work && fetched_at.is_none_or(|f| old(now - f))));
             // How far past its day the check is; never checked is the latest of all.
             let late = checked_at.map_or(i64::MAX, |c| (now - c - Duration::days(days(t, release))).num_seconds());
-            Ok((late, Due { work_id: r.get(0)?, source: r.get(3)?, code: r.get(4)?, checked_at, keep_by }))
+            Ok((late >= 0 && !dropped, late, Due { work_id: r.get(0)?, source: r.get(3)?, code: r.get(4)?, checked_at, keep_by }))
         })?
         .collect::<Result<Vec<_>, _>>()?;
-    due.retain(|(late, d)| *late >= 0 || d.keep_by);
-    due.sort_by_key(|(late, _)| std::cmp::Reverse(*late));
-    Ok(due.into_iter().map(|(_, d)| d).collect())
+    due.retain(|(in_rhythm, _, d)| *in_rhythm || d.keep_by);
+    due.sort_by_key(|(_, late, _)| std::cmp::Reverse(*late));
+    Ok(due.into_iter().map(|(.., d)| d).collect())
 }
 
 /// The lists of what changed, each with what it covers: the days of the TVmaze window and the TMDB `start_date`,
@@ -157,7 +162,8 @@ fn sync_one(conn: &Mutex<Result<Connection, String>>, f: &dyn Fetch, vault: &dyn
 pub fn check_all(conn: &Mutex<Result<Connection, String>>, f: &dyn Fetch, vault: &dyn Vault, catalogs: &Catalogs, data_dir: &Path, now: NaiveDateTime) -> Result<bool, String> {
     let (due, tmdb_key) = locked(conn, |c| {
         let s = settings::load(c).map_err(text)?;
-        let mut due = due(c, now).map_err(text)?;
+        let tmdb_ready = SOURCES.iter().find(|d| d.id == "tmdb").map(|def| order::ready(c, vault, &s, def)).transpose().map_err(text)?.flatten().is_some();
+        let mut due = due(c, now, tmdb_ready).map_err(text)?;
         let mut ready = HashMap::new();
         for def in SOURCES.iter().filter(|def| due.iter().any(|d| d.source == def.id)) {
             if let Some(asked) = order::ready(c, vault, &s, def).map_err(text)? {
@@ -314,7 +320,7 @@ mod tests {
             let one_late = work(c, Book, "openlibrary", "OL1W", None, Some(Duration::days(8)));
             [never, ten_late, two_late, one_late]
         });
-        let due = sql(&conn, |c| due(c, now()).unwrap());
+        let due = sql(&conn, |c| due(c, now(), true).unwrap());
         assert_eq!(due.iter().map(|d| d.work_id).collect::<Vec<_>>(), ids);
         assert_eq!(due[1], Due { work_id: ids[1], source: "tmdb".into(), code: "movie/603".into(), checked_at: Some(now() - Duration::days(40)), keep_by: false });
         assert_eq!(due[0].checked_at, None);
@@ -340,11 +346,35 @@ mod tests {
             fetched(not_tmdb, 200);
             [by_source, by_code, by_rating]
         });
-        let due = sql(&conn, |c| due(c, now()).unwrap());
+        let due = sql(&conn, |c| due(c, now(), true).unwrap());
         assert_eq!(due.iter().map(|d| (d.work_id, d.keep_by)).collect::<Vec<_>>(), ids.map(|id| (id, true)));
         // Both lists cover the last check and leave every work out: they are fetched all the same.
         let lists = Lists { tvmaze: Some((set(&[]), 1)), tmdb: Some((set(&[]), day(6))) };
         assert_eq!(to_fetch(&due, &lists, now()), (ids.to_vec(), vec![]));
+    }
+
+    #[test]
+    fn a_tmdb_rating_is_timed_by_its_own_day_and_brings_back_a_dropped_work_while_tmdb_is_ready() {
+        let (_d, conn, ..) = setup();
+        let ids = sql(&conn, |c| {
+            // Finished shows checked yesterday and fetched yesterday: only their TMDB rating can make them due.
+            let rated = |c: &mut Connection, code: &str, days_old: i64, status: Status| {
+                let id = work(c, Series, "tvmaze", code, Some(Ended), Some(Duration::days(1)));
+                c.execute("UPDATE work SET fetched_at = ?2 WHERE id = ?1", params![id, stamp(now() - Duration::days(1))]).unwrap();
+                let on = (now().date() - Duration::days(days_old)).to_string();
+                c.execute("INSERT INTO external_rating (work_id, origin, value, out_of, shown, fetched_on) VALUES (?1, 'tmdb', 8, 10, '8/10', ?2)", params![id, on]).unwrap();
+                works::set_status(c, id, status, now()).unwrap();
+                id
+            };
+            let dropped_old = rated(c, "9101", 150, Status::Dropped);
+            rated(c, "9102", 149, Status::Dropped);
+            let fetched_fresh = rated(c, "9103", 150, Status::InProgress);
+            [dropped_old, fetched_fresh]
+        });
+        let due_by = |ready| sql(&conn, |c| due(c, now(), ready).unwrap()).into_iter().map(|d| (d.work_id, d.keep_by)).collect::<Vec<_>>();
+        assert_eq!(due_by(true), ids.map(|id| (id, true)));
+        // TMDB not ready: nothing could renew its data, so nothing is due by it.
+        assert_eq!(due_by(false), []);
     }
 
     fn due_one(work_id: i64, source: &str, code: &str, ago: Option<Duration>) -> Due {
