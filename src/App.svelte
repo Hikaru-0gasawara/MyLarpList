@@ -6,7 +6,7 @@
   import SideMenu from "./lib/parts/SideMenu.svelte";
   import TopBar from "./lib/parts/TopBar.svelte";
   import { derive, resolve } from "./lib/themes";
-  import { app, back, drafts, fail, PAGE, saveAll, start, type Route } from "./lib/state.svelte";
+  import { app, back, drafts, fail, PAGE, refreshWorks, saveAll, start, type Route } from "./lib/state.svelte";
   import { t } from "./lib/strings";
   import Collection from "./screens/Collection.svelte";
   import Collections from "./screens/Collections.svelte";
@@ -27,6 +27,8 @@
   let last: Route = app.route;
 
   start();
+  // The check at open writes after the list was read: what it wrote shows now, not at the next opening.
+  api.onChecked(refreshWorks);
 
   let warned = false; // the last close was refused, and the sentence is on screen
 

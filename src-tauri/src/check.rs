@@ -6,7 +6,7 @@ use std::sync::Mutex;
 
 use chrono::{Duration, NaiveDate, NaiveDateTime};
 use rusqlite::{params, Connection};
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 
 use crate::catalog::Catalogs;
 use crate::commands::{self, locked, text, AppState};
@@ -142,17 +142,19 @@ pub fn wanted(conn: &Mutex<Result<Connection, String>>, offline: bool) -> bool {
 }
 
 /// The steps of a Sync, as the button runs them: the type, its Catalog with no lock, the plan, the calls with no lock, the write.
-fn sync_one(conn: &Mutex<Result<Connection, String>>, f: &dyn Fetch, vault: &dyn Vault, catalogs: &Catalogs, data_dir: &Path, id: i64, now: NaiveDateTime) -> Result<(), String> {
+/// Answers whether it wrote into the work.
+fn sync_one(conn: &Mutex<Result<Connection, String>>, f: &dyn Fetch, vault: &dyn Vault, catalogs: &Catalogs, data_dir: &Path, id: i64, now: NaiveDateTime) -> Result<bool, String> {
     let (s, t) = locked(conn, |c| Ok((settings::load(c).map_err(text)?, works::media_type_of(c, id).map_err(text)?)))?;
-    let Some(t) = t else { return Ok(()) };
+    let Some(t) = t else { return Ok(false) };
     let catalog = order::plan_catalog(&s, catalogs, t);
     let plan = locked(conn, |c| sync::plan_sync(c, vault, &s, catalog, data_dir, id, now.date()).map_err(text))?;
     let fetched = sync::run_sync(f, catalogs, &plan);
-    locked(conn, |c| sync::finish_sync(c, data_dir, &plan, fetched, now).map(drop).map_err(text))
+    locked(conn, |c| sync::finish_sync(c, data_dir, &plan, fetched, now).map(|_| true).map_err(text))
 }
 
 /// The body of the check. The list is locked to read what is due, to write `checked_at` and for each work's plan and write; never during a call.
-pub fn check_all(conn: &Mutex<Result<Connection, String>>, f: &dyn Fetch, vault: &dyn Vault, catalogs: &Catalogs, data_dir: &Path, now: NaiveDateTime) -> Result<(), String> {
+/// Answers whether a Sync wrote into a work: a `checked_at` alone is nothing the list on screen shows.
+pub fn check_all(conn: &Mutex<Result<Connection, String>>, f: &dyn Fetch, vault: &dyn Vault, catalogs: &Catalogs, data_dir: &Path, now: NaiveDateTime) -> Result<bool, String> {
     let (due, tmdb_key) = locked(conn, |c| {
         let s = settings::load(c).map_err(text)?;
         let mut due = due(c, now).map_err(text)?;
@@ -188,19 +190,22 @@ pub fn check_all(conn: &Mutex<Result<Connection, String>>, f: &dyn Fetch, vault:
         }
         tx.commit().map_err(text)
     })?;
+    let mut wrote = false;
     for id in fetch {
         // One work that fails, or was deleted meanwhile, never stops the others: it is checked again at the next opening.
-        let _ = sync_one(conn, f, vault, catalogs, data_dir, id, now);
+        wrote |= sync_one(conn, f, vault, catalogs, data_dir, id, now).unwrap_or(false);
     }
-    Ok(())
+    Ok(wrote)
 }
 
 /// Starts the check in a thread of its own, once the app state is managed.
 pub fn run_at_open(app: tauri::AppHandle) {
     std::thread::spawn(move || {
         let state = app.state::<AppState>();
-        // The check has no screen to tell: a failed check is tried again at the next opening.
-        let _ = check_all(&state.conn, state.fetch.as_ref(), state.vault.as_ref(), &state.catalogs, &state.data_dir, commands::now());
+        // A failed check is tried again at the next opening. The screen read the list before the check wrote: it reads it again.
+        if let Ok(true) = check_all(&state.conn, state.fetch.as_ref(), state.vault.as_ref(), &state.catalogs, &state.data_dir, commands::now()) {
+            let _ = app.emit("checked", ());
+        }
     });
 }
 
@@ -254,8 +259,9 @@ mod tests {
         sql(conn, |c| c.query_row("SELECT fetched_at, checked_at FROM work WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?))).unwrap())
     }
 
-    fn run(conn: &Mutex<Result<Connection, String>>, dir: &Path, vault: &MemoryVault, cat: &Catalogs, f: &dyn Fetch) {
-        check_all(conn, f, vault, cat, dir, now()).unwrap();
+    /// Whether a Sync wrote.
+    fn run(conn: &Mutex<Result<Connection, String>>, dir: &Path, vault: &MemoryVault, cat: &Catalogs, f: &dyn Fetch) -> bool {
+        check_all(conn, f, vault, cat, dir, now()).unwrap()
     }
 
     fn set(codes: &[&str]) -> HashSet<String> {
@@ -483,6 +489,19 @@ mod tests {
         assert_eq!(tmdb::changes(&rec, Some(TMDB_KEY), "tv", day(1), day(8), 2).unwrap(), (set(&["tv/9201"]), 3));
         // Without a key nothing is asked.
         assert_eq!(tmdb::changes(&rec, None, "tv", day(1), day(8), 1).unwrap_err(), NetError::Refused);
+    }
+
+    #[test]
+    fn the_check_says_whether_a_sync_wrote() {
+        let (d, conn, vault, cat) = setup();
+        assert!(!run(&conn, d.path(), &vault, &cat, &Recorded::new(&[])), "nothing is due");
+        // Left out of the week's list: only `checked_at` is written, which the list on screen does not show.
+        sql(&conn, |c| work(c, Series, "tvmaze", "9103", Some(Running), Some(Duration::days(2))));
+        assert!(!run(&conn, d.path(), &vault, &cat, &Recorded::new(&[(UPDATES_WEEK, 200, Some("tvmaze-updates.json"))])));
+        // On the list: fetched, and the Sync wrote.
+        sql(&conn, |c| work(c, Series, "tvmaze", "9101", Some(Running), Some(Duration::days(2))));
+        let rec = Recorded::new(&[(UPDATES_WEEK, 200, Some("tvmaze-updates.json")), (&format!("{SHOW}9101{EMBED}"), 200, Some("tvmaze-show-running.json"))]);
+        assert!(run(&conn, d.path(), &vault, &cat, &rec));
     }
 
     #[test]

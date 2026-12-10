@@ -573,6 +573,15 @@ test("closing the window waits for the review to be saved", async () => {
   await vi.waitFor(() => expect(closed).toHaveBeenCalled());
 });
 
+test("what the check at open wrote is read once it ends", async () => {
+  const listened = vi.mocked(api.onChecked).mock.calls.length;
+  await open();
+  expect(vi.mocked(api.onChecked).mock.calls.length).toBe(listened + 1);
+  vi.mocked(api.listWorks).mockResolvedValue([...WORKS, card("Akira", { media_type: "book" })]);
+  await act(() => vi.mocked(api.onChecked).mock.lastCall![0]());
+  await vi.waitFor(() => expect(cards()).toContain("Akira"));
+});
+
 test("closing the window also saves the field that is being used", async () => {
   vi.mocked(api.setScore).mockReset().mockImplementation(async (id, score) => work({ id, score }));
   await open();

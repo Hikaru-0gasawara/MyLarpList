@@ -1,4 +1,5 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { Added, Boot, CatalogState, CollectionCard, JournalDay, MediaType, NewWork, Period, Saved, SearchReply, Settings, SourceState, Stats, Status, Tag, Work, WorkCard, WorkEdit } from "./types";
 
@@ -75,6 +76,8 @@ export const deleteType = (mediaType: MediaType) => invoke<[number, string]>("de
 
 /** Runs `end` when the person closes the window, which goes away after it ends, unless it called `preventDefault`. */
 export const onClose = (end: (event: { preventDefault(): void }) => Promise<void>) => getCurrentWindow().onCloseRequested(end);
+/** Runs `then` each time the check at open has written into the works. */
+export const onChecked = (then: () => void) => listen("checked", then);
 
 export const sourcesState = () => invoke<SourceState[]>("sources_state");
 /** Tests the key with one call. A refused key rejects with a sentence; the key is never sent back. */

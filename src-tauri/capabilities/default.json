@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Only what the screen calls: the close handler listens for the close request, then destroys the window. The app's own commands need no permission.",
+  "description": "Only what the screen calls: the close handler listens for the close request, then destroys the window; the list listens for the end of the check at open. The app's own commands need no permission.",
   "windows": ["main"],
   "permissions": ["core:event:allow-listen", "core:window:allow-destroy"]
 }
