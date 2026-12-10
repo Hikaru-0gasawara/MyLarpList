@@ -342,6 +342,7 @@ mod tests {
         let c = Catalogs::new(root.clone());
         c.tidy();
         assert!(c.state(false).iter().all(|s| !s.on_disk && s.installed.is_none() && s.partial_bytes == 0));
+        c.delete("imdb").unwrap();
         assert!(!root.exists());
         assert!(c.make_downloads().unwrap().is_dir());
     }

@@ -569,6 +569,26 @@ mod tests {
     }
 
     #[test]
+    fn a_first_job_makes_the_downloads_folder() {
+        let d = tempfile::tempdir().unwrap();
+        let c = Arc::new(Catalogs::new(d.path().join("catalogs")));
+        assert!(!c.downloads().exists());
+        c.start_def(Arc::new(serving(&TINY)), &TINY, false).unwrap();
+        assert!(c.downloads().is_dir());
+        idle(&c);
+        assert!(c.installed("imdb").is_some());
+    }
+
+    #[test]
+    fn a_first_run_makes_the_downloads_folder() {
+        let d = tempfile::tempdir().unwrap();
+        let c = Catalogs::new(d.path().join("catalogs"));
+        assert!(!c.downloads().exists());
+        run(&c, &serving(&TINY), &TINY, false).unwrap();
+        assert!(c.downloads().is_dir());
+    }
+
+    #[test]
     fn a_panic_is_that_catalogs_problem_and_the_next_job_still_runs() {
         let (_d, c) = setup();
         c.start_def(Arc::new(Panicking), &TINY, false).unwrap();
