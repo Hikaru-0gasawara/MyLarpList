@@ -22,7 +22,7 @@ use crate::works::{self, MediaType};
 const KEEP_DAYS: i64 = 150;
 /// The TVmaze windows, the smallest first.
 const WINDOWS: [(&str, i64); 3] = [("day", 1), ("week", 7), ("month", 30)];
-/// The longest span TMDB's lists of what changed answer. One day of it is the margin for their UTC dates.
+/// The longest span TMDB's lists of what changed answer. A day at each end is the margin for their UTC dates.
 const TMDB_DAYS: i64 = 14;
 
 /// How many days go by between two checks of a work.
@@ -109,17 +109,18 @@ fn tvmaze_list(f: &dyn Fetch, due: &[Due], now: NaiveDateTime) -> Option<(HashSe
     Some((tvmaze::updates(f, since).ok()?, days))
 }
 
-/// From the day before the oldest check of the last 13 days, since TMDB's dates are UTC and the check's are local.
+/// From the day before the oldest check of the last 12 days to the day after today, since TMDB's dates are UTC and the check's are local:
+/// east of UTC a check is still the day before there, west of it already the day after. The span stays within 14 days.
 /// Read past its first page only while the pages left are fewer than the works it speaks for: each page is a call,
 /// so beyond that fetching each work costs less.
 fn tmdb_list(f: &dyn Fetch, key: &str, due: &[Due], now: NaiveDateTime) -> Result<Option<(HashSet<String>, NaiveDate)>, NetError> {
-    let limit = now.date() - Duration::days(TMDB_DAYS - 1);
+    let (limit, to) = (now.date() - Duration::days(TMDB_DAYS - 2), now.date() + Duration::days(1));
     let covered: Vec<&Due> = due.iter().filter(|d| d.source == "tmdb" && !d.keep_by && d.checked_at.is_some_and(|c| c.date() >= limit)).collect();
     let Some(from) = covered.iter().filter_map(|d| d.checked_at).min().map(|c| c.date() - Duration::days(1)) else { return Ok(None) };
     let kinds: BTreeSet<&str> = covered.iter().filter_map(|d| d.code.split_once('/')).map(|(kind, _)| kind).collect();
     let (mut codes, mut pages) = (HashSet::new(), vec![]);
     for kind in kinds {
-        let (first, total) = tmdb::changes(f, Some(key), kind, from, now.date(), 1)?;
+        let (first, total) = tmdb::changes(f, Some(key), kind, from, to, 1)?;
         codes.extend(first);
         pages.push((kind, total));
     }
@@ -129,7 +130,7 @@ fn tmdb_list(f: &dyn Fetch, key: &str, due: &[Due], now: NaiveDateTime) -> Resul
     }
     for (kind, total) in pages {
         for page in 2..=total {
-            codes.extend(tmdb::changes(f, Some(key), kind, from, now.date(), page)?.0);
+            codes.extend(tmdb::changes(f, Some(key), kind, from, to, page)?.0);
         }
     }
     Ok(Some((codes, from)))
@@ -217,8 +218,8 @@ mod tests {
     const EMBED: &str = "?embed%5B%5D=episodes&embed%5B%5D=crew&embed%5B%5D=previousepisode";
     const UPDATES_WEEK: &str = "https://api.tvmaze.com/updates/shows?since=week";
     const TMDB_DETAILS: &str = "?append_to_response=external_ids,translations,credits&language=en-US&api_key=";
-    // Checks two days ago are on 2026-12-06: the list starts the day before.
-    const TV_CHANGES: &str = "https://api.themoviedb.org/3/tv/changes?start_date=2026-12-05&end_date=2026-12-08&page=1&api_key=";
+    // Checks two days ago are on 2026-12-06: the list starts the day before, and ends the day after today.
+    const TV_CHANGES: &str = "https://api.themoviedb.org/3/tv/changes?start_date=2026-12-05&end_date=2026-12-09&page=1&api_key=";
 
     fn now() -> NaiveDateTime {
         NaiveDate::from_ymd_opt(2026, 12, 8).unwrap().and_hms_opt(10, 0, 0).unwrap()
@@ -423,22 +424,39 @@ mod tests {
         let lists = Lists { tvmaze: None, tmdb: Some((set(&[]), day(5))) };
         assert_eq!(to_fetch(&due, &lists, now()), (vec![1], vec![2]));
 
-        // The whole check: a check at 00:30 on 25 November, 13 days ago, starts the list on the 24th, and 14 days stays the span.
-        // Neither is on the list. A check on the 24th is older than 13 days: it is not covered, and is fetched.
+        // The whole check: a check at 00:30 on 26 November, 12 days ago, starts the list on the 25th; it ends on 9 December: 14 days.
+        // Neither is on the list. A check on the 25th is older than 12 days: it is not covered, and is fetched.
         let (d, conn, vault, cat) = setup();
         vault.set("tmdb", TMDB_KEY).unwrap();
         let (covered, older) = sql(&conn, |c| {
             let at = |d: u32, h: u32, m: u32| Some(now() - NaiveDate::from_ymd_opt(2026, 11, d).unwrap().and_hms_opt(h, m, 0).unwrap());
-            (work(c, Series, "tmdb", "tv/9202", Some(Running), at(25, 0, 30)), work(c, Series, "tmdb", "tv/1396", Some(Running), at(24, 10, 0)))
+            (work(c, Series, "tmdb", "tv/9202", Some(Running), at(26, 0, 30)), work(c, Series, "tmdb", "tv/1396", Some(Running), at(25, 10, 0)))
         });
         let rec = Recorded::new(&[
-            ("https://api.themoviedb.org/3/tv/changes?start_date=2026-11-24&end_date=2026-12-08&page=1&api_key=", 200, Some("tmdb-tv-changes.json")),
+            ("https://api.themoviedb.org/3/tv/changes?start_date=2026-11-25&end_date=2026-12-09&page=1&api_key=", 200, Some("tmdb-tv-changes.json")),
             (&format!("https://api.themoviedb.org/3/tv/1396{TMDB_DETAILS}"), 200, Some("tmdb-tv-details.json")),
         ]);
         run(&conn, d.path(), &vault, &cat, &rec);
         let (fresh, old) = (Some(stamp(now())), Some(stamp(now() - Duration::days(60))));
         assert_eq!(stamps(&conn, covered), (old, fresh.clone()));
         assert_eq!(stamps(&conn, older), (fresh.clone(), fresh));
+    }
+
+    #[test]
+    fn the_tmdb_list_ends_the_day_after_today_for_an_evening_check_west_of_utc() {
+        // At 22:00 on the 8th west of UTC, it is already the 9th in UTC: a change made since is on the list that ends on the 9th.
+        let (d, conn, vault, cat) = setup();
+        vault.set("tmdb", TMDB_KEY).unwrap();
+        let evening = day(8).and_hms_opt(22, 0, 0).unwrap();
+        let (listed, unlisted) = sql(&conn, |c| (work(c, Series, "tmdb", "tv/9201", Some(Running), Some(Duration::days(2))), work(c, Series, "tmdb", "tv/9202", Some(Running), Some(Duration::days(2)))));
+        let rec = Recorded::new(&[
+            ("https://api.themoviedb.org/3/tv/changes?start_date=2026-12-05&end_date=2026-12-09&page=1&api_key=", 200, Some("tmdb-tv-changes.json")),
+            (&format!("https://api.themoviedb.org/3/tv/9201{TMDB_DETAILS}"), 200, Some("tmdb-tv-returning.json")),
+        ]);
+        check_all(&conn, &rec, &vault, &cat, d.path(), evening).unwrap();
+        let at = Some(stamp(evening));
+        assert_eq!(stamps(&conn, listed), (at.clone(), at.clone()));
+        assert_eq!(stamps(&conn, unlisted), (Some(stamp(now() - Duration::days(60))), at));
     }
 
     #[test]
