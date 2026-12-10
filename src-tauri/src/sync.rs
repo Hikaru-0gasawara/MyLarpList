@@ -61,7 +61,7 @@ pub struct Snapshot {
 }
 
 /// A cover is missing when there is none, or when its `src-…` file is gone (after restoring a copy). An `own-…` one never is.
-fn missing(data_dir: &Path, cover: Option<&str>) -> bool {
+pub(crate) fn missing(data_dir: &Path, cover: Option<&str>) -> bool {
     cover.is_none_or(|c| c.starts_with("src-") && !data_dir.join("covers").join(c).is_file())
 }
 

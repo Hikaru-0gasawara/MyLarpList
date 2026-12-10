@@ -48,6 +48,7 @@ pub struct Due {
     pub checked_at: Option<NaiveDateTime>,
     /// It holds TMDB data fetched 150 days ago or more, and TMDB is ready: it is fetched, whatever the lists say.
     pub keep_by: bool,
+    pub cover: Option<String>,
 }
 
 fn stamp(s: Option<String>) -> Option<NaiveDateTime> {
@@ -58,7 +59,7 @@ fn stamp(s: Option<String>) -> Option<NaiveDateTime> {
 /// A Dropped work is left out of the rhythm, but its TMDB data is still renewed.
 pub fn due(conn: &Connection, now: NaiveDateTime, tmdb_ready: bool) -> Result<Vec<Due>, rusqlite::Error> {
     let mut stmt = conn.prepare(
-        "SELECT w.id, w.media_type, w.release, w.source, c.code, w.checked_at, w.fetched_at, w.status = 'dropped',
+        "SELECT w.id, w.media_type, w.release, w.source, c.code, w.checked_at, w.fetched_at, w.status = 'dropped', w.cover,
                 w.source = 'tmdb' OR EXISTS (SELECT 1 FROM work_code t WHERE t.work_id = w.id AND t.source = 'tmdb'),
                 (SELECT r.fetched_on FROM external_rating r WHERE r.work_id = w.id AND r.origin = 'tmdb')
          FROM work w JOIN work_code c ON c.work_id = w.id AND c.source = w.source
@@ -68,14 +69,14 @@ pub fn due(conn: &Connection, now: NaiveDateTime, tmdb_ready: bool) -> Result<Ve
     let mut due = stmt
         .query_map([], |r| {
             let (t, release): (MediaType, Option<Release>) = (works::from_text(r.get(1)?)?, r.get::<_, Option<String>>(2)?.map(works::from_text).transpose()?);
-            let (checked_at, fetched_at, dropped, tmdb_work) = (stamp(r.get(5)?), stamp(r.get(6)?), r.get::<_, bool>(7)?, r.get::<_, bool>(8)?);
+            let (checked_at, fetched_at, dropped, tmdb_work) = (stamp(r.get(5)?), stamp(r.get(6)?), r.get::<_, bool>(7)?, r.get::<_, bool>(9)?);
             // Each part by its own date: the work by its fetch, a TMDB rating by its own day (an unreadable one counts as old).
-            let rating_old = r.get::<_, Option<String>>(9)?.is_some_and(|on| NaiveDate::parse_from_str(&on, "%Y-%m-%d").map_or(true, |on| old(now.date() - on)));
+            let rating_old = r.get::<_, Option<String>>(10)?.is_some_and(|on| NaiveDate::parse_from_str(&on, "%Y-%m-%d").map_or(true, |on| old(now.date() - on)));
             // Only a ready TMDB can renew its data: without it, the work would be fetched at every opening for nothing.
             let keep_by = tmdb_ready && (rating_old || (tmdb_work && fetched_at.is_none_or(|f| old(now - f))));
             // How far past its day the check is; never checked is the latest of all.
             let late = checked_at.map_or(i64::MAX, |c| (now - c - Duration::days(days(t, release))).num_seconds());
-            Ok((late >= 0 && !dropped, late, Due { work_id: r.get(0)?, source: r.get(3)?, code: r.get(4)?, checked_at, keep_by }))
+            Ok((late >= 0 && !dropped, late, Due { work_id: r.get(0)?, source: r.get(3)?, code: r.get(4)?, checked_at, keep_by, cover: r.get(8)? }))
         })?
         .collect::<Result<Vec<_>, _>>()?;
     due.retain(|(in_rhythm, _, d)| *in_rhythm || d.keep_by);
@@ -97,9 +98,11 @@ fn in_window(now: NaiveDateTime, checked: NaiveDateTime, days: i64) -> bool {
 }
 
 /// What to fetch, and what only gets `checked_at`: a work a list covers since its last check, and leaves out, did not change.
-pub fn to_fetch(due: &[Due], lists: &Lists, now: NaiveDateTime) -> (Vec<i64>, Vec<i64>) {
+/// A work whose `src-…` cover file is gone (after restoring a copy) is fetched all the same, so the cover comes back.
+pub fn to_fetch(due: &[Due], lists: &Lists, now: NaiveDateTime, data_dir: &Path) -> (Vec<i64>, Vec<i64>) {
     let unchanged = |d: &Due| {
-        let Some(c) = d.checked_at.filter(|_| !d.keep_by) else { return false };
+        let cover_gone = d.cover.as_deref().is_some_and(|c| sync::missing(data_dir, Some(c)));
+        let Some(c) = d.checked_at.filter(|_| !d.keep_by && !cover_gone) else { return false };
         match d.source.as_str() {
             "tvmaze" => lists.tvmaze.as_ref().is_some_and(|(codes, days)| in_window(now, c, *days) && !codes.contains(&d.code)),
             // TMDB dates are UTC: a local check on the start date itself may be the day before there.
@@ -185,7 +188,7 @@ pub fn check_all(conn: &Mutex<Result<Connection, String>>, f: &dyn Fetch, vault:
         Some(Ok(list)) => (list, None),
         None => (None, None),
     };
-    let (fetch, unchanged) = to_fetch(&due, &Lists { tvmaze: tvmaze_list(f, &due, now), tmdb }, now);
+    let (fetch, unchanged) = to_fetch(&due, &Lists { tvmaze: tvmaze_list(f, &due, now), tmdb }, now, data_dir);
     locked(conn, |c| {
         if let (Some(e), Some(def)) = (failed, SOURCES.iter().find(|d| d.id == "tmdb")) {
             // A refused key marks TMDB, as an add does; no answer writes nothing. The sentence has no screen to go to.
@@ -328,7 +331,7 @@ mod tests {
         });
         let due = sql(&conn, |c| due(c, now(), true).unwrap());
         assert_eq!(due.iter().map(|d| d.work_id).collect::<Vec<_>>(), ids);
-        assert_eq!(due[1], Due { work_id: ids[1], source: "tmdb".into(), code: "movie/603".into(), checked_at: Some(now() - Duration::days(40)), keep_by: false });
+        assert_eq!(due[1], Due { work_id: ids[1], source: "tmdb".into(), code: "movie/603".into(), checked_at: Some(now() - Duration::days(40)), keep_by: false, cover: Some("own-1-1.png".into()) });
         assert_eq!(due[0].checked_at, None);
     }
 
@@ -356,7 +359,7 @@ mod tests {
         assert_eq!(due.iter().map(|d| (d.work_id, d.keep_by)).collect::<Vec<_>>(), ids.map(|id| (id, true)));
         // Both lists cover the last check and leave every work out: they are fetched all the same.
         let lists = Lists { tvmaze: Some((set(&[]), 1)), tmdb: Some((set(&[]), day(6))) };
-        assert_eq!(to_fetch(&due, &lists, now()), (ids.to_vec(), vec![]));
+        assert_eq!(to_fetch(&due, &lists, now(), Path::new("")), (ids.to_vec(), vec![]));
     }
 
     #[test]
@@ -384,7 +387,20 @@ mod tests {
     }
 
     fn due_one(work_id: i64, source: &str, code: &str, ago: Option<Duration>) -> Due {
-        Due { work_id, source: source.into(), code: code.into(), checked_at: ago.map(|a| now() - a), keep_by: false }
+        Due { work_id, source: source.into(), code: code.into(), checked_at: ago.map(|a| now() - a), keep_by: false, cover: None }
+    }
+
+    #[test]
+    fn a_work_whose_source_cover_file_is_gone_is_fetched_whatever_the_lists_say() {
+        // After restoring a copy on another computer: the covers from a Source are not in it.
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir(d.path().join("covers")).unwrap();
+        std::fs::write(d.path().join("covers").join("src-2-1.png"), b"png").unwrap();
+        let with = |id: i64, cover: &str| Due { cover: Some(cover.into()), ..due_one(id, "tvmaze", &id.to_string(), Some(Duration::days(2))) };
+        // An own cover is never fetched again, even when its file is gone.
+        let due = [with(1, "src-1-1.png"), with(2, "src-2-1.png"), with(3, "own-3-1.png")];
+        let week = Lists { tvmaze: Some((set(&[]), 7)), tmdb: None };
+        assert_eq!(to_fetch(&due, &week, now(), d.path()), (vec![1], vec![2, 3]));
     }
 
     #[test]
@@ -397,13 +413,13 @@ mod tests {
             due_one(5, "kitsu", "5", Some(Duration::days(2))),
         ];
         let week = Lists { tvmaze: Some((set(&["3"]), 7)), tmdb: None };
-        assert_eq!(to_fetch(&due, &week, now()), (vec![2, 3, 4, 5], vec![1]));
+        assert_eq!(to_fetch(&due, &week, now(), Path::new("")), (vec![2, 3, 4, 5], vec![1]));
         // A day does not reach back two days.
         let a_day = Lists { tvmaze: Some((set(&["3"]), 1)), tmdb: None };
-        assert_eq!(to_fetch(&due, &a_day, now()).1, Vec::<i64>::new());
+        assert_eq!(to_fetch(&due, &a_day, now(), Path::new("")).1, Vec::<i64>::new());
         // TVmaze keeps its lists up to an hour: a week covers a check 7 days less an hour ago, not one 7 days ago.
         let edge = [due_one(6, "tvmaze", "6", Some(Duration::days(7) - Duration::hours(1))), due_one(7, "tvmaze", "7", Some(Duration::days(7)))];
-        assert_eq!(to_fetch(&edge, &week, now()), (vec![7], vec![6]));
+        assert_eq!(to_fetch(&edge, &week, now(), Path::new("")), (vec![7], vec![6]));
         // So a check a whole day ago asks the week's list, and one 30 days ago no list at all: Recorded panics on any other call.
         let weeks = Recorded::new(&[(UPDATES_WEEK, 200, Some("tvmaze-updates.json"))]);
         assert_eq!(tvmaze_list(&weeks, &[due_one(1, "tvmaze", "1", Some(Duration::days(1)))], now()).map(|(_, days)| days), Some(7));
@@ -471,7 +487,7 @@ mod tests {
         // A list from the 5th covers checks from the 6th on: a check late on the 5th may be the 4th in UTC.
         let due = [due_one(1, "tmdb", "tv/1", Some(now() - day(5).and_hms_opt(23, 0, 0).unwrap())), due_one(2, "tmdb", "tv/2", Some(now() - day(6).and_hms_opt(0, 30, 0).unwrap()))];
         let lists = Lists { tvmaze: None, tmdb: Some((set(&[]), day(5))) };
-        assert_eq!(to_fetch(&due, &lists, now()), (vec![1], vec![2]));
+        assert_eq!(to_fetch(&due, &lists, now(), Path::new("")), (vec![1], vec![2]));
 
         // The whole check: a check at 00:30 on 26 November, 12 days ago, starts the list on the 25th; it ends on 9 December: 14 days.
         // Neither is on the list. A check on the 25th is older than 12 days: it is not covered, and is fetched.
