@@ -48,7 +48,7 @@
             <span class="bar" aria-hidden="true"><i style:width="{percent}%"></i></span>
             <span class="dim">{unit ? t.progress.left(t.units[unit](left)) : ""}</span>
           {:else}
-            <span class="nums">{unit ? t.units[unit](done) : done}</span>
+            <span class="nums">{soFar && total !== null ? t.progress.ofSoFar(done, total) : unit ? t.units[unit](done) : done}</span>
             <span class="dim">{t.progress.noTotal}</span>
           {/if}
         </button>

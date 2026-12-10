@@ -52,6 +52,18 @@ test("latest_is_a_provisional_total_marked_so_far", () => {
   expect(t.progress.ofSoFar(line.done, line.total!)).toBe("12 of 1,131 so far");
 });
 
+test("caught_up_with_the_latest_keeps_so_far_but_has_no_percent_and_nothing_left", () => {
+  const ongoing = (title: string, done: number) => card(title, { media_type: "manga", status: "in_progress", done, total: null, latest: "1131" });
+  for (const done of [1131, 1140]) {
+    const [line] = progressLines([ongoing("Berserk", done)], "all", "left");
+    expect(line).toMatchObject({ total: 1131, soFar: true, percent: null, left: null });
+  }
+  // It sorts with the lines with no total, never first.
+  const works = [ongoing("caught up", 1131), manga("none", 4, null), manga("half", 5, 10)];
+  expect(progressLines(works, "all", "closest").map((l) => l.work.title)).toEqual(["half", "caught up", "none"]);
+  expect(progressLines(works, "all", "left").map((l) => l.work.title)).toEqual(["half", "caught up", "none"]);
+});
+
 test("a_non_integer_latest_uses_its_whole_part", () => {
   const [line] = progressLines([card("A", { media_type: "manga", status: "in_progress", done: 5, total: null, latest: "12.5" })], "all", "left");
   expect(line).toMatchObject({ total: 12, soFar: true });

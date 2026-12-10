@@ -24,7 +24,9 @@ export function progressLines(works: WorkCard[], type: MediaType | "all", order:
       const { done } = work;
       const latest = work.total ? null : wholeLatest(work.latest);
       const total = work.total || latest;
-      return { work, unit: KINDS[work.media_type].unit, done, total, soFar: !work.total && latest !== null, percent: total ? percentOf(done, total) : null, left: total ? Math.max(total - done, 0) : null };
+      // Caught up with a work still coming out is never "0 left": no percent and nothing left, so it sorts as a line with no total.
+      const of = latest !== null && done >= latest ? null : total;
+      return { work, unit: KINDS[work.media_type].unit, done, total, soFar: !work.total && latest !== null, percent: of ? percentOf(done, of) : null, left: of ? Math.max(of - done, 0) : null };
     });
   if (order === "left") lines.sort((a, b) => (a.left ?? NONE) - (b.left ?? NONE));
   if (order === "closest") lines.sort((a, b) => (b.percent ?? -NONE) - (a.percent ?? -NONE) || (a.left ?? NONE) - (b.left ?? NONE));

@@ -15,6 +15,8 @@ const WORKS = [
   card("Vagabond", { media_type: "manga", status: "in_progress", done: 7, total: null }),
   card("Dune", { media_type: "book", status: "in_progress", done: 200, total: 400 }),
   card("Akira", { media_type: "comic", status: "in_progress", done: 1, total: 6 }),
+  card("Vinland", { media_type: "manga", status: "in_progress", done: 12, total: null, latest: "1131" }),
+  card("One Piece", { media_type: "manga", status: "in_progress", done: 1131, total: null, latest: "1131" }),
 ];
 
 async function open(settings: Settings = LIBRARY) {
@@ -38,6 +40,17 @@ test("a line shows the numbers, the percent and what is left, or that there is n
   const vagabond = screen.getByRole("button", { name: /Vagabond/ });
   expect(vagabond.textContent).toContain(t.progress.noTotal);
   expect(vagabond.textContent).not.toContain("%");
+});
+
+test("the latest chapter stands in for a total, and caught up with it nothing is left", async () => {
+  await open();
+  const vinland = screen.getByRole("button", { name: /Vinland/ });
+  expect(vinland.textContent).toContain("12 of 1,131 so far");
+  expect(vinland.textContent).toContain("1%");
+  const caughtUp = screen.getByRole("button", { name: /One Piece/ }).textContent;
+  expect(caughtUp).toContain("1,131 of 1,131 so far");
+  expect(caughtUp).not.toContain("%");
+  expect(caughtUp).not.toContain("left");
 });
 
 test("a type that is off never shows, and the filter lists only the types that are on", async () => {
