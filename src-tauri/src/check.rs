@@ -150,7 +150,8 @@ pub fn wanted(conn: &Mutex<Result<Connection, String>>, offline: bool) -> bool {
 /// Answers whether it wrote into the work.
 fn sync_one(conn: &Mutex<Result<Connection, String>>, f: &dyn Fetch, vault: &dyn Vault, catalogs: &Catalogs, data_dir: &Path, id: i64, now: NaiveDateTime) -> Result<bool, String> {
     let (s, t) = locked(conn, |c| Ok((settings::load(c).map_err(text)?, works::media_type_of(c, id).map_err(text)?)))?;
-    let Some(t) = t else { return Ok(false) };
+    // Turned off while the check runs: the works left wait for an opening with it on.
+    let Some(t) = t.filter(|_| s.check_at_open) else { return Ok(false) };
     let catalog = order::plan_catalog(&s, catalogs, t);
     let plan = locked(conn, |c| sync::plan_sync(c, vault, &s, catalog, data_dir, id, now.date()).map_err(text))?;
     let fetched = sync::run_sync(f, catalogs, &plan);
@@ -569,6 +570,33 @@ mod tests {
         let cat = Catalogs::new(empty.path().join("catalogs"));
         assert_eq!(check_all(&failed, &Recorded::new(&[]), &MemoryVault::default(), &cat, empty.path(), now()), Err("Nope.".to_owned()));
         assert_eq!(std::fs::read_dir(empty.path()).unwrap().count(), 0);
+    }
+
+    /// Turns the check off in Settings before its first call is answered, as the person may while it runs.
+    struct TurnsOff<'a>(&'a Mutex<Result<Connection, String>>, Recorded);
+    impl Fetch for TurnsOff<'_> {
+        fn get(&self, url: &str, headers: &[(&str, &str)]) -> Result<crate::net::Reply, NetError> {
+            sql(self.0, |c| {
+                let mut s = crate::settings::load(c).unwrap();
+                s.check_at_open = false;
+                crate::settings::save(c, &s).unwrap();
+            });
+            self.1.get(url, headers)
+        }
+        fn post_json(&self, url: &str, headers: &[(&str, &str)], body: &str) -> Result<crate::net::Reply, NetError> {
+            self.1.post_json(url, headers, body)
+        }
+    }
+
+    #[test]
+    fn turning_the_check_off_while_it_runs_stops_it() {
+        let (d, conn, vault, cat) = setup();
+        // Never checked, so no list is asked, and they go in the order they were added.
+        let (first, second) = sql(&conn, |c| (work(c, Series, "tvmaze", "9101", Some(Running), None), work(c, Series, "tvmaze", "9102", Some(Running), None)));
+        // 9102 is not recorded: a call for it would panic.
+        let rec = TurnsOff(&conn, Recorded::new(&[(&format!("{SHOW}9101{EMBED}"), 200, Some("tvmaze-show-running.json"))]));
+        assert!(run(&conn, d.path(), &vault, &cat, &rec));
+        assert_eq!((stamps(&conn, first).1, stamps(&conn, second).1), (Some(stamp(now())), None));
     }
 
     #[test]
