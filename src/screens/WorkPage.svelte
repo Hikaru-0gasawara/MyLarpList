@@ -251,16 +251,18 @@
 
   async function sync() {
     syncing = true;
+    const last = syncSaid;
+    syncSaid = ""; // emptied first, so the same sentence again is still a change a screen reader reads
+    let said: string | null = null;
     try {
       // Outside the line, because it can wait on a site; only reading the work again goes in it.
-      const said = await api.syncWork(id);
-      if (said !== null) {
-        syncSaid = said;
-        await change(() => api.getWork(id));
-      }
+      said = await api.syncWork(id);
+      if (said !== null) await change(() => api.getWork(id));
     } catch (e) {
-      syncSaid = sentence(e);
+      said = sentence(e);
     }
+    await tick();
+    syncSaid = said ?? last; // synced a moment ago: the last sentence stays
     syncing = false;
     await tick();
     if (document.activeElement === document.body) syncButton?.focus(); // a button that is off loses the focus

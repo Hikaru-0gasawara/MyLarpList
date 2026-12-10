@@ -848,6 +848,40 @@ test("the_button_is_disabled_while_syncing_and_keeps_focus", async () => {
   expect(document.activeElement).toBe(button(t.work.sync));
 });
 
+test("the_same_answer_twice_gives_the_region_new_text_each_time", async () => {
+  put({ source: "tmdb" });
+  vi.mocked(api.syncWork).mockResolvedValue("Nothing new");
+  await open();
+  const region = button(t.work.sync).nextElementSibling!;
+  // What the region said before each change of its text: a screen reader reads a change, never the same text set again.
+  const before: (string | null)[] = [];
+  new MutationObserver((records) => before.push(...records.map((r) => r.oldValue))).observe(region, { characterData: true, characterDataOldValue: true, childList: true, subtree: true });
+  for (const _ of [1, 2]) {
+    await press(t.work.sync);
+    await vi.waitFor(() => expect((button(t.work.sync) as HTMLButtonElement).disabled).toBe(false));
+  }
+  await settle();
+  expect([...before, region.textContent]).toEqual(["", "Nothing new", "", "Nothing new"]);
+});
+
+test("a_sync_answered_with_nothing_keeps_the_sentence_and_does_not_read_the_work_again", async () => {
+  put({ source: "tmdb" });
+  vi.mocked(api.syncWork).mockResolvedValueOnce("1 new episode").mockResolvedValueOnce(null);
+  await open();
+  const region = button(t.work.sync).nextElementSibling!;
+  const synced = () => vi.waitFor(() => expect((button(t.work.sync) as HTMLButtonElement).disabled).toBe(false));
+  await press(t.work.sync);
+  await synced();
+  expect(region.textContent).toBe("1 new episode");
+  const loads = vi.mocked(api.getWork).mock.calls.length;
+  await press(t.work.sync);
+  await synced();
+  await settle();
+  expect(api.syncWork).toHaveBeenCalledTimes(2);
+  expect(region.textContent).toBe("1 new episode");
+  expect(api.getWork).toHaveBeenCalledTimes(loads);
+});
+
 test("a_refused_sync_shows_its_sentence", async () => {
   put({ source: "tmdb" });
   vi.mocked(api.syncWork).mockRejectedValue("TMDB is off. Turn it on in Settings › Sources to sync this work.");
