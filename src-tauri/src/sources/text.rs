@@ -104,6 +104,7 @@ pub fn rating(origin: &str, value: f64, out_of: u16, votes: Option<u32>, via: Op
 /// Lowercase, no accents of the Latin alphabet and no punctuation: "Amélie" is "amelie", "Steins;Gate" is "steinsgate".
 pub fn fold(text: &str) -> String {
     text.to_lowercase()
+        .replace('ß', "ss")
         .chars()
         .map(|c| match c {
             'á' | 'à' | 'â' | 'ã' | 'ä' | 'å' => 'a',
@@ -117,6 +118,14 @@ pub fn fold(text: &str) -> String {
         })
         .filter(|c| c.is_alphanumeric())
         .collect()
+}
+
+/// "Hunter x Hunter (2011)" is "Hunter x Hunter" when the work is from 2011: the year shows beside the title anyway.
+pub fn without_year(title: &str, year: Option<i32>) -> String {
+    match year.and_then(|y| title.strip_suffix(&format!(" ({y})"))) {
+        Some(rest) if !rest.trim().is_empty() => rest.trim_end().to_string(),
+        _ => title.to_string(),
+    }
 }
 
 /// Percent-encodes everything but letters, digits and `-_.~`.
@@ -144,6 +153,20 @@ pub fn post_json(f: &dyn Fetch, url: &str, body: &str) -> Result<Value, NetError
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fold_reads_sharp_s_as_ss() {
+        assert_eq!(fold("Das Schloß"), fold("Das Schloss"));
+    }
+
+    #[test]
+    fn a_title_loses_only_its_own_year_in_brackets() {
+        assert_eq!(without_year("Hunter x Hunter (2011)", Some(2011)), "Hunter x Hunter");
+        assert_eq!(without_year("Hunter x Hunter (2011)", Some(1999)), "Hunter x Hunter (2011)");
+        assert_eq!(without_year("Hunter x Hunter (2011)", None), "Hunter x Hunter (2011)");
+        assert_eq!(without_year("(2011)", Some(2011)), "(2011)");
+        assert_eq!(without_year("One Piece", Some(1999)), "One Piece");
+    }
 
     #[test]
     fn plain_text_drops_tags_and_scripts_and_decodes_entities() {

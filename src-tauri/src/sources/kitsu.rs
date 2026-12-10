@@ -1,7 +1,7 @@
 //! Kitsu: anime and manga, no key.
 use serde_json::Value;
 
-use super::text::{encode, get_json_with, rating, year_of};
+use super::text::{encode, get_json_with, rating, without_year, year_of};
 use crate::found::{Details, Found, Release};
 use crate::net::{Fetch, NetError};
 use crate::works::MediaType;
@@ -19,7 +19,8 @@ fn str_at<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
 
 /// The English title when there is one, else the canonical one.
 fn title_of(attrs: &Value) -> Option<String> {
-    str_at(&attrs["titles"], "en").or_else(|| str_at(attrs, "canonicalTitle")).map(str::to_string)
+    let title = str_at(&attrs["titles"], "en").or_else(|| str_at(attrs, "canonicalTitle"))?;
+    Some(without_year(title, str_at(attrs, "startDate").and_then(year_of)))
 }
 
 pub fn search(f: &dyn Fetch, _key: Option<&str>, t: MediaType, text: &str, adult: bool) -> Result<Vec<Found>, NetError> {

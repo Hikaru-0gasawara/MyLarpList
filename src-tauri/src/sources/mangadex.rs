@@ -61,7 +61,7 @@ fn highest_chapter(aggregate: &Value) -> Option<String> {
 pub fn search(f: &dyn Fetch, _key: Option<&str>, t: MediaType, text: &str, adult: bool) -> Result<Vec<Found>, NetError> {
     let extra = if adult { "&contentRating%5B%5D=erotica&contentRating%5B%5D=pornographic" } else { "" };
     let url = format!(
-        "{API}/manga?title={}&limit=20&includes%5B%5D=cover_art&includes%5B%5D=author&contentRating%5B%5D=safe&contentRating%5B%5D=suggestive{extra}",
+        "{API}/manga?title={}&limit=20&order%5Brelevance%5D=desc&includes%5B%5D=cover_art&includes%5B%5D=author&contentRating%5B%5D=safe&contentRating%5B%5D=suggestive{extra}",
         encode(text)
     );
     let reply = get_json(f, &url)?;
@@ -149,7 +149,7 @@ mod tests {
     use crate::works::MediaType::Manga;
 
     const API: &str = "https://api.mangadex.org";
-    const BASE: &str = "&limit=20&includes%5B%5D=cover_art&includes%5B%5D=author&contentRating%5B%5D=safe&contentRating%5B%5D=suggestive";
+    const BASE: &str = "&limit=20&order%5Brelevance%5D=desc&includes%5B%5D=cover_art&includes%5B%5D=author&contentRating%5B%5D=safe&contentRating%5B%5D=suggestive";
     const ADULT: &str = "&contentRating%5B%5D=erotica&contentRating%5B%5D=pornographic";
     const ONE_PIECE: &str = "a1c7c817-4e59-43b7-9365-09675a149a6f";
 
