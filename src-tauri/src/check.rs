@@ -22,7 +22,7 @@ use crate::works::{self, MediaType};
 const KEEP_DAYS: i64 = 150;
 /// The TVmaze windows, the smallest first.
 const WINDOWS: [(&str, i64); 3] = [("day", 1), ("week", 7), ("month", 30)];
-/// The longest span TMDB's lists of what changed answer.
+/// The longest span TMDB's lists of what changed answer. One day of it is the margin for their UTC dates.
 const TMDB_DAYS: i64 = 14;
 
 /// How many days go by between two checks of a work.
@@ -78,7 +78,8 @@ pub fn due(conn: &Connection, now: NaiveDateTime) -> Result<Vec<Due>, rusqlite::
     Ok(due.into_iter().map(|(_, d)| d).collect())
 }
 
-/// The lists of what changed, each with what it covers: the days of the TVmaze window and the TMDB `start_date`.
+/// The lists of what changed, each with what it covers: the days of the TVmaze window and the TMDB `start_date`,
+/// which is a day before the first check it covers.
 /// `None`: no list, so the works of that Source are fetched.
 pub struct Lists {
     pub tvmaze: Option<(HashSet<String>, i64)>,
@@ -91,7 +92,8 @@ pub fn to_fetch(due: &[Due], lists: &Lists, now: NaiveDateTime) -> (Vec<i64>, Ve
         let Some(c) = d.checked_at.filter(|_| !d.keep_by) else { return false };
         match d.source.as_str() {
             "tvmaze" => lists.tvmaze.as_ref().is_some_and(|(codes, days)| now - c <= Duration::days(*days) && !codes.contains(&d.code)),
-            "tmdb" => lists.tmdb.as_ref().is_some_and(|(codes, from)| c.date() >= *from && !codes.contains(&d.code)),
+            // TMDB dates are UTC: a local check on the start date itself may be the day before there.
+            "tmdb" => lists.tmdb.as_ref().is_some_and(|(codes, from)| c.date() > *from && !codes.contains(&d.code)),
             _ => false,
         }
     };
@@ -107,12 +109,13 @@ fn tvmaze_list(f: &dyn Fetch, due: &[Due], now: NaiveDateTime) -> Option<(HashSe
     Some((tvmaze::updates(f, since).ok()?, days))
 }
 
-/// From the oldest check of the last 14 days. Read past its first page only while it has fewer pages than the works it speaks for:
-/// each page is a call, so beyond that fetching each work costs less.
+/// From the day before the oldest check of the last 13 days, since TMDB's dates are UTC and the check's are local.
+/// Read past its first page only while the pages left are fewer than the works it speaks for: each page is a call,
+/// so beyond that fetching each work costs less.
 fn tmdb_list(f: &dyn Fetch, key: &str, due: &[Due], now: NaiveDateTime) -> Result<Option<(HashSet<String>, NaiveDate)>, NetError> {
-    let limit = now.date() - Duration::days(TMDB_DAYS);
+    let limit = now.date() - Duration::days(TMDB_DAYS - 1);
     let covered: Vec<&Due> = due.iter().filter(|d| d.source == "tmdb" && !d.keep_by && d.checked_at.is_some_and(|c| c.date() >= limit)).collect();
-    let Some(from) = covered.iter().filter_map(|d| d.checked_at).min().map(|c| c.date()) else { return Ok(None) };
+    let Some(from) = covered.iter().filter_map(|d| d.checked_at).min().map(|c| c.date() - Duration::days(1)) else { return Ok(None) };
     let kinds: BTreeSet<&str> = covered.iter().filter_map(|d| d.code.split_once('/')).map(|(kind, _)| kind).collect();
     let (mut codes, mut pages) = (HashSet::new(), vec![]);
     for kind in kinds {
@@ -120,7 +123,8 @@ fn tmdb_list(f: &dyn Fetch, key: &str, due: &[Due], now: NaiveDateTime) -> Resul
         codes.extend(first);
         pages.push((kind, total));
     }
-    if pages.iter().map(|(_, n)| u64::from(*n)).sum::<u64>() >= covered.len() as u64 {
+    // With no kind asked there is no list: nothing may be stamped without a call. Page 1 of each kind is already paid.
+    if pages.is_empty() || pages.iter().map(|(_, n)| u64::from(n.saturating_sub(1))).sum::<u64>() >= covered.len() as u64 {
         return Ok(None);
     }
     for (kind, total) in pages {
@@ -169,7 +173,7 @@ pub fn check_all(conn: &Mutex<Result<Connection, String>>, f: &dyn Fetch, vault:
     let (fetch, unchanged) = to_fetch(&due, &Lists { tvmaze: tvmaze_list(f, &due, now), tmdb }, now);
     locked(conn, |c| {
         if let (Some(e), Some(def)) = (failed, SOURCES.iter().find(|d| d.id == "tmdb")) {
-            // A refused key marks TMDB, as an add does; no answer writes nothing.
+            // A refused key marks TMDB, as an add does; no answer writes nothing. The sentence has no screen to go to.
             let _ = order::failure(c, def, e, now);
         }
         let tx = c.transaction().map_err(text)?;
@@ -194,6 +198,7 @@ pub fn check_all(conn: &Mutex<Result<Connection, String>>, f: &dyn Fetch, vault:
 pub fn run_at_open(app: tauri::AppHandle) {
     std::thread::spawn(move || {
         let state = app.state::<AppState>();
+        // The check has no screen to tell: a failed check is tried again at the next opening.
         let _ = check_all(&state.conn, state.fetch.as_ref(), state.vault.as_ref(), &state.catalogs, &state.data_dir, commands::now());
     });
 }
@@ -212,7 +217,8 @@ mod tests {
     const EMBED: &str = "?embed%5B%5D=episodes&embed%5B%5D=crew&embed%5B%5D=previousepisode";
     const UPDATES_WEEK: &str = "https://api.tvmaze.com/updates/shows?since=week";
     const TMDB_DETAILS: &str = "?append_to_response=external_ids,translations,credits&language=en-US&api_key=";
-    const TV_CHANGES: &str = "https://api.themoviedb.org/3/tv/changes?start_date=2026-12-06&end_date=2026-12-08&page=1&api_key=";
+    // Checks two days ago are on 2026-12-06: the list starts the day before.
+    const TV_CHANGES: &str = "https://api.themoviedb.org/3/tv/changes?start_date=2026-12-05&end_date=2026-12-08&page=1&api_key=";
 
     fn now() -> NaiveDateTime {
         NaiveDate::from_ymd_opt(2026, 12, 8).unwrap().and_hms_opt(10, 0, 0).unwrap()
@@ -386,13 +392,17 @@ mod tests {
         };
         let tv = |id: &str| format!("https://api.themoviedb.org/3/tv/{id}{TMDB_DETAILS}");
 
-        // One page for two works: the list is read, and 1396 is not on it.
-        let rec = Recorded::new(&[(TV_CHANGES, 200, Some("tmdb-tv-changes.json")), (&tv("9201"), 200, Some("tmdb-tv-returning.json"))]);
+        // Two pages for two works: one page left costs less than two works, so page 2 is read; 9201 is on it, 1396 is not.
+        let rec = Recorded::new(&[
+            (TV_CHANGES, 200, Some("tmdb-tv-changes-two-pages.json")),
+            (&TV_CHANGES.replace("page=1", "page=2"), 200, Some("tmdb-tv-changes-page-2.json")),
+            (&tv("9201"), 200, Some("tmdb-tv-returning.json")),
+        ]);
         run(&conn, d.path(), &vault, &cat, &rec);
         assert_eq!(stamps(&conn, a), (old.clone(), fresh.clone()));
         assert_eq!(stamps(&conn, b), (fresh.clone(), fresh.clone()));
 
-        // Three pages for two works: page 2 is never asked, and both are fetched.
+        // Three pages for two works: the two pages left cost as much as the works, so page 2 is never asked and both are fetched.
         back(&conn);
         let rec = Recorded::new(&[(TV_CHANGES, 200, Some("tmdb-tv-changes-three-pages.json")), (&tv("1396"), 200, Some("tmdb-tv-details.json")), (&tv("9201"), 200, Some("tmdb-tv-returning.json"))]);
         run(&conn, d.path(), &vault, &cat, &rec);
@@ -404,6 +414,38 @@ mod tests {
         assert_eq!((stamps(&conn, a), stamps(&conn, b)), ((old.clone(), Some(stamp(now() - Duration::days(2)))), (old, Some(stamp(now() - Duration::days(2))))));
         let refused: bool = sql(&conn, |c| c.query_row("SELECT auth_failed FROM source_status WHERE source = 'tmdb'", [], |r| r.get(0)).unwrap());
         assert!(refused);
+    }
+
+    #[test]
+    fn the_tmdb_list_starts_a_day_before_the_oldest_check_for_its_dates_are_utc() {
+        // A list from the 5th covers checks from the 6th on: a check late on the 5th may be the 4th in UTC.
+        let due = [due_one(1, "tmdb", "tv/1", Some(now() - day(5).and_hms_opt(23, 0, 0).unwrap())), due_one(2, "tmdb", "tv/2", Some(now() - day(6).and_hms_opt(0, 30, 0).unwrap()))];
+        let lists = Lists { tvmaze: None, tmdb: Some((set(&[]), day(5))) };
+        assert_eq!(to_fetch(&due, &lists, now()), (vec![1], vec![2]));
+
+        // The whole check: a check at 00:30 on 25 November, 13 days ago, starts the list on the 24th, and 14 days stays the span.
+        // Neither is on the list. A check on the 24th is older than 13 days: it is not covered, and is fetched.
+        let (d, conn, vault, cat) = setup();
+        vault.set("tmdb", TMDB_KEY).unwrap();
+        let (covered, older) = sql(&conn, |c| {
+            let at = |d: u32, h: u32, m: u32| Some(now() - NaiveDate::from_ymd_opt(2026, 11, d).unwrap().and_hms_opt(h, m, 0).unwrap());
+            (work(c, Series, "tmdb", "tv/9202", Some(Running), at(25, 0, 30)), work(c, Series, "tmdb", "tv/1396", Some(Running), at(24, 10, 0)))
+        });
+        let rec = Recorded::new(&[
+            ("https://api.themoviedb.org/3/tv/changes?start_date=2026-11-24&end_date=2026-12-08&page=1&api_key=", 200, Some("tmdb-tv-changes.json")),
+            (&format!("https://api.themoviedb.org/3/tv/1396{TMDB_DETAILS}"), 200, Some("tmdb-tv-details.json")),
+        ]);
+        run(&conn, d.path(), &vault, &cat, &rec);
+        let (fresh, old) = (Some(stamp(now())), Some(stamp(now() - Duration::days(60))));
+        assert_eq!(stamps(&conn, covered), (old, fresh.clone()));
+        assert_eq!(stamps(&conn, older), (fresh.clone(), fresh));
+    }
+
+    #[test]
+    fn a_tmdb_code_without_a_kind_asks_no_list_and_stamps_nothing() {
+        let due = [due_one(1, "tmdb", "1396", Some(Duration::days(2)))];
+        // Recorded panics on any call: none is made.
+        assert_eq!(tmdb_list(&Recorded::new(&[]), TMDB_KEY, &due, now()), Ok(None));
     }
 
     #[test]
