@@ -22,6 +22,7 @@
   <p>{t.settings.creditsText}</p>
   {#each credited as info (info.id)}
     <p data-credit={info.id}>
+      {#if info.credit!.logo}<img class="logo" src={info.credit!.logo} alt={info.name} />{/if}
       {info.credit!.text}
       {#if info.credit!.link}
         <button class="link" onclick={() => api.openLink(info.credit!.link!).catch(fail)}>{t.settings.openSite(info.name)}</button>
@@ -34,6 +35,7 @@
 <style>
   h2{font-size:17px;margin:20px 0 8px}
   p{max-width:60ch}
+  .logo{display:block;height:16px;width:auto;margin-bottom:6px}
   .link{border:0;background:none;padding:0;color:var(--accent);text-decoration:underline;text-underline-offset:3px}
   .link:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:var(--r)}
 </style>

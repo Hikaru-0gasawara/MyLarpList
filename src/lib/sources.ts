@@ -1,3 +1,4 @@
+import tmdbLogo from "../assets/tmdb-logo.svg";
 import type { MediaType, SourceState } from "./types";
 
 export type Give = {
@@ -19,7 +20,8 @@ export type SourceInfo = {
   gives?: Partial<Record<MediaType, Give[]>>;
   keyLink?: string;
   keySteps?: string[];
-  credit?: { text: string; link?: string };
+  /** logo: the Source's own approved file, shown unchanged, only where its terms ask for it. */
+  credit?: { text: string; link?: string; logo?: string };
   /** A Source the app cannot use itself, whose data arrives through this one: its credit shows while this one is on. */
   creditVia?: string;
 };
@@ -54,7 +56,7 @@ export const SOURCE_CATALOG: SourceInfo[] = [
       "Ask for a Developer key, accept the terms and fill in the short form.",
       "Copy the API Key or the API Read Access Token and paste it here.",
     ],
-    credit: { text: "This product uses the TMDB API but is not endorsed or certified by TMDB.", link: "https://www.themoviedb.org" },
+    credit: { text: "This product uses the TMDB API but is not endorsed or certified by TMDB.", link: "https://www.themoviedb.org", logo: tmdbLogo },
   }),
   data("tvmaze", "TVmaze", "Series with episodes, cast, schedule and images.", ["series"], "none", {
     arrives: "B",

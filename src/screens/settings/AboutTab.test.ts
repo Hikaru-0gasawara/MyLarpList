@@ -25,6 +25,16 @@ test("credits_list_only_sources_in_use_and_on", async () => {
   expect(api.openLink).toHaveBeenCalledWith("https://www.themoviedb.org");
 });
 
+test("TMDB's credit shows its logo, and no other credit has one", async () => {
+  vi.mocked(api.sourcesState).mockResolvedValue([row("tmdb", true), row("imdb", true)]);
+  render(AboutTab);
+  await screen.findByRole("button", { name: t.settings.openSite("TMDB") });
+  const logo = screen.getByRole("img", { name: "TMDB" });
+  expect(logo.closest("[data-credit]")?.getAttribute("data-credit")).toBe("tmdb");
+  expect(logo.getAttribute("src")).toBeTruthy();
+  expect(screen.getAllByRole("img")).toHaveLength(1);
+});
+
 test("the JustWatch credit follows TMDB's, and only while TMDB is on", async () => {
   vi.mocked(api.sourcesState).mockResolvedValue([row("tmdb", true), row("imdb", true)]);
   const { unmount } = render(AboutTab);
