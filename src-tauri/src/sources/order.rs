@@ -1169,15 +1169,16 @@ mod tests {
                 _ => continue,
             };
             checked += 1;
-            let found = match source(&web, key, k.r#type, &k.title, false) {
-                Ok(list) => list.iter().take(5).any(|f| crate::sources::text::fold(&f.title) == crate::sources::text::fold(&k.title) && f.year.is_some_and(|y| (y - k.year).abs() <= 1)),
-                Err(e) => {
-                    println!("{:?} {}: {e}", k.r#type, k.title);
-                    false
-                }
+            // A miss says what came back, so the cause shows without another run.
+            let (found, got) = match source(&web, key, k.r#type, &k.title, false) {
+                Ok(list) => (
+                    list.iter().take(5).any(|f| crate::sources::text::fold(&f.title) == crate::sources::text::fold(&k.title) && f.year.is_some_and(|y| (y - k.year).abs() <= 1)),
+                    list.iter().take(5).map(|f| format!("{} ({})", f.title, f.year.map_or("no year".into(), |y| y.to_string()))).collect::<Vec<_>>().join("; "),
+                ),
+                Err(e) => (false, e.to_string()),
             };
             if !found {
-                missed.push(format!("{:?}: {} ({})", k.r#type, k.title, k.year));
+                missed.push(format!("{:?}: {} ({}) -> {}", k.r#type, k.title, k.year, if got.is_empty() { "nothing" } else { &got }));
             }
         }
         if tmdb_key.is_none() {
