@@ -91,12 +91,17 @@ pub struct Lists {
     pub tmdb: Option<(HashSet<String>, NaiveDate)>,
 }
 
+/// Whether a TVmaze window of `days` covers a check: TVmaze keeps its lists up to an hour, so with that hour to spare.
+fn in_window(now: NaiveDateTime, checked: NaiveDateTime, days: i64) -> bool {
+    now - checked + Duration::hours(1) <= Duration::days(days)
+}
+
 /// What to fetch, and what only gets `checked_at`: a work a list covers since its last check, and leaves out, did not change.
 pub fn to_fetch(due: &[Due], lists: &Lists, now: NaiveDateTime) -> (Vec<i64>, Vec<i64>) {
     let unchanged = |d: &Due| {
         let Some(c) = d.checked_at.filter(|_| !d.keep_by) else { return false };
         match d.source.as_str() {
-            "tvmaze" => lists.tvmaze.as_ref().is_some_and(|(codes, days)| now - c <= Duration::days(*days) && !codes.contains(&d.code)),
+            "tvmaze" => lists.tvmaze.as_ref().is_some_and(|(codes, days)| in_window(now, c, *days) && !codes.contains(&d.code)),
             // TMDB dates are UTC: a local check on the start date itself may be the day before there.
             "tmdb" => lists.tmdb.as_ref().is_some_and(|(codes, from)| c.date() > *from && !codes.contains(&d.code)),
             _ => false,
@@ -109,8 +114,8 @@ pub fn to_fetch(due: &[Due], lists: &Lists, now: NaiveDateTime) -> (Vec<i64>, Ve
 
 /// The smallest window that covers the oldest check of the last month. A list that does not come is no list.
 fn tvmaze_list(f: &dyn Fetch, due: &[Due], now: NaiveDateTime) -> Option<(HashSet<String>, i64)> {
-    let oldest = due.iter().filter(|d| d.source == "tvmaze" && !d.keep_by).filter_map(|d| d.checked_at).filter(|c| now - *c <= Duration::days(30)).min()?;
-    let (since, days) = WINDOWS.into_iter().find(|(_, days)| now - oldest <= Duration::days(*days))?;
+    let oldest = due.iter().filter(|d| d.source == "tvmaze" && !d.keep_by).filter_map(|d| d.checked_at).filter(|c| in_window(now, *c, 30)).min()?;
+    let (since, days) = WINDOWS.into_iter().find(|(_, days)| in_window(now, oldest, *days))?;
     Some((tvmaze::updates(f, since).ok()?, days))
 }
 
@@ -396,6 +401,13 @@ mod tests {
         // A day does not reach back two days.
         let a_day = Lists { tvmaze: Some((set(&["3"]), 1)), tmdb: None };
         assert_eq!(to_fetch(&due, &a_day, now()).1, Vec::<i64>::new());
+        // TVmaze keeps its lists up to an hour: a week covers a check 7 days less an hour ago, not one 7 days ago.
+        let edge = [due_one(6, "tvmaze", "6", Some(Duration::days(7) - Duration::hours(1))), due_one(7, "tvmaze", "7", Some(Duration::days(7)))];
+        assert_eq!(to_fetch(&edge, &week, now()), (vec![7], vec![6]));
+        // So a check a whole day ago asks the week's list, and one 30 days ago no list at all: Recorded panics on any other call.
+        let weeks = Recorded::new(&[(UPDATES_WEEK, 200, Some("tvmaze-updates.json"))]);
+        assert_eq!(tvmaze_list(&weeks, &[due_one(1, "tvmaze", "1", Some(Duration::days(1)))], now()).map(|(_, days)| days), Some(7));
+        assert_eq!(tvmaze_list(&Recorded::new(&[]), &[due_one(1, "tvmaze", "1", Some(Duration::days(30)))], now()), None);
 
         // The whole check: the oldest check inside a month is 5 days ago, so the week's list is asked.
         let (d, conn, vault, cat) = setup();
