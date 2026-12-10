@@ -86,6 +86,8 @@ pub struct AddPlan {
     fill: Vec<Fill>,
     /// The work already listed under the result's own code: nothing is asked.
     existing: Option<i64>,
+    /// A Sync's other codes, from the list: a Catalog base that gives no record starts from them.
+    pub(crate) known: Vec<(String, String)>,
 }
 
 /// The Source a Catalog belongs to.
@@ -272,7 +274,7 @@ pub(crate) fn plan_fetch(conn: &Connection, vault: &dyn Vault, settings: &Settin
         Base::Live(..) => (&order[at + 1..], catalog),
         Base::Catalog(_) => (&order[..], None),
     };
-    let mut plan = AddPlan { t, code: code.to_owned(), base, fill: vec![], existing };
+    let mut plan = AddPlan { t, code: code.to_owned(), base, fill: vec![], existing, known: vec![] };
     if existing.is_some() {
         return Ok(plan);
     }
@@ -332,8 +334,8 @@ pub(crate) fn run_fetch(f: &dyn Fetch, catalogs: &Catalogs, plan: &AddPlan, cove
             Ok(d) => d,
             Err(e) => return Fetched { details: Err(e), failed: vec![], cover: None },
         },
-        // A row gone since the search, or a Catalog that cannot be read any more: the Sources that fill gaps start from the code.
-        Base::Catalog(def) => find::details(catalogs, def, plan.t, &plan.code).ok().flatten().unwrap_or_else(|| empty(def.id, &plan.code, plan.t)),
+        // A row gone since the search, or a Catalog that cannot be read any more: the Sources that fill gaps start from the codes.
+        Base::Catalog(def) => find::details(catalogs, def, plan.t, &plan.code).ok().flatten().unwrap_or_else(|| Details { codes: plan.known.clone(), ..empty(def.id, &plan.code, plan.t) }),
     };
     // A cover is only fetched from a site of the Source that gave it. A Catalog gives none.
     let mut cover_from = plan.source().id;

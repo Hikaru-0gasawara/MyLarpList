@@ -85,7 +85,9 @@ pub fn plan_sync(conn: &Connection, vault: &dyn Vault, settings: &Settings, cata
     }
     // An answer worked out for another type would attach the wrong Catalog.
     let catalog = catalog.filter(|c| catalog::for_type(t).is_some_and(|own| own.id == c.id));
-    let plan = order::plan_fetch(conn, vault, settings, catalog, t, &source, &code, None, today)?;
+    let mut plan = order::plan_fetch(conn, vault, settings, catalog, t, &source, &code, None, today)?;
+    // Without its Catalog on disk, a manami work is still asked for by its Kitsu and MyAnimeList codes.
+    plan.known = conn.prepare("SELECT source, code FROM work_code WHERE work_id = ?1 AND source <> ?2")?.query_map(params![work_id, source], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?;
     Ok(SyncPlan { work_id, plan, need_cover: missing(data_dir, cover.as_deref()) })
 }
 
@@ -388,6 +390,23 @@ mod tests {
         // The rest of the Sync is written.
         let w = works::get(&conn, id).unwrap();
         assert_eq!(w.ratings.iter().map(|r| r.origin.as_str()).collect::<Vec<_>>(), ["tvmaze", "tmdb"]);
+    }
+
+    #[test]
+    fn a_manami_work_still_syncs_by_its_other_codes_once_the_catalog_is_gone() {
+        // Added while the manami Catalog was on disk; it is not any more.
+        let (d, mut conn, vault, cat) = setup();
+        let codes = vec![("kitsu".to_string(), "anime/94".to_string()), ("myanimelist".to_string(), "anime/94".to_string())];
+        let added = Details { title: "Anime".into(), release: Some(Release::Running), codes, ..order::empty("manami", "7", Anime) };
+        let works::Created::New(id) = works::create_from_source(&mut conn, &added, now()).unwrap() else { panic!() };
+        works::set_cover(&mut conn, id, Some("own-1-1.png"), now()).unwrap();
+        // MyAnimeList has no key: only Kitsu is asked, by its code. Recorded panics on any other address.
+        let rec = Recorded::new(&[("https://kitsu.app/api/edge/anime/94?include=categories,mappings", 200, Some("kitsu-anime-finished-hand.json"))]);
+        let synced = sync(&mut conn, d.path(), &vault, &cat, &rec, id).unwrap();
+        assert_eq!(synced, Synced { said: "Status: finished airing; Now 26 in total".into(), changed: true });
+        let w = works::get(&conn, id).unwrap();
+        assert_eq!((w.release, w.total), (Some(Release::Ended), Some(26)));
+        assert_eq!(calls(&conn, "kitsu"), 1);
     }
 
     #[test]
