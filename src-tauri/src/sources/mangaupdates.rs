@@ -41,6 +41,15 @@ pub fn search(f: &dyn Fetch, _key: Option<&str>, t: MediaType, text: &str, adult
         .collect())
 }
 
+/// The release from the status in the country of origin, such as "1131 Chapters (Ongoing)": the word in brackets, in any case.
+fn release_of(status: &str) -> Option<Release> {
+    status.split('(').skip(1).filter_map(|part| part.split_once(')')).find_map(|(word, _)| match word.trim().to_lowercase().as_str() {
+        "ongoing" | "hiatus" => Some(Release::Running),
+        "complete" | "completed" | "discontinued" | "cancelled" => Some(Release::Ended),
+        _ => None,
+    })
+}
+
 pub fn details(f: &dyn Fetch, _key: Option<&str>, t: MediaType, code: &str) -> Result<Details, NetError> {
     let series = get_json(f, &format!("{API}/series/{}", encode(code)))?;
     if !series.is_object() {
@@ -48,7 +57,9 @@ pub fn details(f: &dyn Fetch, _key: Option<&str>, t: MediaType, code: &str) -> R
     }
     let authors: Vec<&str> = series["authors"].as_array().map(|a| a.iter().filter(|a| a["type"] == "Author").filter_map(|a| a["name"].as_str()).collect()).unwrap_or_default();
     let latest = series["latest_chapter"].as_number().map(|n| n.to_string());
-    let completed = series["completed"].as_bool();
+    // `completed` says only that every chapter was translated ("completely scanlated"), not that the series ended.
+    let scanlated = series["completed"].as_bool() == Some(true);
+    let release = series["status"].as_str().and_then(release_of);
     Ok(Details {
         source: "mangaupdates".into(),
         code: code.to_string(),
@@ -61,9 +72,9 @@ pub fn details(f: &dyn Fetch, _key: Option<&str>, t: MediaType, code: &str) -> R
         synopsis_pt: false,
         cover: series["image"]["url"]["original"].as_str().map(str::to_string),
         genres: genres(&series),
-        // The latest chapter is the whole story only once the series is complete.
-        total: series["latest_chapter"].as_u64().filter(|_| completed == Some(true)).map(|n| n as u32),
-        release: completed.map(|done| if done { Release::Ended } else { Release::Running }),
+        // The latest chapter is the whole story only once the series ended and every chapter was translated.
+        total: series["latest_chapter"].as_u64().filter(|_| scanlated && release == Some(Release::Ended)).map(|n| n as u32),
+        release,
         latest_from: latest.as_ref().map(|_| "mangaupdates".to_string()),
         latest,
         codes: Vec::new(),
@@ -110,15 +121,39 @@ mod tests {
     }
 
     #[test]
-    fn mangaupdates_latest_chapter_is_latest_and_total_only_when_completed() {
+    fn mangaupdates_release_comes_from_the_status_and_the_total_only_once_ended_and_scanlated() {
         let rec = Recorded::new(&[
             (&format!("{API}/series/55099564912"), 200, Some("mangaupdates-series-one-piece.json")),
             (&format!("{API}/series/2"), 200, Some("mangaupdates-series-completed.json")),
+            (&format!("{API}/series/3"), 200, Some("mangaupdates-series-finished-hand.json")),
         ]);
         let running = details(&rec, None, Manga, "55099564912").unwrap();
         assert_eq!((running.latest.as_deref(), running.latest_from.as_deref(), running.release, running.total), (Some("1201"), Some("mangaupdates"), Some(Release::Running), None));
         let done = details(&rec, None, Manga, "2").unwrap();
         assert_eq!((done.latest.as_deref(), done.latest_from.as_deref(), done.release, done.total), (Some("1131"), Some("mangaupdates"), Some(Release::Ended), Some(1131)));
+        // Ended, but not every chapter translated: no total, for the latest translated may not be the last.
+        let ended = details(&rec, None, Manga, "3").unwrap();
+        assert_eq!((ended.latest.as_deref(), ended.release, ended.total), (Some("40"), Some(Release::Ended), None));
+    }
+
+    #[test]
+    fn mangaupdates_status_reads_the_word_in_brackets_in_any_case() {
+        use Release::*;
+        let cases = [
+            ("176 Chapters (Ongoing)", Some(Running)),
+            ("12 Volumes (HIATUS)", Some(Running)),
+            ("40 Chapters (Complete)", Some(Ended)),
+            ("40 Chapters (completed)", Some(Ended)),
+            ("3 Volumes (Discontinued)", Some(Ended)),
+            ("3 Volumes (Cancelled)", Some(Ended)),
+            ("5 Volumes (Raw)\n40 Chapters (Ongoing)", Some(Running)),
+            ("40 Chapters (Licensed)", None),
+            ("Ongoing", None),
+            ("", None),
+        ];
+        for (status, release) in cases {
+            assert_eq!(release_of(status), release, "{status}");
+        }
     }
 
     #[test]
