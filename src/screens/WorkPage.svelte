@@ -3,7 +3,7 @@
   import * as api from "../lib/api";
   import { autosave } from "../lib/autosave";
   import { formatDay } from "../lib/dates";
-  import { colorOf, KINDS, STATUSES, statusName } from "../lib/library";
+  import { KINDS, STATUSES, statusName } from "../lib/library";
   import Confirm from "../lib/parts/Confirm.svelte";
   import Cover, { hueOf } from "../lib/parts/Cover.svelte";
   import Icon from "../lib/parts/Icon.svelte";
@@ -152,7 +152,6 @@
   }
 
   const tagNames = $derived(app.tags.map((x) => x.name));
-  const colorOfTag = (name: string) => colorOf(app.tags.find((x) => x.name === name)?.color);
 
   /** Shows the tags at once and saves them in order. Rust answers with the spelling it keeps. */
   async function setTags(next: string[]) {
@@ -246,6 +245,12 @@
     picking = false;
     await tick();
     if (document.activeElement === document.body) chooseButton?.focus(); // a button that is off loses the focus
+  }
+
+  async function removeCover() {
+    await tell(() => api.removeCover(id));
+    await tick();
+    if (document.activeElement === document.body) chooseButton?.focus(); // the button that was pressed is gone
   }
 
   let syncing = $state(false);
@@ -366,7 +371,7 @@
     <div>
       <h2>{t.tags.label}</h2>
       <div class="panel">
-        <TopicPicker topics={tags} all={tagNames} words={t.tags} ordered={false} onchange={setTags} />
+        <TopicPicker topics={tags} all={tagNames} words={t.tags} ordered={false} onchange={setTags} onopen={openTag} />
       </div>
     </div>
     <div>
@@ -413,7 +418,7 @@
       <div class="side">
         <div class="art"><Cover {work} /></div>
         <button class="btn" disabled={picking} bind:this={chooseButton} onclick={chooseCover}>{t.work.chooseCover}</button>
-        {#if work.cover}<button class="quiet" onclick={() => tell(() => api.removeCover(id))}>{t.work.removeCover}</button>{/if}
+        {#if work.cover}<button class="quiet" onclick={removeCover}>{t.work.removeCover}</button>{/if}
         <button class="btn" bind:this={editButton} onclick={edit}><Icon name="edit" />{t.work.edit}</button>
       </div>
 
@@ -427,13 +432,9 @@
           <h1 style:--size="{size}px">{work.title}</h1>
           <p class="dim meta">{[t.types[media_type].one, work.year, work.creator].filter(Boolean).join(" · ")}</p>
           {#if work.topics.length}
+            <!-- The first three, as on the card: all of them are in Details. -->
             <div class="chips">
-              {#each work.topics as topic (topic)}<button class="chip" onclick={() => openTopic(topic)}>{topic}</button>{/each}
-            </div>
-          {/if}
-          {#if work.tags.length}
-            <div class="chips">
-              {#each work.tags as tag (tag)}<button class="chip" onclick={() => openTag(tag)}><i class="dot" style:background={colorOfTag(tag)}></i>{tag}</button>{/each}
+              {#each work.topics.slice(0, 3) as topic (topic)}<button class="chip" onclick={() => openTopic(topic)}>{topic}</button>{/each}
             </div>
           {/if}
         {/if}
@@ -517,7 +518,6 @@
   /* The contrast above keeps a white cover dark enough, and a black one light enough, for the text over it. */
   .about .dim,.about .chip,.side .quiet{color:color-mix(in srgb,var(--ink) 55%,var(--dim))}
   .about .chip{border-color:color-mix(in srgb,var(--ink) 22%,transparent)}
-  .about .chips+.chips{margin-top:8px}
   .about .chip:hover,.side .quiet:hover{color:var(--ink)}
   .about .chip:hover{border-color:var(--dim)}
 
@@ -538,7 +538,7 @@
   .meta{margin-bottom:14px}
 
   /* The ticket: your part, with the score on its stub at the right edge. */
-  .mine{align-self:end;margin-top:22px;display:grid;grid-template-columns:minmax(0,1fr) 128px;border-radius:var(--r);overflow:hidden;background:var(--panel);box-shadow:var(--shade)}
+  .mine{align-self:start;margin-top:22px;display:grid;grid-template-columns:minmax(0,1fr) 128px;border-radius:var(--r);overflow:hidden;background:var(--panel);box-shadow:var(--shade)}
   .mine :global(.stub strong){font-size:50px}
   .mine :global(.stub span){font-size:13px}
   .in{display:grid;grid-template-columns:minmax(150px,.8fr) minmax(200px,1.1fr) minmax(220px,1.1fr);gap:14px 22px;padding:16px 18px;min-width:0}

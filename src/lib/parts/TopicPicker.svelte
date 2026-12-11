@@ -7,7 +7,8 @@
 
   // `all`: every topic that exists. One that does not exist can be created here.
   // `words`: what it says. `ordered`: the order of the names means something, so they can be moved.
-  let { topics, all, onchange, id, words = t.topics, ordered = true }: { topics: string[]; all: string[]; onchange: (topics: string[]) => void; id?: string; words?: typeof t.topics; ordered?: boolean } = $props();
+  // `onopen`: given, the name of a chip is a button that opens it.
+  let { topics, all, onchange, onopen, id, words = t.topics, ordered = true }: { topics: string[]; all: string[]; onchange: (topics: string[]) => void; onopen?: (name: string) => void; id?: string; words?: typeof t.topics; ordered?: boolean } = $props();
 
   const uid = $props.id();
   let field: HTMLInputElement;
@@ -113,7 +114,7 @@
           {#if ordered && i > 0}
             <button type="button" aria-label={words.earlier(topic)} title={words.earlier(topic)} onclick={() => move(topic, -1)} onkeydown={(e) => onChipKey(e, topic)}><Icon name="earlier" /></button>
           {/if}
-          <span>{topic}</span>
+          {#if onopen}<button type="button" class="name" onclick={() => onopen(topic)}>{topic}</button>{:else}<span>{topic}</span>{/if}
           <button type="button" aria-label={words.remove(topic)} title={words.remove(topic)} onclick={() => remove(topic)} onkeydown={(e) => onChipKey(e, topic)}><Icon name="close" /></button>
         </li>
       {/each}
@@ -168,6 +169,8 @@
   .chosen button{display:grid;place-items:center;flex:none;width:22px;height:22px;padding:0;border:0;border-radius:99px;background:none;color:var(--dim)}
   .chosen button:hover{background:var(--raise);color:var(--ink)}
   .chosen .card button:hover{background:var(--line)}
+  .chosen .name{display:block;flex:0 1 auto;width:auto;height:auto;min-width:0;overflow-wrap:anywhere;padding:1px 2px 1px 8px;color:inherit;text-align:start}
+  .chosen .name:hover{background:none;color:var(--ink);text-decoration:underline}
   .chosen :global(.ic){width:13px;height:13px;stroke-width:2.2}
   .box{position:relative}
   .field{width:100%}

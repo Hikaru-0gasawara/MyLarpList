@@ -163,10 +163,18 @@ test("a topic opens the library with only it", async () => {
   expect(app.filters).toMatchObject({ type: "all", status: "all", topics: ["Grief"] });
 });
 
-test("a tag opens the library with only it", async () => {
+test("the_band_shows_at_most_three_topics", async () => {
+  put({ topics: ["Grief", "Horror", "Family", "Cult", "Summer"] });
+  await open();
+  const band = within(document.querySelector<HTMLElement>(".about")!);
+  expect(band.getAllByRole("button").map((b) => b.textContent)).toEqual(["Grief", "Horror", "Family"]);
+});
+
+test("a tag opens the library with only it, from its chip in the block of tags", async () => {
   put({ tags: ["DVD"] });
   await open();
-  await press("DVD");
+  expect(within(document.querySelector<HTMLElement>(".about")!).queryByRole("button", { name: "DVD" })).toBeNull();
+  await fireEvent.click(within(screen.getByRole("region", { name: t.work.sections.mine })).getByRole("button", { name: "DVD" }));
   expect(app.route.screen).toBe("library");
   expect(app.filters).toMatchObject({ type: "all", status: "all", topics: [], tags: ["DVD"] });
 });
@@ -800,6 +808,16 @@ test("Remove cover takes it away", async () => {
   await press(t.work.removeCover);
   await vi.waitFor(() => expect(document.querySelector(".art img")).toBeNull());
   expect(screen.queryByRole("button", { name: t.work.removeCover })).toBeNull();
+});
+
+test("after Remove cover the focus goes to Choose cover", async () => {
+  put({ cover: "own-7-1.png" });
+  vi.mocked(api.removeCover).mockImplementation(async () => put({ cover: null }));
+  await open();
+  const remove = button(t.work.removeCover);
+  remove.focus();
+  await fireEvent.click(remove);
+  await vi.waitFor(() => expect(document.activeElement).toBe(button(t.work.chooseCover)));
 });
 
 test("progress: two fields, only for a type with a unit, saved on change, with Rust's refusal beside them", async () => {
