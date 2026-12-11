@@ -92,6 +92,9 @@ Os planos seguem a recomendação. Onde a outra resposta é uma linha, a linha e
     - Recomendo (b), porque a spec não tirou a frase da versão 1.
     - Muda: `criticsSentence` em `compare.ts` e o teste `the_critics_sentence_says_like_or_unlike_only_at_the_ends` (Task 7).
     - Com (a): sem `criticsSentence` nem o teste dela; a linha Critics fica só com a lista.
+15. **A busca pergunta também à próxima Source pronta** (decidido pelo dono em 2026-12-11, depois da aprovação do plano). Hoje só a primeira Source pronta responde, e o Catalog, quando acha qualquer coisa, impede a Source ao vivo de ser perguntada (spec:144). Assim um filme novo de título comum, ou um mangá brasileiro que só o MangaDex tem, ficava escondido.
+    - Decidido: cada tipo pergunta à primeira Source pronta, como hoje, e depois à próxima pronta na ordem da pessoa, e mostra a resposta dela numa fileira própria. Só o texto buscado sai, e só para Sources ligadas.
+    - Muda: a Task 10 (o comando `search_sources` ganha `skip`, a resposta ganha `asked`, e a tela pede a segunda resposta) e a spec:144.
 
 ## Formatos lidos
 
@@ -170,11 +173,12 @@ Cabem a quem constrói. Cada uma diz o que custa se estiver errada.
   - "Change status" não tem Undo, porque voltar a situação não desfaz as datas que ela mexeu. O mesmo menu muda de novo.
   - Um aviso com Undo some ao mudar de tela, para o Undo nunca apagar uma obra que a pessoa já abriu e mudou.
   - As fileiras de cada tipo mostram tudo o que a Source ou o Catalog deu, até 20, então não ganham "Show all" (disc:392). Custo: até 20 capas numa fileira que só se percorre de lado, sem a grade.
+  - Cada tipo tem até duas fileiras: a da primeira Source pronta e a da próxima (escolha 15). A segunda só é pedida quando a primeira respondeu, achando ou não; quando a primeira falha, sem internet a segunda falharia também, e o Try again repete as duas. Uma obra achada pelas duas aparece nas duas fileiras. Custo: uma consulta a mais por tipo em cada busca, e uma obra repetida entre fileiras, porque as Sources não dão códigos em comum na busca.
 - **Textos pequenos:**
   - O botão de nova passada diz "Watch again" (maquete), não "Watched again" (D17).
   - A linha de baixo da capa segue `workMeta`, "{Type}, {year}", em toda tela (D14).
   - Nenhum item do menu acende na busca (D15).
-  - A fileira vazia de Catalog não ganha o botão "Search … online" (notas, decisão 11), porque o app já pergunta à Source ao vivo quando o Catalog não acha nada (`search_sources`, `commands.rs:444-445`).
+  - A fileira vazia de Catalog não ganha o botão "Search … online" (notas, decisão 11), porque o app já pergunta à Source ao vivo quando o Catalog não acha nada (`search_sources`, `commands.rs:444-445`), e depois à próxima Source pronta (escolha 15).
   - "Earlier times" continua com esse nome e com as datas editáveis. Custo: o título não segue a maquete ("Times watched"), e a passada atual fica só no bilhete.
 - **Teclado:** as fileiras de capas usam foco itinerante, inclusive na Home (notas, decisão 7; D12). As setas de rolar ficam fora do Tab. O esmaecido nas pontas fica para a etapa G.
 
@@ -698,6 +702,7 @@ Cabem a quem constrói. Cada uma diz o que custa se estiver errada.
 - Create: `src/lib/parts/FoundPoster.svelte`, `src/lib/search.ts` (+ `search.test.ts`)
 - Delete: `src/lib/parts/FoundCard.svelte`
 - Modify: `src/screens/Search.svelte` (+ teste), `src/lib/parts/Poster.svelte` (`badge`), `src/lib/parts/Icon.svelte` (`here`, `live`), `src/lib/strings.ts`, `src/App.test.ts` (o teste de paginação da linha 263)
+- Modify (escolha 15): `src-tauri/src/sources/order.rs` (`SearchReply`, `search_catalog`, `plan_search`), `src-tauri/src/commands.rs` (`search_sources`), `src/lib/api.ts` (`searchSources`), `src/lib/types.ts` (`SearchReply`), `docs/superpowers/specs/2026-12-05-mylarplist-v2-design.md:144`
 
 **Interfaces:**
 - Consumes: `PosterRow` e `Poster` com `tab`/`i` (Task 9); `Thumb` (Task 8).
@@ -718,7 +723,14 @@ Cabem a quem constrói. Cada uma diz o que custa se estiver errada.
     - no fim, "Not what you were looking for?" e o "Add by hand" (ou o formulário, pela regra de hoje).
 
     Antes do Enter, a tela fica como hoje.
-  - A lógica de `Search.svelte` não muda: `search`, `ask`, `retry`, `gen` e as regiões sempre presentes.
+  - A lógica de `Search.svelte` não muda: `search`, `ask`, `retry`, `gen` e as regiões sempre presentes. A única mudança é a segunda pergunta da escolha 15, abaixo.
+  - **A próxima Source (escolha 15):**
+    - `search_sources(media_type, text, skip: Vec<String>)`. `skip` lista as Sources já perguntadas por esse texto e esse tipo: um Catalog ou uma Source ao vivo que está em `skip` é pulado. `search_catalog` e `plan_search` ganham `skip: &[String]` no fim.
+    - `SearchReply` ganha `asked: Vec<String>`: todas as Sources que essa resposta consultou, em ordem. Um Catalog que não achou nada entra, seguido da Source ao vivo que respondeu.
+    - Com `skip` vazio, sem Source pronta, a resposta é o erro de hoje. Com `skip` cheio e nenhuma Source pronta sobrando, é `Ok` com `source: None`, `found` vazio e `asked` vazio, e a tela não desenha a segunda fileira.
+    - Na tela, `searchSources(type, text, skip = [])`. Depois de cada primeira resposta que chegou (achando ou não), a tela pede `searchSources(type, text, reply.asked)` uma vez, com o mesmo `gen`: uma resposta de uma busca velha é jogada fora. A segunda fileira fica em "buscando" enquanto espera, com o estado próprio dela (erro com Try again, vazio ou capas), e nunca mexe na primeira.
+    - `whereSent` recebe as duas fileiras de cada tipo. Um tipo pode aparecer nas duas metades: "Movies were searched on this computer. For movies, the text was sent to TMDB."
+    - A spec:144 passa a dizer: a busca olha primeiro o catálogo e também a próxima fonte pronta, numa fileira própria (decisão do dono, 2026-12-11); a fonte ao vivo também é chamada para os detalhes da obra escolhida.
 
 - [ ] **Step 1: Testes primeiro.**
   - `search.test.ts`: `where_the_text_went_in_one_sentence`. Catalog de filme e livro, com séries, anime e mangá ao vivo, dá a frase inteira acima. Só ao vivo dá só a segunda metade. Nada respondido dá "".
@@ -729,10 +741,20 @@ Cabem a quem constrói. Cada uma diz o que custa se estiver errada.
     - `clicking_a_source_cover_adds_it_as_planned_and_opens_it`;
     - `in_your_list_comes_first_with_status_badges`;
     - `show_all_turns_in_your_list_into_a_grid`.
-  - Os testes de hoje de buscando, erro (o foco vai a `#found-<type>`), sem Source, nenhum tipo servido e ordem das chamadas continuam, ajustados à marcação nova.
+  - Os testes de hoje de buscando, erro (o foco vai a `#found-<type>`), sem Source, nenhum tipo servido e ordem das chamadas continuam, ajustados à marcação nova e à segunda chamada.
+  - Escolha 15, em `order.rs`:
+    - `a_search_passes_over_the_sources_already_asked`: com o Catalog do IMDb achando e o TMDB pronto, `skip` vazio dá o Catalog com `asked == ["imdb"]`; `skip == ["imdb"]` pergunta ao TMDB (fixture gravada) e dá `asked == ["tmdb"]`.
+    - `a_catalog_that_found_nothing_is_asked_with_the_live_source`: o Catalog vazio e o TMDB respondendo dão `asked == ["imdb", "tmdb"]`.
+    - `with_no_source_left_the_next_search_is_empty_not_an_error`.
+  - Escolha 15, em `Search.test.ts`:
+    - `each_type_asks_the_next_ready_source_once_and_shows_its_own_row`: a segunda chamada recebe `skip` igual ao `asked` da primeira, e o tipo mostra duas fileiras, cada uma com a linha de origem dela.
+    - `a_failed_first_source_asks_no_second`.
+    - `a_slow_or_failing_second_source_leaves_the_first_row_as_it_is`.
+    - `a_second_reply_from_an_old_search_is_dropped`.
+  - Em `search.test.ts`: `where_the_text_went_in_one_sentence` ganha o caso de um tipo nas duas metades.
 - [ ] **Step 2: Rode e veja falhar.**
 - [ ] **Step 3: Implemente.**
-- [ ] **Step 4: Rode** `npx vitest run src` e `npm run check`. Commit: `feat: search results are rows of covers that say where the text went`.
+- [ ] **Step 4: Rode** `cargo test`, `npx vitest run src` e `npm run check`. Commit: `feat: search results are rows of covers that say where the text went, and each type also asks the next ready Source`.
 
 ### Task 11: Bookmark e Add to list nas capas, com Undo
 
