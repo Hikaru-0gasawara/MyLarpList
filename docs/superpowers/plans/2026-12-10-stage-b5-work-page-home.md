@@ -727,6 +727,7 @@ Cabem a quem constrói. Cada uma diz o que custa se estiver errada.
   - **A próxima Source (escolha 15):**
     - `search_sources(media_type, text, skip: Vec<String>)`. `skip` lista as Sources já perguntadas por esse texto e esse tipo: um Catalog ou uma Source ao vivo que está em `skip` é pulado. `search_catalog` e `plan_search` ganham `skip: &[String]` no fim.
     - `SearchReply` ganha `asked: Vec<String>`: todas as Sources que essa resposta consultou, em ordem. Um Catalog que não achou nada entra, seguido da Source ao vivo que respondeu.
+    - Em `asked` e em `skip`, um Catalog entra como `catalog:<id>` e uma Source ao vivo como `<id>`. O Catalog da Open Library e a Open Library ao vivo têm o mesmo id, e a busca ao vivo dela é o único caminho de livro que acha um título em português ("Cem Anos de Solidão" acha "Cien años de soledad"). Com o id puro, pular o Catalog pularia também a Source ao vivo (estudo de 2026-12-11, `.superpowers/design/2026-12-11-cross-language-search/design.md`, T3).
     - Com `skip` vazio, sem Source pronta, a resposta é o erro de hoje. Com `skip` cheio e nenhuma Source pronta sobrando, é `Ok` com `source: None`, `found` vazio e `asked` vazio, e a tela não desenha a segunda fileira.
     - Na tela, `searchSources(type, text, skip = [])`. Depois de cada primeira resposta que chegou (achando ou não), a tela pede `searchSources(type, text, reply.asked)` uma vez, com o mesmo `gen`: uma resposta de uma busca velha é jogada fora. A segunda fileira fica em "buscando" enquanto espera, com o estado próprio dela (erro com Try again, vazio ou capas), e nunca mexe na primeira.
     - `whereSent` recebe as duas fileiras de cada tipo. Um tipo pode aparecer nas duas metades: "Movies were searched on this computer. For movies, the text was sent to TMDB."
@@ -743,8 +744,9 @@ Cabem a quem constrói. Cada uma diz o que custa se estiver errada.
     - `show_all_turns_in_your_list_into_a_grid`.
   - Os testes de hoje de buscando, erro (o foco vai a `#found-<type>`), sem Source, nenhum tipo servido e ordem das chamadas continuam, ajustados à marcação nova e à segunda chamada.
   - Escolha 15, em `order.rs`:
-    - `a_search_passes_over_the_sources_already_asked`: com o Catalog do IMDb achando e o TMDB pronto, `skip` vazio dá o Catalog com `asked == ["imdb"]`; `skip == ["imdb"]` pergunta ao TMDB (fixture gravada) e dá `asked == ["tmdb"]`.
-    - `a_catalog_that_found_nothing_is_asked_with_the_live_source`: o Catalog vazio e o TMDB respondendo dão `asked == ["imdb", "tmdb"]`.
+    - `a_search_passes_over_the_sources_already_asked`: com o Catalog do IMDb achando e o TMDB pronto, `skip` vazio dá o Catalog com `asked == ["catalog:imdb"]`; `skip == ["catalog:imdb"]` pergunta ao TMDB (fixture gravada) e dá `asked == ["tmdb"]`.
+    - `a_catalog_that_found_nothing_is_asked_with_the_live_source`: o Catalog vazio e o TMDB respondendo dão `asked == ["catalog:imdb", "tmdb"]`.
+    - `the_live_open_library_is_asked_after_its_own_catalog`: com o Catalog da Open Library achando, `skip == ["catalog:openlibrary"]` pergunta à Open Library ao vivo (fixture gravada).
     - `with_no_source_left_the_next_search_is_empty_not_an_error`.
   - Escolha 15, em `Search.test.ts`:
     - `each_type_asks_the_next_ready_source_once_and_shows_its_own_row`: a segunda chamada recebe `skip` igual ao `asked` da primeira, e o tipo mostra duas fileiras, cada uma com a linha de origem dela.
