@@ -1,7 +1,7 @@
 //! MangaUpdates: manga, no key.
 use serde_json::Value;
 
-use super::text::{encode, get_json, plain, post_json, rating, year_of};
+use super::text::{encode, facts, get_json, plain, post_json, rating, year_of};
 use crate::found::{Details, Found, Release};
 use crate::net::{Fetch, NetError};
 use crate::works::MediaType;
@@ -79,7 +79,7 @@ pub fn details(f: &dyn Fetch, _key: Option<&str>, t: MediaType, code: &str) -> R
         latest,
         codes: Vec::new(),
         ratings: series["bayesian_rating"].as_f64().map(|v| rating("mangaupdates", v, 10, None, None)).into_iter().collect(),
-        extras: vec![],
+        extras: facts([("format", series["type"].as_str().filter(|s| !s.is_empty()).map(str::to_string))]).map(|e| ("mangaupdates".to_string(), e)).into_iter().collect(),
     })
 }
 

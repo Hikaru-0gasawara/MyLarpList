@@ -1,12 +1,14 @@
 //! MyAnimeList: anime and manga, with the person's client id.
 use serde_json::Value;
 
-use super::text::{encode, get_json_with, rating, year_of};
-use crate::found::{Details, Found, Release};
+use super::text::{encode, facts, get_json_with, minutes, pretty, rating, schedule, year_of};
+use crate::found::{Details, Extra, Found, Popularity, Release};
 use crate::net::{Fetch, NetError};
 use crate::works::MediaType;
 
 const API: &str = "https://api.myanimelist.net/v2";
+/// The `fields` a work's details ask for.
+pub(crate) const DETAILS_FIELDS: &str = "id,title,main_picture,alternative_titles,start_date,synopsis,mean,num_scoring_users,genres,media_type,num_episodes,studios,num_chapters,status,authors{first_name,last_name},rank,num_list_users,source,end_date,broadcast,average_episode_duration,rating";
 
 fn kind(t: MediaType) -> &'static str {
     if t == MediaType::Manga { "manga" } else { "anime" }
@@ -60,10 +62,34 @@ pub fn search(f: &dyn Fetch, key: Option<&str>, t: MediaType, text: &str, adult:
         .collect())
 }
 
+/// The sections of the work's page: the popularity and the facts. One with nothing in it is left out.
+fn extras(d: &Value, ended: bool) -> Vec<(String, Extra)> {
+    // A rank or a count of 0 is none.
+    let count = |key: &str| d[key].as_u64().filter(|n| *n > 0).map(|n| n as u32);
+    let popularity = Popularity { rank: count("rank"), members: count("num_list_users") };
+    let popularity = (popularity.rank.is_some() || popularity.members.is_some()).then_some(Extra::Popularity(popularity));
+    let text = |key: &str| str_at(d, key).map(str::to_string);
+    let (broadcast, titles) = (&d["broadcast"], &d["alternative_titles"]);
+    let synonyms = titles["synonyms"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|s| !s.is_empty());
+    let others: Vec<&str> = str_at(titles, "ja").into_iter().chain(synonyms).collect();
+    let facts = facts([
+        ("format", str_at(d, "media_type").map(pretty)),
+        ("schedule", schedule(&[str_at(broadcast, "day_of_the_week").unwrap_or_default()], str_at(broadcast, "start_time").unwrap_or_default(), Some("JST"))),
+        ("runtime", minutes(d["average_episode_duration"].as_u64().map(|seconds| seconds / 60))),
+        ("start", text("start_date")),
+        // A work still coming out may already say when it is planned to end.
+        ("end", text("end_date").filter(|_| ended)),
+        ("based_on", str_at(d, "source").map(pretty)),
+        ("age_rating", str_at(d, "rating").map(|r| r.to_uppercase().replace('_', "-"))),
+        ("also_known_as", Some(others.join("; ")).filter(|s| !s.is_empty())),
+    ]);
+    [popularity, facts].into_iter().flatten().map(|e| ("myanimelist".to_string(), e)).collect()
+}
+
 pub fn details(f: &dyn Fetch, key: Option<&str>, t: MediaType, code: &str) -> Result<Details, NetError> {
     let k = kind(t);
     let id = code.rsplit('/').next().unwrap_or(code);
-    let d = get(f, key, &format!("{k}/{}?fields=id,title,main_picture,alternative_titles,start_date,synopsis,mean,num_scoring_users,genres,media_type,num_episodes,studios,num_chapters,status,authors{{first_name,last_name}}", encode(id)))?;
+    let d = get(f, key, &format!("{k}/{}?fields={DETAILS_FIELDS}", encode(id)))?;
     if !d.is_object() {
         return Err(NetError::Unreadable);
     }
@@ -100,7 +126,7 @@ pub fn details(f: &dyn Fetch, key: Option<&str>, t: MediaType, code: &str) -> Re
         latest_from: None,
         codes: vec![],
         ratings: d["mean"].as_f64().filter(|v| *v > 0.0).map(|v| rating("myanimelist", v, 10, votes, None)).into_iter().collect(),
-        extras: vec![],
+        extras: extras(&d, release == Some(Release::Ended)),
     })
 }
 
@@ -115,8 +141,10 @@ pub fn lookup(f: &dyn Fetch, key: Option<&str>, t: MediaType, codes: &[(String, 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::found::facts_of;
     use crate::net::Recorded;
     use crate::works::MediaType::{Anime, Manga};
+    use serde_json::json;
 
     const FIELDS: &str = "fields=id,title,main_picture,alternative_titles,start_date,media_type,nsfw";
     const KEY: &str = "mal-test-client-id";
@@ -149,13 +177,13 @@ mod tests {
     }
 
     fn details_rec() -> Recorded {
-        let f = "fields=id,title,main_picture,alternative_titles,start_date,synopsis,mean,num_scoring_users,genres,media_type,num_episodes,studios,num_chapters,status,authors{first_name,last_name}";
+        let f = format!("fields={DETAILS_FIELDS}");
         Recorded::new(&[(&format!("{API}/anime/21?{f}"), 200, Some("myanimelist-anime.json")), (&format!("{API}/manga/13?{f}"), 200, Some("myanimelist-manga.json"))])
     }
 
     #[test]
     fn myanimelist_reads_status_and_gives_a_total_only_when_finished() {
-        let f = "fields=id,title,main_picture,alternative_titles,start_date,synopsis,mean,num_scoring_users,genres,media_type,num_episodes,studios,num_chapters,status,authors{first_name,last_name}";
+        let f = format!("fields={DETAILS_FIELDS}");
         let rec = Recorded::new(&[
             (&format!("{API}/anime/22?{f}"), 200, Some("myanimelist-anime-airing.json")),
             (&format!("{API}/anime/23?{f}"), 200, Some("myanimelist-anime-finished.json")),
@@ -212,5 +240,39 @@ mod tests {
     fn mal_lookup_uses_its_own_code() {
         assert!(lookup(&details_rec(), Some(KEY), Anime, &[("myanimelist".into(), "anime/21".into())]).unwrap().is_some());
         assert!(lookup(&details_rec(), Some(KEY), Anime, &[("imdb".into(), "tt1".into())]).unwrap().is_none());
+    }
+
+    #[test]
+    fn myanimelist_anime_reads_popularity_and_facts() {
+        let a = details(&details_rec(), Some(KEY), Anime, "anime/21").unwrap();
+        assert!(a.extras.iter().all(|(s, _)| s == "myanimelist"));
+        assert_eq!(a.extras[0].1, Extra::Popularity(Popularity { rank: Some(1284), members: Some(241530) }));
+        // `average_episode_duration` is 1440 seconds.
+        assert_eq!(
+            facts_of(&a.extras),
+            ["format: TV", "schedule: Sundays at 00:30 (JST)", "runtime: 24 min", "start: 1999-10-20", "end: 2026-11-29", "based_on: Light novel", "age_rating: PG-13", "also_known_as: ワンピース; OP Example"]
+        );
+    }
+
+    #[test]
+    fn myanimelist_manga_reads_format_dates_and_other_titles() {
+        let m = details(&details_rec(), Some(KEY), Manga, "manga/13").unwrap();
+        // The empty synonym is left out.
+        assert_eq!(facts_of(&m.extras), ["format: Manga", "start: 1997-07-22", "end: 2026-11-30", "also_known_as: ワンピース; Wan Pisu Example"]);
+    }
+
+    #[test]
+    fn a_myanimelist_work_still_airing_has_no_end_though_it_says_when() {
+        let airing = json!({ "start_date": "2026-10-04", "end_date": "2026-12-20" });
+        assert_eq!(facts_of(&extras(&airing, false)), ["start: 2026-10-04"]);
+    }
+
+    #[test]
+    fn a_myanimelist_work_without_rank_or_members_has_no_popularity() {
+        let m = details(&details_rec(), Some(KEY), Manga, "manga/13").unwrap();
+        assert!(m.extras.iter().all(|(_, e)| e.kind() != "popularity"));
+        // A rank or a count of 0 is none.
+        assert!(extras(&json!({ "rank": 0, "num_list_users": 0 }), true).is_empty());
+        assert_eq!(extras(&json!({ "rank": 0, "num_list_users": 7 }), true), [("myanimelist".to_string(), Extra::Popularity(Popularity { rank: None, members: Some(7) }))]);
     }
 }

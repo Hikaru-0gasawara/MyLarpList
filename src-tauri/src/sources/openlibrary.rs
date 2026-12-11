@@ -1,7 +1,7 @@
 //! Open Library: books, no key.
 use serde_json::Value;
 
-use super::text::{encode, get_json, rating, year_of};
+use super::text::{encode, facts, get_json, rating, year_of};
 use crate::found::{Details, Found};
 use crate::net::{Fetch, NetError};
 use crate::works::MediaType;
@@ -56,13 +56,14 @@ pub fn details(f: &dyn Fetch, _key: Option<&str>, t: MediaType, code: &str) -> R
         other => other["value"].as_str().unwrap_or_default(),
     };
     let votes = doc["ratings_count"].as_u64().map(|v| v as u32);
+    let year = doc["first_publish_year"].as_i64().and_then(|y| year_of(&y.to_string()));
     Ok(Details {
         source: "openlibrary".into(),
         code: code.to_string(),
         media_type: t,
         title: work["title"].as_str().unwrap_or_default().to_string(),
         original_title: None,
-        year: doc["first_publish_year"].as_i64().and_then(|y| year_of(&y.to_string())),
+        year,
         creator: authors(doc),
         synopsis: description.trim().to_string(),
         synopsis_pt: false,
@@ -72,7 +73,7 @@ pub fn details(f: &dyn Fetch, _key: Option<&str>, t: MediaType, code: &str) -> R
         release: None, latest: None, latest_from: None,
         codes: Vec::new(),
         ratings: doc["ratings_average"].as_f64().map(|v| rating("openlibrary", v, 5, votes, None)).into_iter().collect(),
-        extras: vec![],
+        extras: facts([("start", year.map(|y| y.to_string()))]).map(|e| ("openlibrary".to_string(), e)).into_iter().collect(),
     })
 }
 

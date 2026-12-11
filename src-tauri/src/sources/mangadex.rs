@@ -1,8 +1,8 @@
 //! MangaDex: manga, no key.
 use serde_json::Value;
 
-use super::text::{encode, get_json, rating};
-use crate::found::{Details, Found, Release};
+use super::text::{encode, facts, get_json, rating};
+use crate::found::{Details, Extra, Found, Popularity, Release};
 use crate::net::{Fetch, NetError};
 use crate::works::MediaType;
 
@@ -56,6 +56,14 @@ fn highest_chapter(aggregate: &Value) -> Option<String> {
         .filter_map(|text| Some((text.parse::<f64>().ok().filter(|n| n.is_finite())?, text)))
         .max_by(|a, b| a.0.total_cmp(&b.0))
         .map(|(_, text)| text.to_string())
+}
+
+/// The sections of the work's page: the follows as its popularity, and the facts. One with nothing in it is left out.
+fn extras(attrs: &Value, follows: Option<u64>) -> Vec<(String, Extra)> {
+    let popularity = follows.filter(|n| *n > 0).map(|n| Extra::Popularity(Popularity { rank: None, members: Some(n as u32) }));
+    let others: Vec<&str> = attrs["altTitles"].as_array().into_iter().flatten().filter_map(Value::as_object).flat_map(|o| o.values()).filter_map(Value::as_str).filter(|s| !s.is_empty()).take(3).collect();
+    let facts = facts([("language", str_at(attrs, "originalLanguage").map(str::to_string)), ("also_known_as", Some(others.join("; ")).filter(|s| !s.is_empty()))]);
+    [popularity, facts].into_iter().flatten().map(|e| ("mangadex".to_string(), e)).collect()
 }
 
 pub fn search(f: &dyn Fetch, _key: Option<&str>, t: MediaType, text: &str, adult: bool) -> Result<Vec<Found>, NetError> {
@@ -139,7 +147,7 @@ pub fn details(f: &dyn Fetch, _key: Option<&str>, t: MediaType, code: &str) -> R
         latest,
         codes,
         ratings: bayesian.map(|v| rating("mangadex", v, 10, None, None)).into_iter().collect(),
-        extras: vec![],
+        extras: extras(attrs, stats["statistics"][code]["follows"].as_u64()),
     })
 }
 
@@ -148,6 +156,7 @@ mod tests {
     use super::*;
     use crate::net::Recorded;
     use crate::works::MediaType::Manga;
+    use serde_json::json;
 
     const API: &str = "https://api.mangadex.org";
     const BASE: &str = "&limit=20&order%5Brelevance%5D=desc&includes%5B%5D=cover_art&includes%5B%5D=author&contentRating%5B%5D=safe&contentRating%5B%5D=suggestive";
@@ -247,6 +256,24 @@ mod tests {
         assert_eq!(read("hiatus").release, Some(Release::Running));
         assert_eq!(read("hiatus").latest, None);
         assert_eq!(read("cancelled").release, Some(Release::Ended));
+    }
+
+    #[test]
+    fn mangadex_reads_follows_as_popularity() {
+        let hand = "00000000-0000-0000-0000-000000000002";
+        let rec = Recorded::new(&[
+            (&manga_url(ONE_PIECE), 200, Some("mangadex-manga-one-piece.json")),
+            (&format!("{API}/statistics/manga/{ONE_PIECE}"), 200, Some("mangadex-stats-one-piece.json")),
+            (&aggregate_url(ONE_PIECE), 500, None),
+            (&manga_url(hand), 200, Some("mangadex-manga-hand.json")),
+            (&format!("{API}/statistics/manga/{hand}"), 200, Some("mangadex-stats-hand.json")),
+            (&aggregate_url(hand), 200, Some("mangadex-aggregate-hand.json")),
+        ]);
+        let op = details(&rec, None, Manga, ONE_PIECE).unwrap();
+        assert_eq!(op.extras[0], ("mangadex".to_string(), Extra::Popularity(Popularity { rank: None, members: Some(142766) })));
+        // No statistics for the hand work, and 0 follows is none.
+        assert!(details(&rec, None, Manga, hand).unwrap().extras.iter().all(|(_, e)| e.kind() != "popularity"));
+        assert!(extras(&json!({}), Some(0)).is_empty());
     }
 
     #[test]

@@ -478,7 +478,7 @@ mod tests {
         ]);
         let mal = Recorded::new(&[
             ("https://api.myanimelist.net/v2/anime?q=one%20piece&limit=20&nsfw=true&fields=id,title,main_picture,alternative_titles,start_date,media_type,nsfw", 200, Some("myanimelist-search-anime.json")),
-            ("https://api.myanimelist.net/v2/anime/21?fields=id,title,main_picture,alternative_titles,start_date,synopsis,mean,num_scoring_users,genres,media_type,num_episodes,studios,num_chapters,status,authors{first_name,last_name}", 200, Some("myanimelist-anime.json")),
+            (&format!("https://api.myanimelist.net/v2/anime/21?fields={}", myanimelist::DETAILS_FIELDS), 200, Some("myanimelist-anime.json")),
         ]);
         let mdb = Recorded::new(&[("https://api.mdblist.com/imdb/movie/tt0133093?apikey=", 200, Some("mdblist-imdb-movie.json"))]);
         let codes: Vec<(String, String)> = IMDB.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
@@ -496,6 +496,27 @@ mod tests {
         let down = Recorded::new(&[("https://api.mdblist.com/imdb/movie/tt0133093?apikey=", 500, None)]);
         let e = mdblist::lookup(&down, k, Movie, &codes).unwrap_err();
         assert!(!e.to_string().contains(SECRET) && !format!("{e:?}").contains(SECRET));
+    }
+
+    #[test]
+    fn mangadex_mangaupdates_and_openlibrary_read_their_facts() {
+        let op = "a1c7c817-4e59-43b7-9365-09675a149a6f";
+        let rec = Recorded::new(&[
+            (&format!("https://api.mangadex.org/manga/{op}?includes%5B%5D=cover_art&includes%5B%5D=author"), 200, Some("mangadex-manga-one-piece.json")),
+            (&format!("https://api.mangadex.org/statistics/manga/{op}"), 200, Some("mangadex-stats-one-piece.json")),
+            (&format!("https://api.mangadex.org/manga/{op}/aggregate"), 500, None),
+            ("https://api.mangaupdates.com/v1/series/55099564912", 200, Some("mangaupdates-series-one-piece.json")),
+            ("https://openlibrary.org/works/OL893414W.json", 200, Some("openlibrary-work-dune.json")),
+            ("https://openlibrary.org/search.json?q=key%3A%2Fworks%2FOL893414W&fields=author_name%2Cfirst_publish_year%2Cnumber_of_pages_median%2Cratings_average%2Cratings_count", 200, Some("openlibrary-extra-dune.json")),
+        ]);
+        let facts = |d: crate::found::Details| {
+            assert!(d.extras.iter().all(|(s, _)| *s == d.source), "{}", d.source);
+            crate::found::facts_of(&d.extras)
+        };
+        // Only the first three other titles; the fourth is left out.
+        assert_eq!(facts(mangadex::details(&rec, None, Manga, op).unwrap()), ["language: ja", "also_known_as: ワンピース; Ван Піс; One Piece. Большой куш"]);
+        assert_eq!(facts(mangaupdates::details(&rec, None, Manga, "55099564912").unwrap()), ["format: Manga"]);
+        assert_eq!(facts(openlibrary::details(&rec, None, Book, "OL893414W").unwrap()), ["start: 1965"]);
     }
 
     #[test]
