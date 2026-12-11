@@ -174,7 +174,7 @@ const settings = async (evaluate, send, tab) => {
   return until(evaluate, `document.querySelector("[role=tab][aria-selected=true]")?.textContent === ${JSON.stringify(tab)}`);
 };
 const stub = "[...document.querySelectorAll('.stub > *')].map((e) => e.textContent).join()";
-const review = "document.querySelector('.opinion textarea')?.value";
+const review = "document.querySelector('.story textarea')?.value";
 
 check(adding, "Hereditary is added by hand with the keyboard, and its page opens", async (evaluate, _dir, send) => {
   await click(evaluate, send, "header button", "Add");
@@ -196,7 +196,7 @@ check(adding, "a typed 9.2 is saved, and the stub says Awesome", async (evaluate
 });
 
 check(adding, "a review is typed, and the program is killed 700 ms later without leaving the field", async (evaluate, _dir, send, child) => {
-  await click(evaluate, send, ".opinion textarea");
+  await click(evaluate, send, ".story textarea");
   await type(send, "The car scene.");
   await sleep(700);
   child.kill();
@@ -210,7 +210,7 @@ check(killed, "score, tier and review are there after the program was killed", a
 });
 
 check(killed, "the window closes the normal way right after a key", async (evaluate, _dir, send, child) => {
-  await click(evaluate, send, ".opinion textarea");
+  await click(evaluate, send, ".story textarea");
   await press(send, "End", 35, CTRL);
   await type(send, " And the end.");
   const gone = new Promise((r) => child.once("exit", r));
@@ -458,7 +458,7 @@ check(big, "Tab from the last work drawn goes on to the next one", async (evalua
 
 // --shots: a PNG of each new screen in three themes, from invented data in a temporary folder.
 const THEMES = [["dark", "dark"], ["light", "light"], ["catppuccin_latte", "latte"]];
-const SETTINGS_TABS = ["Appearance", "Menu", "Home", "Dates and time", "Scores", "Data", "About"];
+const SETTINGS_TABS = ["Appearance", "Menu", "Work page", "Home", "Dates and time", "Scores", "Data", "About"];
 const isoDay = (d) => d.toLocaleDateString("sv");
 const daysAgo = (n) => isoDay(new Date(Date.now() - n * 86_400_000));
 const lastYear = (month, day) => `${new Date().getFullYear() - 1}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;

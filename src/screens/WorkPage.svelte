@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { tick, untrack } from "svelte";
+  import { tick, untrack, type Snippet } from "svelte";
   import * as api from "../lib/api";
   import { autosave } from "../lib/autosave";
-  import { colorOf, KINDS, STATUSES, statusName, workMeta } from "../lib/library";
+  import { formatDay } from "../lib/dates";
+  import { colorOf, KINDS, STATUSES, statusName } from "../lib/library";
   import Confirm from "../lib/parts/Confirm.svelte";
   import Cover, { hueOf } from "../lib/parts/Cover.svelte";
   import Icon from "../lib/parts/Icon.svelte";
@@ -11,10 +12,12 @@
   import Stub from "../lib/parts/Stub.svelte";
   import TopicPicker from "../lib/parts/TopicPicker.svelte";
   import WorkForm from "../lib/parts/WorkForm.svelte";
+  import { numbersOf } from "../lib/progress";
   import { sourceName } from "../lib/sources";
   import { app, back, drafts, dropWork, fail, go, inOrder, notify, openTag, openTopic, refreshTags, refreshWorks, sentence, unsaved } from "../lib/state.svelte";
   import { t } from "../lib/strings";
   import type { CollectionCard, NewWork, Pass, Status, Work } from "../lib/types";
+  import { sectionsOf, type SectionKey } from "../lib/work";
 
   // One page is one work: App.svelte makes another for another work, so what is being saved here never changes owner.
   const { id: given }: { id: number } = $props();
@@ -300,9 +303,105 @@
     dropWork(id);
     notify(t.work.removed(work!.title));
   }
+
+  // The sections below the ticket, each drawn by its snippet. The others have nothing to draw yet.
+  const DRAWN: Partial<Record<SectionKey, Snippet<[Work]>>> = { scores: ratingsSection, story: storySection, people: peopleSection, mine: mineSection };
 </script>
 
 <svelte:document onvisibilitychange={() => void saver.flush()} />
+
+{#snippet ratingsSection(w: Work)}
+  {#if w.ratings.length}
+    <h2>{t.work.externalRatings}</h2>
+    <ul class="ext" aria-label={t.work.externalRatings}>
+      {#each w.ratings as r (r.origin)}
+        <li><b>{t.work.origins[r.origin] ?? r.origin}</b> {r.shown}{#if r.via}{" "}<span class="dim">{t.work.ratingVia(sourceName(r.via))}</span>{/if}</li>
+      {/each}
+    </ul>
+  {/if}
+{/snippet}
+
+{#snippet storySection(w: Work)}
+  <div class="cols story" class:solo={!w.synopsis}>
+    {#if w.synopsis}
+      <div>
+        <h2>{t.form.synopsis}</h2>
+        <p class="syn">{w.synopsis}</p>
+      </div>
+    {/if}
+    <div>
+      <h2><label for="{uid}-review">{t.work.review}</label></h2>
+      <textarea
+        id="{uid}-review"
+        class="field"
+        aria-describedby="{uid}-error"
+        placeholder={t.work.reviewHint}
+        bind:value={review}
+        oninput={onReview}
+        onblur={() => void saver.flush()}></textarea>
+      <p class="note" role="status">{note}</p>
+      <p class="err" role="alert" id="{uid}-error">{#if reviewError}{reviewError} {t.work.notSaved}{/if}</p>
+    </div>
+  </div>
+{/snippet}
+
+{#snippet peopleSection()}
+  {#if earlier.length}
+    <section aria-labelledby="{uid}-earlier">
+      <h2 id="{uid}-earlier">{t.work.earlier}</h2>
+      <div class="panel passes">
+        {#each earlier as pass, i (pass.id)}
+          <div class="pass" role="group" aria-label={t.work.nth(earlier.length - i)}>
+            <b>{t.work.nth(earlier.length - i)}</b>
+            <PassDates {pass} started finished onsave={(dates) => setDates(pass.id, dates)} />
+          </div>
+        {/each}
+      </div>
+    </section>
+  {/if}
+{/snippet}
+
+{#snippet mineSection()}
+  <div class="cols">
+    <div>
+      <h2>{t.tags.label}</h2>
+      <div class="panel">
+        <TopicPicker topics={tags} all={tagNames} words={t.tags} ordered={false} onchange={setTags} />
+      </div>
+    </div>
+    <div>
+      <h2 tabindex="-1" bind:this={collectionsHeading}>{t.collections.ofWork}</h2>
+      <div class="panel mycollections">
+        {#if mine.length}
+          <ul>
+            {#each mine as [cid, cname] (cid)}
+              <li>
+                <button class="chip" onclick={() => go({ screen: "collection", id: cid })}>{cname}</button>
+                <button class="quiet" data-leave={cid} aria-label={t.collections.removeFrom(cname)} onclick={() => leave(cid)}>{t.collections.remove}</button>
+              </li>
+            {/each}
+          </ul>
+        {:else}
+          <p class="dim">{t.collections.notIn}</p>
+        {/if}
+        {#if creating}
+          <form onsubmit={createCollection} aria-label={t.collections.new}>
+            <input class="field" bind:this={newField} bind:value={newName} maxlength="80" required aria-label={t.collections.name} />
+            <button class="btn">{t.collections.create}</button>
+            <button type="button" class="btn" onclick={() => ((creating = false), (collectionError = ""))}>{t.form.cancel}</button>
+          </form>
+        {:else}
+          <select aria-label={t.collections.addTo} bind:value={pick} onchange={onPick}>
+            <option value="">{t.collections.addTo}</option>
+            {#each offered as c (c.id)}<option value={String(c.id)}>{c.name}</option>{/each}
+            <option value="new">{t.collections.newOption}</option>
+          </select>
+        {/if}
+        <p class="err" role="alert">{collectionError}</p>
+      </div>
+    </div>
+  </div>
+{/snippet}
 
 {#if work}
   {@const { media_type, status } = work}
@@ -310,22 +409,23 @@
   <div class="back" style:--h={hueOf(work.title)} style:--img={work.cover && `url(${JSON.stringify(api.coverUrl(work.cover))})`}></div>
   <div class="wrap">
     <button class="btn ghost" onclick={back}><Icon name="back" />{t.back}</button>
-    <div class="work">
+    <div class="top">
       <div class="side">
         <div class="art"><Cover {work} /></div>
         <button class="btn" disabled={picking} bind:this={chooseButton} onclick={chooseCover}>{t.work.chooseCover}</button>
         {#if work.cover}<button class="quiet" onclick={() => tell(() => api.removeCover(id))}>{t.work.removeCover}</button>{/if}
+        <button class="btn" bind:this={editButton} onclick={edit}><Icon name="edit" />{t.work.edit}</button>
       </div>
 
-      {#if editing}
-        <section class="panel" aria-label={t.work.edit}>
-          <h1 class="sr">{work.title}</h1>
-          <WorkForm {work} onsave={saveEdit} oncancel={endEdit} />
-        </section>
-      {:else}
-        <div class="about">
-          <p class="dim">{[workMeta(work), work.creator].filter(Boolean).join(". ")}</p>
+      <div class="about">
+        {#if editing}
+          <section class="panel" aria-label={t.work.edit}>
+            <h1 class="sr">{work.title}</h1>
+            <WorkForm {work} onsave={saveEdit} oncancel={endEdit} />
+          </section>
+        {:else}
           <h1 style:--size="{size}px">{work.title}</h1>
+          <p class="dim meta">{[t.types[media_type].one, work.year, work.creator].filter(Boolean).join(" · ")}</p>
           {#if work.topics.length}
             <div class="chips">
               {#each work.topics as topic (topic)}<button class="chip" onclick={() => openTopic(topic)}>{topic}</button>{/each}
@@ -336,142 +436,70 @@
               {#each work.tags as tag (tag)}<button class="chip" onclick={() => openTag(tag)}><i class="dot" style:background={colorOfTag(tag)}></i>{tag}</button>{/each}
             </div>
           {/if}
-          {#if work.synopsis}<p class="syn">{work.synopsis}</p>{/if}
-          {#if work.ratings.length}
-            <ul class="ext" aria-label={t.work.externalRatings}>
-              {#each work.ratings as r (r.origin)}
-                <li><b>{t.work.origins[r.origin] ?? r.origin}</b> {r.shown}{#if r.via}{" "}<span class="dim">{t.work.ratingVia(sourceName(r.via))}</span>{/if}</li>
-              {/each}
-            </ul>
-          {/if}
-          {#if work.source}
-            <div class="sync">
-              <p class="dim from">{t.work.dataFrom(sourceName(work.source))}</p>
-              <button class="btn" disabled={syncing} bind:this={syncButton} onclick={sync}>{syncing ? t.work.syncing : t.work.sync}</button>
-              <p class="dim" role="status">{syncSaid}</p>
-            </div>
-          {/if}
-          <button class="btn" bind:this={editButton} onclick={edit}><Icon name="edit" />{t.work.edit}</button>
-        </div>
-      {/if}
+        {/if}
+      </div>
 
       <div class="mine">
-        <Stub score={shownScore} settings={app.settings} />
         <div class="in">
           <div class="state">
-            <label for="{uid}-status">{t.work.status}</label>
+            <label for="{uid}-status">{[t.work.status, work.passes.length > 1 && t.work.nth(work.passes.length)].filter(Boolean).join(" · ")}</label>
             <select id="{uid}-status" bind:this={statusField} bind:value={() => wanted ?? status, setStatus} onkeydown={onStatusKey}>
               {#each STATUSES as s (s)}<option value={s}>{statusName(s, media_type)}</option>{/each}
             </select>
+            {#if current}
+              {#key current.id}
+                <PassDates
+                  pass={current}
+                  started={status !== "planned" || current.started_on !== null}
+                  finished={status === "finished" || current.finished_on !== null}
+                  onsave={(dates) => setDates(current.id, dates)} />
+              {/key}
+            {/if}
+            {#if status === "finished"}
+              <button class="btn again" onclick={again}>{t.verbs[KINDS[media_type].verb].again}</button>
+              {#if earlier.length}<p class="dim times">{t.verbs[KINDS[media_type].verb].times(earlier.length + 1)}</p>{/if}
+            {/if}
           </div>
-          {#if current}
-            {#key current.id}
-              <PassDates
-                pass={current}
-                started={status !== "planned" || current.started_on !== null}
-                finished={status === "finished" || current.finished_on !== null}
-                onsave={(dates) => setDates(current.id, dates)} />
-            {/key}
-          {/if}
           {#if unit && current}
+            {@const n = numbersOf({ ...work, done: current.done })}
+            {@const amount = t.units[unit]}
             <div class="count" role="group" aria-labelledby="{uid}-progress">
               <b id="{uid}-progress">{t.work.progress}</b>
               <label>{t.work.done}<input class="field" type="number" min="0" max="1000000" step="1" value={current.done} bind:this={doneField} onchange={(e) => saveNumber(e.currentTarget, false)} /></label>
               <label>{t.work.total}<input class="field" type="number" min="1" max="1000000" step="1" placeholder={t.work.noTotal} value={work.total ?? ""} bind:this={totalField} onchange={(e) => saveNumber(e.currentTarget, true)} /></label>
-              <p class="dim">{work.total ? t.work.progressOf(current.done, t.units[unit](work.total)) : t.units[unit](current.done)}</p>
+              <!-- The +1 of stage C goes here. -->
+              {#if n.percent !== null}<div class="bar" aria-hidden="true"><i style:width="{n.percent}%"></i></div>{/if}
+              {#if n.total}<p class="dim">{n.soFar ? t.progress.ofSoFar(n.done, n.total) : t.work.progressOf(n.done, amount(n.total))}</p>{/if}
               <p class="err" role="alert">{progressError}</p>
+              <p>{n.left ? t.progress.left(amount(n.left)) : n.left === 0 ? t.work.all(amount(n.total!)) : t.work.noTotalYet(amount(n.done))}</p>
             </div>
           {/if}
-          {#if status === "finished"}
-            <div class="again">
-              <button class="btn" onclick={again}>{t.verbs[KINDS[media_type].verb].again}</button>
-              {#if earlier.length}
-                <p class="dim">{t.verbs[KINDS[media_type].verb].times(earlier.length + 1)}</p>
-              {/if}
+          <div class="score" class:wide={!(unit && current)}>
+            <span class="lab">{t.score.label}</span>
+            <ScoreInput
+              solo
+              score={work.score}
+              settings={app.settings}
+              onlive={(v) => (live = v === work?.score ? undefined : v)}
+              onsave={(v) => tell(() => api.setScore(id, v))} />
+          </div>
+          {#if work.source}
+            <div class="sync">
+              <button class="btn" disabled={syncing} bind:this={syncButton} onclick={sync}>{syncing ? t.work.syncing : t.work.sync}</button>
+              <p class="dim">{#if work.fetched_on}{t.work.lastSynced(formatDay(work.fetched_on, app.settings), sourceName(work.source))}{" "}{/if}{t.work.syncHint}</p>
+              <!-- Empty, it stays for the screen reader without showing its box. -->
+              <p class="said" class:sr={!syncSaid} role="status"><Icon name="info" /><span>{syncSaid}</span></p>
             </div>
           {/if}
         </div>
+        <Stub score={shownScore} settings={app.settings} />
       </div>
     </div>
 
-    <div class="below">
-      <section aria-labelledby="{uid}-opinion">
-        <h2 id="{uid}-opinion">{t.work.opinion}</h2>
-        <div class="panel opinion">
-          <ScoreInput
-            solo
-            score={work.score}
-            settings={app.settings}
-            onlive={(v) => (live = v === work?.score ? undefined : v)}
-            onsave={(v) => tell(() => api.setScore(id, v))} />
-          <textarea
-            class="field"
-            aria-label={t.work.review}
-            aria-describedby="{uid}-error"
-            placeholder={t.work.reviewHint}
-            bind:value={review}
-            oninput={onReview}
-            onblur={() => void saver.flush()}></textarea>
-          <div>
-            <p class="note" role="status">{note}</p>
-            <p class="err" role="alert" id="{uid}-error">{#if reviewError}{reviewError} {t.work.notSaved}{/if}</p>
-          </div>
-        </div>
-      </section>
-
-      <section aria-labelledby="{uid}-tags">
-        <h2 id="{uid}-tags">{t.tags.label}</h2>
-        <div class="panel">
-          <TopicPicker topics={tags} all={tagNames} words={t.tags} ordered={false} onchange={setTags} />
-        </div>
-      </section>
-
-      <section aria-labelledby="{uid}-collections">
-        <h2 id="{uid}-collections" tabindex="-1" bind:this={collectionsHeading}>{t.collections.ofWork}</h2>
-        <div class="panel mycollections">
-          {#if mine.length}
-            <ul>
-              {#each mine as [cid, cname] (cid)}
-                <li>
-                  <button class="chip" onclick={() => go({ screen: "collection", id: cid })}>{cname}</button>
-                  <button class="quiet" data-leave={cid} aria-label={t.collections.removeFrom(cname)} onclick={() => leave(cid)}>{t.collections.remove}</button>
-                </li>
-              {/each}
-            </ul>
-          {:else}
-            <p class="dim">{t.collections.notIn}</p>
-          {/if}
-          {#if creating}
-            <form onsubmit={createCollection} aria-label={t.collections.new}>
-              <input class="field" bind:this={newField} bind:value={newName} maxlength="80" required aria-label={t.collections.name} />
-              <button class="btn">{t.collections.create}</button>
-              <button type="button" class="btn" onclick={() => ((creating = false), (collectionError = ""))}>{t.form.cancel}</button>
-            </form>
-          {:else}
-            <select aria-label={t.collections.addTo} bind:value={pick} onchange={onPick}>
-              <option value="">{t.collections.addTo}</option>
-              {#each offered as c (c.id)}<option value={String(c.id)}>{c.name}</option>{/each}
-              <option value="new">{t.collections.newOption}</option>
-            </select>
-          {/if}
-          <p class="err" role="alert">{collectionError}</p>
-        </div>
-      </section>
-
-      {#if earlier.length}
-        <section aria-labelledby="{uid}-earlier">
-          <h2 id="{uid}-earlier">{t.work.earlier}</h2>
-          <div class="panel passes">
-            {#each earlier as pass, i (pass.id)}
-              <div class="pass" role="group" aria-label={t.work.nth(earlier.length - i)}>
-                <b>{t.work.nth(earlier.length - i)}</b>
-                <PassDates {pass} started finished onsave={(dates) => setDates(pass.id, dates)} />
-              </div>
-            {/each}
-          </div>
-        </section>
-      {/if}
-    </div>
+    {#each sectionsOf(work, app.settings) as key (key)}
+      {@const draw = DRAWN[key]}
+      {#if draw}<section class="sec" aria-label={t.work.sections[key]}>{@render draw(work)}</section>{/if}
+    {/each}
 
     <button class="quiet remove" onclick={() => sure?.show()}>{t.work.remove}</button>
     <Confirm bind:this={sure} title={t.work.removeTitle(work.title)} text={t.work.removeText} yes={t.work.removeYes} onyes={remove} />
@@ -498,47 +526,53 @@
   .quiet{border:0;background:none;padding:4px 8px;border-radius:calc(var(--r)*.5);font-size:.9em;color:var(--dim)}
   .quiet:hover{color:var(--ink);text-decoration:underline}
 
-  .work{display:grid;grid-template-columns:220px minmax(0,1fr) 208px;gap:30px;align-items:start;margin-bottom:26px}
-  .side{display:grid;gap:8px;justify-items:stretch}
+  /* The top: the cover and its buttons on the left; the title, and below it the ticket, on the right. */
+  .top{display:grid;grid-template-columns:200px minmax(0,1fr);grid-template-rows:auto 1fr;gap:0 30px}
+  .side{grid-row:1/3;display:grid;gap:8px;align-content:start}
+  .side .btn{white-space:normal}
   .art{position:relative;aspect-ratio:2/3;border-radius:var(--r);overflow:hidden;background:var(--raise);box-shadow:var(--shade);margin-bottom:4px}
-  h1{font-size:var(--size);margin:4px 0 12px;overflow-wrap:anywhere;text-wrap:balance}
+  .about{padding-top:6px;min-width:0}
+  .about>.panel{container-type:inline-size}
+  h1{font-size:var(--size);margin:4px 0 6px;overflow-wrap:anywhere;text-wrap:balance}
   .about p{overflow-wrap:anywhere}
-  .syn{max-width:66ch;margin:14px 0 0;white-space:pre-line}
-  .ext{list-style:none;margin:14px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:4px 18px}
-  .sync{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin-top:10px}
-  .sync p{margin:0;font-size:.86em}
-  .sync [role=status]{flex-basis:100%}
-  .about>.btn{margin-top:18px}
-  .work>.panel{container-type:inline-size}
+  .meta{margin-bottom:14px}
 
-  .mine{border-radius:var(--r);overflow:hidden;background:var(--panel);box-shadow:var(--shade)}
-  .mine :global(.stub){border:0;border-bottom:2px dashed var(--bg);padding:18px 8px 16px}
-  .mine :global(.stub)::before{top:auto;bottom:-8px;left:-8px}
-  .mine :global(.stub)::after{left:auto;right:-8px;bottom:-8px}
-  .mine :global(.stub strong){font-size:62px}
-  .mine :global(.stub span){font-size:14px}
-  .in{padding:14px;display:grid;gap:10px}
-  .state,.again{display:grid;gap:3px}
-  .count{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 10px}
-  .count b,.count p{grid-column:1/-1}
+  /* The ticket: your part, with the score on its stub at the right edge. */
+  .mine{align-self:end;margin-top:22px;display:grid;grid-template-columns:minmax(0,1fr) 128px;border-radius:var(--r);overflow:hidden;background:var(--panel);box-shadow:var(--shade)}
+  .mine :global(.stub strong){font-size:50px}
+  .mine :global(.stub span){font-size:13px}
+  .in{display:grid;grid-template-columns:minmax(150px,.8fr) minmax(200px,1.1fr) minmax(220px,1.1fr);gap:14px 22px;padding:16px 18px;min-width:0}
+  .state,.score{display:grid;gap:5px;align-content:start;min-width:0}
+  .state>label,.lab,.count b{font-size:.86em;font-weight:400;color:var(--dim)}
+  .again{justify-self:start;margin-top:4px}
+  .times{font-size:.86em}
+  select{width:100%}
+  .count{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 10px;align-content:start}
+  .count b,.count p,.bar{grid-column:1/-1}
   .count p{font-size:.86em;margin:0}
   .count label{display:grid;gap:3px;font-size:.86em;color:var(--dim)}
   .count input{width:100%}
-  .again{gap:8px;margin-top:2px}
-  .again p{font-size:.86em;text-align:center}
-  .state label{font-size:.86em;color:var(--dim)}
-  select{width:100%}
+  .bar{height:5px;border-radius:9px;background:var(--raise);overflow:hidden;margin-top:3px}
+  .bar i{display:block;height:100%;background:var(--dim)}
+  .sync{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;border-top:1px solid var(--line);margin:2px -18px -16px;padding:12px 18px 14px}
+  .sync .dim{flex:1 1 300px;font-size:.86em}
+  .said{flex-basis:100%;display:flex;gap:8px;align-items:start;background:var(--raise);border-radius:calc(var(--r)*.7);padding:8px 12px}
+  .said :global(.ic){color:var(--accent);margin-top:1px}
 
-  .below{display:grid;grid-template-columns:minmax(0,640px) minmax(0,1fr);gap:26px 30px;align-items:start;border-top:1px solid var(--line);padding-top:18px}
-  .opinion{display:grid;gap:12px;padding:16px}
-  textarea{width:100%;min-height:96px;field-sizing:content;resize:none;padding:8px 10px}
-  .note{min-height:1.4em;margin:-6px 0 -8px;font-size:.86em;color:var(--dim)}
+  /* The sections the person hides and moves. */
+  .sec{border-top:1px solid var(--line);padding-top:20px;margin-top:28px}
+  .cols{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:22px 34px}
+  .story.solo{grid-template-columns:minmax(0,640px)}
+  .ext{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:4px 18px}
+  .syn{max-width:68ch;white-space:pre-line;overflow-wrap:anywhere}
+  textarea{width:100%;min-height:110px;field-sizing:content;resize:none;padding:8px 10px;line-height:1.5}
+  .note{min-height:1.3em;margin-top:4px;font-size:.86em;color:var(--dim)}
   .mycollections{display:grid;gap:10px;padding:16px}
   .mycollections ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}
   .mycollections li{display:flex;align-items:center;gap:8px}
   .mycollections form{display:flex;gap:8px;flex-wrap:wrap}
   .mycollections .err{margin:0}
-  .passes{display:grid;gap:14px;padding:16px}
+  .passes{display:grid;gap:14px;padding:16px;max-width:640px}
   .pass{display:grid;grid-template-columns:repeat(2,minmax(0,190px));gap:6px 12px}
   .pass+.pass{border-top:1px solid var(--line);padding-top:14px}
   .pass b{grid-column:1/-1}
@@ -546,24 +580,29 @@
   .remove{margin:30px 0 0 -8px}
   .remove:hover{color:#e5604f}
 
-  @media (max-width:1040px){
-    .work{grid-template-columns:150px minmax(0,1fr)}
-    .mine{grid-column:1/-1}
-    .in{grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px 14px;align-content:center}
-    .again{align-content:end}
-    .below{grid-template-columns:minmax(0,1fr)}
+  /* Without progress, the score takes its place. */
+  @media (min-width:861px){
+    .score.wide{grid-column:span 2}
   }
-  @media (min-width:721px) and (max-width:1040px){
-    .mine{display:grid;grid-template-columns:208px minmax(0,1fr)}
-    .mine :global(.stub){border-bottom:0;border-right:2px dashed var(--bg)}
-    .mine :global(.stub)::before{top:-8px;left:auto;right:-8px}
+  @media (max-width:1100px){
+    .top{grid-template-columns:170px minmax(0,1fr)}
+    .side{grid-row:auto}
+    .mine{grid-column:1/-1}
+  }
+  @media (max-width:860px){
+    .cols{grid-template-columns:minmax(0,1fr)}
+    .in{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .score{grid-column:1/-1}
   }
   @media (max-width:720px){
-    .work{grid-template-columns:minmax(0,1fr)}
-    .side{grid-template:1fr auto auto/150px auto;gap:8px 16px;justify-items:start}
-    .art{grid-row:1/-1;width:100%;margin:0}
-    .side .btn{grid-row:2}
-    .side .quiet{grid-row:3;margin-left:-8px}
-    h1{font-size:min(var(--size),32px)}
+    .top{grid-template-columns:116px minmax(0,1fr);gap:0 16px}
+    .mine{grid-template-columns:minmax(0,1fr) 96px}
+    .in{gap:12px 14px;padding:14px}
+    .sync{margin:2px -14px -14px;padding:12px 14px}
+    .mine :global(.stub strong){font-size:36px}
+    h1{font-size:min(var(--size),30px)}
+  }
+  @media (max-width:560px){
+    .in{grid-template-columns:minmax(0,1fr)}
   }
 </style>

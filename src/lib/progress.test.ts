@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { progressLines } from "./progress";
+import { numbersOf, progressLines } from "./progress";
 import { t } from "./strings";
 import { card } from "./test-works";
 
@@ -69,6 +69,16 @@ test("a_non_integer_latest_uses_its_whole_part", () => {
   expect(line).toMatchObject({ total: 12, soFar: true });
   const [odd] = progressLines([card("B", { media_type: "series", status: "in_progress", done: 5, total: null, latest: "S02E05" })], "all", "left");
   expect(odd).toMatchObject({ total: null, soFar: false });
+});
+
+test("numbers_of_a_work_match_its_progress_line", () => {
+  const ongoing = (done: number) => card("Berserk", { media_type: "manga", status: "in_progress", done, total: null, latest: "1131" });
+  for (const w of [manga("A", 45, 120), manga("B", 45, null), manga("C", 130, 120), ongoing(12), ongoing(1131), card("D", { status: "in_progress" })]) {
+    const { work, ...line } = progressLines([w], "all", "recent")[0];
+    expect(work).toBe(w);
+    expect(numbersOf(w)).toEqual(line);
+  }
+  expect(numbersOf({ media_type: "series", done: 40, total: 44, latest: null })).toEqual({ unit: "episode", done: 40, total: 44, soFar: false, percent: 90, left: 4 });
 });
 
 test("a_real_total_wins_over_latest", () => {

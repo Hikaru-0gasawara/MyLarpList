@@ -69,6 +69,10 @@ const review = () => label(t.work.review) as unknown as HTMLTextAreaElement;
 const write = (value: string) => fireEvent.input(review(), { target: { value } });
 const texts = () => vi.mocked(api.setReview).mock.calls.map(([, text]) => text);
 const settle = () => act(() => new Promise((r) => setTimeout(r)));
+/** The sections of the page, by name, in the order they are drawn. */
+const sections = () => screen.getAllByRole("region").flatMap((r) => r.getAttribute("aria-label") ?? []);
+/** Where the answer of Sync is said. */
+const syncSaid = () => button(t.work.sync).parentElement!.querySelector("[role=status]")!;
 const deferred = <T>() => {
   let resolve!: (v: T) => void;
   const promise = new Promise<T>((r) => (resolve = r));
@@ -78,13 +82,71 @@ const deferred = <T>() => {
 test("the page shows the work", async () => {
   await open();
   expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Hereditary");
-  expect(screen.getByText("Movie, 2018. Ari Aster")).toBeTruthy();
+  expect(screen.getByText("Movie · 2018 · Ari Aster")).toBeTruthy();
   expect(document.querySelector(".syn")!.textContent).toBe("A family.\nA house.");
   expect(stub()).toBe("9.2 Awesome");
   expect(label(t.work.status).value).toBe("finished");
   expect(label(t.work.started).value).toBe("20/11/2026");
   expect(label(t.work.finished).value).toBe("21/11/2026");
   expect(review().value).toBe("The car scene.");
+});
+
+test("the_ticket_holds_status_dates_progress_score_and_sync", async () => {
+  put({ media_type: "series", source: "tmdb", total: 10 });
+  await open();
+  const mine = within(document.querySelector<HTMLElement>(".mine")!);
+  expect(mine.getByLabelText(t.work.status)).toBeTruthy();
+  expect(mine.getByLabelText(t.work.finished)).toBeTruthy();
+  expect(mine.getByLabelText(t.work.done)).toBeTruthy();
+  expect(mine.getByLabelText(t.score.label)).toBeTruthy();
+  const sync = mine.getByRole("button", { name: t.work.sync });
+  expect(sync.parentElement!.querySelector("p[role=status]")).toBeTruthy();
+});
+
+test("from_the_second_pass_the_status_label_says_which_time", async () => {
+  await open();
+  expect(label(t.work.status).value).toBe("finished");
+  cleanup();
+  put({ passes: [1, 2].map((id) => ({ id, started_on: null, finished_on: `202${id}-01-01`, done: 0 })) });
+  await open();
+  expect(screen.queryByLabelText(t.work.status)).toBeNull();
+  expect(label("Status · 2nd time").value).toBe("finished");
+});
+
+test("sections_follow_the_order_in_settings", async () => {
+  put({ ratings: [{ origin: "imdb", value: 8.1, out_of: 10, shown: "8.1/10", votes: 2000, via: null, fetched_on: "2026-12-04" }], passes: [1, 2].map((id) => ({ id, started_on: null, finished_on: `202${id}-01-01`, done: 0 })) });
+  const first = await open();
+  expect(sections()).toEqual([t.work.sections.scores, t.work.sections.story, t.work.sections.people, t.work.sections.mine]);
+  first.unmount();
+  app.settings = { ...app.settings, work_sections: ["mine", "people", "facts", "story", "watch", "scores", "parts", "links"].map((key) => ({ key, shown: key !== "people" })) };
+  await open();
+  expect(sections()).toEqual([t.work.sections.mine, t.work.sections.story, t.work.sections.scores]);
+});
+
+test("the_review_sits_beside_the_synopsis_and_still_saves_on_blur", async () => {
+  const first = await open();
+  const story = within(screen.getByRole("region", { name: t.work.sections.story }));
+  expect(story.getAllByRole("heading").map((h) => h.textContent)).toEqual([t.form.synopsis, t.work.review]);
+  expect(story.getByText(/^A family\./)).toBe(document.querySelector(".syn"));
+  expect(story.getByLabelText(t.work.review)).toBe(review());
+  await write("Beside it");
+  await fireEvent.blur(review());
+  await settle();
+  expect(texts()).toEqual(["Beside it"]);
+  first.unmount();
+  put({ synopsis: "" });
+  await open();
+  expect(within(screen.getByRole("region", { name: t.work.sections.story })).getAllByRole("heading").map((h) => h.textContent)).toEqual([t.work.review]);
+});
+
+test("tags_and_collections_are_at_the_bottom", async () => {
+  await open();
+  const regions = screen.getAllByRole("region").filter((r) => r.hasAttribute("aria-label"));
+  const mine = regions.at(-1)!;
+  expect(mine.getAttribute("aria-label")).toBe(t.work.sections.mine);
+  expect(within(mine).getByRole("combobox", { name: t.tags.label })).toBeTruthy();
+  expect(within(mine).getByRole("heading", { name: t.collections.ofWork })).toBeTruthy();
+  expect(mine.compareDocumentPosition(button(t.work.remove)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
 test("what is missing leaves no loose comma, dot or empty space", async () => {
@@ -545,7 +607,7 @@ test("a finished work can start again, once for each press", async () => {
   await open();
   expect(screen.queryByText(t.verbs.watch.times(1))).toBeNull();
   await Promise.all([press(t.verbs.watch.again), press(t.verbs.watch.again)]);
-  await vi.waitFor(() => expect(label(t.work.status).value).toBe("in_progress"));
+  await vi.waitFor(() => expect(label(`${t.work.status} · ${t.work.nth(2)}`).value).toBe("in_progress"));
   await settle();
   expect(api.startAgain).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole("button", { name: t.verbs.watch.again })).toBeNull();
@@ -758,6 +820,18 @@ test("progress: two fields, only for a type with a unit, saved on change, with R
   await vi.waitFor(() => expect(api.setTotal).toHaveBeenCalledWith(ID, null));
 });
 
+test("the_progress_line_says_left_all_or_no_total_yet_and_never_0_left", async () => {
+  const series = (done: number, total: number | null) => put({ media_type: "series", status: "in_progress", total, passes: [{ id: 1, started_on: "2026-11-20", finished_on: null, done }] });
+  const count = () => document.querySelector(".count")!.textContent!;
+  for (const [done, total, line] of [[40, 44, "4 episodes left"], [13, 13, "All 13 episodes"], [40, null, "40 episodes, no total yet"]] as const) {
+    series(done, total);
+    const view = await open();
+    expect(screen.getByText(line)).toBeTruthy();
+    expect(count()).not.toMatch(/\b0 \w+ left/);
+    view.unmount();
+  }
+});
+
 const manga = () => put({ media_type: "manga", status: "in_progress", total: 120, passes: [{ id: 1, started_on: "2026-11-20", finished_on: null, done: 45 }] });
 
 test("a blank Done changes nothing and an unreadable one is refused, Total too", async () => {
@@ -802,7 +876,6 @@ test("external_ratings_show_in_their_own_format_with_via", async () => {
   await open();
   const list = within(screen.getByRole("list", { name: t.work.externalRatings }));
   expect(list.getAllByRole("listitem").map((x) => x.textContent!.replace(/\s+/g, " ").trim())).toEqual(["IMDb 8.1/10", "Rotten Tomatoes 95% via MDBList", "Open Library 4.2/5"]);
-  expect(screen.getByText(t.work.dataFrom("TMDB"))).toBeTruthy();
 });
 
 test("a_work_made_by_hand_shows_no_ratings_and_no_source_line", async () => {
@@ -818,6 +891,12 @@ test("the_sync_button_shows_only_for_a_work_from_a_source", async () => {
   put({ source: "tmdb" });
   await open();
   expect(button(t.work.sync)).toBeTruthy();
+});
+
+test("the_last_sync_line_names_the_day_and_the_source", async () => {
+  put({ source: "tmdb", fetched_on: "2026-11-20" });
+  await open();
+  expect(screen.getByText(`Last synced 20 Nov 2026, from TMDB. ${t.work.syncHint}`)).toBeTruthy();
 });
 
 test("sync_says_the_sentence_politely_and_reloads_the_work", async () => {
@@ -852,7 +931,7 @@ test("the_same_answer_twice_gives_the_region_new_text_each_time", async () => {
   put({ source: "tmdb" });
   vi.mocked(api.syncWork).mockResolvedValue("Nothing new");
   await open();
-  const region = button(t.work.sync).nextElementSibling!;
+  const region = syncSaid();
   // What the region said before each change of its text: a screen reader reads a change, never the same text set again.
   const before: (string | null)[] = [];
   new MutationObserver((records) => before.push(...records.map((r) => r.oldValue))).observe(region, { characterData: true, characterDataOldValue: true, childList: true, subtree: true });
@@ -868,7 +947,7 @@ test("a_sync_answered_with_nothing_keeps_the_sentence_and_does_not_read_the_work
   put({ source: "tmdb" });
   vi.mocked(api.syncWork).mockResolvedValueOnce("1 new episode").mockResolvedValueOnce(null);
   await open();
-  const region = button(t.work.sync).nextElementSibling!;
+  const region = syncSaid();
   const synced = () => vi.waitFor(() => expect((button(t.work.sync) as HTMLButtonElement).disabled).toBe(false));
   await press(t.work.sync);
   await synced();

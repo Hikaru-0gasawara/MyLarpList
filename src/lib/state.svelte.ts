@@ -5,8 +5,8 @@ import { noFilters, onTypes, type Filters } from "./library";
 import type { ThemeFile } from "./themes";
 import type { MediaType, Settings, Status, Tag, WorkCard } from "./types";
 
-export type SettingsTab = "appearance" | "menu" | "home" | "dates" | "scores" | "sources" | "data" | "about";
-export const SETTINGS_TABS: SettingsTab[] = ["appearance", "menu", "home", "dates", "scores", "sources", "data", "about"];
+export type SettingsTab = "appearance" | "menu" | "work" | "home" | "dates" | "scores" | "sources" | "data" | "about";
+export const SETTINGS_TABS: SettingsTab[] = ["appearance", "menu", "work", "home", "dates", "scores", "sources", "data", "about"];
 export type Route = { screen: "home" } | { screen: "library" } | { screen: "work"; id: number } | { screen: "search" } | { screen: "settings"; tab: SettingsTab; source?: string } | { screen: "progress" } | { screen: "statistics" } | { screen: "collections" } | { screen: "journal"; day: string | null } | { screen: "collection"; id: number };
 /** What the person wrote in the form to add a work. Without `title` or `type` the form follows the search. */
 export type AddFields = { title?: string; type?: MediaType; year: string; creator: string; synopsis: string; topics: string[]; status: Status; when: "unknown" | "today" | "another"; date: string };

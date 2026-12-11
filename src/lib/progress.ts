@@ -16,18 +16,19 @@ function wholeLatest(latest: string | null) {
 
 const NONE = Infinity; // a line without a total goes last in the orders that need one
 
+/** The numbers of the progress of a work: those of its line in Progress. */
+export function numbersOf(w: Pick<WorkCard, "media_type" | "done" | "total" | "latest">): Omit<Line, "work"> {
+  const { done } = w;
+  const latest = w.total ? null : wholeLatest(w.latest);
+  const total = w.total || latest;
+  // Caught up with a work still coming out is never "0 left": no percent and nothing left, so it sorts as a line with no total.
+  const of = latest !== null && done >= latest ? null : total;
+  return { unit: KINDS[w.media_type].unit, done, total, soFar: !w.total && latest !== null, percent: of ? percentOf(done, of) : null, left: of ? Math.max(of - done, 0) : null };
+}
+
 /** The works in progress with their numbers. "recent" keeps the order Rust sends. */
 export function progressLines(works: WorkCard[], type: MediaType | "all", order: Order): Line[] {
-  const lines = works
-    .filter((w) => w.status === "in_progress" && (type === "all" || w.media_type === type))
-    .map((work): Line => {
-      const { done } = work;
-      const latest = work.total ? null : wholeLatest(work.latest);
-      const total = work.total || latest;
-      // Caught up with a work still coming out is never "0 left": no percent and nothing left, so it sorts as a line with no total.
-      const of = latest !== null && done >= latest ? null : total;
-      return { work, unit: KINDS[work.media_type].unit, done, total, soFar: !work.total && latest !== null, percent: of ? percentOf(done, of) : null, left: of ? Math.max(of - done, 0) : null };
-    });
+  const lines = works.filter((w) => w.status === "in_progress" && (type === "all" || w.media_type === type)).map((work): Line => ({ work, ...numbersOf(work) }));
   if (order === "left") lines.sort((a, b) => (a.left ?? NONE) - (b.left ?? NONE));
   if (order === "closest") lines.sort((a, b) => (b.percent ?? -NONE) - (a.percent ?? -NONE) || (a.left ?? NONE) - (b.left ?? NONE));
   return lines;

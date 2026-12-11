@@ -218,6 +218,8 @@ export interface Settings {
   menu_top: Slot[];
   menu_types: Slot[];
   home_rows: Slot[];
+  /** The sections of the work page, in order; see `SectionKey`. */
+  work_sections: Slot[];
   date_format: DateFormat;
   clock: Clock;
   /** 0 is Sunday. */

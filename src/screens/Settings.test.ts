@@ -482,9 +482,13 @@ test("the tab comes from the route, and a tab button changes it and moves with t
   expect(app.route).toEqual({ screen: "settings", tab: "menu" });
   tabButton("menu").focus();
   await fireEvent.keyDown(tabButton("menu"), { key: "ArrowRight" });
+  expect(app.route).toEqual({ screen: "settings", tab: "work" });
+  await vi.waitFor(() => expect(document.activeElement).toBe(tabButton("work")));
+  await fireEvent.keyDown(tabButton("work"), { key: "ArrowRight" });
   expect(app.route).toEqual({ screen: "settings", tab: "home" });
-  await vi.waitFor(() => expect(document.activeElement).toBe(tabButton("home")));
   await fireEvent.keyDown(tabButton("home"), { key: "ArrowLeft" });
+  expect(app.route).toEqual({ screen: "settings", tab: "work" });
+  await fireEvent.keyDown(tabButton("work"), { key: "ArrowLeft" });
   await fireEvent.keyDown(tabButton("menu"), { key: "ArrowLeft" });
   expect(app.route).toEqual({ screen: "settings", tab: "appearance" });
   await fireEvent.keyDown(tabButton("appearance"), { key: "ArrowLeft" }); // around to the last
@@ -531,6 +535,20 @@ test("the last page of the menu cannot be hidden, and a move is saved at once", 
   await press(t.collections.moveDown(t.pages.home));
   await vi.waitFor(() => expect(stored.menu_top.map((x) => x.key).slice(0, 2)).toEqual(["progress", "home"]));
   await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: t.collections.moveDown(t.pages.home) })));
+});
+
+test("the_work_page_tab_moves_and_hides_sections", async () => {
+  open("work");
+  expect(screen.getByText(t.settings.workHint)).toBeTruthy();
+  expect(screen.getAllByText(t.settings.nothingYet)).toHaveLength(2);
+  for (const key of ["parts", "links"] as const) {
+    expect(screen.getByRole("checkbox", { name: t.work.sections[key] }).closest("li")!.textContent).toContain(t.settings.nothingYet);
+  }
+  await press(t.collections.moveDown(t.work.sections.scores));
+  await vi.waitFor(() => expect(stored.work_sections.map((x) => x.key).slice(0, 3)).toEqual(["story", "scores", "facts"]));
+  await fireEvent.click(screen.getByRole("checkbox", { name: t.work.sections.facts }));
+  await vi.waitFor(() => expect(stored.work_sections.find((x) => x.key === "facts")!.shown).toBe(false));
+  expect(stored.work_sections.filter((x) => !x.shown).map((x) => x.key)).toEqual(["facts"]);
 });
 
 test("a type of the menu is turned off through Rust's rule, and the last one stays", async () => {

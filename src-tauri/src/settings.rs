@@ -17,7 +17,7 @@ pub enum ScoreFormat {
     Stars,
 }
 
-/// One entry of a reorderable, hideable list (menu pages, menu types, home rows).
+/// One entry of a reorderable, hideable list (menu pages, menu types, home rows, work page sections).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Slot {
@@ -33,6 +33,8 @@ const TYPE_SLOTS: &[(&str, bool)] = &[
     ("comic", false), ("music", false), ("game", false), ("podcast", false), ("audiobook", false), ("board_game", false), ("video", false),
 ];
 const ROWS: &[(&str, bool)] = &[("in_progress", true), ("up_next", true), ("recently_finished", true), ("planned", true), ("highest", false)];
+// The sections of the work page below the cover and the ticket. `parts` (stage C) and `links` (stage D) have nothing to show yet.
+const SECTIONS: &[(&str, bool)] = &[("scores", true), ("story", true), ("facts", true), ("watch", true), ("parts", true), ("people", true), ("links", true), ("mine", true)];
 pub const PRESETS: [&str; 7] = ["dark", "light", "catppuccin_mocha", "catppuccin_latte", "dracula", "nord", "gruvbox_dark"];
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -143,6 +145,7 @@ pub struct Settings {
     pub menu_top: Vec<Slot>,
     pub menu_types: Vec<Slot>,
     pub home_rows: Vec<Slot>,
+    pub work_sections: Vec<Slot>,
     pub date_format: DateFormat,
     pub clock: Clock,
     /// 0 is Sunday.
@@ -235,6 +238,7 @@ impl Default for Settings {
             menu_top: slots(PAGES),
             menu_types: slots(TYPE_SLOTS),
             home_rows: slots(ROWS),
+            work_sections: slots(SECTIONS),
             date_format: DateFormat::Long,
             clock: Clock::H24,
             week_start: 0,
@@ -295,7 +299,7 @@ pub(crate) fn is_hex_color(c: &str) -> bool {
 }
 
 fn check_lists(s: &Settings) -> Result<(), SettingsError> {
-    for (list, origin) in [(&s.menu_top, PAGES), (&s.menu_types, TYPE_SLOTS), (&s.home_rows, ROWS)] {
+    for (list, origin) in [(&s.menu_top, PAGES), (&s.menu_types, TYPE_SLOTS), (&s.home_rows, ROWS), (&s.work_sections, SECTIONS)] {
         if list.len() != origin.len() || !origin.iter().all(|o| list.iter().any(|l| l.key == o.0)) {
             return Err(SettingsError::MenuList);
         }
@@ -401,6 +405,7 @@ pub fn load(conn: &Connection) -> Result<Settings, SettingsError> {
             s.menu_top = normalize(s.menu_top, PAGES);
             s.menu_types = normalize(s.menu_types, TYPE_SLOTS);
             s.home_rows = normalize(s.home_rows, ROWS);
+            s.work_sections = normalize(s.work_sections, SECTIONS);
             s.source_order = normalize_order(s.source_order);
             let mut kept: Vec<String> = vec![];
             for id in std::mem::take(&mut s.sources_off) {
@@ -579,6 +584,27 @@ mod tests {
         let keys: Vec<_> = top.iter().map(|s| s.key.as_str()).collect();
         assert_eq!(keys, ["collections", "journal", "progress", "statistics", "home"]);
         assert!(top[3].shown);
+    }
+
+    #[test]
+    fn work_sections_are_normalized_and_checked_like_the_other_lists() {
+        let (_d, conn) = setup();
+        let d = Settings::default;
+        assert_eq!(names(&d().work_sections), ["scores", "story", "facts", "watch", "parts", "people", "links", "mine"]);
+        assert!(d().work_sections.iter().all(|s| s.shown));
+        // An unknown key and a repeat go; each missing key comes back after the one before it in the origin.
+        put(&conn, r#"{"work_sections":[{"key":"mine","shown":true},{"key":"story","shown":false},{"key":"nope","shown":true},{"key":"mine","shown":false}]}"#);
+        let loaded = load(&conn).unwrap().work_sections;
+        assert_eq!(names(&loaded), ["scores", "mine", "story", "facts", "watch", "parts", "people", "links"]);
+        assert!(loaded[1].shown && !loaded[2].shown);
+        for bad in [vec![d().work_sections[0].clone(); 8], d().work_sections[1..].to_vec()] {
+            assert!(matches!(save(&conn, &Settings { work_sections: bad, ..d() }), Err(SettingsError::MenuList)));
+        }
+        let mut s = d();
+        s.work_sections.swap(0, 7);
+        s.work_sections[3].shown = false;
+        save(&conn, &s).unwrap();
+        assert_eq!(load(&conn).unwrap().work_sections, s.work_sections);
     }
 
     #[test]

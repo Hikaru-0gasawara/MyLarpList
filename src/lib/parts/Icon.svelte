@@ -37,6 +37,7 @@
     ban: "M12 3a9 9 0 100 18 9 9 0 000-18zM5.6 5.6l12.8 12.8",
     clock: "M12 3a9 9 0 100 18 9 9 0 000-18zM12 7v5l3 2",
     dash: "M7 12h10",
+    info: "M12 3a9 9 0 100 18 9 9 0 000-18zM12 11v5M12 7.6v.2",
   };
   export type IconName = keyof typeof PATHS;
 </script>
