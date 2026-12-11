@@ -140,6 +140,31 @@ pub fn youtube(key: &str) -> Option<String> {
     (key.len() == 11 && key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')).then(|| format!("https://www.youtube.com/watch?v={key}"))
 }
 
+/// The first letter in capitals, the rest as it is.
+fn capital(s: &str) -> String {
+    let mut chars = s.chars();
+    chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default()
+}
+
+/// "Mondays and Thursdays at 21:00 (JST)", from days in any case. No time gives only the days; no days, nothing.
+pub fn schedule(days: &[&str], time: &str, zone: Option<&str>) -> Option<String> {
+    let days: Vec<String> = days.iter().filter(|d| !d.is_empty()).map(|d| format!("{}s", capital(&d.to_lowercase()))).collect();
+    let (last, rest) = days.split_last()?;
+    let mut said = if rest.is_empty() { last.clone() } else { format!("{} and {last}", rest.join(", ")) };
+    if !time.is_empty() {
+        said.push_str(&format!(" at {time}"));
+        if let Some(zone) = zone {
+            said.push_str(&format!(" ({zone})"));
+        }
+    }
+    Some(said)
+}
+
+/// A format as a Source writes it, for the screen: "tv" is "TV", "light_novel" is "Light novel".
+pub fn pretty(s: &str) -> String {
+    if s.chars().count() <= 3 { s.to_uppercase() } else { capital(&s.replace('_', " ")) }
+}
+
 /// One GET, read as JSON. Anything that is not JSON is `Unreadable`.
 pub fn get_json(f: &dyn Fetch, url: &str) -> Result<Value, NetError> {
     get_json_with(f, url, &[])
@@ -207,5 +232,24 @@ mod tests {
         for bad in ["short", "abc/def?ghi", "dQw4w9WgXcQQ", "dQw4w9WgXc ", "dQw4w9WgXé", ""] {
             assert_eq!(youtube(bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn the_schedule_reads_as_a_sentence() {
+        assert_eq!(schedule(&["Thursday"], "21:00", None).as_deref(), Some("Thursdays at 21:00"));
+        assert_eq!(schedule(&["Monday", "Thursday"], "21:00", None).as_deref(), Some("Mondays and Thursdays at 21:00"));
+        assert_eq!(schedule(&["sunday"], "00:30", Some("JST")).as_deref(), Some("Sundays at 00:30 (JST)"));
+        assert_eq!(schedule(&[], "21:00", None), None);
+        assert_eq!(schedule(&["Thursday"], "", None).as_deref(), Some("Thursdays"));
+        assert_eq!(schedule(&["monday", "TUESDAY", "Wednesday"], "21:00", None).as_deref(), Some("Mondays, Tuesdays and Wednesdays at 21:00"));
+    }
+
+    #[test]
+    fn pretty_names_a_format() {
+        assert_eq!(pretty("tv"), "TV");
+        assert_eq!(pretty("ova"), "OVA");
+        assert_eq!(pretty("light_novel"), "Light novel");
+        assert_eq!(pretty("movie"), "Movie");
+        assert_eq!(pretty(""), "");
     }
 }

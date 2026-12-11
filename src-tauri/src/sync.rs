@@ -223,9 +223,9 @@ mod tests {
     use crate::works::MediaType::*;
 
     const TMDB_KEY: &str = "0123456789abcdef0123456789abcdef";
-    const TVMAZE_SHOW: &str = "https://api.tvmaze.com/shows/169?embed%5B%5D=episodes&embed%5B%5D=crew&embed%5B%5D=previousepisode";
-    const TVMAZE_RUNNING: &str = "https://api.tvmaze.com/shows/9101?embed%5B%5D=episodes&embed%5B%5D=crew&embed%5B%5D=previousepisode";
-    const TVMAZE_TBD: &str = "https://api.tvmaze.com/shows/9102?embed%5B%5D=episodes&embed%5B%5D=crew&embed%5B%5D=previousepisode";
+    const TVMAZE_SHOW: &str = "https://api.tvmaze.com/shows/169?embed%5B%5D=episodes&embed%5B%5D=crew&embed%5B%5D=previousepisode&embed%5B%5D=cast";
+    const TVMAZE_RUNNING: &str = "https://api.tvmaze.com/shows/9101?embed%5B%5D=episodes&embed%5B%5D=crew&embed%5B%5D=previousepisode&embed%5B%5D=cast";
+    const TVMAZE_TBD: &str = "https://api.tvmaze.com/shows/9102?embed%5B%5D=episodes&embed%5B%5D=crew&embed%5B%5D=previousepisode&embed%5B%5D=cast";
     const TVMAZE_COVER: &str = "https://static.tvmaze.com/uploads/images/original_untouched/501/1253519.jpg";
     const TMDB_FIND: &str = "https://api.themoviedb.org/3/find/tt0903747?external_source=imdb_id&api_key=";
     const TMDB_TV: &str = "https://api.themoviedb.org/3/tv/1396?append_to_response=external_ids,translations,credits,videos,watch/providers&language=en-US&api_key=";
@@ -428,10 +428,12 @@ mod tests {
         let p = plan(&conn, d.path(), &vault, &cat, id).unwrap();
         assert!(p.need_cover);
         let fetched = run_sync(&rec, &cat, &p);
+        // TVmaze brought a cast, and none of it is written.
+        assert!(fetched.details.as_ref().unwrap().extras.iter().any(|(_, e)| e.kind() == "cast"));
         works::delete(&mut conn, id).unwrap();
         assert!(matches!(finish_sync(&mut conn, d.path(), &p, fetched, now()), Err(SyncError::Gone)));
         assert!(covers(d.path()).is_empty());
-        for table in ["work", "work_code", "external_rating", "news"] {
+        for table in ["work", "work_code", "external_rating", "news", "work_extra"] {
             let n: i64 = conn.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0)).unwrap();
             assert_eq!(n, 0, "{table}");
         }

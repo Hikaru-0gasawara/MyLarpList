@@ -9,6 +9,19 @@
   "Thriller"
  ],
  "premiered": "2008-01-20",
+ "ended": "2013-09-29",
+ "runtime": 60,
+ "averageRuntime": 47,
+ "schedule": {
+  "time": "22:00",
+  "days": [
+   "Sunday"
+  ]
+ },
+ "network": {
+  "name": "Example Network"
+ },
+ "webChannel": null,
  "image": {
   "original": "https://static.tvmaze.com/uploads/images/original_untouched/501/1253519.jpg"
  },
@@ -218,7 +231,49 @@
   ],
   "previousepisode": {
    "id": 12253
-  }
+  },
+  "cast": [
+   {
+    "person": {
+     "name": "Avery Sample",
+     "image": {
+      "medium": "https://static.tvmaze.com/uploads/images/medium_portrait/0/1001.jpg"
+     }
+    },
+    "character": {
+     "name": "The Teacher"
+    }
+   },
+   {
+    "person": {
+     "name": "Casey Mock",
+     "image": null
+    },
+    "character": {
+     "name": "The Partner"
+    }
+   },
+   {
+    "person": {
+     "name": "",
+     "image": null
+    },
+    "character": {
+     "name": "Nobody Example"
+    }
+   },
+   {
+    "person": {
+     "name": "Dana Fixture",
+     "image": {
+      "medium": "https://static.tvmaze.com/uploads/images/medium_portrait/0/1002.jpg"
+     }
+    },
+    "character": {
+     "name": "The Lawyer"
+    }
+   }
+  ]
  },
  "status": "Ended"
 }

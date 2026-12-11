@@ -14,7 +14,12 @@
     "en": "One Piece"
    },
    "canonicalTitle": "One Piece",
-   "startDate": "1999-10-20"
+   "startDate": "1999-10-20",
+   "endDate": null,
+   "subtype": "TV",
+   "episodeLength": 24,
+   "ageRating": "PG",
+   "youtubeVideoId": "OnePieceT_1"
   }
  },
  "included": [

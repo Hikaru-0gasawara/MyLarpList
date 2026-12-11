@@ -1,8 +1,8 @@
 //! Kitsu: anime and manga, no key.
 use serde_json::Value;
 
-use super::text::{encode, get_json_with, rating, without_year, year_of};
-use crate::found::{Details, Found, Release};
+use super::text::{encode, get_json_with, pretty, rating, without_year, year_of, youtube};
+use crate::found::{Details, Extra, Fact, Found, Release, Trailer};
 use crate::net::{Fetch, NetError};
 use crate::works::MediaType;
 
@@ -51,6 +51,23 @@ pub fn search(f: &dyn Fetch, _key: Option<&str>, t: MediaType, text: &str, adult
         .collect())
 }
 
+/// The sections of the work's page: the trailer and the facts. One with nothing in it is left out.
+fn extras(attrs: &Value) -> Vec<(String, Extra)> {
+    let trailer = str_at(attrs, "youtubeVideoId").and_then(youtube).map(|url| Trailer { url, name: "Trailer".into() });
+    let text = |key: &str| str_at(attrs, key).map(str::to_string);
+    let facts: Vec<Fact> = [
+        ("format", str_at(attrs, "subtype").map(pretty)),
+        ("start", text("startDate")),
+        ("end", text("endDate")),
+        ("runtime", attrs["episodeLength"].as_u64().filter(|n| *n > 0).map(|n| format!("{n} min"))),
+        ("age_rating", text("ageRating")),
+    ]
+    .into_iter()
+    .filter_map(|(key, value)| Some(Fact { key: key.to_string(), value: value? }))
+    .collect();
+    [trailer.map(Extra::Trailer), (!facts.is_empty()).then_some(Extra::Facts(facts))].into_iter().flatten().map(|e| ("kitsu".to_string(), e)).collect()
+}
+
 pub fn details(f: &dyn Fetch, _key: Option<&str>, t: MediaType, code: &str) -> Result<Details, NetError> {
     let id = code.rsplit('/').next().unwrap_or(code);
     let reply = get_json_with(f, &format!("{API}/{}/{}?include=categories,mappings", kind(t), encode(id)), &ACCEPT)?;
@@ -91,7 +108,7 @@ pub fn details(f: &dyn Fetch, _key: Option<&str>, t: MediaType, code: &str) -> R
         latest_from: None,
         codes,
         ratings: average.map(|v| rating("kitsu", v, 100, None, None)).into_iter().collect(),
-        extras: vec![],
+        extras: extras(attrs),
     })
 }
 
@@ -107,6 +124,7 @@ mod tests {
     use super::*;
     use crate::net::{Recorded, Reply};
     use crate::works::MediaType::{Anime, Manga};
+    use serde_json::json;
     use std::sync::Mutex;
 
     const SEARCH: &str = "https://kitsu.app/api/edge";
@@ -207,6 +225,31 @@ mod tests {
     fn light_novels_are_not_manga() {
         let rec = Recorded::new(&[(&url("manga", "x"), 200, Some("kitsu-search-hand.json"))]);
         assert!(search(&rec, None, Manga, "x", true).unwrap().iter().all(|f| f.title != "Light Novel Example"));
+    }
+
+    /// The facts among the sections, as "key: value".
+    fn facts_of(extras: &[(String, Extra)]) -> Vec<String> {
+        extras.iter().filter_map(|(_, e)| if let Extra::Facts(f) = e { Some(f) } else { None }).flatten().map(|f| format!("{}: {}", f.key, f.value)).collect()
+    }
+
+    #[test]
+    fn kitsu_reads_the_trailer_and_the_facts() {
+        let rec = Recorded::new(&[(&format!("{SEARCH}/anime/12?include=categories,mappings"), 200, Some("kitsu-anime-one-piece.json"))]);
+        let d = details(&rec, None, Anime, "anime/12").unwrap();
+        assert!(d.extras.iter().all(|(s, _)| s == "kitsu"));
+        let trailer = d.extras.iter().find_map(|(_, e)| if let Extra::Trailer(t) = e { Some(t.clone()) } else { None });
+        assert_eq!(trailer, Some(Trailer { url: "https://www.youtube.com/watch?v=OnePieceT_1".into(), name: "Trailer".into() }));
+        // Still airing: no end.
+        assert_eq!(facts_of(&d.extras), ["format: TV", "start: 1999-10-20", "runtime: 24 min", "age_rating: PG"]);
+        let movie = json!({ "subtype": "movie", "startDate": "2001-07-20", "endDate": "2001-07-20" });
+        assert_eq!(facts_of(&extras(&movie)), ["format: Movie", "start: 2001-07-20", "end: 2001-07-20"]);
+    }
+
+    #[test]
+    fn kitsu_ignores_a_video_id_that_is_not_youtube_shaped() {
+        for id in ["https://example.com/x", "OnePieceT_12", "OnePiece T1", ""] {
+            assert!(extras(&json!({ "youtubeVideoId": id })).is_empty(), "{id}");
+        }
     }
 
     #[test]

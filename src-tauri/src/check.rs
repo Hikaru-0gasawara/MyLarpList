@@ -237,7 +237,7 @@ mod tests {
 
     const TMDB_KEY: &str = "0123456789abcdef0123456789abcdef";
     const SHOW: &str = "https://api.tvmaze.com/shows/";
-    const EMBED: &str = "?embed%5B%5D=episodes&embed%5B%5D=crew&embed%5B%5D=previousepisode";
+    const EMBED: &str = "?embed%5B%5D=episodes&embed%5B%5D=crew&embed%5B%5D=previousepisode&embed%5B%5D=cast";
     const UPDATES_WEEK: &str = "https://api.tvmaze.com/updates/shows?since=week";
     const TMDB_DETAILS: &str = "?append_to_response=external_ids,translations,credits,videos,watch/providers&language=en-US&api_key=";
     // Checks two days ago are on 2026-12-06: the list starts the day before, and ends the day after today.

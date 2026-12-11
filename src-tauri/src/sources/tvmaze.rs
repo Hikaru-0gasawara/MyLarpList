@@ -3,8 +3,8 @@ use std::collections::HashSet;
 
 use serde_json::Value;
 
-use super::text::{encode, get_json, plain, rating, year_of};
-use crate::found::{Details, Found, Release};
+use super::text::{encode, get_json, plain, rating, schedule, year_of};
+use crate::found::{Details, Extra, Fact, Found, Person, Release, CAST_MAX};
 use crate::net::{Fetch, NetError};
 use crate::works::MediaType;
 
@@ -42,8 +42,43 @@ pub fn search(f: &dyn Fetch, _key: Option<&str>, t: MediaType, text: &str, _adul
         .collect())
 }
 
+/// The path and query of a show's details, every part of the work's page included.
+pub(crate) fn show_path(code: &str) -> String {
+    format!("/shows/{code}?embed%5B%5D=episodes&embed%5B%5D=crew&embed%5B%5D=previousepisode&embed%5B%5D=cast")
+}
+
+/// The sections of the work's page: the cast and the facts. One with nothing in it is left out.
+fn extras(show: &Value) -> Vec<(String, Extra)> {
+    let cast: Vec<Person> = show["_embedded"]["cast"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|c| {
+            let name = str_at(c, &["person", "name"]).filter(|n| !n.trim().is_empty())?;
+            Some(Person { name: name.to_string(), role: str_at(c, &["character", "name"]).unwrap_or_default().to_string(), photo: str_at(c, &["person", "image", "medium"]).map(str::to_string) })
+        })
+        .take(CAST_MAX)
+        .collect();
+    let text = |path: &[&str]| str_at(show, path).filter(|s| !s.is_empty()).map(str::to_string);
+    let days: Vec<&str> = show["schedule"]["days"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+    let minutes = ["averageRuntime", "runtime"].into_iter().find_map(|k| show[k].as_u64().filter(|n| *n > 0));
+    let facts: Vec<Fact> = [
+        ("format", text(&["type"])),
+        ("network", text(&["network", "name"]).or_else(|| text(&["webChannel", "name"]))),
+        ("schedule", schedule(&days, str_at(show, &["schedule", "time"]).unwrap_or_default(), None)),
+        ("runtime", minutes.map(|n| format!("{n} min"))),
+        ("language", text(&["language"])),
+        ("start", text(&["premiered"])),
+        ("end", text(&["ended"]).filter(|_| str_at(show, &["status"]) == Some("Ended"))),
+    ]
+    .into_iter()
+    .filter_map(|(key, value)| Some(Fact { key: key.to_string(), value: value? }))
+    .collect();
+    [(!cast.is_empty()).then_some(Extra::Cast(cast)), (!facts.is_empty()).then_some(Extra::Facts(facts))].into_iter().flatten().map(|e| ("tvmaze".to_string(), e)).collect()
+}
+
 pub fn details(f: &dyn Fetch, _key: Option<&str>, t: MediaType, code: &str) -> Result<Details, NetError> {
-    let show = get_json(f, &format!("{API}/shows/{}?embed%5B%5D=episodes&embed%5B%5D=crew&embed%5B%5D=previousepisode", encode(code)))?;
+    let show = get_json(f, &format!("{API}{}", show_path(&encode(code))))?;
     if !show.is_object() {
         return Err(NetError::Unreadable);
     }
@@ -80,7 +115,7 @@ pub fn details(f: &dyn Fetch, _key: Option<&str>, t: MediaType, code: &str) -> R
         latest,
         codes: str_at(&show, &["externals", "imdb"]).map(|i| ("imdb".to_string(), i.to_string())).into_iter().collect(),
         ratings: show["rating"]["average"].as_f64().map(|v| rating("tvmaze", v, 10, None, None)).into_iter().collect(),
-        extras: vec![],
+        extras: extras(&show),
     })
 }
 
@@ -109,10 +144,11 @@ mod tests {
     use super::*;
     use crate::net::Recorded;
     use crate::works::MediaType::Series;
+    use serde_json::json;
 
     const SEARCH: &str = "https://api.tvmaze.com/search/shows?q=";
     const SHOW: &str = "https://api.tvmaze.com/shows/";
-    const EMBED: &str = "?embed%5B%5D=episodes&embed%5B%5D=crew&embed%5B%5D=previousepisode";
+    const EMBED: &str = "?embed%5B%5D=episodes&embed%5B%5D=crew&embed%5B%5D=previousepisode&embed%5B%5D=cast";
 
     #[test]
     fn tvmaze_search_reads_titles_years_and_thumbs() {
@@ -189,6 +225,43 @@ mod tests {
         assert_eq!(lookup(&rec, None, Series, &[("tmdb".to_string(), "1".to_string())]).unwrap(), None);
         let missing = vec![("imdb".to_string(), "tt0000000".to_string())];
         assert_eq!(lookup(&rec, None, Series, &missing).unwrap(), None);
+    }
+
+    /// The facts among the sections, as "key: value".
+    fn facts_of(extras: &[(String, Extra)]) -> Vec<String> {
+        extras.iter().filter_map(|(_, e)| if let Extra::Facts(f) = e { Some(f) } else { None }).flatten().map(|f| format!("{}: {}", f.key, f.value)).collect()
+    }
+
+    #[test]
+    fn tvmaze_reads_the_cast_and_the_facts_of_a_show() {
+        let rec = Recorded::new(&[(&format!("{SHOW}169{EMBED}"), 200, Some("tvmaze-show-breaking-bad.json"))]);
+        let d = details(&rec, None, Series, "169").unwrap();
+        assert!(d.extras.iter().all(|(s, _)| s == "tvmaze"));
+        let Some((_, Extra::Cast(cast))) = d.extras.iter().find(|(_, e)| e.kind() == "cast") else { panic!("no cast") };
+        // The one with an empty name is left out.
+        assert_eq!(
+            cast.iter().map(|p| (p.name.as_str(), p.role.as_str(), p.photo.as_deref())).collect::<Vec<_>>(),
+            [
+                ("Avery Sample", "The Teacher", Some("https://static.tvmaze.com/uploads/images/medium_portrait/0/1001.jpg")),
+                ("Casey Mock", "The Partner", None),
+                ("Dana Fixture", "The Lawyer", Some("https://static.tvmaze.com/uploads/images/medium_portrait/0/1002.jpg")),
+            ]
+        );
+        // `averageRuntime` before `runtime`.
+        assert_eq!(facts_of(&d.extras), ["format: Scripted", "network: Example Network", "schedule: Sundays at 22:00", "runtime: 47 min", "language: English", "start: 2008-01-20", "end: 2013-09-29"]);
+        // Only on the web, only `runtime`, and not ended though it says when.
+        let web = json!({ "network": null, "webChannel": { "name": "Web Example" }, "runtime": 24, "status": "To Be Determined", "ended": "2020-01-01" });
+        assert_eq!(facts_of(&extras(&web)), ["network: Web Example", "runtime: 24 min"]);
+    }
+
+    #[test]
+    fn a_show_without_cast_schedule_or_end_gives_no_empty_sections() {
+        let rec = Recorded::new(&[(&format!("{SHOW}9101{EMBED}"), 200, Some("tvmaze-show-running.json"))]);
+        let d = details(&rec, None, Series, "9101").unwrap();
+        let fact = |key: &str, value: &str| Fact { key: key.into(), value: value.into() };
+        assert_eq!(d.extras, [("tvmaze".to_string(), Extra::Facts(vec![fact("format", "Scripted"), fact("language", "English")]))]);
+        // With no facts either, no section at all.
+        assert!(extras(&json!({ "schedule": { "time": "", "days": [] }, "_embedded": { "cast": [] } })).is_empty());
     }
 
     #[test]
