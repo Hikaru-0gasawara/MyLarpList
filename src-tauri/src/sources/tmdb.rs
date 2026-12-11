@@ -4,8 +4,8 @@ use std::collections::HashSet;
 use chrono::NaiveDate;
 use serde_json::Value;
 
-use super::text::{encode, get_json_with, rating, year_of};
-use crate::found::{Details, Found, Release};
+use super::text::{encode, get_json_with, rating, year_of, youtube};
+use crate::found::{Details, Extra, Fact, Found, Offer, OfferKind, Person, Release, Trailer, Watch, CAST_MAX};
 use crate::net::{Fetch, NetError};
 use crate::works::MediaType;
 
@@ -38,8 +38,19 @@ fn get(f: &dyn Fetch, key: Option<&str>, path_and_query: &str) -> Result<Value, 
     get_json_with(f, &url, &headers)
 }
 
-fn thumb(v: &Value, size: &str) -> Option<String> {
-    str_at(v, "poster_path").map(|p| format!("https://image.tmdb.org/t/p/{size}{p}"))
+/// The image at `v[key]`, a path like "/a.jpg", in `size`.
+fn image(v: &Value, key: &str, size: &str) -> Option<String> {
+    str_at(v, key).map(|p| format!("https://image.tmdb.org/t/p/{size}{p}"))
+}
+
+/// The items of an array; anything else has none.
+fn list(v: &Value) -> &[Value] {
+    v.as_array().map(Vec::as_slice).unwrap_or_default()
+}
+
+/// The path and query of a work's details, every part of the work's page included.
+pub(crate) fn details_path(kind: &str, id: &str) -> String {
+    format!("{kind}/{id}?append_to_response=external_ids,translations,credits,videos,watch/providers&language=en-US")
 }
 
 pub fn search(f: &dyn Fetch, key: Option<&str>, t: MediaType, text: &str, adult: bool) -> Result<Vec<Found>, NetError> {
@@ -59,7 +70,7 @@ pub fn search(f: &dyn Fetch, key: Option<&str>, t: MediaType, text: &str, adult:
                 title: str_at(h, title)?.to_string(),
                 year: str_at(h, date).and_then(year_of),
                 creator: String::new(),
-                thumb: thumb(h, "w185"),
+                thumb: image(h, "poster_path", "w185"),
                 adult: h["adult"] == true,
                 anime_like: h["original_language"] == "ja" && h["genre_ids"].as_array().is_some_and(|g| g.iter().any(|x| x == 16)),
             })
@@ -75,10 +86,70 @@ fn aired_episodes(d: &Value) -> Option<String> {
     Some((before + episode).to_string())
 }
 
+/// The offers of one country, by kind in the order Stream, Free, Rent, Buy, then by `display_priority`; a name once per kind.
+fn offers(country: &Value) -> Vec<Offer> {
+    let kinds = [(OfferKind::Stream, &["flatrate"][..]), (OfferKind::Free, &["free", "ads"]), (OfferKind::Rent, &["rent"]), (OfferKind::Buy, &["buy"])];
+    let mut out = vec![];
+    for (kind, lists) in kinds {
+        let mut all: Vec<&Value> = lists.iter().flat_map(|l| list(&country[*l])).collect();
+        all.sort_by_key(|o| o["display_priority"].as_u64().unwrap_or(u64::MAX));
+        let mut seen = HashSet::new();
+        for o in all {
+            let Some(name) = str_at(o, "provider_name").filter(|n| seen.insert(*n)) else { continue };
+            out.push(Offer { kind: kind.clone(), name: name.to_string(), logo: image(o, "logo_path", "w92") });
+        }
+    }
+    out
+}
+
+/// The sections of the work's page: the cast, where to watch in each country, the trailer and the facts. One with nothing in it is left out.
+fn extras(d: &Value, movie: bool) -> Vec<(String, Extra)> {
+    let mut people: Vec<&Value> = list(&d["credits"]["cast"]).iter().collect();
+    people.sort_by_key(|p| p["order"].as_u64().unwrap_or(u64::MAX));
+    let cast: Vec<Person> = people
+        .into_iter()
+        .filter_map(|p| Some(Person { name: str_at(p, "name")?.to_string(), role: p["character"].as_str().unwrap_or_default().to_string(), photo: image(p, "profile_path", "w185") }))
+        .take(CAST_MAX)
+        .collect();
+    let watch: Vec<Watch> = d["watch/providers"]["results"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .map(|(country, c)| Watch { country: country.clone(), offers: offers(c) })
+        .filter(|w| !w.offers.is_empty())
+        .collect();
+    // Official ones first; the sort keeps the reply's order otherwise.
+    let mut videos: Vec<&Value> = list(&d["videos"]["results"]).iter().filter(|v| v["site"] == "YouTube" && v["type"] == "Trailer").collect();
+    videos.sort_by_key(|v| v["official"] != true);
+    let trailer = videos.into_iter().find_map(|v| Some(Trailer { url: youtube(v["key"].as_str()?)?, name: v["name"].as_str().unwrap_or_default().to_string() }));
+    let text = |key: &str| str_at(d, key).map(str::to_string);
+    let minutes = |n: Option<u64>| n.filter(|n| *n > 0).map(|n| format!("{n} min"));
+    let facts = if movie {
+        let studios: Vec<&str> = list(&d["production_companies"]).iter().filter_map(|c| str_at(c, "name")).take(2).collect();
+        vec![("runtime", minutes(d["runtime"].as_u64())), ("language", text("original_language")), ("studio", Some(studios.join(", ")).filter(|s| !s.is_empty())), ("start", text("release_date"))]
+    } else {
+        let ended = matches!(str_at(d, "status"), Some("Ended" | "Canceled"));
+        vec![
+            ("format", text("type")),
+            ("network", list(&d["networks"]).iter().find_map(|n| str_at(n, "name")).map(str::to_string)),
+            ("runtime", minutes(list(&d["episode_run_time"]).first().and_then(Value::as_u64))),
+            ("language", text("original_language")),
+            ("start", text("first_air_date")),
+            ("end", text("last_air_date").filter(|_| ended)),
+        ]
+    };
+    let facts: Vec<Fact> = facts.into_iter().filter_map(|(key, value)| Some(Fact { key: key.to_string(), value: value? })).collect();
+    [(!cast.is_empty()).then_some(Extra::Cast(cast)), (!watch.is_empty()).then_some(Extra::Watch(watch)), trailer.map(Extra::Trailer), (!facts.is_empty()).then_some(Extra::Facts(facts))]
+        .into_iter()
+        .flatten()
+        .map(|e| ("tmdb".to_string(), e))
+        .collect()
+}
+
 pub fn details(f: &dyn Fetch, key: Option<&str>, t: MediaType, code: &str) -> Result<Details, NetError> {
     let k = kind(t);
     let id = code.rsplit('/').next().unwrap_or(code);
-    let d = get(f, key, &format!("{k}/{}?append_to_response=external_ids,translations,credits&language=en-US", encode(id)))?;
+    let d = get(f, key, &details_path(k, &encode(id)))?;
     if !d.is_object() {
         return Err(NetError::Unreadable);
     }
@@ -120,7 +191,7 @@ pub fn details(f: &dyn Fetch, key: Option<&str>, t: MediaType, code: &str) -> Re
         creator: creators.join(", "),
         synopsis: pt.or_else(|| str_at(&d, "overview")).unwrap_or_default().trim().to_string(),
         synopsis_pt: pt.is_some(),
-        cover: thumb(&d, "w500"),
+        cover: image(&d, "poster_path", "w500"),
         genres: d["genres"].as_array().map(|g| g.iter().filter_map(|x| str_at(x, "name").map(str::to_string)).collect()).unwrap_or_default(),
         total: if k == "tv" { d["number_of_episodes"].as_u64().filter(|n| *n > 0).map(|n| n as u32) } else { None },
         latest_from: latest.as_ref().map(|_| "tmdb".to_string()),
@@ -128,7 +199,7 @@ pub fn details(f: &dyn Fetch, key: Option<&str>, t: MediaType, code: &str) -> Re
         latest,
         codes: imdb.map(|i| ("imdb".to_string(), i.to_string())).into_iter().collect(),
         ratings: d["vote_average"].as_f64().filter(|_| votes > 0).map(|v| rating("tmdb", v, 10, Some(votes as u32), None)).into_iter().collect(),
-        extras: vec![],
+        extras: extras(&d, k == "movie"),
     })
 }
 
@@ -154,6 +225,7 @@ pub fn lookup(f: &dyn Fetch, key: Option<&str>, t: MediaType, codes: &[(String, 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::found::OfferKind::{Buy, Free, Rent, Stream};
     use crate::net::{Recorded, Reply};
     use crate::works::MediaType::{Movie, Series};
     use std::sync::Mutex;
@@ -213,8 +285,8 @@ mod tests {
     fn a_v4_token_never_appears_in_what_tmdb_returns() {
         let rec = Recorded::new(&[
             (&format!("{API}/search/movie?query=matrix&include_adult=true&language=en-US&page=1"), 200, Some("tmdb-search-movie.json")),
-            (&format!("{API}/movie/603?append_to_response=external_ids,translations,credits&language=en-US"), 200, Some("tmdb-movie-details.json")),
-            (&format!("{API}/movie/1?append_to_response=external_ids,translations,credits&language=en-US"), 500, None),
+            (&format!("{API}/movie/603?append_to_response=external_ids,translations,credits,videos,watch/providers&language=en-US"), 200, Some("tmdb-movie-details.json")),
+            (&format!("{API}/movie/1?append_to_response=external_ids,translations,credits,videos,watch/providers&language=en-US"), 500, None),
         ]);
         let token = "v4-secret-token-not-hex";
         let all = serde_json::to_string(&(search(&rec, Some(token), Movie, "matrix", true).unwrap(), details(&rec, Some(token), Movie, "movie/603").unwrap())).unwrap();
@@ -226,8 +298,8 @@ mod tests {
     #[test]
     fn tmdb_details_prefer_the_portuguese_synopsis_when_there_is_one() {
         let rec = Recorded::new(&[
-            (&format!("{API}/movie/603?append_to_response=external_ids,translations,credits&language=en-US&api_key="), 200, Some("tmdb-movie-details.json")),
-            (&format!("{API}/tv/1396?append_to_response=external_ids,translations,credits&language=en-US&api_key="), 200, Some("tmdb-tv-details.json")),
+            (&format!("{API}/movie/603?append_to_response=external_ids,translations,credits,videos,watch/providers&language=en-US&api_key="), 200, Some("tmdb-movie-details.json")),
+            (&format!("{API}/tv/1396?append_to_response=external_ids,translations,credits,videos,watch/providers&language=en-US&api_key="), 200, Some("tmdb-tv-details.json")),
         ]);
         let m = details(&rec, Some(V3), Movie, "movie/603").unwrap();
         assert_eq!((m.synopsis.as_str(), m.synopsis_pt), ("Um hacker descobre a verdade sobre a realidade.", true));
@@ -243,7 +315,7 @@ mod tests {
 
     #[test]
     fn tmdb_tv_reads_the_status_and_sums_aired_episodes() {
-        let q = "?append_to_response=external_ids,translations,credits&language=en-US&api_key=";
+        let q = "?append_to_response=external_ids,translations,credits,videos,watch/providers&language=en-US&api_key=";
         let rec = Recorded::new(&[
             (&format!("{API}/tv/1396{q}"), 200, Some("tmdb-tv-details.json")),
             (&format!("{API}/tv/9201{q}"), 200, Some("tmdb-tv-returning.json")),
@@ -266,7 +338,7 @@ mod tests {
 
     #[test]
     fn tmdb_tv_leaves_odd_replies_empty_instead_of_guessing() {
-        let q = "?append_to_response=external_ids,translations,credits&language=en-US&api_key=";
+        let q = "?append_to_response=external_ids,translations,credits,videos,watch/providers&language=en-US&api_key=";
         let rec = Recorded::new(&[
             (&format!("{API}/tv/9205{q}"), 200, Some("tmdb-tv-season-gap.json")),
             (&format!("{API}/tv/9206{q}"), 200, Some("tmdb-tv-special-last.json")),
@@ -290,7 +362,7 @@ mod tests {
 
     #[test]
     fn tmdb_movie_reads_released_as_ended_and_the_rest_as_upcoming() {
-        let q = "?append_to_response=external_ids,translations,credits&language=en-US&api_key=";
+        let q = "?append_to_response=external_ids,translations,credits,videos,watch/providers&language=en-US&api_key=";
         let rec = Recorded::new(&[
             (&format!("{API}/movie/603{q}"), 200, Some("tmdb-movie-details.json")),
             (&format!("{API}/movie/9301{q}"), 200, Some("tmdb-movie-planned.json")),
@@ -307,12 +379,65 @@ mod tests {
     fn tmdb_lookup_finds_a_series_by_imdb_code() {
         let rec = Recorded::new(&[
             (&format!("{API}/find/tt0903747?external_source=imdb_id&api_key="), 200, Some("tmdb-find-tv.json")),
-            (&format!("{API}/tv/1396?append_to_response=external_ids,translations,credits&language=en-US&api_key="), 200, Some("tmdb-tv-details.json")),
+            (&format!("{API}/tv/1396?append_to_response=external_ids,translations,credits,videos,watch/providers&language=en-US&api_key="), 200, Some("tmdb-tv-details.json")),
         ]);
         let d = lookup(&rec, Some(V3), Series, &[("imdb".into(), "tt0903747".into())]).unwrap().unwrap();
         assert_eq!((d.code.as_str(), d.title.as_str()), ("tv/1396", "Breaking Bad"));
         // As a movie the find has no match; with no imdb code there is nothing to ask.
         assert!(lookup(&rec, Some(V3), Movie, &[("imdb".into(), "tt0903747".into())]).unwrap().is_none());
         assert!(lookup(&rec, Some(V3), Series, &[]).unwrap().is_none());
+    }
+
+    /// The facts of a work read from TMDB, as "key: value".
+    fn facts_of(d: &Details) -> Vec<String> {
+        d.extras.iter().filter_map(|(_, e)| if let Extra::Facts(f) = e { Some(f) } else { None }).flatten().map(|f| format!("{}: {}", f.key, f.value)).collect()
+    }
+
+    #[test]
+    fn tmdb_movie_reads_cast_watch_trailer_and_facts() {
+        let rec = Recorded::new(&[(&format!("{API}/movie/603?append_to_response=external_ids,translations,credits,videos,watch/providers&language=en-US&api_key="), 200, Some("tmdb-movie-details.json"))]);
+        let m = details(&rec, Some(V3), Movie, "movie/603").unwrap();
+        assert!(m.extras.iter().all(|(s, _)| s == "tmdb"));
+        let section = |kind: &str| m.extras.iter().find(|(_, e)| e.kind() == kind).map(|(_, e)| e.clone());
+        // 14 in the reply, out of `order`: the first 12 by `order`.
+        let Some(Extra::Cast(cast)) = section("cast") else { panic!("no cast") };
+        assert_eq!(cast.len(), 12);
+        assert_eq!((cast[0].name.as_str(), cast[0].role.as_str(), cast[0].photo.as_deref()), ("Bruno Sample", "The Hacker", Some("https://image.tmdb.org/t/p/w185/bruno.jpg")));
+        assert_eq!(cast[11].name, "Leo Mock");
+        assert_eq!(cast.iter().find(|p| p.name == "Elisa Nophoto").unwrap().photo, None);
+        // By kind, then by `display_priority`; the same name in `free` and `ads` is one offer.
+        let Some(Extra::Watch(watch)) = section("watch") else { panic!("no watch") };
+        let br = watch.iter().find(|w| w.country == "BR").unwrap();
+        assert_eq!(br.offers.iter().map(|o| o.kind.clone()).collect::<Vec<_>>(), [Stream, Stream, Free, Rent, Buy]);
+        assert_eq!(br.offers.iter().map(|o| o.name.as_str()).collect::<Vec<_>>(), ["Stream One", "Stream Two", "Free With Ads", "Rent Store", "Rent Store"]);
+        assert_eq!(br.offers[0].logo.as_deref(), Some("https://image.tmdb.org/t/p/w92/streamone.jpg"));
+        let us = watch.iter().find(|w| w.country == "US").unwrap();
+        assert_eq!(us.offers.iter().map(|o| (o.kind.clone(), o.name.as_str())).collect::<Vec<_>>(), [(Stream, "US Stream"), (Free, "US Free")]);
+        // Not the Vimeo one, the teaser or the unofficial one listed before it.
+        assert_eq!(section("trailer"), Some(Extra::Trailer(Trailer { url: youtube("OfficialT_1").unwrap(), name: "Official Trailer".into() })));
+        assert_eq!(facts_of(&m), ["runtime: 117 min", "language: en", "studio: Example Pictures, Sample Studios", "start: 1999-03-30"]);
+    }
+
+    #[test]
+    fn tmdb_tv_reads_network_runtime_and_end_only_when_it_ended() {
+        let q = "?append_to_response=external_ids,translations,credits,videos,watch/providers&language=en-US&api_key=";
+        let rec = Recorded::new(&[
+            (&format!("{API}/tv/1396{q}"), 200, Some("tmdb-tv-details.json")),
+            (&format!("{API}/tv/9203{q}"), 200, Some("tmdb-tv-in-production-aired.json")),
+            (&format!("{API}/tv/9204{q}"), 200, Some("tmdb-tv-canceled.json")),
+        ]);
+        let facts = |id: &str| facts_of(&details(&rec, Some(V3), Series, &format!("tv/{id}")).unwrap());
+        assert_eq!(facts("1396"), ["format: Scripted", "network: Example Channel", "runtime: 47 min", "language: en", "start: 2008-01-20", "end: 2013-09-29"]);
+        // Still in production: the day of its last episode is not an end.
+        assert_eq!(facts("9203"), ["start: 2008-01-20"]);
+        assert_eq!(facts("9204"), ["start: 2008-01-20", "end: 2008-02-10"]);
+    }
+
+    #[test]
+    fn a_reply_without_the_new_parts_gives_no_sections() {
+        let rec = Recorded::new(&[(&format!("{API}/tv/9201?append_to_response=external_ids,translations,credits,videos,watch/providers&language=en-US&api_key="), 200, Some("tmdb-tv-returning.json"))]);
+        let d = details(&rec, Some(V3), Series, "tv/9201").unwrap();
+        // No cast, no where to watch, no trailer: only the fact its first air date gives.
+        assert_eq!(d.extras, [("tmdb".to_string(), Extra::Facts(vec![Fact { key: "start".into(), value: "2008-01-20".into() }]))]);
     }
 }

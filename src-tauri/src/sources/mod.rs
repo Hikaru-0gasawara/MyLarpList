@@ -474,7 +474,7 @@ mod tests {
     fn no_key_ever_appears_in_found_or_details() {
         let tmdb_rec = Recorded::new(&[
             ("https://api.themoviedb.org/3/search/movie?query=matrix&include_adult=false&language=en-US&page=1&api_key=", 200, Some("tmdb-search-movie.json")),
-            ("https://api.themoviedb.org/3/movie/603?append_to_response=external_ids,translations,credits&language=en-US&api_key=", 200, Some("tmdb-movie-details.json")),
+            ("https://api.themoviedb.org/3/movie/603?append_to_response=external_ids,translations,credits,videos,watch/providers&language=en-US&api_key=", 200, Some("tmdb-movie-details.json")),
         ]);
         let mal = Recorded::new(&[
             ("https://api.myanimelist.net/v2/anime?q=one%20piece&limit=20&nsfw=true&fields=id,title,main_picture,alternative_titles,start_date,media_type,nsfw", 200, Some("myanimelist-search-anime.json")),

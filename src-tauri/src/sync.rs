@@ -228,8 +228,8 @@ mod tests {
     const TVMAZE_TBD: &str = "https://api.tvmaze.com/shows/9102?embed%5B%5D=episodes&embed%5B%5D=crew&embed%5B%5D=previousepisode";
     const TVMAZE_COVER: &str = "https://static.tvmaze.com/uploads/images/original_untouched/501/1253519.jpg";
     const TMDB_FIND: &str = "https://api.themoviedb.org/3/find/tt0903747?external_source=imdb_id&api_key=";
-    const TMDB_TV: &str = "https://api.themoviedb.org/3/tv/1396?append_to_response=external_ids,translations,credits&language=en-US&api_key=";
-    const TMDB_MOVIE: &str = "https://api.themoviedb.org/3/movie/603?append_to_response=external_ids,translations,credits&language=en-US&api_key=";
+    const TMDB_TV: &str = "https://api.themoviedb.org/3/tv/1396?append_to_response=external_ids,translations,credits,videos,watch/providers&language=en-US&api_key=";
+    const TMDB_MOVIE: &str = "https://api.themoviedb.org/3/movie/603?append_to_response=external_ids,translations,credits,videos,watch/providers&language=en-US&api_key=";
     const TMDB_MOVIE_COVER: &str = "https://image.tmdb.org/t/p/w500/f89U3ADr1oiB1s9GkdPOEpXUk5H.jpg";
 
     fn today() -> NaiveDate {

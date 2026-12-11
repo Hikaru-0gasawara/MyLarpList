@@ -239,7 +239,7 @@ mod tests {
     const SHOW: &str = "https://api.tvmaze.com/shows/";
     const EMBED: &str = "?embed%5B%5D=episodes&embed%5B%5D=crew&embed%5B%5D=previousepisode";
     const UPDATES_WEEK: &str = "https://api.tvmaze.com/updates/shows?since=week";
-    const TMDB_DETAILS: &str = "?append_to_response=external_ids,translations,credits&language=en-US&api_key=";
+    const TMDB_DETAILS: &str = "?append_to_response=external_ids,translations,credits,videos,watch/providers&language=en-US&api_key=";
     // Checks two days ago are on 2026-12-06: the list starts the day before, and ends the day after today.
     const TV_CHANGES: &str = "https://api.themoviedb.org/3/tv/changes?start_date=2026-12-05&end_date=2026-12-09&page=1&api_key=";
 

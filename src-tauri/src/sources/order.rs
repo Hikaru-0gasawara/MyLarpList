@@ -483,9 +483,9 @@ mod tests {
     const TMDB_SEARCH_MOVIE: &str = "https://api.themoviedb.org/3/search/movie?query=matrix&include_adult=false&language=en-US&page=1&api_key=";
     const TMDB_FIND: &str = "https://api.themoviedb.org/3/find/tt0903747?external_source=imdb_id&api_key=";
     const TMDB_FIND_BARE: &str = "https://api.themoviedb.org/3/find/tt0000170?external_source=imdb_id&api_key=";
-    const TMDB_TV: &str = "https://api.themoviedb.org/3/tv/1396?append_to_response=external_ids,translations,credits&language=en-US&api_key=";
+    const TMDB_TV: &str = "https://api.themoviedb.org/3/tv/1396?append_to_response=external_ids,translations,credits,videos,watch/providers&language=en-US&api_key=";
     const TMDB_TV_COVER: &str = "https://image.tmdb.org/t/p/w500/ggFHVNu6YYI5L9pCfOacjizRGt.jpg";
-    const TMDB_MOVIE: &str = "https://api.themoviedb.org/3/movie/603?append_to_response=external_ids,translations,credits&language=en-US&api_key=";
+    const TMDB_MOVIE: &str = "https://api.themoviedb.org/3/movie/603?append_to_response=external_ids,translations,credits,videos,watch/providers&language=en-US&api_key=";
     const TMDB_MOVIE_COVER: &str = "https://image.tmdb.org/t/p/w500/f89U3ADr1oiB1s9GkdPOEpXUk5H.jpg";
     // The MDBList answer only gives ratings, so the movie's answer stands for the show's too.
     const MDB_SHOW: &str = "https://api.mdblist.com/imdb/show/tt0903747?apikey=";
@@ -859,6 +859,26 @@ mod tests {
         let movie = add(&mut conn, d.path(), &vault, &rec, Movie, "tmdb", "movie/603").unwrap().id;
         assert_eq!(works::get(&conn, movie).unwrap().cover, None);
         assert_eq!(files(d.path(), "covers").len(), 2);
+    }
+
+    #[test]
+    fn where_to_watch_is_kept_for_the_country_in_the_settings() {
+        let (d, mut conn, vault) = setup();
+        vault.set("tmdb", TMDB_KEY).unwrap();
+        let rec = Recorded::new(&[(TMDB_MOVIE, 200, Some("tmdb-movie-details.json")), (TMDB_MOVIE_COVER, 200, Some("image-example.png"))]);
+        // The reply has offers in BR and in US.
+        let stored = |conn: &mut Connection| -> Watch {
+            let id = add(conn, d.path(), &vault, &rec, Movie, "tmdb", "movie/603").unwrap().id;
+            let json: String = conn.query_row("SELECT json FROM work_extra WHERE work_id = ?1 AND kind = 'watch'", [id], |r| r.get(0)).unwrap();
+            works::delete(conn, id).unwrap();
+            serde_json::from_str(&json).unwrap()
+        };
+        let names = |w: &Watch| w.offers.iter().map(|o| o.name.clone()).collect::<Vec<_>>();
+        let br = stored(&mut conn);
+        assert_eq!((br.country.as_str(), names(&br)), ("BR", vec!["Stream One".to_string(), "Stream Two".into(), "Free With Ads".into(), "Rent Store".into(), "Rent Store".into()]));
+        change(&conn, |s| s.watch_country = "US".into());
+        let us = stored(&mut conn);
+        assert_eq!((us.country.as_str(), names(&us)), ("US", vec!["US Stream".to_string(), "US Free".into()]));
     }
 
     #[test]

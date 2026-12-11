@@ -135,6 +135,11 @@ pub fn encode(text: &str) -> String {
         .collect()
 }
 
+/// A trailer's address, only for a YouTube key of 11 letters, digits, `-` or `_`: the screen opens it, so nothing else gets through.
+pub fn youtube(key: &str) -> Option<String> {
+    (key.len() == 11 && key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')).then(|| format!("https://www.youtube.com/watch?v={key}"))
+}
+
 /// One GET, read as JSON. Anything that is not JSON is `Unreadable`.
 pub fn get_json(f: &dyn Fetch, url: &str) -> Result<Value, NetError> {
     get_json_with(f, url, &[])
@@ -193,5 +198,14 @@ mod tests {
     #[test]
     fn text_goes_into_an_address_percent_encoded() {
         assert_eq!(encode("breaking bad&x=1/é"), "breaking%20bad%26x%3D1%2F%C3%A9");
+    }
+
+    #[test]
+    fn a_youtube_key_must_be_eleven_safe_characters() {
+        assert_eq!(youtube("dQw4w9WgXcQ").as_deref(), Some("https://www.youtube.com/watch?v=dQw4w9WgXcQ"));
+        assert_eq!(youtube("Ab-_0123456").as_deref(), Some("https://www.youtube.com/watch?v=Ab-_0123456"));
+        for bad in ["short", "abc/def?ghi", "dQw4w9WgXcQQ", "dQw4w9WgXc ", "dQw4w9WgXé", ""] {
+            assert_eq!(youtube(bad), None, "{bad}");
+        }
     }
 }
