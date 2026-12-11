@@ -122,7 +122,7 @@
       <div class="head" aria-hidden="true"><span></span><span>{t.settings.name}</span><span>{t.settings.from}</span><span>{t.settings.range}</span></div>
       {#each tiers as tier (tier.key)}
         <div class="tier" role="group" aria-label={tier.name}>
-          <input type="color" class="dot" value={tier.color} aria-label={t.settings.color} onchange={(e) => setColor(tier.key, e.currentTarget)} />
+          <input type="color" class="swatch" value={tier.color} aria-label={t.settings.color} onchange={(e) => setColor(tier.key, e.currentTarget)} />
           {@render field(tier, "name")}
           <!-- Rust keeps these two cuts where they are. -->
           {#if tier.key === "six_seven" || tier.key === "juice"}<span class="cut">{stored(tier, "min")}</span>{:else}{@render field(tier, "min")}{/if}
@@ -150,24 +150,26 @@
 <Confirm bind:this={resetSure} title={t.settings.resetTitle} text={t.settings.resetText} yes={t.settings.reset} onyes={reset} />
 
 <style>
-  .tiers{display:grid;grid-template-columns:30px minmax(0,220px) 64px auto;gap:6px 10px;align-items:center}
+  .tiers{display:grid;grid-template-columns:30px minmax(0,220px) 64px max-content;gap:6px 10px;align-items:center}
   /* Every row shares the columns of the list, so a wider range in one row moves none of the fields. */
   .tier,.head{display:grid;grid-template-columns:subgrid;grid-column:1/-1;row-gap:4px;align-items:center}
   .tiers>.check,.tiers>.btn{grid-column:1/-1;justify-self:start}
   .head{font-size:.86em;color:var(--dim)}
   .head :nth-child(3){text-align:center}
   .tier .err{grid-column:2/-1}
-  .dot{width:30px;height:30px;padding:0;border:1px solid var(--line);border-radius:5px;background:none;cursor:pointer}
-  .dot::-webkit-color-swatch-wrapper{padding:0}
-  .dot::-webkit-color-swatch{border:0;border-radius:4px}
+  /* Not .dot: that one is the global tag dot, hidden when it has no color of its own. */
+  .swatch{width:30px;height:30px;padding:0;border:1px solid var(--line);border-radius:5px;background:none;cursor:pointer}
+  .swatch::-webkit-color-swatch-wrapper{padding:0}
+  .swatch::-webkit-color-swatch{border:0;border-radius:4px}
   .field{width:100%;min-width:0}
   .min,.cut{text-align:center;font-variant-numeric:tabular-nums}
   .cut{color:var(--dim)}
-  .plate{justify-self:start}
+  /* The column is as wide as the widest range (max-content), and every range fills it: one line, read as a legend. */
+  .plate{justify-self:stretch}
   .check{display:flex;gap:8px;align-items:center;margin-top:10px}
   .check input{accent-color:var(--accent);width:17px;height:17px;margin:0}
   .tiers>.btn{margin-top:6px}
   @media (max-width:720px){
-    .tiers{grid-template-columns:30px minmax(0,1fr) 58px auto;column-gap:8px}
+    .tiers{grid-template-columns:30px minmax(0,1fr) 58px max-content;column-gap:8px}
   }
 </style>

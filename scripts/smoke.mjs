@@ -597,6 +597,15 @@ async function shots(evaluate, send, out) {
         await evaluate("document.querySelector('main').scrollTop = 1e6");
         await snap("settings-sources-tmdb-more", label, narrow);
       }
+      // Settings › Scores in every score format, down to the window's least width: each band's range on one line inside its color.
+      for (const format of ["hundred", "percent", "letters", "stars", "ten"]) { // ten last: the shots after these keep the default
+        for (const [width, height, narrow] of [[1280, 800, ""], [480, 900, "-480"], [700, 900, "-narrow"]]) { // 700 last, as the shots after expect
+          await frame(width, height);
+          await reopen({ score_format: format });
+          if (!(await settings(evaluate, send, "Scores"))) throw new Error("the Scores tab did not open");
+          await snap(`settings-scores-${format}`, label, narrow);
+        }
+      }
       await reopen({ menu_side: "right" });
       await snap("home-menuright", label, "-narrow");
       await frame(1280, 800);
