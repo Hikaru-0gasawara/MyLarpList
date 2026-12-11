@@ -43,6 +43,17 @@ fn expression(text: &str) -> Option<String> {
     Some(parts.join(" "))
 }
 
+/// The year is not indexed, so one typed after the title ("Obsession 2026", "Obsession (2025)") only orders the Works, and the rest of the text is what is searched.
+fn year_hint(text: &str) -> (&str, Option<i32>) {
+    let text = text.trim();
+    let Some((rest, last)) = text.rsplit_once(char::is_whitespace) else { return (text, None) };
+    let digits = last.strip_prefix('(').and_then(|l| l.strip_suffix(')')).unwrap_or(last);
+    match digits.parse() {
+        Ok(year @ 1870..=2100) if digits.len() == 4 && digits.bytes().all(|b| b.is_ascii_digit()) && rest.chars().any(char::is_alphanumeric) => (rest.trim_end(), Some(year)),
+        _ => (text, None),
+    }
+}
+
 fn codes_of(conn: &Connection, id: i64) -> rusqlite::Result<Vec<(String, String)>> {
     conn.prepare_cached("SELECT source, code FROM code WHERE work = ?1 AND source IN ('myanimelist', 'kitsu') ORDER BY source")?
         .query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?
@@ -66,22 +77,26 @@ fn id_for(def: &CatalogDef, code: &str) -> Option<i64> {
 }
 
 pub fn search(catalogs: &Catalogs, def: &CatalogDef, t: MediaType, text: &str, adult: bool) -> Result<Vec<Hit>, CatalogError> {
-    let Some(expr) = expression(text) else { return Ok(vec![]) };
-    let wanted = fold(text);
+    let (words, year) = year_hint(text);
+    let Some(expr) = expression(words) else { return Ok(vec![]) };
+    let (whole, wanted) = (fold(text), fold(words));
+    // ±1, because IMDb's year is often the festival year.
+    let near = |y: Option<i32>| year.zip(y).is_some_and(|(a, b)| (a - b).abs() <= 1);
     read(catalogs, def, |conn| {
+        // The whole text as a title still comes first: "Blade Runner 2049" is a title, not a year. The year acts here, before LIMIT, or a Work with few votes is lost.
         let mut q = conn.prepare(
             "SELECT w.id, w.title, w.year, w.creator, w.adult FROM work_text JOIN work w ON w.id = work_text.rowid
              WHERE work_text MATCH ?1 AND w.media_type = ?2 AND (?3 OR w.adult = 0)
-             ORDER BY (w.title = ?4 COLLATE NOCASE) DESC, w.votes IS NULL, w.votes DESC, w.id LIMIT ?5",
+             ORDER BY (w.title = ?4 COLLATE NOCASE) DESC, ifnull(abs(w.year - ?6) <= 1, 0) DESC, (w.title = ?7 COLLATE NOCASE) DESC, w.votes IS NULL, w.votes DESC, w.id LIMIT ?5",
         )?;
-        let rows = q.query_map(params![expr, type_name(t), adult, text.trim(), CANDIDATES as i64], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?;
+        let rows = q.query_map(params![expr, type_name(t), adult, text.trim(), CANDIDATES as i64, year, words], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?;
         let mut found = Vec::new();
         for row in rows {
             let (id, title, year, creator, is_adult) = row?;
             found.push((id, Found { source: def.id.to_string(), code: code_for(def, id), media_type: t, title, year, creator, thumb: None, adult: is_adult, anime_like: false }));
         }
         // Stable, so what the query put first (by votes) stays first inside each group. Accents and punctuation do not count here.
-        found.sort_by_key(|(_, f)| fold(&f.title) != wanted);
+        found.sort_by_key(|(_, f)| (fold(&f.title) != whole, !near(f.year), fold(&f.title) != wanted));
         found.truncate(SHOWN);
         found.into_iter().map(|(id, found)| Ok(Hit { codes: codes_of(conn, id)?, found })).collect()
     })
@@ -239,6 +254,49 @@ mod tests {
     fn the_exact_title_comes_first_then_the_most_voted() {
         let (_d, c) = small(&[("Star Trek", Some(50)), ("The Star", Some(9999)), ("Star Wars", Some(100)), ("Star!", Some(1)), ("Star Unrated", None)]);
         assert_eq!(titles(&find(&c, "imdb", Movie, "star", false)), ["Star!", "The Star", "Star Wars", "Star Trek", "Star Unrated"]);
+    }
+
+    /// `small`, with each movie's year.
+    fn dated(rows: &[(&str, i32, Option<i64>)]) -> (tempfile::TempDir, Catalogs) {
+        let (d, c) = small(&rows.iter().map(|&(title, _, votes)| (title, votes)).collect::<Vec<_>>());
+        let conn = Connection::open(c.path("imdb")).unwrap();
+        for (i, (_, year, _)) in rows.iter().enumerate() {
+            conn.execute("UPDATE work SET year = ?1 WHERE id = ?2", params![year, i as i64 + 1]).unwrap();
+        }
+        (d, c)
+    }
+
+    fn years(hits: &[Hit]) -> Vec<Option<i32>> {
+        hits.iter().map(|h| h.found.year).collect()
+    }
+
+    #[test]
+    fn a_year_after_the_title_puts_works_from_that_year_first() {
+        let (_d, c) = dated(&[("Obsession", 1976, Some(9000)), ("Obsession", 2025, Some(40))]);
+        for text in ["Obsession 2026", "Obsession (2025)"] {
+            assert_eq!(years(&find(&c, "imdb", Movie, text, false)), [Some(2025), Some(1976)], "{text}");
+        }
+    }
+
+    #[test]
+    fn a_year_with_no_work_near_it_still_finds_the_title() {
+        let (_d, c) = dated(&[("Obsession", 1976, Some(9000)), ("Obsession", 2025, Some(40))]);
+        assert_eq!(years(&find(&c, "imdb", Movie, "Obsession 1990", false)), [Some(1976), Some(2025)]);
+    }
+
+    #[test]
+    fn a_title_that_ends_in_a_number_is_still_found_first() {
+        let (_d, c) = dated(&[("Blade Runner", 1982, Some(9000)), ("Blade Runner 2049", 2017, Some(40))]);
+        assert_eq!(titles(&find(&c, "imdb", Movie, "Blade Runner 2049", false)), ["Blade Runner 2049", "Blade Runner"]);
+    }
+
+    #[test]
+    fn a_year_alone_or_out_of_range_searches_as_before() {
+        let (_d, c) = dated(&[("1917", 2019, Some(40)), ("Blade Runner", 1982, Some(9000))]);
+        assert_eq!(titles(&find(&c, "imdb", Movie, "1917", false)), ["1917"]);
+        for text in ["Blade Runner 1869", "Blade Runner 2101", "Blade Runner 01982"] {
+            assert!(find(&c, "imdb", Movie, text, false).is_empty(), "{text}: the number is a word to match");
+        }
     }
 
     #[test]
