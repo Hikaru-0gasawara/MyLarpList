@@ -564,7 +564,7 @@ mod tests {
 
     #[test]
     fn sync_replaces_the_sections_of_the_sources_that_answered_and_keeps_those_of_a_filler_that_failed() {
-        use crate::found::{Extra, Fact, Offer, OfferKind, Watch};
+        use crate::found::{Extra, Fact, Offer, OfferKind, Person, Watch};
         let (d, mut conn, vault, cat) = setup();
         let id = tracked(&mut conn, "169", Release::Ended, 62, Status::InProgress);
         for (kind, source, json) in [
@@ -589,10 +589,13 @@ mod tests {
         // TMDB is down; TVmaze answered with no cast, and with facts where TMDB's were.
         sync_with(&mut conn, vec![facts()], vec![(tmdb, crate::net::NetError::NoAnswer)]);
         assert_eq!(sections(&conn, id), [section("facts", "tvmaze", "2026-12-08"), section("trailer", "tmdb", "2026-01-01"), section("watch", "tmdb", "2026-01-01")]);
-        // TMDB answered, with where to watch and no trailer.
+        // TMDB answered, with a cast, where to watch and no trailer. TVmaze's empty cast counts as none, so TMDB's is kept.
         let watch = Extra::Watch(vec![Watch { country: "BR".into(), offers: vec![Offer { kind: OfferKind::Free, name: "Pluto TV".into(), logo: None }] }]);
-        sync_with(&mut conn, vec![facts(), ("tmdb".into(), watch)], vec![]);
-        assert_eq!(sections(&conn, id), [section("facts", "tvmaze", "2026-12-08"), section("watch", "tmdb", "2026-12-08")]);
+        let cast = Extra::Cast(vec![Person { name: "Bryan Cranston".into(), role: "Walter White".into(), photo: None }]);
+        let base = Details { extras: vec![facts(), ("tvmaze".into(), Extra::Cast(vec![]))], ..order::empty("tvmaze", "169", Series) };
+        let more = Details { extras: vec![("tmdb".into(), cast), ("tmdb".into(), watch)], ..order::empty("tmdb", "tv/1396", Series) };
+        sync_with(&mut conn, order::merge(base, more, "BR").extras, vec![]);
+        assert_eq!(sections(&conn, id), [section("cast", "tmdb", "2026-12-08"), section("facts", "tvmaze", "2026-12-08"), section("watch", "tmdb", "2026-12-08")]);
     }
 
     #[test]

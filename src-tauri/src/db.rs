@@ -274,6 +274,8 @@ mod tests {
         assert_eq!(rows(&conn), before);
         let checked: Vec<Option<String>> = conn.prepare("SELECT checked_at FROM work ORDER BY id").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
         assert_eq!(checked, [None, Some("2026-01-04 10:00:00".to_string())]);
+        // `links` is allowed already, so stage D needs no rebuild of the table.
+        conn.execute("INSERT INTO work_extra (work_id, kind, source, json, fetched_on) VALUES (1, 'links', 'myanimelist', '[]', '2026-01-05')", []).unwrap();
     }
 
     #[test]

@@ -88,6 +88,8 @@ pub struct AddPlan {
     existing: Option<i64>,
     /// A Sync's other codes, from the list: a Catalog base that gives no record starts from them.
     pub(crate) known: Vec<(String, String)>,
+    /// Where to watch is kept for this country only (the settings' `watch_country`), so `merge` counts another as not sent.
+    country: String,
 }
 
 /// The Source a Catalog belongs to.
@@ -283,7 +285,7 @@ pub(crate) fn plan_fetch(conn: &Connection, vault: &dyn Vault, settings: &Settin
         Base::Live(..) => (&order[at + 1..], catalog),
         Base::Catalog(_) => (&order[..], None),
     };
-    let mut plan = AddPlan { t, code: code.to_owned(), base, fill: vec![], existing, known: vec![] };
+    let mut plan = AddPlan { t, code: code.to_owned(), base, fill: vec![], existing, known: vec![], country: settings.watch_country.clone() };
     if existing.is_some() {
         return Ok(plan);
     }
@@ -362,7 +364,7 @@ pub(crate) fn run_fetch(f: &dyn Fetch, catalogs: &Catalogs, plan: &AddPlan, cove
                 if d.cover.is_none() && more.cover.is_some() {
                     cover_from = by.id;
                 }
-                d = merge(d, more);
+                d = merge(d, more, &plan.country);
             }
             Ok(None) => {}
             Err(e) => failed.push((by, e)),
@@ -406,7 +408,8 @@ pub fn finish_add(conn: &mut Connection, data_dir: &Path, plan: &AddPlan, fetche
 
 /// Fills only what `base` lacks, but a Portuguese synopsis replaces one that is not.
 /// Adds the codes of Sources `base` has no code for, the ratings of new origins and the sections of new kinds. `base` keeps its own Source and code.
-pub fn merge(mut base: Details, more: Details) -> Details {
+/// A section that would write no row for `country` (see `Extra::row`) counts as not sent, so one of its kind is still taken.
+pub fn merge(mut base: Details, more: Details, country: &str) -> Details {
     if base.title.is_empty() {
         base.title = more.title;
     }
@@ -440,7 +443,7 @@ pub fn merge(mut base: Details, more: Details) -> Details {
         }
     }
     for (source, extra) in more.extras {
-        if !base.extras.iter().any(|(_, b)| b.kind() == extra.kind()) {
+        if !base.extras.iter().any(|(_, b)| b.kind() == extra.kind() && b.row(country).is_some()) {
             base.extras.push((source, extra));
         }
     }
@@ -463,7 +466,7 @@ pub fn thumb(f: &dyn Fetch, data_dir: &Path, off: &[String], source: &str, url: 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::found::{Extra, Person, Release, Trailer};
+    use crate::found::{Extra, Offer, OfferKind, Person, Popularity, Release, Trailer, Watch};
     use crate::catalog::find::catalogs_with;
     use crate::net::Recorded;
     use crate::vault::MemoryVault;
@@ -570,9 +573,9 @@ mod tests {
     fn merge_keeps_the_base_release_and_takes_latest_from_whoever_has_it() {
         let t = MediaType::Series;
         let with = |source: &str, release, latest: Option<&str>| Details { release, latest: latest.map(str::to_owned), latest_from: latest.map(|_| source.to_owned()), ..empty(source, "1", t) };
-        let m = merge(with("tmdb", Some(Release::Running), None), with("tvmaze", Some(Release::Ended), Some("S02E03")));
+        let m = merge(with("tmdb", Some(Release::Running), None), with("tvmaze", Some(Release::Ended), Some("S02E03")), "BR");
         assert_eq!((m.release, m.latest.as_deref(), m.latest_from.as_deref()), (Some(Release::Running), Some("S02E03"), Some("tvmaze")));
-        let m = merge(with("tvmaze", None, Some("S01E01")), with("tmdb", Some(Release::Ended), Some("S09E09")));
+        let m = merge(with("tvmaze", None, Some("S01E01")), with("tmdb", Some(Release::Ended), Some("S09E09")), "BR");
         assert_eq!((m.release, m.latest.as_deref(), m.latest_from.as_deref()), (Some(Release::Ended), Some("S01E01"), Some("tvmaze")));
     }
 
@@ -582,7 +585,17 @@ mod tests {
         let trailer = Extra::Trailer(Trailer { url: "https://www.youtube.com/watch?v=abc".into(), name: "Trailer".into() });
         let base = Details { extras: vec![("tvmaze".into(), cast("From TVmaze"))], ..empty("tvmaze", "169", Series) };
         let more = Details { extras: vec![("tmdb".into(), cast("From TMDB")), ("tmdb".into(), trailer.clone())], ..empty("tmdb", "tv/1396", Series) };
-        assert_eq!(merge(base, more).extras, [("tvmaze".to_string(), cast("From TVmaze")), ("tmdb".to_string(), trailer)]);
+        assert_eq!(merge(base, more, "BR").extras, [("tvmaze".to_string(), cast("From TVmaze")), ("tmdb".to_string(), trailer)]);
+        // A section that would write no row counts as not sent: an empty list, a popularity with no number, no offers in the chosen country.
+        let watch = |country: &str| Extra::Watch(vec![Watch { country: country.into(), offers: vec![Offer { kind: OfferKind::Stream, name: "Netflix".into(), logo: None }] }]);
+        let ranked = Extra::Popularity(Popularity { rank: Some(3), members: None });
+        let base = Details {
+            extras: vec![("tvmaze".into(), Extra::Cast(vec![])), ("tvmaze".into(), watch("US")), ("tvmaze".into(), Extra::Popularity(Popularity { rank: None, members: None }))],
+            ..empty("tvmaze", "169", Series)
+        };
+        let more = Details { extras: vec![("tmdb".into(), cast("From TMDB")), ("tmdb".into(), watch("BR")), ("tmdb".into(), ranked.clone())], ..empty("tmdb", "tv/1396", Series) };
+        let kept: Vec<_> = merge(base, more, "BR").extras.into_iter().filter(|(s, _)| s == "tmdb").map(|(_, e)| e).collect();
+        assert_eq!(kept, [cast("From TMDB"), watch("BR"), ranked]);
     }
 
     fn found_codes(found: &[Found]) -> Vec<(&str, &str)> {
@@ -688,7 +701,7 @@ mod tests {
         // The same rules the other way round: the base keeps its own Source, code and Portuguese synopsis.
         let tmdb_d = crate::sources::tmdb::details(&rec, Some(TMDB_KEY), Series, "tv/1396").unwrap();
         let tvmaze_d = crate::sources::tvmaze::details(&rec, None, Series, "169").unwrap();
-        let m = merge(tmdb_d, tvmaze_d);
+        let m = merge(tmdb_d, tvmaze_d, "BR");
         assert_eq!((m.source.as_str(), m.code.as_str(), m.title.as_str(), m.synopsis_pt), ("tmdb", "tv/1396", "Breaking Bad (TMDB)", true));
         assert_eq!(m.codes, pairs(&[("imdb", "tt0903747"), ("tvmaze", "169")]));
         assert_eq!(m.ratings.iter().map(|r| r.origin.as_str()).collect::<Vec<_>>(), ["tmdb", "tvmaze"]);

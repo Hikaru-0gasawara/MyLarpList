@@ -140,6 +140,20 @@ impl Extra {
             Extra::Popularity(_) => "popularity",
         }
     }
+
+    /// The `json` of its `work_extra` row: the section without its kind, and for where to watch only `country`.
+    /// `None` when there is nothing to show: an empty list, no offers in `country`, or a popularity with no number.
+    pub fn row(&self, country: &str) -> Option<String> {
+        match self {
+            Extra::Cast(people) if !people.is_empty() => serde_json::to_string(people),
+            Extra::Watch(all) => serde_json::to_string(all.iter().find(|w| w.country == country && !w.offers.is_empty())?),
+            Extra::Trailer(t) => serde_json::to_string(t),
+            Extra::Facts(facts) if !facts.is_empty() => serde_json::to_string(facts),
+            Extra::Popularity(p) if p.rank.is_some() || p.members.is_some() => serde_json::to_string(p),
+            _ => return None,
+        }
+        .ok()
+    }
 }
 
 /// The most of the cast a Source gives.

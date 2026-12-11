@@ -311,27 +311,15 @@ pub fn create_from_source(conn: &mut Connection, d: &Details, now: NaiveDateTime
 }
 
 /// Deletes the sections of the Sources in `answered`, then writes each section by kind, with its Source and `today`.
-/// A section of a Source that failed stays until another one of its kind comes. An empty list writes nothing,
-/// and where to watch keeps only the country of the settings, or nothing.
+/// A section of a Source that failed stays until another one of its kind comes. A section with nothing to show
+/// writes nothing (see `Extra::row`), and where to watch keeps only the country of the settings.
 pub(crate) fn write_extras(tx: &Transaction, id: i64, extras: &[(String, Extra)], answered: &[&str], today: NaiveDate) -> rusqlite::Result<()> {
     for source in answered {
         tx.execute("DELETE FROM work_extra WHERE work_id = ?1 AND source = ?2", params![id, source])?;
     }
     let country = settings::load(tx).map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?.watch_country;
     for (source, extra) in extras {
-        // Only the section goes in the row: its kind is the column.
-        let json = match extra {
-            Extra::Cast(people) if !people.is_empty() => serde_json::to_string(people),
-            Extra::Watch(all) => match all.iter().find(|w| w.country == country && !w.offers.is_empty()) {
-                Some(w) => serde_json::to_string(w),
-                None => continue,
-            },
-            Extra::Trailer(t) => serde_json::to_string(t),
-            Extra::Facts(facts) if !facts.is_empty() => serde_json::to_string(facts),
-            Extra::Popularity(p) => serde_json::to_string(p),
-            _ => continue,
-        }
-        .unwrap();
+        let Some(json) = extra.row(&country) else { continue };
         tx.execute(
             "INSERT OR REPLACE INTO work_extra (work_id, kind, source, json, fetched_on) VALUES (?1, ?2, ?3, ?4, ?5)",
             params![id, extra.kind(), source, json, today.to_string()],
@@ -426,7 +414,8 @@ pub fn get(conn: &Connection, id: i64) -> Result<Work, Error> {
                     release: r.get::<_, Option<String>>(14)?.map(from_text).transpose()?,
                     latest: r.get(15)?,
                     ratings: vec![],
-                    fetched_on: date(r.get(16)?)?,
+                    // Display only: a day that does not read is left out, like a section.
+                    fetched_on: r.get::<_, Option<String>>(16)?.and_then(|s| s.parse().ok()),
                     cast: None,
                     watch: None,
                     trailer: None,
@@ -1481,8 +1470,8 @@ mod tests {
                 ["trailer", "tmdb", r#"{"url":"https://www.youtube.com/watch?v=abc","name":"Official Trailer"}"#, "2026-12-04"],
             ]
         );
-        // An empty cast writes nothing either.
-        (d.code, d.codes, d.extras) = ("2".into(), vec![], vec![("tvmaze".into(), Extra::Cast(vec![]))]);
+        // An empty cast, or a popularity with no number, writes nothing either.
+        (d.code, d.codes, d.extras) = ("2".into(), vec![], vec![("tvmaze".into(), Extra::Cast(vec![])), ("mangadex".into(), Extra::Popularity(Popularity { rank: None, members: None }))]);
         create_from_source(&mut c, &d, now()).unwrap();
         assert_eq!(extra_rows(&c).len(), 3);
     }
@@ -1538,8 +1527,10 @@ mod tests {
         d.extras = vec![("tmdb".into(), Extra::Trailer(trailer()))];
         let Created::New(id) = create_from_source(&mut c, &d, now()).unwrap() else { panic!() };
         c.execute("INSERT INTO work_extra (work_id, kind, source, json, fetched_on) VALUES (?1, 'cast', 'tmdb', '[{\"name\":', '2026-12-04'), (?1, 'facts', 'tmdb', '[]', 'someday')", [id]).unwrap();
+        // Nor does a day of the last fetch that does not read.
+        c.execute("UPDATE work SET fetched_at = 'soon' WHERE id = ?1", [id]).unwrap();
         let w = get(&c, id).unwrap();
-        assert!(w.cast.is_none() && w.facts.is_none());
+        assert!(w.cast.is_none() && w.facts.is_none() && w.fetched_on.is_none());
         assert_eq!(w.trailer.unwrap().data, trailer());
     }
 

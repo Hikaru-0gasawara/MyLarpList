@@ -126,9 +126,15 @@ pub fn cancel_for_off_sources(catalogs: &Catalogs, s: &Settings) {
     }
 }
 
-/// Restores the list from `zip`, then stops the Catalog job of a Source the restored settings turn off, as `save_settings` does.
+/// Restores the list from `zip` and drops the TMDB sections it brought back past 180 days, as an opening does.
+/// Then stops the Catalog job of a Source the restored settings turn off, as `save_settings` does.
 pub fn restore_from(state: &AppState, zip: &Path) -> Result<PathBuf, String> {
-    let (copy, s) = with(state, |c| Ok((backup::restore(c, &state.data_dir, zip, now()).map_err(text)?, settings::load(c))))?;
+    let (copy, s) = with(state, |c| {
+        let copy = backup::restore(c, &state.data_dir, zip, now()).map_err(text)?;
+        // The list is restored by now: a purge that fails waits for the next opening, as at open.
+        let _ = works::purge_tmdb_extras(c, now().date());
+        Ok((copy, settings::load(c)))
+    })?;
     if let Ok(s) = s {
         cancel_for_off_sources(&state.catalogs, &s);
     }
@@ -1013,6 +1019,32 @@ mod tests {
         assert_eq!(state.catalogs.state(false)[2].job.as_ref().unwrap().step, crate::catalog::Step::Stopping);
         g.release();
         crate::catalog::job::wait_for(|| state.catalogs.state(false)[2].job.is_none());
+    }
+
+    #[test]
+    fn a_restore_drops_tmdb_sections_180_days_old_at_once() {
+        let (d, conn) = setup();
+        let other = tempfile::tempdir().unwrap();
+        let copy = db::open(other.path()).unwrap();
+        copy.execute("INSERT INTO work (id, media_type, title, status, added_on, changed_at, source) VALUES (1, 'movie', 'Old', 'planned', '2026-01-01', '2026-01-01 00:00:00', 'tmdb')", []).unwrap();
+        let ago = |days: i64| (now().date() - chrono::Duration::days(days)).to_string();
+        for (kind, days) in [("cast", 180), ("trailer", 10)] {
+            copy.execute("INSERT INTO work_extra (work_id, kind, source, json, fetched_on) VALUES (1, ?1, 'tmdb', '[]', ?2)", [kind.to_string(), ago(days)]).unwrap();
+        }
+        let zip = other.path().join("copy.zip");
+        backup::write_zip(&copy, other.path(), &zip).unwrap();
+        let state = AppState {
+            data_dir: d.path().to_path_buf(),
+            conn: Mutex::new(Ok(conn)),
+            backup_problem: None,
+            fetch: Arc::new(crate::net::Recorded::new(&[])),
+            vault: Arc::new(crate::vault::MemoryVault::default()),
+            catalogs: Arc::new(Catalogs::new(d.path().join("catalogs"))),
+            synced: Default::default(),
+        };
+        restore_from(&state, &zip).unwrap();
+        let kinds = with(&state, |c| Ok(c.prepare("SELECT kind FROM work_extra").unwrap().query_map([], |r| r.get::<_, String>(0)).unwrap().map(Result::unwrap).collect::<Vec<_>>())).unwrap();
+        assert_eq!(kinds, ["trailer"]);
     }
 
     #[test]
