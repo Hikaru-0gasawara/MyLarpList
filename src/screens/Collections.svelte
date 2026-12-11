@@ -68,8 +68,8 @@
     </label>
     <p class="err" role="alert" id="{uid}-error">{error}</p>
     <div class="acts">
-      <button type="button" class="btn" onclick={close}>{t.form.cancel}</button>
       <button class="btn">{t.collections.create}</button>
+      <button type="button" class="btn" onclick={close}>{t.form.cancel}</button>
     </div>
   </form>
 {/if}

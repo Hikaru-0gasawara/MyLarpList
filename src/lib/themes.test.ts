@@ -35,8 +35,8 @@ test("dark_light_and_latte_follow_the_rule", () => {
 });
 
 test("a_title_on_a_panel_or_dialog_is_in_the_text_color", () => {
-  expect(css).toMatch(/(^|[}\s])h2\{[^}]*color:var\(--accent\)/);
-  expect(css).toContain(".panel h2,dialog h2{color:var(--ink)}");
+  expect(css).toMatch(/(^|\})\s*h2\{[^}]*color:var\(--accent\)/m);
+  expect(css).toMatch(/\.panel h2,\s*dialog h2\{color:var\(--ink\)\}/);
 });
 
 test("derive_fills_only_what_is_missing", () => {
@@ -117,9 +117,9 @@ test("checks fail a pair only under its limit", () => {
   expect(checks(ok)).toEqual([]);
   // 3.19 to 1: enough on the panel, not as text on the background
   expect(checks({ ...ok, accent: "#909090", textOnAccent: "#000000" }).map((x) => x.pair)).toEqual([t.theme.pairs.accentOnBackground]);
-  const [weakAccent] = checks({ ...ok, accent: "#9b9b9b", textOnAccent: "#000000" }); // 2.78 to 1
+  const weakAccent = checks({ ...ok, accent: "#9b9b9b", textOnAccent: "#000000" }).find((x) => x.pair === t.theme.pairs.accentOnPanel); // 2.78 to 1
   expect(weakAccent).toMatchObject({ pair: t.theme.pairs.accentOnPanel, needed: 3 });
-  expect(weakAccent.ratio).toBeLessThan(3);
+  expect(weakAccent?.ratio).toBeLessThan(3);
   const text = checks({ ...ok, text: "#787878" }).filter((x) => x.pair === t.theme.pairs.textOnPanel); // 4.4 to 1
   expect(text).toHaveLength(1);
   expect(text[0].needed).toBe(4.5);

@@ -162,11 +162,12 @@
   .chosen{display:flex;flex-wrap:wrap;gap:6px}
   .chosen li{display:flex;align-items:center;max-width:100%;border:1px solid var(--line);border-radius:99px;padding:2px 4px;color:var(--dim)}
   /* The three that appear on the card. */
-  .chosen .card{background:var(--raise);color:var(--ink)}
+  .chosen .card{background:var(--raise);border-color:var(--dim);color:var(--ink)}
   .chosen span{min-width:0;overflow-wrap:anywhere;padding:1px 2px}
   .chosen li>span:first-child{padding-left:8px}
   .chosen button{display:grid;place-items:center;flex:none;width:22px;height:22px;padding:0;border:0;border-radius:99px;background:none;color:var(--dim)}
   .chosen button:hover{background:var(--raise);color:var(--ink)}
+  .chosen .card button:hover{background:var(--line)}
   .chosen :global(.ic){width:13px;height:13px;stroke-width:2.2}
   .box{position:relative}
   .field{width:100%}
