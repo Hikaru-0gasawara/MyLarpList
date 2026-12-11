@@ -111,7 +111,7 @@ Tirados da documentação pública. Nenhuma chamada ao vivo foi feita; as fixtur
   - `_embedded.cast[] {person {name, image {medium}}, character {name}}`.
   - `type`, `language`, `runtime`, `averageRuntime`, `premiered`, `ended`, `schedule {time, days[]}`, `network {name}` e `webChannel {name}`.
 - **Kitsu:** em `attributes`: `youtubeVideoId`, `subtype`, `startDate`, `endDate`, `episodeLength` e `ageRating`. Nenhuma mudança de endereço.
-- **MyAnimeList:** `fields` ganha `rank,num_list_users,source,end_date,broadcast,average_episode_duration,rating`. `alternative_titles {ja, synonyms[]}` já vem.
+- **MyAnimeList:** `fields` ganha `popularity,num_list_users,source,end_date,broadcast,average_episode_duration,rating`. `alternative_titles {ja, synonyms[]}` já vem.
 - **MangaDex:** `attributes.originalLanguage` e `attributes.altTitles[] {<língua>: <título>}`; `statistics.<id>.follows`, da chamada de estatísticas que o detalhe já faz (a fixture `mangadex-stats-one-piece.json`, gravada ao vivo, tem `"follows": 142766`).
 - **MangaUpdates:** `type`.
 - **Open Library:** `first_publish_year` no `docs[0]` que o detalhe já pede.
@@ -367,9 +367,9 @@ Cabem a quem constrói. Cada uma diz o que custa se estiver errada.
 **Interfaces:**
 - Consumes: os tipos da Task 1; `schedule` e `pretty` (Task 3).
 - Produces:
-  - `pub(crate) const DETAILS_FIELDS: &str`, o `fields` de hoje mais `rank,num_list_users,source,end_date,broadcast,average_episode_duration,rating`. O `details` e os testes usam essa constante.
+  - `pub(crate) const DETAILS_FIELDS: &str`, o `fields` de hoje mais `popularity,num_list_users,source,end_date,broadcast,average_episode_duration,rating`. O `details` e os testes usam essa constante.
   - **MyAnimeList:**
-    - Popularidade: `Popularity { rank, members: num_list_users }`, só quando um dos dois é maior que zero.
+    - Popularidade: `Popularity { rank: popularity, members: num_list_users }`, só quando um dos dois é maior que zero. A posição vem de `popularity`, a posição por membros que o MyAnimeList chama de Popularity; o `rank` dele é a posição pela nota e fica de fora (revisão da Task 4).
     - Fatos:
       - `format`: `pretty(media_type)`;
       - `based_on`: `pretty(source)`;
