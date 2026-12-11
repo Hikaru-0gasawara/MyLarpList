@@ -58,6 +58,6 @@
 
 <style>
   .slide{display:flex;align-items:center;gap:12px}
-  input{accent-color:var(--accent);width:220px;max-width:100%}
+  input{accent-color:var(--ink);width:220px;max-width:100%}
   output{min-width:52px;color:var(--dim);font-variant-numeric:tabular-nums}
 </style>

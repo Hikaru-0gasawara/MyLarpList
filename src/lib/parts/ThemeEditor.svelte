@@ -150,7 +150,7 @@
   {#if app.preview}
     <div class="bar" bind:this={bar}>
       <p>{t.theme.previewing(app.preview.name)}</p>
-      <button class="btn main" onclick={apply}>{t.theme.apply}</button>
+      <button class="btn" onclick={apply}>{t.theme.apply}</button>
       <button class="btn" onclick={() => { app.preview = null; refocus(onTheme); }}>{t.theme.undo}</button>
     </div>
   {:else}

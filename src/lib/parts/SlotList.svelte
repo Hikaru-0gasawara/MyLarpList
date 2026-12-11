@@ -99,7 +99,7 @@
   li.dragging{opacity:.5}
   .grip::before{content:"⠿" / "";color:var(--dim)}
   label,.name{display:flex;gap:8px;align-items:center;flex:1;min-width:150px}
-  input{accent-color:var(--accent);width:17px;height:17px;margin:0}
+  input{accent-color:var(--ink);width:17px;height:17px;margin:0}
   .note{color:var(--dim);font-size:.86em}
   .mv{display:grid;place-items:center;width:28px;height:28px;padding:0;border:0;border-radius:calc(var(--r)*.5);background:none;color:var(--dim);cursor:pointer;opacity:0}
   li:hover .mv,li:focus-within .mv,:global([data-density=compact]) .mv{opacity:1}

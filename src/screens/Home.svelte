@@ -33,10 +33,10 @@
     <Icon name="all" />
     {#if app.works.length}
       <p>{t.library.allOff}</p>
-      <button class="btn main" onclick={() => go({ screen: "settings", tab: "menu" })}>{t.library.turnOn}</button>
+      <button class="btn" onclick={() => go({ screen: "settings", tab: "menu" })}>{t.library.turnOn}</button>
     {:else}
       <p>{t.library.empty}</p>
-      <button class="btn main" onclick={openAdd}>{t.library.addFirst}</button>
+      <button class="btn" onclick={openAdd}>{t.library.addFirst}</button>
     {/if}
   </div>
 {:else}

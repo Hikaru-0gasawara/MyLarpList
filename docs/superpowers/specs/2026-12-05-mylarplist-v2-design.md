@@ -378,7 +378,7 @@ A cor de faixa continua só nas notas, como na versão 1. Esta seção trata das
 - A pessoa escolhe **4 cores**: fundo, painéis, texto e destaque. O app calcula as outras 5: menu, realce, linhas, texto secundário e texto sobre o destaque. Um modo avançado deixa editar as 9 **(você)**.
 - Cada cor tem campo em hexadecimal, como nas faixas. Aceita `#rgb` e `#rrggbb`, com ou sem `#`.
 - **Temas prontos:** Dark (o atual), Light, Catppuccin Mocha, Catppuccin Latte, Dracula, Nord e Gruvbox Dark. Todos têm licença livre (MIT).
-- **Contraste:** o app confere texto sobre fundo e sobre painel, texto secundário sobre painel e texto sobre destaque, pelas regras do WCAG 2 (4,5:1 para texto, 3:1 para partes da interface). Contraste ruim gera um aviso, **sem bloquear**.
+- **Contraste:** o app confere texto sobre fundo e sobre painel, texto secundário sobre painel, texto sobre destaque e destaque sobre fundo, pelas regras do WCAG 2 (4,5:1 para texto, 3:1 para partes da interface). Contraste ruim gera um aviso, **sem bloquear**.
 - **Importar e exportar:** um JSON próprio, mais paletas Base16 e Base24. Ao importar, aparece uma prévia com "Apply" e "Undo". O app nunca aceita CSS, porque CSS pode carregar coisas da internet.
 - Temas importados ou criados ficam numa lista "My themes", ao lado dos prontos, e podem ser apagados. Depois de aplicar um tema, "Undo" volta ao anterior uma vez, até o app fechar **(minha)**.
 
@@ -389,15 +389,15 @@ O JSON próprio **(minha)**, em que só as 4 primeiras cores são obrigatórias:
   "name": "My theme",
   "base": "dark",
   "colors": {
-    "background": "#15171c",
-    "panel": "#1d2027",
-    "text": "#eff1f5",
-    "accent": "#9aa0ff",
-    "sidebar": "#101216",
-    "raised": "#292d36",
-    "border": "#2f343e",
-    "textMuted": "#a3a9b6",
-    "textOnAccent": "#12142b"
+    "background": "#161512",
+    "panel": "#201e1a",
+    "text": "#f2f0eb",
+    "accent": "#a7adff",
+    "sidebar": "#0f0e0c",
+    "raised": "#2c2a26",
+    "border": "#34312c",
+    "textMuted": "#9c9890",
+    "textOnAccent": "#131428"
   }
 }
 ```

@@ -193,7 +193,7 @@
   .si.solo{grid-template-columns:minmax(0,1fr)}
   .tn{grid-column:1/-1;font-weight:600}
   .num{display:flex;gap:12px;align-items:center}
-  .bar{accent-color:var(--accent);width:100%}
+  .bar{accent-color:var(--ink);width:100%}
   .num .field{width:78px;text-align:center;font:600 17px/1.2 var(--num)}
   .err{min-height:1.4em}
   .letters{display:grid;grid-template-columns:repeat(6,minmax(40px,56px));gap:4px}

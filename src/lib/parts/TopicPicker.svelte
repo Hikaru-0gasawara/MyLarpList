@@ -162,7 +162,7 @@
   .chosen{display:flex;flex-wrap:wrap;gap:6px}
   .chosen li{display:flex;align-items:center;max-width:100%;border:1px solid var(--line);border-radius:99px;padding:2px 4px;color:var(--dim)}
   /* The three that appear on the card. */
-  .chosen .card{border-color:color-mix(in srgb,var(--accent) 55%,transparent);background:color-mix(in srgb,var(--accent) 16%,transparent);color:var(--ink)}
+  .chosen .card{background:var(--raise);color:var(--ink)}
   .chosen span{min-width:0;overflow-wrap:anywhere;padding:1px 2px}
   .chosen li>span:first-child{padding-left:8px}
   .chosen button{display:grid;place-items:center;flex:none;width:22px;height:22px;padding:0;border:0;border-radius:99px;background:none;color:var(--dim)}

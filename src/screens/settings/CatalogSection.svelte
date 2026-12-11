@@ -98,9 +98,9 @@
         <button class="btn" aria-disabled={job.step === "stopping" || undefined} onclick={stop}>{c.stop}</button>
       {:else}
         {#if catalog.installed}
-          {#if info.id !== "manami"}<button class="btn main" disabled={!on} onclick={download}>{c.update}</button>{/if}
+          {#if info.id !== "manami"}<button class="btn" disabled={!on} onclick={download}>{c.update}</button>{/if}
         {:else}
-          <button class="btn main" disabled={!on} onclick={download}>{catalog.partial_bytes ? c.resume(sizeText(catalog.partial_bytes), sizeText(catalog.download_bytes)) : c.download(sizeText(catalog.download_bytes))}</button>
+          <button class="btn" disabled={!on} onclick={download}>{catalog.partial_bytes ? c.resume(sizeText(catalog.partial_bytes), sizeText(catalog.download_bytes)) : c.download(sizeText(catalog.download_bytes))}</button>
         {/if}
         <!-- What is on disk can go too when the Catalog was never finished: a half download, or a job that failed. -->
         {#if catalog.installed || catalog.on_disk || catalog.problem}<button class="btn" onclick={() => sure?.show()}>{c.delete}</button>{/if}
@@ -117,12 +117,12 @@
   section{padding-top:18px;border-top:1px solid var(--line)}
   h3{font:600 16px/1.3 var(--num);margin:0 0 10px}
   .bar{height:8px;border-radius:4px;background:var(--raise);border:1px solid var(--line);overflow:hidden;max-width:440px;margin:6px 0}
-  .bar span{display:block;height:100%;background:var(--accent);transition:width .3s}
+  .bar span{display:block;height:100%;background:var(--dim);transition:width .3s}
   .bar .wait{width:40%;animation:slide 1.4s ease-in-out infinite alternate}
   @keyframes slide{from{margin-left:0}to{margin-left:60%}}
   @media (prefers-reduced-motion:reduce){.bar .wait{animation:none;width:100%;opacity:.5}.bar span{transition:none}}
   .check{display:flex;gap:9px;align-items:center;margin-top:12px;font-weight:600}
-  .check input{accent-color:var(--accent);width:17px;height:17px;margin:0}
+  .check input{accent-color:var(--ink);width:17px;height:17px;margin:0}
   .hint{margin-top:4px;font-size:.92em;max-width:70ch}
   .acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
   .said{margin-top:6px}

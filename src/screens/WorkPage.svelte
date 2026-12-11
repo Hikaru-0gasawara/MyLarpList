@@ -444,7 +444,7 @@
           {#if creating}
             <form onsubmit={createCollection} aria-label={t.collections.new}>
               <input class="field" bind:this={newField} bind:value={newName} maxlength="80" required aria-label={t.collections.name} />
-              <button class="btn main">{t.collections.create}</button>
+              <button class="btn">{t.collections.create}</button>
               <button type="button" class="btn" onclick={() => ((creating = false), (collectionError = ""))}>{t.form.cancel}</button>
             </form>
           {:else}

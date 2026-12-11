@@ -1,16 +1,16 @@
 :root{
-  --side:#101216;--bg:#15171c;--panel:#1d2027;--raise:#292d36;--line:#2f343e;--ink:#eff1f5;--dim:#a3a9b6;
-  --accent:#9aa0ff;--on-accent:#12142b;--shade:0 1px 2px #0006,0 10px 28px -14px #000c;
+  --side:#0f0e0c;--bg:#161512;--panel:#201e1a;--raise:#2c2a26;--line:#34312c;--ink:#f2f0eb;--dim:#9c9890;
+  --accent:#a7adff;--on-accent:#131428;--shade:0 1px 2px #0006,0 10px 28px -14px #000c;
   --font:'Segoe UI Variable Text','Segoe UI',system-ui,sans-serif;
   --num:Bahnschrift,'Segoe UI Variable Display','Segoe UI',sans-serif;
   --fs:14px;--cover:148px;--r:12px;color-scheme:dark;
   /* How much room panels, covers, table rows and menu items get: 1, or less in the compact density. */
   --space:1;
-  /* The accent in four steps over the panel, for quantity (checked with the dataviz validator, dark). */
-  --ramp-1:color-mix(in srgb,var(--accent) 35%,var(--panel));--ramp-2:color-mix(in srgb,var(--accent) 55%,var(--panel));--ramp-3:color-mix(in srgb,var(--accent) 78%,var(--panel));--ramp-4:var(--accent);
+  /* The text color in four steps over the panel, for quantity: a quantity is not read first, so never the accent. */
+  --ramp-1:color-mix(in srgb,var(--ink) 35%,var(--panel));--ramp-2:color-mix(in srgb,var(--ink) 55%,var(--panel));--ramp-3:color-mix(in srgb,var(--ink) 78%,var(--panel));--ramp-4:var(--ink);
 }
 [data-density=compact]{--space:.75}
-[data-theme=light]{--ramp-1:color-mix(in srgb,var(--accent) 50%,var(--panel));--ramp-2:color-mix(in srgb,var(--accent) 67%,var(--panel));--ramp-3:color-mix(in srgb,var(--accent) 83%,var(--panel));color-scheme:light;--side:#fbfbfd;--bg:#f2f3f7;--panel:#fff;--raise:#e7e9f0;--line:#d8dbe4;--ink:#16181e;--dim:#565d6c;--accent:#4a4fd0;--on-accent:#fff;--shade:0 1px 2px #1a1d2b14,0 10px 24px -16px #1a1d2b59}
+[data-theme=light]{--ramp-1:color-mix(in srgb,var(--ink) 50%,var(--panel));--ramp-2:color-mix(in srgb,var(--ink) 67%,var(--panel));--ramp-3:color-mix(in srgb,var(--ink) 83%,var(--panel));color-scheme:light;--side:#fbfaf7;--bg:#f4f2ee;--panel:#fffefd;--raise:#e9e7e1;--line:#dcd9d2;--ink:#181611;--dim:#67635a;--accent:#4b48ce;--on-accent:#fff;--shade:0 1px 2px #1a1d2b14,0 10px 24px -16px #1a1d2b59}
 *{box-sizing:border-box;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
 html,body,#app{height:100%;margin:0}
 body{background:var(--bg);color:var(--ink);font:var(--fs)/1.45 var(--font)}
@@ -19,7 +19,9 @@ button{cursor:pointer}
 h1,h2,h3,p{margin:0}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 h1{font:600 30px/1.12 var(--num);letter-spacing:-.01em}
-h2{font:600 19px/1.2 var(--num);margin:0 0 12px}
+h2{font:600 19px/1.2 var(--num);margin:0 0 12px;color:var(--accent)}
+/* The accent is kept for what is read first: a title inside a panel or a dialog is not. */
+.panel h2,dialog h2{color:var(--ink)}
 h2 .n{color:var(--dim);font-weight:400;margin-left:2px}
 .dim{color:var(--dim)}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}

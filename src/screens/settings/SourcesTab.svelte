@@ -195,7 +195,7 @@
                 typed[info.id] = e.currentTarget.value;
                 delete said[info.id];
               }} />
-            <button class="btn main" bind:this={saveButton} disabled={testing[info.id]}>{t.form.save}</button>
+            <button class="btn" bind:this={saveButton} disabled={testing[info.id]}>{t.form.save}</button>
             {#if one.key_saved}
               <button type="button" class="btn" disabled={testing[info.id]} onclick={() => removeSure?.show()}>{t.sources.remove}</button>
             {/if}
@@ -341,7 +341,7 @@
 
   .state{display:inline-flex;align-items:center;gap:5px;font-weight:600;white-space:nowrap}
   .state :global(.ic){width:15px;height:15px}
-  .state[data-state=ready] :global(.ic),.state[data-state=no_key] :global(.ic){color:var(--accent)}
+  .state[data-state=ready] :global(.ic),.state[data-state=no_key] :global(.ic){color:var(--ink)}
   .state[data-state=attention]{color:#e5604f}
   :global([data-theme=light]) .state[data-state=attention]{color:#b02a1a}
   .state[data-state=off],.state[data-state=unavailable],.state[data-state=later]{color:var(--dim);font-weight:400}
@@ -357,8 +357,8 @@
   h4{font-weight:600;margin:0 0 6px}
   .hint{margin-top:4px;font-size:.92em;max-width:70ch}
   .switch{display:inline-flex;gap:9px;align-items:center;font-weight:600}
-  .switch input{accent-color:var(--accent);width:17px;height:17px;margin:0}
-  .link{border:0;background:none;padding:0;color:var(--accent);text-decoration:underline;text-underline-offset:3px}
+  .switch input{accent-color:var(--ink);width:17px;height:17px;margin:0}
+  .link{border:0;background:none;padding:0;color:var(--ink);text-decoration:underline;text-underline-offset:3px}
   ol{margin:8px 0 16px;padding-left:22px;display:grid;gap:4px;max-width:70ch}
   form label{display:block;margin-bottom:5px;font-weight:600}
   .row{display:flex;flex-wrap:wrap;gap:8px}
@@ -370,7 +370,7 @@
   .gives ul{list-style:none;margin:0;padding:0;display:grid;gap:4px}
   .gives li{display:grid;grid-template-columns:18px minmax(0,1fr) auto;gap:8px;align-items:center}
   .gives .mark{color:var(--dim);font-size:.86em}
-  li[data-mark=works] :global(.ic){color:var(--accent)}
+  li[data-mark=works] :global(.ic){color:var(--ink)}
   li[data-mark=none],li[data-mark=off]{color:var(--dim)}
   li[data-mark=failed]{color:#e5604f}
   :global([data-theme=light]) li[data-mark=failed]{color:#b02a1a}

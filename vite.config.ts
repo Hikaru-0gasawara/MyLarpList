@@ -7,5 +7,6 @@ export default defineConfig({
   plugins: [svelte(), svelteTesting()],
   clearScreen: false,
   server: { port: 1420, strictPort: true },
-  test: { environment: "jsdom" },
+  // Vitest empties every CSS import; the tests that read app.css as text need it whole.
+  test: { environment: "jsdom", css: { include: [/app\.css\?raw$/] } },
 });

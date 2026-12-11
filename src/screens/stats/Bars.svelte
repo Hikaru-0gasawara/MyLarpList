@@ -1,7 +1,7 @@
 <script lang="ts">
   import Mark from "./Mark.svelte";
 
-  // A row for each value: its name, a bar in the accent, and the number written out.
+  // A row for each value: its name, a bar in the muted text color, and the number written out.
   let { rows }: { rows: { key: string; label: string; value: number; tip: string }[] } = $props();
   const max = $derived(Math.max(1, ...rows.map((r) => r.value)));
 </script>
@@ -21,6 +21,6 @@
   li{display:grid;grid-template-columns:minmax(90px,160px) minmax(0,1fr) 4ch;gap:12px;align-items:center}
   .name{overflow-wrap:anywhere}
   li :global(.bar){display:block;height:14px;border-radius:4px;background:var(--raise)}
-  li :global(.bar i){display:block;height:100%;min-width:2px;border-radius:4px;background:var(--accent)}
+  li :global(.bar i){display:block;height:100%;min-width:2px;border-radius:4px;background:var(--dim)}
   b{text-align:right;font-variant-numeric:tabular-nums}
 </style>

@@ -11,10 +11,10 @@ const preset = (key: keyof typeof t.settings.themes, base: Base, colors: ThemeFi
 
 // Dark and Light are the two palettes of app.css. The others are the official ones (only their colors are used).
 export const PRESETS: Record<string, { name: string; base: Base; colors: ThemeFile["colors"] }> = Object.fromEntries([
-  preset("dark", "dark", { background: "#15171c", panel: "#1d2027", text: "#eff1f5", accent: "#9aa0ff", sidebar: "#101216", raised: "#292d36", border: "#2f343e", textMuted: "#a3a9b6", textOnAccent: "#12142b" }),
-  preset("light", "light", { background: "#f2f3f7", panel: "#ffffff", text: "#16181e", accent: "#4a4fd0", sidebar: "#fbfbfd", raised: "#e7e9f0", border: "#d8dbe4", textMuted: "#565d6c", textOnAccent: "#ffffff" }),
+  preset("dark", "dark", { background: "#161512", panel: "#201e1a", text: "#f2f0eb", accent: "#a7adff", sidebar: "#0f0e0c", raised: "#2c2a26", border: "#34312c", textMuted: "#9c9890", textOnAccent: "#131428" }),
+  preset("light", "light", { background: "#f4f2ee", panel: "#fffefd", text: "#181611", accent: "#4b48ce", sidebar: "#fbfaf7", raised: "#e9e7e1", border: "#dcd9d2", textMuted: "#67635a", textOnAccent: "#ffffff" }),
   preset("catppuccin_mocha", "dark", { background: "#181825", panel: "#1e1e2e", text: "#cdd6f4", accent: "#cba6f7", sidebar: "#11111b", raised: "#313244", border: "#45475a", textMuted: "#a6adc8" }),
-  preset("catppuccin_latte", "light", { background: "#e6e9ef", panel: "#eff1f5", text: "#4c4f69", accent: "#8839ef", sidebar: "#dce0e8", raised: "#ccd0da", border: "#bcc0cc", textMuted: "#5c5f77" }),
+  preset("catppuccin_latte", "light", { background: "#eff1f5", panel: "#e6e9ef", text: "#4c4f69", accent: "#8839ef", sidebar: "#e6e9ef", raised: "#dce0e8", border: "#bcc0cc", textMuted: "#5c5f77" }),
   preset("dracula", "dark", { background: "#21222c", panel: "#282a36", text: "#f8f8f2", accent: "#bd93f9", sidebar: "#191a21", raised: "#343746", border: "#424450" }),
   preset("nord", "dark", { background: "#2e3440", panel: "#3b4252", text: "#eceff4", accent: "#88c0d0", raised: "#434c5e", border: "#4c566a" }),
   preset("gruvbox_dark", "dark", { background: "#282828", panel: "#3c3836", text: "#ebdbb2", accent: "#83a598", sidebar: "#1d2021", raised: "#504945", border: "#665c54", textMuted: "#bdae93" }),
@@ -45,6 +45,7 @@ export function checks(p: Palette): { pair: string; ratio: number; needed: numbe
     [t.theme.pairs.mutedOnPanel, p.textMuted, p.panel, 4.5],
     [t.theme.pairs.onAccent, p.textOnAccent, p.accent, 4.5],
     [t.theme.pairs.accentOnPanel, p.accent, p.panel, 3],
+    [t.theme.pairs.accentOnBackground, p.accent, p.background, 4.5],
   ];
   return pairs.map(([pair, a, b, needed]) => ({ pair, ratio: contrast(a, b), needed })).filter((x) => x.ratio < x.needed);
 }

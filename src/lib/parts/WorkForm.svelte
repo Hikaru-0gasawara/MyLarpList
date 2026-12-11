@@ -148,7 +148,7 @@
 
   <div class="acts">
     <p class="err" role="alert" bind:this={refusal}>{error && !error.field ? error.text : ""}</p>
-    <button class="btn main">{t.form.save}</button>
+    <button class="btn">{t.form.save}</button>
     {#if oncancel}<button type="button" class="btn" onclick={oncancel}>{t.form.cancel}</button>{/if}
   </div>
 </form>
@@ -168,7 +168,7 @@
   legend{padding:0;margin-bottom:8px}
   .when{display:flex;flex-wrap:wrap;gap:6px 18px}
   .when label{display:flex;align-items:center;gap:7px}
-  .when input{accent-color:var(--accent);width:16px;height:16px;margin:0}
+  .when input{accent-color:var(--ink);width:16px;height:16px;margin:0}
   .date{max-width:170px}
   .acts{grid-column:2;display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
   .acts .err{flex-basis:100%}

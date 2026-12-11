@@ -512,7 +512,7 @@ test("the theme follows the system live, unless the person chose one", async () 
 test("the colors of the theme are on the root, and a preview replaces them until it is dropped", async () => {
   await open();
   const bg = () => document.documentElement.style.getPropertyValue("--bg");
-  expect(bg()).toBe("#15171c");
+  expect(bg()).toBe("#161512");
   app.settings = { ...DEFAULTS, theme: "dracula" };
   await act();
   expect(bg()).toBe("#21222c");

@@ -1,14 +1,42 @@
 import { expect, test } from "vitest";
-import { checks, derive, PRESETS, readThemeFile, resolve, uniqueName, writeThemeFile, type ThemeFile } from "./themes";
+import { checks, derive, PRESETS, readThemeFile, resolve, uniqueName, writeThemeFile, type Palette, type ThemeFile } from "./themes";
 import { DEFAULTS } from "./test-settings";
 import { contrast } from "./color";
 import { t } from "./strings";
+import css from "../app.css?raw";
 
 const night: ThemeFile = { name: "Night", base: "dark", colors: { background: "#101010", panel: "#202020", text: "#f0f0f0", accent: "#88aaff", sidebar: "#050505" } };
 
 test("every_preset_passes", () => {
   expect(Object.keys(PRESETS)).toEqual(["dark", "light", "catppuccin_mocha", "catppuccin_latte", "dracula", "nord", "gruvbox_dark"]);
   for (const [key, preset] of Object.entries(PRESETS)) expect(checks(derive(preset)), key).toEqual([]);
+});
+
+test("accent_text_is_checked_on_the_background", () => {
+  // The panel is dark, so only the white background can fail the accent.
+  const p = derive({ name: "W", base: "light", colors: { background: "#ffffff", panel: "#202020", text: "#000000", accent: "#8f8fff" } });
+  expect(checks(p).filter((x) => x.pair === t.theme.pairs.accentOnBackground)).toEqual([{ pair: t.theme.pairs.accentOnBackground, ratio: contrast("#8f8fff", "#ffffff"), needed: 4.5 }]);
+});
+
+test("the_derived_colors_never_take_the_accent", () => {
+  const derived = ({ sidebar, raised, border, textMuted }: Palette) => ({ sidebar, raised, border, textMuted });
+  for (const base of ["dark", "light"] as const) {
+    const colors = { background: "#101010", panel: "#202020", text: "#f0f0f0" };
+    const red = derive({ name: "R", base, colors: { ...colors, accent: "#ff0000" } });
+    const green = derive({ name: "G", base, colors: { ...colors, accent: "#00ff00" } });
+    expect(derived(red), base).toEqual(derived(green));
+  }
+});
+
+test("dark_light_and_latte_follow_the_rule", () => {
+  expect(PRESETS.dark.colors).toEqual({ sidebar: "#0f0e0c", background: "#161512", panel: "#201e1a", raised: "#2c2a26", border: "#34312c", text: "#f2f0eb", textMuted: "#9c9890", accent: "#a7adff", textOnAccent: "#131428" });
+  expect(PRESETS.light.colors).toEqual({ sidebar: "#fbfaf7", background: "#f4f2ee", panel: "#fffefd", raised: "#e9e7e1", border: "#dcd9d2", text: "#181611", textMuted: "#67635a", accent: "#4b48ce", textOnAccent: "#ffffff" });
+  expect(PRESETS.catppuccin_latte.colors).toEqual({ background: "#eff1f5", panel: "#e6e9ef", sidebar: "#e6e9ef", raised: "#dce0e8", border: "#bcc0cc", text: "#4c4f69", textMuted: "#5c5f77", accent: "#8839ef" });
+});
+
+test("a_title_on_a_panel_or_dialog_is_in_the_text_color", () => {
+  expect(css).toMatch(/(^|[}\s])h2\{[^}]*color:var\(--accent\)/);
+  expect(css).toContain(".panel h2,dialog h2{color:var(--ink)}");
 });
 
 test("derive_fills_only_what_is_missing", () => {
@@ -66,7 +94,7 @@ test("uniqueName cuts by characters, not by UTF-16 units", () => {
 
 test("resolve follows the system between Dark and Light, and falls back from a theme that is gone", () => {
   expect(resolve(DEFAULTS, true).base).toBe("light");
-  expect(resolve(DEFAULTS, false).palette.background).toBe("#15171c");
+  expect(resolve(DEFAULTS, false).palette.background).toBe("#161512");
   const mine = { ...DEFAULTS, theme: "my:Night", my_themes: [{ name: "Night", base: "dark" as const, colors: { background: "#101010", panel: "#202020", text: "#f0f0f0", accent: "#88aaff", sidebar: null, raised: null, border: null, text_muted: null, text_on_accent: null } }] };
   expect(resolve(mine, true).palette.background).toBe("#101010");
   expect(resolve({ ...mine, theme: "my:Gone" }, true).base).toBe("light");
@@ -87,7 +115,8 @@ test("derive picks white or near-black text for the accent", () => {
 test("checks fail a pair only under its limit", () => {
   const ok = derive({ name: "W", base: "light", colors: { background: "#ffffff", panel: "#ffffff", text: "#000000", accent: "#000000" } });
   expect(checks(ok)).toEqual([]);
-  expect(checks({ ...ok, accent: "#909090", textOnAccent: "#000000" })).toEqual([]); // 3.19 to 1 on the panel
+  // 3.19 to 1: enough on the panel, not as text on the background
+  expect(checks({ ...ok, accent: "#909090", textOnAccent: "#000000" }).map((x) => x.pair)).toEqual([t.theme.pairs.accentOnBackground]);
   const [weakAccent] = checks({ ...ok, accent: "#9b9b9b", textOnAccent: "#000000" }); // 2.78 to 1
   expect(weakAccent).toMatchObject({ pair: t.theme.pairs.accentOnPanel, needed: 3 });
   expect(weakAccent.ratio).toBeLessThan(3);
@@ -111,6 +140,6 @@ test("Base16 keys may be quoted", () => {
 });
 
 test("a theme key that only the prototype has is not a preset", () => {
-  expect(resolve({ ...DEFAULTS, theme: "constructor" }, false).palette.background).toBe("#15171c");
+  expect(resolve({ ...DEFAULTS, theme: "constructor" }, false).palette.background).toBe("#161512");
   expect(resolve({ ...DEFAULTS, theme: "toString" }, true).base).toBe("light");
 });

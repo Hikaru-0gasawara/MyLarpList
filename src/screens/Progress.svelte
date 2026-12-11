@@ -71,9 +71,9 @@
   .art{grid-area:art;aspect-ratio:2/3;border-radius:calc(var(--r)*.5);overflow:hidden;background:var(--raise)}
   b{grid-area:title;overflow-wrap:anywhere}
   .nums{grid-area:nums;font-variant-numeric:tabular-nums}
-  .pct{grid-area:pct;font-variant-numeric:tabular-nums;color:var(--accent);min-width:3ch;text-align:right}
+  .pct{grid-area:pct;font-variant-numeric:tabular-nums;color:var(--ink);min-width:3ch;text-align:right}
   .bar{grid-area:bar;height:4px;border-radius:2px;background:var(--raise);overflow:hidden}
-  .bar i{display:block;height:100%;background:var(--accent)}
+  .bar i{display:block;height:100%;background:var(--dim)}
   .dim{grid-area:left;text-align:right;font-size:.86em}
   /* No total: the number and the sentence sit on the two lines of the right side. */
   button:not(:has(.bar)) .nums{grid-column:3/-1;grid-row:1;text-align:right}

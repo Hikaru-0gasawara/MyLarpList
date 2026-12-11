@@ -76,7 +76,7 @@ test("a color that is not a color is refused and the field goes back", async () 
   const input = screen.getByLabelText(t.theme.hex(t.theme.names.text)) as HTMLInputElement;
   await fireEvent.change(input, { target: { value: "blue" } });
   expect(app.toast?.text).toBe(t.theme.badColor);
-  expect(input.value).toBe("#eff1f5");
+  expect(input.value).toBe("#f2f0eb");
   expect(api.saveSettings).not.toHaveBeenCalled();
 });
 
@@ -107,7 +107,7 @@ test("a refused save puts the stored color back in the field", async () => {
   const input = screen.getByLabelText(t.theme.hex(t.theme.names.accent)) as HTMLInputElement;
   await fireEvent.change(input, { target: { value: "#ff0000" } });
   await vi.waitFor(() => expect(app.toast?.text).toBe("No."));
-  await vi.waitFor(() => expect(input.value).toBe("#9aa0ff"));
+  await vi.waitFor(() => expect(input.value).toBe("#a7adff"));
 });
 
 test("Undo of a preview and Undo of a theme leave the focus on the pressed theme", async () => {

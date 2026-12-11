@@ -167,7 +167,7 @@
   /* The column is as wide as the widest range (max-content), and every range fills it: one line, read as a legend. */
   .plate{justify-self:stretch}
   .check{display:flex;gap:8px;align-items:center;margin-top:10px}
-  .check input{accent-color:var(--accent);width:17px;height:17px;margin:0}
+  .check input{accent-color:var(--ink);width:17px;height:17px;margin:0}
   .tiers>.btn{margin-top:6px}
   @media (max-width:720px){
     .tiers{grid-template-columns:30px minmax(0,1fr) 58px max-content;column-gap:8px}
