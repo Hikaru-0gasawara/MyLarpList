@@ -1,7 +1,7 @@
 //! Small helpers every Source module shares.
 use serde_json::Value;
 
-use crate::found::Rating;
+use crate::found::{Extra, Fact, Rating};
 use crate::net::{Fetch, NetError};
 
 /// Cuts every `<name ...>...</name>` block, or everything after an unclosed one.
@@ -165,6 +165,17 @@ pub fn pretty(s: &str) -> String {
     if s.chars().count() <= 3 { s.to_uppercase() } else { capital(&s.replace('_', " ")) }
 }
 
+/// A runtime as "24 min". Zero minutes is none.
+pub fn minutes(n: Option<u64>) -> Option<String> {
+    n.filter(|n| *n > 0).map(|n| format!("{n} min"))
+}
+
+/// The facts section from `(key, value)` pairs, each pair with no value left out. No value at all, no section.
+pub fn facts(pairs: impl IntoIterator<Item = (&'static str, Option<String>)>) -> Option<Extra> {
+    let facts: Vec<Fact> = pairs.into_iter().filter_map(|(key, value)| Some(Fact { key: key.to_string(), value: value? })).collect();
+    (!facts.is_empty()).then_some(Extra::Facts(facts))
+}
+
 /// One GET, read as JSON. Anything that is not JSON is `Unreadable`.
 pub fn get_json(f: &dyn Fetch, url: &str) -> Result<Value, NetError> {
     get_json_with(f, url, &[])
@@ -251,5 +262,19 @@ mod tests {
         assert_eq!(pretty("light_novel"), "Light novel");
         assert_eq!(pretty("movie"), "Movie");
         assert_eq!(pretty(""), "");
+    }
+
+    #[test]
+    fn a_runtime_reads_in_minutes_and_zero_is_none() {
+        assert_eq!(minutes(Some(24)).as_deref(), Some("24 min"));
+        assert_eq!(minutes(Some(0)), None);
+        assert_eq!(minutes(None), None);
+    }
+
+    #[test]
+    fn facts_leave_out_the_keys_with_no_value_and_no_value_at_all_is_no_section() {
+        let fact = |key: &str, value: &str| Fact { key: key.into(), value: value.into() };
+        assert_eq!(facts([("format", Some("TV".into())), ("end", None), ("runtime", minutes(Some(24)))]), Some(Extra::Facts(vec![fact("format", "TV"), fact("runtime", "24 min")])));
+        assert_eq!(facts([("end", None), ("runtime", minutes(Some(0)))]), None);
     }
 }

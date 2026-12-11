@@ -1,8 +1,8 @@
 //! Kitsu: anime and manga, no key.
 use serde_json::Value;
 
-use super::text::{encode, get_json_with, pretty, rating, without_year, year_of, youtube};
-use crate::found::{Details, Extra, Fact, Found, Release, Trailer};
+use super::text::{encode, facts, get_json_with, minutes, pretty, rating, without_year, year_of, youtube};
+use crate::found::{Details, Extra, Found, Release, Trailer};
 use crate::net::{Fetch, NetError};
 use crate::works::MediaType;
 
@@ -55,17 +55,15 @@ pub fn search(f: &dyn Fetch, _key: Option<&str>, t: MediaType, text: &str, adult
 fn extras(attrs: &Value) -> Vec<(String, Extra)> {
     let trailer = str_at(attrs, "youtubeVideoId").and_then(youtube).map(|url| Trailer { url, name: "Trailer".into() });
     let text = |key: &str| str_at(attrs, key).map(str::to_string);
-    let facts: Vec<Fact> = [
+    let facts = facts([
         ("format", str_at(attrs, "subtype").map(pretty)),
         ("start", text("startDate")),
-        ("end", text("endDate")),
-        ("runtime", attrs["episodeLength"].as_u64().filter(|n| *n > 0).map(|n| format!("{n} min"))),
+        // A work still airing may already say when it is planned to end.
+        ("end", text("endDate").filter(|_| str_at(attrs, "status") == Some("finished"))),
+        ("runtime", minutes(attrs["episodeLength"].as_u64())),
         ("age_rating", text("ageRating")),
-    ]
-    .into_iter()
-    .filter_map(|(key, value)| Some(Fact { key: key.to_string(), value: value? }))
-    .collect();
-    [trailer.map(Extra::Trailer), (!facts.is_empty()).then_some(Extra::Facts(facts))].into_iter().flatten().map(|e| ("kitsu".to_string(), e)).collect()
+    ]);
+    [trailer.map(Extra::Trailer), facts].into_iter().flatten().map(|e| ("kitsu".to_string(), e)).collect()
 }
 
 pub fn details(f: &dyn Fetch, _key: Option<&str>, t: MediaType, code: &str) -> Result<Details, NetError> {
@@ -122,6 +120,7 @@ pub fn lookup(f: &dyn Fetch, key: Option<&str>, t: MediaType, codes: &[(String, 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::found::facts_of;
     use crate::net::{Recorded, Reply};
     use crate::works::MediaType::{Anime, Manga};
     use serde_json::json;
@@ -227,11 +226,6 @@ mod tests {
         assert!(search(&rec, None, Manga, "x", true).unwrap().iter().all(|f| f.title != "Light Novel Example"));
     }
 
-    /// The facts among the sections, as "key: value".
-    fn facts_of(extras: &[(String, Extra)]) -> Vec<String> {
-        extras.iter().filter_map(|(_, e)| if let Extra::Facts(f) = e { Some(f) } else { None }).flatten().map(|f| format!("{}: {}", f.key, f.value)).collect()
-    }
-
     #[test]
     fn kitsu_reads_the_trailer_and_the_facts() {
         let rec = Recorded::new(&[(&format!("{SEARCH}/anime/12?include=categories,mappings"), 200, Some("kitsu-anime-one-piece.json"))]);
@@ -239,10 +233,16 @@ mod tests {
         assert!(d.extras.iter().all(|(s, _)| s == "kitsu"));
         let trailer = d.extras.iter().find_map(|(_, e)| if let Extra::Trailer(t) = e { Some(t.clone()) } else { None });
         assert_eq!(trailer, Some(Trailer { url: "https://www.youtube.com/watch?v=OnePieceT_1".into(), name: "Trailer".into() }));
-        // Still airing: no end.
+        // `endDate` is null.
         assert_eq!(facts_of(&d.extras), ["format: TV", "start: 1999-10-20", "runtime: 24 min", "age_rating: PG"]);
-        let movie = json!({ "subtype": "movie", "startDate": "2001-07-20", "endDate": "2001-07-20" });
+        let movie = json!({ "status": "finished", "subtype": "movie", "startDate": "2001-07-20", "endDate": "2001-07-20" });
         assert_eq!(facts_of(&extras(&movie)), ["format: Movie", "start: 2001-07-20", "end: 2001-07-20"]);
+    }
+
+    #[test]
+    fn a_kitsu_work_still_airing_has_no_end_though_it_says_when() {
+        let airing = json!({ "status": "current", "startDate": "2026-10-04", "endDate": "2026-12-20" });
+        assert_eq!(facts_of(&extras(&airing)), ["start: 2026-10-04"]);
     }
 
     #[test]

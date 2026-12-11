@@ -4,8 +4,8 @@ use std::collections::HashSet;
 use chrono::NaiveDate;
 use serde_json::Value;
 
-use super::text::{encode, get_json_with, rating, year_of, youtube};
-use crate::found::{Details, Extra, Fact, Found, Offer, OfferKind, Person, Release, Trailer, Watch, CAST_MAX};
+use super::text::{encode, facts, get_json_with, minutes, rating, year_of, youtube};
+use crate::found::{Details, Extra, Found, Offer, OfferKind, Person, Release, Trailer, Watch, CAST_MAX};
 use crate::net::{Fetch, NetError};
 use crate::works::MediaType;
 
@@ -123,8 +123,7 @@ fn extras(d: &Value, movie: bool) -> Vec<(String, Extra)> {
     videos.sort_by_key(|v| v["official"] != true);
     let trailer = videos.into_iter().find_map(|v| Some(Trailer { url: youtube(v["key"].as_str()?)?, name: v["name"].as_str().unwrap_or_default().to_string() }));
     let text = |key: &str| str_at(d, key).map(str::to_string);
-    let minutes = |n: Option<u64>| n.filter(|n| *n > 0).map(|n| format!("{n} min"));
-    let facts = if movie {
+    let pairs = if movie {
         let studios: Vec<&str> = list(&d["production_companies"]).iter().filter_map(|c| str_at(c, "name")).take(2).collect();
         vec![("runtime", minutes(d["runtime"].as_u64())), ("language", text("original_language")), ("studio", Some(studios.join(", ")).filter(|s| !s.is_empty())), ("start", text("release_date"))]
     } else {
@@ -138,8 +137,7 @@ fn extras(d: &Value, movie: bool) -> Vec<(String, Extra)> {
             ("end", text("last_air_date").filter(|_| ended)),
         ]
     };
-    let facts: Vec<Fact> = facts.into_iter().filter_map(|(key, value)| Some(Fact { key: key.to_string(), value: value? })).collect();
-    [(!cast.is_empty()).then_some(Extra::Cast(cast)), (!watch.is_empty()).then_some(Extra::Watch(watch)), trailer.map(Extra::Trailer), (!facts.is_empty()).then_some(Extra::Facts(facts))]
+    [(!cast.is_empty()).then_some(Extra::Cast(cast)), (!watch.is_empty()).then_some(Extra::Watch(watch)), trailer.map(Extra::Trailer), facts(pairs)]
         .into_iter()
         .flatten()
         .map(|e| ("tmdb".to_string(), e))
@@ -226,6 +224,7 @@ pub fn lookup(f: &dyn Fetch, key: Option<&str>, t: MediaType, codes: &[(String, 
 mod tests {
     use super::*;
     use crate::found::OfferKind::{Buy, Free, Rent, Stream};
+    use crate::found::{facts_of, Fact};
     use crate::net::{Recorded, Reply};
     use crate::works::MediaType::{Movie, Series};
     use std::sync::Mutex;
@@ -388,11 +387,6 @@ mod tests {
         assert!(lookup(&rec, Some(V3), Series, &[]).unwrap().is_none());
     }
 
-    /// The facts of a work read from TMDB, as "key: value".
-    fn facts_of(d: &Details) -> Vec<String> {
-        d.extras.iter().filter_map(|(_, e)| if let Extra::Facts(f) = e { Some(f) } else { None }).flatten().map(|f| format!("{}: {}", f.key, f.value)).collect()
-    }
-
     #[test]
     fn tmdb_movie_reads_cast_watch_trailer_and_facts() {
         let rec = Recorded::new(&[(&format!("{API}/movie/603?append_to_response=external_ids,translations,credits,videos,watch/providers&language=en-US&api_key="), 200, Some("tmdb-movie-details.json"))]);
@@ -415,7 +409,7 @@ mod tests {
         assert_eq!(us.offers.iter().map(|o| (o.kind.clone(), o.name.as_str())).collect::<Vec<_>>(), [(Stream, "US Stream"), (Free, "US Free")]);
         // Not the Vimeo one, the teaser or the unofficial one listed before it.
         assert_eq!(section("trailer"), Some(Extra::Trailer(Trailer { url: youtube("OfficialT_1").unwrap(), name: "Official Trailer".into() })));
-        assert_eq!(facts_of(&m), ["runtime: 117 min", "language: en", "studio: Example Pictures, Sample Studios", "start: 1999-03-30"]);
+        assert_eq!(facts_of(&m.extras), ["runtime: 117 min", "language: en", "studio: Example Pictures, Sample Studios", "start: 1999-03-30"]);
     }
 
     #[test]
@@ -426,7 +420,7 @@ mod tests {
             (&format!("{API}/tv/9203{q}"), 200, Some("tmdb-tv-in-production-aired.json")),
             (&format!("{API}/tv/9204{q}"), 200, Some("tmdb-tv-canceled.json")),
         ]);
-        let facts = |id: &str| facts_of(&details(&rec, Some(V3), Series, &format!("tv/{id}")).unwrap());
+        let facts = |id: &str| facts_of(&details(&rec, Some(V3), Series, &format!("tv/{id}")).unwrap().extras);
         assert_eq!(facts("1396"), ["format: Scripted", "network: Example Channel", "runtime: 47 min", "language: en", "start: 2008-01-20", "end: 2013-09-29"]);
         // Still in production: the day of its last episode is not an end.
         assert_eq!(facts("9203"), ["start: 2008-01-20"]);

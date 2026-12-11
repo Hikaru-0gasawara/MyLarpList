@@ -3,8 +3,8 @@ use std::collections::HashSet;
 
 use serde_json::Value;
 
-use super::text::{encode, get_json, plain, rating, schedule, year_of};
-use crate::found::{Details, Extra, Fact, Found, Person, Release, CAST_MAX};
+use super::text::{encode, facts, get_json, minutes, plain, rating, schedule, year_of};
+use crate::found::{Details, Extra, Found, Person, Release, CAST_MAX};
 use crate::net::{Fetch, NetError};
 use crate::works::MediaType;
 
@@ -61,20 +61,16 @@ fn extras(show: &Value) -> Vec<(String, Extra)> {
         .collect();
     let text = |path: &[&str]| str_at(show, path).filter(|s| !s.is_empty()).map(str::to_string);
     let days: Vec<&str> = show["schedule"]["days"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
-    let minutes = ["averageRuntime", "runtime"].into_iter().find_map(|k| show[k].as_u64().filter(|n| *n > 0));
-    let facts: Vec<Fact> = [
+    let facts = facts([
         ("format", text(&["type"])),
         ("network", text(&["network", "name"]).or_else(|| text(&["webChannel", "name"]))),
         ("schedule", schedule(&days, str_at(show, &["schedule", "time"]).unwrap_or_default(), None)),
-        ("runtime", minutes.map(|n| format!("{n} min"))),
+        ("runtime", ["averageRuntime", "runtime"].into_iter().find_map(|k| minutes(show[k].as_u64()))),
         ("language", text(&["language"])),
         ("start", text(&["premiered"])),
         ("end", text(&["ended"]).filter(|_| str_at(show, &["status"]) == Some("Ended"))),
-    ]
-    .into_iter()
-    .filter_map(|(key, value)| Some(Fact { key: key.to_string(), value: value? }))
-    .collect();
-    [(!cast.is_empty()).then_some(Extra::Cast(cast)), (!facts.is_empty()).then_some(Extra::Facts(facts))].into_iter().flatten().map(|e| ("tvmaze".to_string(), e)).collect()
+    ]);
+    [(!cast.is_empty()).then_some(Extra::Cast(cast)), facts].into_iter().flatten().map(|e| ("tvmaze".to_string(), e)).collect()
 }
 
 pub fn details(f: &dyn Fetch, _key: Option<&str>, t: MediaType, code: &str) -> Result<Details, NetError> {
@@ -142,6 +138,7 @@ pub fn lookup(f: &dyn Fetch, key: Option<&str>, t: MediaType, codes: &[(String, 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::found::{facts_of, Fact};
     use crate::net::Recorded;
     use crate::works::MediaType::Series;
     use serde_json::json;
@@ -227,11 +224,6 @@ mod tests {
         assert_eq!(lookup(&rec, None, Series, &missing).unwrap(), None);
     }
 
-    /// The facts among the sections, as "key: value".
-    fn facts_of(extras: &[(String, Extra)]) -> Vec<String> {
-        extras.iter().filter_map(|(_, e)| if let Extra::Facts(f) = e { Some(f) } else { None }).flatten().map(|f| format!("{}: {}", f.key, f.value)).collect()
-    }
-
     #[test]
     fn tvmaze_reads_the_cast_and_the_facts_of_a_show() {
         let rec = Recorded::new(&[(&format!("{SHOW}169{EMBED}"), 200, Some("tvmaze-show-breaking-bad.json"))]);
@@ -249,9 +241,16 @@ mod tests {
         );
         // `averageRuntime` before `runtime`.
         assert_eq!(facts_of(&d.extras), ["format: Scripted", "network: Example Network", "schedule: Sundays at 22:00", "runtime: 47 min", "language: English", "start: 2008-01-20", "end: 2013-09-29"]);
-        // Only on the web, only `runtime`, and not ended though it says when.
-        let web = json!({ "network": null, "webChannel": { "name": "Web Example" }, "runtime": 24, "status": "To Be Determined", "ended": "2020-01-01" });
+        // Only on the web, an `averageRuntime` of 0 that falls through to `runtime`, and not ended though it says when.
+        let web = json!({ "network": null, "webChannel": { "name": "Web Example" }, "averageRuntime": 0, "runtime": 24, "status": "To Be Determined", "ended": "2020-01-01" });
         assert_eq!(facts_of(&extras(&web)), ["network: Web Example", "runtime: 24 min"]);
+    }
+
+    #[test]
+    fn tvmaze_keeps_the_first_twelve_of_a_longer_cast_after_the_nameless_are_left_out() {
+        let people: Vec<Value> = std::iter::once(json!({ "person": { "name": "" } })).chain((1..=13).map(|i| json!({ "person": { "name": format!("Person {i}") } }))).collect();
+        let Some((_, Extra::Cast(cast))) = extras(&json!({ "_embedded": { "cast": people } })).into_iter().next() else { panic!("no cast") };
+        assert_eq!((cast.len(), cast[0].name.as_str(), cast[11].name.as_str()), (CAST_MAX, "Person 1", "Person 12"));
     }
 
     #[test]
