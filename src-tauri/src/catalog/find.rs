@@ -95,7 +95,7 @@ pub fn search(catalogs: &Catalogs, def: &CatalogDef, t: MediaType, text: &str, a
             let (id, title, year, creator, is_adult) = row?;
             found.push((id, Found { source: def.id.to_string(), code: code_for(def, id), media_type: t, title, year, creator, thumb: None, adult: is_adult, anime_like: false }));
         }
-        // Stable, so what the query put first (by votes) stays first inside each group. Accents and punctuation do not count here.
+        // Stable, so what the query put first (by votes) stays first inside each group. Accents and punctuation do not count here. The same keys as the ORDER BY: change both together.
         found.sort_by_key(|(_, f)| (fold(&f.title) != whole, !near(f.year), fold(&f.title) != wanted));
         found.truncate(SHOWN);
         found.into_iter().map(|(id, found)| Ok(Hit { codes: codes_of(conn, id)?, found })).collect()
@@ -276,6 +276,14 @@ mod tests {
         for text in ["Obsession 2026", "Obsession (2025)"] {
             assert_eq!(years(&find(&c, "imdb", Movie, text, false)), [Some(2025), Some(1976)], "{text}");
         }
+    }
+
+    #[test]
+    fn a_year_hint_reaches_past_the_candidate_limit() {
+        let mut rows: Vec<(&str, i32, Option<i64>)> = (0..CANDIDATES as i64 + 50).map(|i| ("Obsession", 1976, Some(10_000 + i))).collect();
+        rows.push(("Obsession", 2025, Some(1)));
+        let (_d, c) = dated(&rows);
+        assert_eq!(find(&c, "imdb", Movie, "Obsession 2026", false)[0].found.year, Some(2025));
     }
 
     #[test]
