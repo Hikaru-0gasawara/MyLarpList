@@ -160,9 +160,13 @@ pub fn schedule(days: &[&str], time: &str, zone: Option<&str>) -> Option<String>
     Some(said)
 }
 
-/// A format as a Source writes it, for the screen: "tv" is "TV", "light_novel" is "Light novel".
+/// A format as a Source writes it, for the screen: "tv" is "TV", "light_novel" is "Light novel", "tv_special" is "TV special".
 pub fn pretty(s: &str) -> String {
-    if s.chars().count() <= 3 { s.to_uppercase() } else { capital(&s.replace('_', " ")) }
+    if s.chars().count() <= 3 {
+        return s.to_uppercase();
+    }
+    // A word of two letters inside a longer name is an abbreviation, like "tv".
+    capital(&s.split('_').map(|w| if w.chars().count() <= 2 { w.to_uppercase() } else { w.to_string() }).collect::<Vec<_>>().join(" "))
 }
 
 /// A runtime as "24 min". Zero minutes is none.
@@ -260,6 +264,8 @@ mod tests {
         assert_eq!(pretty("tv"), "TV");
         assert_eq!(pretty("ova"), "OVA");
         assert_eq!(pretty("light_novel"), "Light novel");
+        assert_eq!(pretty("tv_special"), "TV special");
+        assert_eq!(pretty("one_shot"), "One shot");
         assert_eq!(pretty("movie"), "Movie");
         assert_eq!(pretty(""), "");
     }

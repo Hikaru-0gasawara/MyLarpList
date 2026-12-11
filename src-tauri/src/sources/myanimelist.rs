@@ -8,7 +8,7 @@ use crate::works::MediaType;
 
 const API: &str = "https://api.myanimelist.net/v2";
 /// The `fields` a work's details ask for.
-pub(crate) const DETAILS_FIELDS: &str = "id,title,main_picture,alternative_titles,start_date,synopsis,mean,num_scoring_users,genres,media_type,num_episodes,studios,num_chapters,status,authors{first_name,last_name},rank,num_list_users,source,end_date,broadcast,average_episode_duration,rating";
+pub(crate) const DETAILS_FIELDS: &str = "id,title,main_picture,alternative_titles,start_date,synopsis,mean,num_scoring_users,genres,media_type,num_episodes,studios,num_chapters,status,authors{first_name,last_name},popularity,num_list_users,source,end_date,broadcast,average_episode_duration,rating";
 
 fn kind(t: MediaType) -> &'static str {
     if t == MediaType::Manga { "manga" } else { "anime" }
@@ -64,16 +64,16 @@ pub fn search(f: &dyn Fetch, key: Option<&str>, t: MediaType, text: &str, adult:
 
 /// The sections of the work's page: the popularity and the facts. One with nothing in it is left out.
 fn extras(d: &Value, ended: bool) -> Vec<(String, Extra)> {
-    // A rank or a count of 0 is none.
+    // A position or a count of 0 is none. `rank` is the position by score, so the position is `popularity`.
     let count = |key: &str| d[key].as_u64().filter(|n| *n > 0).map(|n| n as u32);
-    let popularity = Popularity { rank: count("rank"), members: count("num_list_users") };
+    let popularity = Popularity { rank: count("popularity"), members: count("num_list_users") };
     let popularity = (popularity.rank.is_some() || popularity.members.is_some()).then_some(Extra::Popularity(popularity));
     let text = |key: &str| str_at(d, key).map(str::to_string);
     let (broadcast, titles) = (&d["broadcast"], &d["alternative_titles"]);
     let synonyms = titles["synonyms"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|s| !s.is_empty());
     let others: Vec<&str> = str_at(titles, "ja").into_iter().chain(synonyms).collect();
     let facts = facts([
-        ("format", str_at(d, "media_type").map(pretty)),
+        ("format", str_at(d, "media_type").filter(|m| *m != "unknown").map(pretty)),
         ("schedule", schedule(&[str_at(broadcast, "day_of_the_week").unwrap_or_default()], str_at(broadcast, "start_time").unwrap_or_default(), Some("JST"))),
         ("runtime", minutes(d["average_episode_duration"].as_u64().map(|seconds| seconds / 60))),
         ("start", text("start_date")),
@@ -196,6 +196,8 @@ mod tests {
         // Twenty-four episodes are listed, but the work is still airing.
         let airing = read(Anime, "anime/22");
         assert_eq!((airing.release, airing.total), (Some(Release::Running), None));
+        // It says when it is planned to end, but it is still airing.
+        assert_eq!(facts_of(&airing.extras), ["format: TV"]);
         let finished = read(Anime, "anime/23");
         assert_eq!((finished.release, finished.total), (Some(Release::Ended), Some(12)));
         assert_eq!(read(Anime, "anime/24").release, Some(Release::Upcoming));
@@ -252,6 +254,8 @@ mod tests {
             facts_of(&a.extras),
             ["format: TV", "schedule: Sundays at 00:30 (JST)", "runtime: 24 min", "start: 1999-10-20", "end: 2026-11-29", "based_on: Light novel", "age_rating: PG-13", "also_known_as: ワンピース; OP Example"]
         );
+        // MyAnimeList's "unknown" is no format.
+        assert!(extras(&json!({ "media_type": "unknown" }), false).is_empty());
     }
 
     #[test]
@@ -262,17 +266,11 @@ mod tests {
     }
 
     #[test]
-    fn a_myanimelist_work_still_airing_has_no_end_though_it_says_when() {
-        let airing = json!({ "start_date": "2026-10-04", "end_date": "2026-12-20" });
-        assert_eq!(facts_of(&extras(&airing, false)), ["start: 2026-10-04"]);
-    }
-
-    #[test]
     fn a_myanimelist_work_without_rank_or_members_has_no_popularity() {
         let m = details(&details_rec(), Some(KEY), Manga, "manga/13").unwrap();
         assert!(m.extras.iter().all(|(_, e)| e.kind() != "popularity"));
         // A rank or a count of 0 is none.
-        assert!(extras(&json!({ "rank": 0, "num_list_users": 0 }), true).is_empty());
-        assert_eq!(extras(&json!({ "rank": 0, "num_list_users": 7 }), true), [("myanimelist".to_string(), Extra::Popularity(Popularity { rank: None, members: Some(7) }))]);
+        assert!(extras(&json!({ "popularity": 0, "num_list_users": 0 }), true).is_empty());
+        assert_eq!(extras(&json!({ "popularity": 0, "num_list_users": 7 }), true), [("myanimelist".to_string(), Extra::Popularity(Popularity { rank: None, members: Some(7) }))]);
     }
 }
