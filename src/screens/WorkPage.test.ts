@@ -794,9 +794,9 @@ test("external_ratings_show_in_their_own_format_with_via", async () => {
   put({
     source: "tmdb",
     ratings: [
-      { origin: "imdb", shown: "8.1/10", via: null, fetched_on: "2026-12-04" },
-      { origin: "rotten_tomatoes", shown: "95%", via: "mdblist", fetched_on: "2026-12-04" },
-      { origin: "openlibrary", shown: "4.2/5", via: null, fetched_on: "2026-12-04" },
+      { origin: "imdb", value: 8.1, out_of: 10, shown: "8.1/10", votes: 2_000_000, via: null, fetched_on: "2026-12-04" },
+      { origin: "rotten_tomatoes", value: 95, out_of: 100, shown: "95%", votes: null, via: "mdblist", fetched_on: "2026-12-04" },
+      { origin: "openlibrary", value: 4.2, out_of: 5, shown: "4.2/5", votes: 120, via: null, fetched_on: "2026-12-04" },
     ],
   });
   await open();

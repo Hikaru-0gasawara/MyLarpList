@@ -29,6 +29,7 @@ export const DEFAULTS: Settings = {
   imdb_cast: false,
   catalogs_offered: [],
   check_at_open: true,
+  watch_country: "BR",
   source_order: {
     movie: ["tmdb", "imdb", "mdblist"],
     series: ["tvmaze", "tmdb", "imdb", "mdblist"],

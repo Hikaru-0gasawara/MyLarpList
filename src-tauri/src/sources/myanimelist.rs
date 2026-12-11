@@ -100,6 +100,7 @@ pub fn details(f: &dyn Fetch, key: Option<&str>, t: MediaType, code: &str) -> Re
         latest_from: None,
         codes: vec![],
         ratings: d["mean"].as_f64().filter(|v| *v > 0.0).map(|v| rating("myanimelist", v, 10, votes, None)).into_iter().collect(),
+        extras: vec![],
     })
 }
 

@@ -61,19 +61,21 @@ pub fn due(conn: &Connection, now: NaiveDateTime, tmdb_ready: bool) -> Result<Ve
     let mut stmt = conn.prepare(
         "SELECT w.id, w.media_type, w.release, w.source, c.code, w.checked_at, w.fetched_at, w.status = 'dropped', w.cover,
                 w.source = 'tmdb' OR EXISTS (SELECT 1 FROM work_code t WHERE t.work_id = w.id AND t.source = 'tmdb'),
-                (SELECT r.fetched_on FROM external_rating r WHERE r.work_id = w.id AND r.origin = 'tmdb')
+                (SELECT r.fetched_on FROM external_rating r WHERE r.work_id = w.id AND r.origin = 'tmdb'),
+                (SELECT min(x.fetched_on) FROM work_extra x WHERE x.work_id = w.id AND x.source = 'tmdb')
          FROM work w JOIN work_code c ON c.work_id = w.id AND c.source = w.source
          ORDER BY w.id",
     )?;
     let old = |age: Duration| age >= Duration::days(KEEP_DAYS);
+    let old_day = |on: Option<String>| on.is_some_and(|on| NaiveDate::parse_from_str(&on, "%Y-%m-%d").map_or(true, |on| old(now.date() - on)));
     let mut due = stmt
         .query_map([], |r| {
             let (t, release): (MediaType, Option<Release>) = (works::from_text(r.get(1)?)?, r.get::<_, Option<String>>(2)?.map(works::from_text).transpose()?);
             let (checked_at, fetched_at, dropped, tmdb_work) = (stamp(r.get(5)?), stamp(r.get(6)?), r.get::<_, bool>(7)?, r.get::<_, bool>(9)?);
-            // Each part by its own date: the work by its fetch, a TMDB rating by its own day (an unreadable one counts as old).
-            let rating_old = r.get::<_, Option<String>>(10)?.is_some_and(|on| NaiveDate::parse_from_str(&on, "%Y-%m-%d").map_or(true, |on| old(now.date() - on)));
+            // Each part by its own date: the work by its fetch, a TMDB rating and the oldest TMDB section by their own day (an unreadable one counts as old).
+            let day_old = old_day(r.get(10)?) || old_day(r.get(11)?);
             // Only a ready TMDB can renew its data: without it, the work would be fetched at every opening for nothing.
-            let keep_by = tmdb_ready && (rating_old || (tmdb_work && fetched_at.is_none_or(|f| old(now - f))));
+            let keep_by = tmdb_ready && (day_old || (tmdb_work && fetched_at.is_none_or(|f| old(now - f))));
             // How far past its day the check is; never checked is the latest of all.
             let late = checked_at.map_or(i64::MAX, |c| (now - c - Duration::days(days(t, release))).num_seconds());
             Ok((late >= 0 && !dropped, late, Due { work_id: r.get(0)?, source: r.get(3)?, code: r.get(4)?, checked_at, keep_by, cover: r.get(8)? }))
@@ -384,6 +386,27 @@ mod tests {
         assert_eq!(due_by(true), ids.map(|id| (id, true)));
         // TMDB not ready: nothing could renew its data, so nothing is due by it.
         assert_eq!(due_by(false), []);
+    }
+
+    #[test]
+    fn tmdb_sections_older_than_150_days_make_the_work_due() {
+        let (_d, conn, ..) = setup();
+        let old = sql(&conn, |c| {
+            // Finished shows checked and fetched yesterday: only a TMDB section can make them due.
+            let with_section = |c: &mut Connection, code: &str, days_old: &[i64]| {
+                let id = work(c, Series, "tvmaze", code, Some(Ended), Some(Duration::days(1)));
+                c.execute("UPDATE work SET fetched_at = ?2 WHERE id = ?1", params![id, stamp(now() - Duration::days(1))]).unwrap();
+                for (kind, days) in ["cast", "trailer"].into_iter().zip(days_old) {
+                    let on = (now().date() - Duration::days(*days)).to_string();
+                    c.execute("INSERT INTO work_extra (work_id, kind, source, json, fetched_on) VALUES (?1, ?2, 'tmdb', '[]', ?3)", params![id, kind, on]).unwrap();
+                }
+                id
+            };
+            with_section(c, "9102", &[149]);
+            // The oldest section counts.
+            with_section(c, "9101", &[1, 150])
+        });
+        assert_eq!(sql(&conn, |c| due(c, now(), true).unwrap()).into_iter().map(|d| (d.work_id, d.keep_by)).collect::<Vec<_>>(), [(old, true)]);
     }
 
     fn due_one(work_id: i64, source: &str, code: &str, ago: Option<Duration>) -> Due {

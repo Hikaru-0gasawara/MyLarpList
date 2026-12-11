@@ -40,6 +40,7 @@ pub fn lookup(f: &dyn Fetch, key: Option<&str>, t: MediaType, codes: &[(String, 
         release: None, latest: None, latest_from: None,
         codes: vec![],
         ratings,
+        extras: vec![],
     }))
 }
 

@@ -80,6 +80,7 @@ pub fn details(f: &dyn Fetch, _key: Option<&str>, t: MediaType, code: &str) -> R
         latest,
         codes: str_at(&show, &["externals", "imdb"]).map(|i| ("imdb".to_string(), i.to_string())).into_iter().collect(),
         ratings: show["rating"]["average"].as_f64().map(|v| rating("tvmaze", v, 10, None, None)).into_iter().collect(),
+        extras: vec![],
     })
 }
 

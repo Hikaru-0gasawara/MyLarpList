@@ -63,4 +63,86 @@ pub struct Details {
     /// Codes in other Sources, like `("imdb", "tt0903747")`.
     pub codes: Vec<(String, String)>,
     pub ratings: Vec<Rating>,
+    /// The sections only shown on the work's page, each with the Source that gave it.
+    pub extras: Vec<(String, Extra)>,
 }
+
+/// One of the cast: `role` is the character, or the job.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Person {
+    pub name: String,
+    pub role: String,
+    /// An `https://` image address, like `Found.thumb`.
+    pub photo: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OfferKind {
+    Stream,
+    Free,
+    Rent,
+    Buy,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Offer {
+    pub kind: OfferKind,
+    pub name: String,
+    pub logo: Option<String>,
+}
+
+/// Where to watch in one country, a code like "BR".
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Watch {
+    pub country: String,
+    pub offers: Vec<Offer>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Trailer {
+    pub url: String,
+    pub name: String,
+}
+
+/// `key` is one of `FACT_KEYS`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Fact {
+    pub key: String,
+    pub value: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Popularity {
+    pub rank: Option<u32>,
+    pub members: Option<u32>,
+}
+
+/// A section of the work's page. `Watch` holds one entry per country; only the chosen country is kept.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "data", rename_all = "snake_case")]
+pub enum Extra {
+    Cast(Vec<Person>),
+    Watch(Vec<Watch>),
+    Trailer(Trailer),
+    Facts(Vec<Fact>),
+    Popularity(Popularity),
+}
+
+impl Extra {
+    /// The `kind` of its `work_extra` row.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Extra::Cast(_) => "cast",
+            Extra::Watch(_) => "watch",
+            Extra::Trailer(_) => "trailer",
+            Extra::Facts(_) => "facts",
+            Extra::Popularity(_) => "popularity",
+        }
+    }
+}
+
+/// The most of the cast a Source gives.
+pub const CAST_MAX: usize = 12;
+/// The keys of the facts a Source may give.
+pub const FACT_KEYS: [&str; 11] = ["format", "network", "studio", "schedule", "runtime", "language", "start", "end", "based_on", "age_rating", "also_known_as"];

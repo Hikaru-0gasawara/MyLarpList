@@ -1,11 +1,12 @@
 use std::collections::{HashMap, HashSet};
 
 use chrono::{NaiveDate, NaiveDateTime};
-use rusqlite::{params, Connection, OptionalExtension, Row};
+use rusqlite::{params, Connection, OptionalExtension, Row, Transaction};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-use crate::found::{Details, Release};
-use crate::{tags, topics};
+use crate::found::{Details, Extra, Fact, Person, Popularity, Release, Trailer, Watch};
+use crate::{settings, tags, topics};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -124,12 +125,31 @@ pub struct Work {
     pub latest: Option<String>,
     /// In the order they were saved.
     pub ratings: Vec<ExternalRating>,
+    /// The day of the last fetch from its Sources.
+    pub fetched_on: Option<NaiveDate>,
+    pub cast: Option<Shown<Vec<Person>>>,
+    pub watch: Option<Shown<Watch>>,
+    pub trailer: Option<Shown<Trailer>>,
+    pub facts: Option<Shown<Vec<Fact>>>,
+    pub popularity: Option<Shown<Popularity>>,
+}
+
+/// A section from a Source, with the Source that gave it and the day.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Shown<T> {
+    pub source: String,
+    pub fetched_on: NaiveDate,
+    pub data: T,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ExternalRating {
     pub origin: String,
+    pub value: f64,
+    /// 5, 10 or 100.
+    pub out_of: u16,
     pub shown: String,
+    pub votes: Option<u32>,
     pub via: Option<String>,
     pub fetched_on: NaiveDate,
 }
@@ -285,14 +305,51 @@ pub fn create_from_source(conn: &mut Connection, d: &Details, now: NaiveDateTime
             params![id, r.origin, r.value, r.out_of, r.shown, r.votes, r.via, today],
         )?;
     }
+    write_extras(&tx, id, &d.extras, &[], now.date())?;
     tx.commit()?;
     Ok(Created::New(id))
 }
 
+/// Deletes the sections of the Sources in `answered`, then writes each section by kind, with its Source and `today`.
+/// A section of a Source that failed stays until another one of its kind comes. An empty list writes nothing,
+/// and where to watch keeps only the country of the settings, or nothing.
+pub(crate) fn write_extras(tx: &Transaction, id: i64, extras: &[(String, Extra)], answered: &[&str], today: NaiveDate) -> rusqlite::Result<()> {
+    for source in answered {
+        tx.execute("DELETE FROM work_extra WHERE work_id = ?1 AND source = ?2", params![id, source])?;
+    }
+    let country = settings::load(tx).map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?.watch_country;
+    for (source, extra) in extras {
+        // Only the section goes in the row: its kind is the column.
+        let json = match extra {
+            Extra::Cast(people) if !people.is_empty() => serde_json::to_string(people),
+            Extra::Watch(all) => match all.iter().find(|w| w.country == country && !w.offers.is_empty()) {
+                Some(w) => serde_json::to_string(w),
+                None => continue,
+            },
+            Extra::Trailer(t) => serde_json::to_string(t),
+            Extra::Facts(facts) if !facts.is_empty() => serde_json::to_string(facts),
+            Extra::Popularity(p) => serde_json::to_string(p),
+            _ => continue,
+        }
+        .unwrap();
+        tx.execute(
+            "INSERT OR REPLACE INTO work_extra (work_id, kind, source, json, fetched_on) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![id, extra.kind(), source, json, today.to_string()],
+        )?;
+    }
+    Ok(())
+}
+
+/// TMDB data may be kept six months: its sections go at 180 days. Answers how many went.
+pub fn purge_tmdb_extras(conn: &Connection, today: NaiveDate) -> rusqlite::Result<usize> {
+    conn.execute("DELETE FROM work_extra WHERE source = 'tmdb' AND fetched_on <= ?1", [(today - chrono::Duration::days(180)).to_string()])
+}
+
 /// What a Sync writes, inside the caller's transaction. Never touches what the person recorded, nor `changed_at`.
 /// Empty text is filled; release and latest (with its Source and today) when the record has them; a total not below the progress;
-/// each External Rating replaced by origin; new codes, skipping one another work owns; a missing cover; `fetched_at` and `checked_at`.
-pub(crate) fn refresh_from_source(tx: &rusqlite::Transaction, id: i64, d: &Details, cover: Option<&str>, now: NaiveDateTime) -> rusqlite::Result<()> {
+/// each External Rating replaced by origin; new codes, skipping one another work owns; a missing cover; `fetched_at` and `checked_at`;
+/// the sections, as `write_extras` says, `answered` being the Sources that answered.
+pub(crate) fn refresh_from_source(tx: &Transaction, id: i64, d: &Details, cover: Option<&str>, now: NaiveDateTime, answered: &[&str]) -> rusqlite::Result<()> {
     let today = now.date().to_string();
     let stamp = now.format(STAMP).to_string();
     let year = d.year.filter(|y| (1..=9999).contains(y));
@@ -328,7 +385,7 @@ pub(crate) fn refresh_from_source(tx: &rusqlite::Transaction, id: i64, d: &Detai
             params![id, r.origin, r.value, r.out_of, r.shown, r.votes, r.via, today],
         )?;
     }
-    Ok(())
+    write_extras(tx, id, &d.extras, answered, now.date())
 }
 
 /// The type of a work; `None` when there is no such work.
@@ -344,7 +401,7 @@ pub fn codes_in_list(conn: &Connection) -> Result<HashSet<(String, String)>, Err
 pub fn get(conn: &Connection, id: i64) -> Result<Work, Error> {
     let mut work = conn
         .query_row(
-            "SELECT id, media_type, title, year, creator, synopsis, cover, status, score, review, added_on, total, source, original_title, release, latest
+            "SELECT id, media_type, title, year, creator, synopsis, cover, status, score, review, added_on, total, source, original_title, release, latest, substr(fetched_at, 1, 10)
              FROM work WHERE id = ?1",
             [id],
             |r: &Row| {
@@ -369,6 +426,12 @@ pub fn get(conn: &Connection, id: i64) -> Result<Work, Error> {
                     release: r.get::<_, Option<String>>(14)?.map(from_text).transpose()?,
                     latest: r.get(15)?,
                     ratings: vec![],
+                    fetched_on: date(r.get(16)?)?,
+                    cast: None,
+                    watch: None,
+                    trailer: None,
+                    facts: None,
+                    popularity: None,
                 })
             },
         )
@@ -388,10 +451,25 @@ pub fn get(conn: &Connection, id: i64) -> Result<Work, Error> {
         .query_map([id], |r| Ok(Pass { id: r.get(0)?, started_on: date(r.get(1)?)?, finished_on: date(r.get(2)?)?, done: r.get(3)? }))?
         .collect::<rusqlite::Result<_>>()?;
     work.ratings = conn
-        .prepare("SELECT origin, shown, via, fetched_on FROM external_rating WHERE work_id = ?1 ORDER BY rowid")?
-        .query_map([id], |r| Ok(ExternalRating { origin: r.get(0)?, shown: r.get(1)?, via: r.get(2)?, fetched_on: date(r.get(3)?)?.unwrap_or_default() }))?
+        .prepare("SELECT origin, value, out_of, shown, votes, via, fetched_on FROM external_rating WHERE work_id = ?1 ORDER BY rowid")?
+        .query_map([id], |r| {
+            Ok(ExternalRating { origin: r.get(0)?, value: r.get(1)?, out_of: r.get(2)?, shown: r.get(3)?, votes: r.get(4)?, via: r.get(5)?, fetched_on: date(r.get(6)?)?.unwrap_or_default() })
+        })?
         .collect::<rusqlite::Result<_>>()?;
+    let extras: Vec<(String, String, String, String)> =
+        conn.prepare("SELECT kind, source, json, fetched_on FROM work_extra WHERE work_id = ?1")?.query_map([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect::<rusqlite::Result<_>>()?;
+    work.cast = shown(&extras, "cast");
+    work.watch = shown(&extras, "watch");
+    work.trailer = shown(&extras, "trailer");
+    work.facts = shown(&extras, "facts");
+    work.popularity = shown(&extras, "popularity");
     Ok(work)
+}
+
+/// The section of that kind; one that does not read is left out, and the next Sync writes it again.
+fn shown<T: DeserializeOwned>(rows: &[(String, String, String, String)], kind: &str) -> Option<Shown<T>> {
+    let (_, source, json, on) = rows.iter().find(|r| r.0 == kind)?;
+    Some(Shown { source: source.clone(), fetched_on: on.parse().ok()?, data: serde_json::from_str(json).ok()? })
 }
 
 pub fn list(conn: &Connection) -> Result<Vec<WorkCard>, Error> {
@@ -682,6 +760,7 @@ pub fn all_topics(conn: &Connection) -> Result<Vec<String>, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::found::{Offer, OfferKind};
 
     fn now() -> NaiveDateTime {
         NaiveDate::from_ymd_opt(2026, 12, 4).unwrap().and_hms_opt(10, 30, 0).unwrap()
@@ -1360,7 +1439,120 @@ mod tests {
                 crate::found::Rating { origin: "imdb".into(), value: 9.5, out_of: 10, shown: "9.5/10".into(), votes: Some(2_000_000), via: Some("mdblist".into()) },
                 crate::found::Rating { origin: "tmdb".into(), value: 89.0, out_of: 100, shown: "89%".into(), votes: None, via: None },
             ],
+            extras: vec![],
         }
+    }
+
+    fn cranston() -> Person {
+        Person { name: "Bryan Cranston".into(), role: "Walter White".into(), photo: Some("https://image.tmdb.org/t/p/w185/a.jpg".into()) }
+    }
+
+    fn trailer() -> Trailer {
+        Trailer { url: "https://www.youtube.com/watch?v=abc".into(), name: "Official Trailer".into() }
+    }
+
+    fn watch(country: &str) -> Watch {
+        Watch { country: country.into(), offers: vec![Offer { kind: OfferKind::Stream, name: "Netflix".into(), logo: None }] }
+    }
+
+    /// (kind, source, json, fetched_on) of every section, by kind.
+    fn extra_rows(c: &Connection) -> Vec<[String; 4]> {
+        c.prepare("SELECT kind, source, json, fetched_on FROM work_extra ORDER BY kind").unwrap().query_map([], |r| Ok([r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?])).unwrap().map(Result::unwrap).collect()
+    }
+
+    #[test]
+    fn extras_are_written_with_their_source_and_today() {
+        let (_d, mut c) = setup();
+        let mut d = details("Breaking Bad");
+        d.extras = vec![
+            ("tvmaze".into(), Extra::Cast(vec![cranston()])),
+            ("tmdb".into(), Extra::Trailer(trailer())),
+            ("myanimelist".into(), Extra::Popularity(Popularity { rank: Some(3), members: None })),
+            // Empty lists write nothing.
+            ("tmdb".into(), Extra::Facts(vec![])),
+            ("tmdb".into(), Extra::Watch(vec![Watch { country: "BR".into(), offers: vec![] }])),
+        ];
+        create_from_source(&mut c, &d, now()).unwrap();
+        assert_eq!(
+            extra_rows(&c),
+            [
+                ["cast", "tvmaze", r#"[{"name":"Bryan Cranston","role":"Walter White","photo":"https://image.tmdb.org/t/p/w185/a.jpg"}]"#, "2026-12-04"],
+                ["popularity", "myanimelist", r#"{"rank":3,"members":null}"#, "2026-12-04"],
+                ["trailer", "tmdb", r#"{"url":"https://www.youtube.com/watch?v=abc","name":"Official Trailer"}"#, "2026-12-04"],
+            ]
+        );
+        // An empty cast writes nothing either.
+        (d.code, d.codes, d.extras) = ("2".into(), vec![], vec![("tvmaze".into(), Extra::Cast(vec![]))]);
+        create_from_source(&mut c, &d, now()).unwrap();
+        assert_eq!(extra_rows(&c).len(), 3);
+    }
+
+    #[test]
+    fn only_the_chosen_country_of_where_to_watch_is_kept() {
+        let (_d, mut c) = setup();
+        let Created::New(id) = create_from_source(&mut c, &details("Breaking Bad"), now()).unwrap() else { panic!() };
+        let extras = [("tmdb".to_string(), Extra::Watch(vec![watch("BR"), watch("US")]))];
+        for (country, kept) in [("US", Some("US")), ("JP", None)] {
+            crate::settings::save(&c, &crate::settings::Settings { watch_country: country.into(), ..Default::default() }).unwrap();
+            let tx = c.transaction().unwrap();
+            write_extras(&tx, id, &extras, &["tmdb"], now().date()).unwrap();
+            tx.commit().unwrap();
+            let json: Option<String> = c.query_row("SELECT json FROM work_extra WHERE work_id = ?1 AND kind = 'watch'", [id], |r| r.get(0)).optional().unwrap();
+            assert_eq!(json.map(|j| serde_json::from_str::<Watch>(&j).unwrap().country), kept.map(str::to_owned), "{country}");
+        }
+    }
+
+    #[test]
+    fn get_reads_the_sections_the_rating_numbers_and_the_day_of_the_last_fetch() {
+        let (_d, mut c) = setup();
+        let mut d = details("Breaking Bad");
+        let facts = vec![Fact { key: "network".into(), value: "AMC".into() }];
+        d.extras = vec![
+            ("tmdb".into(), Extra::Cast(vec![cranston()])),
+            ("tmdb".into(), Extra::Watch(vec![watch("BR")])),
+            ("tmdb".into(), Extra::Trailer(trailer())),
+            ("tvmaze".into(), Extra::Facts(facts.clone())),
+            ("myanimelist".into(), Extra::Popularity(Popularity { rank: Some(1284), members: Some(241_530) })),
+        ];
+        let Created::New(id) = create_from_source(&mut c, &d, now()).unwrap() else { panic!() };
+        let w = get(&c, id).unwrap();
+        let day = now().date();
+        let shown = |source: &str| (source.to_owned(), day);
+        assert_eq!(w.fetched_on, Some(day));
+        assert_eq!(w.cast.map(|s| ((s.source, s.fetched_on), s.data)), Some((shown("tmdb"), vec![cranston()])));
+        assert_eq!(w.watch.map(|s| ((s.source, s.fetched_on), s.data)), Some((shown("tmdb"), watch("BR"))));
+        assert_eq!(w.trailer.map(|s| ((s.source, s.fetched_on), s.data)), Some((shown("tmdb"), trailer())));
+        assert_eq!(w.facts.map(|s| ((s.source, s.fetched_on), s.data)), Some((shown("tvmaze"), facts)));
+        assert_eq!(w.popularity.map(|s| ((s.source, s.fetched_on), s.data)), Some((shown("myanimelist"), Popularity { rank: Some(1284), members: Some(241_530) })));
+        assert_eq!(w.ratings.iter().map(|r| (r.origin.as_str(), r.value, r.out_of, r.votes)).collect::<Vec<_>>(), [("imdb", 9.5, 10, Some(2_000_000)), ("tmdb", 89.0, 100, None)]);
+        // A work made by hand was never fetched and has no sections.
+        let mine = create(&mut c, &new_work("Mine"), now()).unwrap();
+        let mine = get(&c, mine).unwrap();
+        assert!(mine.fetched_on.is_none() && mine.cast.is_none() && mine.watch.is_none() && mine.trailer.is_none() && mine.facts.is_none() && mine.popularity.is_none());
+    }
+
+    #[test]
+    fn a_section_that_does_not_read_is_left_out() {
+        let (_d, mut c) = setup();
+        let mut d = details("Breaking Bad");
+        d.extras = vec![("tmdb".into(), Extra::Trailer(trailer()))];
+        let Created::New(id) = create_from_source(&mut c, &d, now()).unwrap() else { panic!() };
+        c.execute("INSERT INTO work_extra (work_id, kind, source, json, fetched_on) VALUES (?1, 'cast', 'tmdb', '[{\"name\":', '2026-12-04'), (?1, 'facts', 'tmdb', '[]', 'someday')", [id]).unwrap();
+        let w = get(&c, id).unwrap();
+        assert!(w.cast.is_none() && w.facts.is_none());
+        assert_eq!(w.trailer.unwrap().data, trailer());
+    }
+
+    #[test]
+    fn tmdb_sections_older_than_180_days_are_deleted_at_open() {
+        let (_d, mut c) = setup();
+        let Created::New(id) = create_from_source(&mut c, &details("Breaking Bad"), now()).unwrap() else { panic!() };
+        let ago = |days: i64| (now().date() - chrono::Duration::days(days)).to_string();
+        for (kind, source, days) in [("cast", "tmdb", 180), ("trailer", "tmdb", 179), ("facts", "tvmaze", 400)] {
+            c.execute("INSERT INTO work_extra (work_id, kind, source, json, fetched_on) VALUES (?1, ?2, ?3, '[]', ?4)", params![id, kind, source, ago(days)]).unwrap();
+        }
+        assert_eq!(purge_tmdb_extras(&c, now().date()).unwrap(), 1);
+        assert_eq!(extra_rows(&c).iter().map(|r| r[0].as_str()).collect::<Vec<_>>(), ["facts", "trailer"]);
     }
 
     #[test]

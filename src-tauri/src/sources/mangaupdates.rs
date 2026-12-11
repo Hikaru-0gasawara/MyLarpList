@@ -79,6 +79,7 @@ pub fn details(f: &dyn Fetch, _key: Option<&str>, t: MediaType, code: &str) -> R
         latest,
         codes: Vec::new(),
         ratings: series["bayesian_rating"].as_f64().map(|v| rating("mangaupdates", v, 10, None, None)).into_iter().collect(),
+        extras: vec![],
     })
 }
 

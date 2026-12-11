@@ -108,6 +108,8 @@ fn snapshot(conn: &Connection, id: i64) -> rusqlite::Result<Option<(MediaType, S
 /// A work deleted since the plan is `Gone`, even when its id was given to another work since.
 /// A finished work that comes back (Ended → Running or Upcoming) or whose total grows gets a line in "New for you".
 pub fn finish_sync(conn: &mut Connection, data_dir: &Path, p: &SyncPlan, fetched: Fetched, now: NaiveDateTime) -> Result<Synced, SyncError> {
+    // Read before the failures are used up: the sections of a Source that failed are kept.
+    let answered: Vec<&str> = p.plan.sources().into_iter().filter(|s| !fetched.failed.iter().any(|(def, _)| def.id == *s)).collect();
     for (def, e) in fetched.failed {
         // Only a refused key is written; the Sync goes on without this Source.
         let _ = order::failure(conn, def, e, now);
@@ -127,7 +129,7 @@ pub fn finish_sync(conn: &mut Connection, data_dir: &Path, p: &SyncPlan, fetched
     // The person may have chosen a cover since the plan: only a cover still missing is replaced.
     let saved = fetched.cover.filter(|_| missing(data_dir, cover.as_deref())).and_then(|(bytes, ext)| covers::save_source_cover(data_dir, p.work_id, &bytes, ext, now).ok());
     let written = (|| {
-        works::refresh_from_source(&tx, p.work_id, &d, saved.as_deref(), now)?;
+        works::refresh_from_source(&tx, p.work_id, &d, saved.as_deref(), now, &answered)?;
         let (.., after) = snapshot(&tx, p.work_id)?.ok_or(SyncError::Gone)?;
         let said = sentence(t, &before, &after);
         let came_back = before.release == Some(Release::Ended) && matches!(after.release, Some(Release::Running | Release::Upcoming));
@@ -553,6 +555,44 @@ mod tests {
         works::set_cover(conn, id, Some("own-1-1.png"), now()).unwrap();
         works::set_status(conn, id, status, now()).unwrap();
         id
+    }
+
+    /// (kind, source, fetched_on) of the work's sections, by kind.
+    fn sections(conn: &Connection, id: i64) -> Vec<[String; 3]> {
+        conn.prepare("SELECT kind, source, fetched_on FROM work_extra WHERE work_id = ?1 ORDER BY kind").unwrap().query_map([id], |r| Ok([r.get(0)?, r.get(1)?, r.get(2)?])).unwrap().map(Result::unwrap).collect()
+    }
+
+    #[test]
+    fn sync_replaces_the_sections_of_the_sources_that_answered_and_keeps_those_of_a_filler_that_failed() {
+        use crate::found::{Extra, Fact, Offer, OfferKind, Watch};
+        let (d, mut conn, vault, cat) = setup();
+        let id = tracked(&mut conn, "169", Release::Ended, 62, Status::InProgress);
+        for (kind, source, json) in [
+            ("cast", "tvmaze", r#"[{"name":"Old","role":"","photo":null}]"#),
+            ("watch", "tmdb", r#"{"country":"BR","offers":[{"kind":"stream","name":"Netflix","logo":null}]}"#),
+            ("trailer", "tmdb", r#"{"url":"https://www.youtube.com/watch?v=old","name":"Old"}"#),
+            ("facts", "tmdb", r#"[{"key":"runtime","value":"47 min"}]"#),
+        ] {
+            conn.execute("INSERT INTO work_extra (work_id, kind, source, json, fetched_on) VALUES (?1, ?2, ?3, ?4, '2026-01-01')", params![id, kind, source, json]).unwrap();
+        }
+        vault.set("tmdb", TMDB_KEY).unwrap();
+        let tmdb = SOURCES.iter().find(|s| s.id == "tmdb").unwrap();
+        let facts = || ("tvmaze".to_string(), Extra::Facts(vec![Fact { key: "network".into(), value: "AMC".into() }]));
+        // What the Sources brought, by hand: no call is made.
+        let sync_with = |conn: &mut Connection, extras: Vec<(String, Extra)>, failed| {
+            let p = plan(conn, d.path(), &vault, &cat, id).unwrap();
+            assert_eq!(p.plan.sources(), ["tvmaze", "tmdb"]);
+            let details = Details { title: "Show".into(), extras, ..order::empty("tvmaze", "169", Series) };
+            finish_sync(conn, d.path(), &p, Fetched { details: Ok(details), failed, cover: None }, now()).unwrap();
+        };
+        let section = |kind: &str, source: &str, on: &str| [kind.to_string(), source.to_string(), on.to_string()];
+        // TMDB is down; TVmaze answered with no cast, and with facts where TMDB's were.
+        sync_with(&mut conn, vec![facts()], vec![(tmdb, crate::net::NetError::NoAnswer)]);
+        assert_eq!(sections(&conn, id), [section("facts", "tvmaze", "2026-12-08"), section("trailer", "tmdb", "2026-01-01"), section("watch", "tmdb", "2026-01-01")]);
+        // TMDB answered, with where to watch and no trailer.
+        let watch = Extra::Watch(vec![Watch { country: "BR".into(), offers: vec![Offer { kind: OfferKind::Free, name: "Pluto TV".into(), logo: None }] }]);
+        sync_with(&mut conn, vec![facts(), ("tmdb".into(), watch)], vec![]);
+        assert_eq!(sections(&conn, id), [section("facts", "tvmaze", "2026-12-08"), section("watch", "tmdb", "2026-12-08")]);
     }
 
     #[test]

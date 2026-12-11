@@ -531,11 +531,12 @@ pub async fn sync_work(state: State<'_, AppState>, id: i64) -> Result<Option<Str
     said.map(Some)
 }
 
-/// Needs no lock: only the network and the `search` folder.
+/// Reads the Sources turned off with the list locked, and lets go of the lock before the call: the fetch uses only the network and the `search` folder.
 #[tauri::command]
 pub async fn search_thumb(state: State<'_, AppState>, source: String, url: String) -> Result<String, String> {
+    let off = with(&state, |c| settings::load(c).map(|s| s.sources_off).map_err(text))?;
     let (fetch, data_dir) = (state.fetch.clone(), state.data_dir.clone());
-    tauri::async_runtime::spawn_blocking(move || order::thumb(fetch.as_ref(), &data_dir, &source, &url)).await.map_err(|_| "The thumbnail could not be fetched.".to_owned())?
+    tauri::async_runtime::spawn_blocking(move || order::thumb(fetch.as_ref(), &data_dir, &off, &source, &url)).await.map_err(|_| "The thumbnail could not be fetched.".to_owned())?
 }
 
 #[tauri::command]

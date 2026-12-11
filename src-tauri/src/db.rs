@@ -7,7 +7,7 @@ use crate::topics::STARTER;
 
 pub const FILE: &str = "mylarplist.db";
 
-pub(crate) const MIGRATIONS: &[&str] = &[include_str!("../migrations/001.sql"), include_str!("../migrations/002.sql"), include_str!("../migrations/003.sql"), include_str!("../migrations/004.sql"), include_str!("../migrations/005.sql")];
+pub(crate) const MIGRATIONS: &[&str] = &[include_str!("../migrations/001.sql"), include_str!("../migrations/002.sql"), include_str!("../migrations/003.sql"), include_str!("../migrations/004.sql"), include_str!("../migrations/005.sql"), include_str!("../migrations/006.sql")];
 pub const LATEST: usize = MIGRATIONS.len();
 
 #[derive(Debug, thiserror::Error)]
@@ -242,6 +242,38 @@ mod tests {
         assert_eq!((done, journal), (0, 1));
         let totals: i64 = conn.query_row("SELECT count(*) FROM work WHERE total IS NULL", [], |r| r.get(0)).unwrap();
         assert_eq!(totals, 2);
+    }
+
+    #[test]
+    fn migration_006_clears_the_last_check_of_works_from_a_source_and_touches_nothing_else() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        migrate(&mut conn, 5).unwrap();
+        conn.execute_batch(
+            "INSERT INTO work (id, media_type, title, status, added_on, changed_at, score, review, source, fetched_at, checked_at) VALUES
+               (1, 'series', 'From a Source', 'in_progress', '2026-01-01', '2026-01-02 10:00:00', 90, 'Mine.', 'tvmaze', '2026-01-03 10:00:00', '2026-01-04 10:00:00'),
+               (2, 'movie', 'By hand', 'finished', '2026-01-01', '2026-01-02 10:00:00', NULL, '', NULL, NULL, '2026-01-04 10:00:00');
+             INSERT INTO pass (work_id, started_on, finished_on, done) VALUES (1, '2026-01-01', NULL, 3), (2, NULL, '2026-01-02', 0);
+             INSERT INTO event (work_id, kind, on_date, score) VALUES (1, 'scored', '2026-01-02', 90), (2, 'planned', '2026-01-01', NULL);
+             INSERT INTO topic (id, name) VALUES (1, 'Drama');
+             INSERT INTO work_topic (work_id, topic_id, position) VALUES (1, 1, 0), (2, 1, 0);
+             INSERT INTO tag (id, name) VALUES (1, 'Rewatch');
+             INSERT INTO work_tag (work_id, tag_id) VALUES (1, 1);",
+        )
+        .unwrap();
+        let rows = |c: &Connection| -> Vec<Vec<rusqlite::types::Value>> {
+            let mut all = vec![];
+            for table in ["work", "pass", "event", "work_topic", "work_tag"] {
+                let mut stmt = c.prepare(&format!("SELECT * FROM {table} ORDER BY 1, 2")).unwrap();
+                let keep: Vec<usize> = stmt.column_names().enumerate().filter(|(_, n)| *n != "checked_at").map(|(i, _)| i).collect();
+                all.extend(stmt.query_map([], |r| keep.iter().map(|&i| r.get(i)).collect()).unwrap().map(Result::unwrap));
+            }
+            all
+        };
+        let before = rows(&conn);
+        migrate(&mut conn, 6).unwrap();
+        assert_eq!(rows(&conn), before);
+        let checked: Vec<Option<String>> = conn.prepare("SELECT checked_at FROM work ORDER BY id").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+        assert_eq!(checked, [None, Some("2026-01-04 10:00:00".to_string())]);
     }
 
     #[test]

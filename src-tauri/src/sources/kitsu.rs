@@ -91,6 +91,7 @@ pub fn details(f: &dyn Fetch, _key: Option<&str>, t: MediaType, code: &str) -> R
         latest_from: None,
         codes,
         ratings: average.map(|v| rating("kitsu", v, 100, None, None)).into_iter().collect(),
+        extras: vec![],
     })
 }
 

@@ -108,6 +108,15 @@ impl AddPlan {
             Base::Catalog(def) => owner(def),
         }
     }
+
+    /// The Source of the result, then each that fills gaps.
+    pub(crate) fn sources(&self) -> Vec<&'static str> {
+        let fills = self.fill.iter().map(|f| match f {
+            Fill::Live(asked, _) => asked.def.id,
+            Fill::Catalog(def) => owner(def).id,
+        });
+        std::iter::once(self.source().id).chain(fills).collect()
+    }
 }
 
 /// What the calls of an add brought back.
@@ -316,6 +325,7 @@ pub(crate) fn empty(source: &str, code: &str, t: MediaType) -> Details {
         release: None, latest: None, latest_from: None,
         codes: vec![],
         ratings: vec![],
+        extras: vec![],
     }
 }
 
@@ -395,7 +405,7 @@ pub fn finish_add(conn: &mut Connection, data_dir: &Path, plan: &AddPlan, fetche
 }
 
 /// Fills only what `base` lacks, but a Portuguese synopsis replaces one that is not.
-/// Adds the codes of Sources `base` has no code for, and the ratings of new origins. `base` keeps its own Source and code.
+/// Adds the codes of Sources `base` has no code for, the ratings of new origins and the sections of new kinds. `base` keeps its own Source and code.
 pub fn merge(mut base: Details, more: Details) -> Details {
     if base.title.is_empty() {
         base.title = more.title;
@@ -429,11 +439,20 @@ pub fn merge(mut base: Details, more: Details) -> Details {
             base.ratings.push(r);
         }
     }
+    for (source, extra) in more.extras {
+        if !base.extras.iter().any(|(_, b)| b.kind() == extra.kind()) {
+            base.extras.push((source, extra));
+        }
+    }
     base
 }
 
 /// A search thumbnail, saved in `<data>/search`: answers its file name. An address already saved is not fetched again.
-pub fn thumb(f: &dyn Fetch, data_dir: &Path, source: &str, url: &str) -> Result<String, String> {
+/// A Source in `off` is refused before anything, so no image goes to a site the person turned off.
+pub fn thumb(f: &dyn Fetch, data_dir: &Path, off: &[String], source: &str, url: &str) -> Result<String, String> {
+    if off.iter().any(|o| o == source) {
+        return Err("That Source is off.".to_owned());
+    }
     if let Some(name) = covers::find_thumb(data_dir, url) {
         return Ok(name);
     }
@@ -444,7 +463,7 @@ pub fn thumb(f: &dyn Fetch, data_dir: &Path, source: &str, url: &str) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::found::Release;
+    use crate::found::{Extra, Person, Release, Trailer};
     use crate::catalog::find::catalogs_with;
     use crate::net::Recorded;
     use crate::vault::MemoryVault;
@@ -555,6 +574,15 @@ mod tests {
         assert_eq!((m.release, m.latest.as_deref(), m.latest_from.as_deref()), (Some(Release::Running), Some("S02E03"), Some("tvmaze")));
         let m = merge(with("tvmaze", None, Some("S01E01")), with("tmdb", Some(Release::Ended), Some("S09E09")));
         assert_eq!((m.release, m.latest.as_deref(), m.latest_from.as_deref()), (Some(Release::Ended), Some("S01E01"), Some("tvmaze")));
+    }
+
+    #[test]
+    fn merge_takes_an_extra_only_when_the_base_has_none_of_its_kind() {
+        let cast = |name: &str| Extra::Cast(vec![Person { name: name.into(), role: String::new(), photo: None }]);
+        let trailer = Extra::Trailer(Trailer { url: "https://www.youtube.com/watch?v=abc".into(), name: "Trailer".into() });
+        let base = Details { extras: vec![("tvmaze".into(), cast("From TVmaze"))], ..empty("tvmaze", "169", Series) };
+        let more = Details { extras: vec![("tmdb".into(), cast("From TMDB")), ("tmdb".into(), trailer.clone())], ..empty("tmdb", "tv/1396", Series) };
+        assert_eq!(merge(base, more).extras, [("tvmaze".to_string(), cast("From TVmaze")), ("tmdb".to_string(), trailer)]);
     }
 
     fn found_codes(found: &[Found]) -> Vec<(&str, &str)> {
@@ -842,13 +870,22 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let none = Recorded::new(&[]); // panics on any call
         let url = "https://static.tvmaze.com/uploads/images/medium_portrait/501/1253519.jpg";
-        assert!(thumb(&none, d.path(), "tmdb", url).is_err());
-        assert!(thumb(&none, d.path(), "imdb", url).is_err());
+        assert!(thumb(&none, d.path(), &[], "tmdb", url).is_err());
+        assert!(thumb(&none, d.path(), &[], "imdb", url).is_err());
         assert!(files(d.path(), "search").is_empty());
-        let name = thumb(&Recorded::new(&[(url, 200, Some("image-example.png"))]), d.path(), "tvmaze", url).unwrap();
+        let name = thumb(&Recorded::new(&[(url, 200, Some("image-example.png"))]), d.path(), &[], "tvmaze", url).unwrap();
         assert!(name.ends_with(".png") && d.path().join("search").join(&name).is_file(), "{name}");
         // An address already saved is not fetched again.
-        assert_eq!(thumb(&none, d.path(), "tvmaze", url).unwrap(), name);
+        assert_eq!(thumb(&none, d.path(), &[], "tvmaze", url).unwrap(), name);
+    }
+
+    #[test]
+    fn a_thumb_from_a_source_that_is_off_is_never_fetched() {
+        let d = tempfile::tempdir().unwrap();
+        let none = Recorded::new(&[]); // panics on any call
+        let url = "https://static.tvmaze.com/uploads/images/medium_portrait/501/1253519.jpg";
+        assert_eq!(thumb(&none, d.path(), &["tvmaze".into()], "tvmaze", url), Err("That Source is off.".to_owned()));
+        assert!(files(d.path(), "search").is_empty());
     }
 
     #[test]

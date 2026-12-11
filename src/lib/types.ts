@@ -69,11 +69,65 @@ export interface Work {
   latest: string | null;
   /** In the order they were saved. */
   ratings: ExternalRating[];
+  /** The day of the last fetch from its Sources. */
+  fetched_on: string | null;
+  cast: Shown<Person[]> | null;
+  watch: Shown<Watch> | null;
+  trailer: Shown<Trailer> | null;
+  facts: Shown<Fact[]> | null;
+  popularity: Shown<Popularity> | null;
+}
+
+/** A section from a Source, with the Source that gave it and the day. */
+export interface Shown<T> {
+  source: string;
+  fetched_on: string;
+  data: T;
+}
+
+/** One of the cast: `role` is the character, or the job. `photo` is an address only Rust downloads (see `searchThumb`). */
+export interface Person {
+  name: string;
+  role: string;
+  photo: string | null;
+}
+
+export type OfferKind = "stream" | "free" | "rent" | "buy";
+
+export interface Offer {
+  kind: OfferKind;
+  name: string;
+  logo: string | null;
+}
+
+/** Where to watch in one country, a code like "BR". */
+export interface Watch {
+  country: string;
+  offers: Offer[];
+}
+
+export interface Trailer {
+  url: string;
+  name: string;
+}
+
+export interface Fact {
+  key: string;
+  value: string;
+}
+
+export interface Popularity {
+  rank: number | null;
+  members: number | null;
 }
 
 export interface ExternalRating {
   origin: string;
+  value: number;
+  /** 5, 10 or 100. */
+  out_of: number;
   shown: string;
+  votes: number | null;
   via: string | null;
   fetched_on: string;
 }
@@ -182,6 +236,8 @@ export interface Settings {
   catalogs_offered: string[];
   /** Whether works from a Source are checked in the background when the app opens. */
   check_at_open: boolean;
+  /** The country whose places to watch a work keeps: two capital letters, like "BR". */
+  watch_country: string;
 }
 
 export interface Boot {

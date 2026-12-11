@@ -161,6 +161,8 @@ pub struct Settings {
     pub catalogs_offered: Vec<String>,
     /// Whether works from a Source are checked in the background when the app opens.
     pub check_at_open: bool,
+    /// The country whose places to watch a work keeps: two capital letters, like "BR".
+    pub watch_country: String,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -189,6 +191,8 @@ pub enum SettingsError {
     ThemeName,
     #[error("A theme color must be # followed by six lowercase hex digits.")]
     Color,
+    #[error("The country must be two capital letters, like BR.")]
+    Country,
     #[error("The list could not be read or saved. Details: {0}.")]
     Sql(#[from] rusqlite::Error),
 }
@@ -241,6 +245,7 @@ impl Default for Settings {
             imdb_cast: false,
             catalogs_offered: vec![],
             check_at_open: true,
+            watch_country: "BR".into(),
         }
     }
 }
@@ -346,6 +351,9 @@ fn check(s: &Settings) -> Result<(), SettingsError> {
         }
     }
     check_lists(s)?;
+    if s.watch_country.len() != 2 || !s.watch_country.bytes().all(|b| b.is_ascii_uppercase()) {
+        return Err(SettingsError::Country);
+    }
     check_themes(s)
 }
 
@@ -743,9 +751,23 @@ mod tests {
 
     #[test]
     fn error_texts_are_whole_sentences() {
-        for e in [SettingsError::TierOrder, SettingsError::TierName, SettingsError::TierColor, SettingsError::TierKeys, SettingsError::OutOfRange { what: "Text size", lo: 12, hi: 18 }, SettingsError::MenuList, SettingsError::SourceList, SettingsError::NoPage, SettingsError::NoType, SettingsError::UnknownTheme, SettingsError::ThemeName, SettingsError::Color, SettingsError::Sql(rusqlite::Error::QueryReturnedNoRows)] {
+        for e in [SettingsError::TierOrder, SettingsError::TierName, SettingsError::TierColor, SettingsError::TierKeys, SettingsError::OutOfRange { what: "Text size", lo: 12, hi: 18 }, SettingsError::MenuList, SettingsError::SourceList, SettingsError::NoPage, SettingsError::NoType, SettingsError::UnknownTheme, SettingsError::ThemeName, SettingsError::Color, SettingsError::Country, SettingsError::Sql(rusqlite::Error::QueryReturnedNoRows)] {
             whole_sentence(&e);
         }
+    }
+
+    #[test]
+    fn the_country_must_be_two_capital_letters() {
+        let (_d, conn) = setup();
+        assert_eq!(Settings::default().watch_country, "BR");
+        for bad in ["br", "BRA", "B1"] {
+            assert!(matches!(save(&conn, &Settings { watch_country: bad.into(), ..Settings::default() }), Err(SettingsError::Country)), "{bad}");
+        }
+        assert_eq!(SettingsError::Country.to_string(), "The country must be two capital letters, like BR.");
+        save(&conn, &Settings { watch_country: "US".into(), ..Settings::default() }).unwrap();
+        assert_eq!(load(&conn).unwrap().watch_country, "US");
+        conn.execute("UPDATE settings SET json = ?1", [r#"{"watch_country":"us","font":"mono"}"#]).unwrap();
+        assert_eq!(load(&conn).unwrap(), Settings { font: Font::Mono, ..Settings::default() });
     }
 
     fn order(s: &Settings, t: MediaType) -> Vec<&str> {
