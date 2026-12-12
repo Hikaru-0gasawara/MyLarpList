@@ -1,14 +1,50 @@
+import { formatDay } from "./dates";
+import { KINDS } from "./library";
+import { t } from "./strings";
 import type { Settings, Work } from "./types";
 
 /** The sections of the work page below the cover and the ticket, as `Settings.work_sections` names them. */
 export type SectionKey = "scores" | "story" | "facts" | "watch" | "parts" | "people" | "links" | "mine";
 
+const LANGUAGES = new Intl.DisplayNames(["en"], { type: "language" });
+
+/** The rows of Details, in their order: the facts of its Sources (the keys of Rust's `FACT_KEYS`), and what the work itself holds. */
+export function factRows(w: Work, s: Settings): { label: string; value: string }[] {
+  const f = t.work.facts;
+  const type = w.media_type;
+  const unit = KINDS[type].unit;
+  const fact = (key: string) => {
+    const value = w.facts?.data.find((x) => x.key === key)?.value;
+    return value && /^\d{4}-\d{2}-\d{2}$/.test(value) ? formatDay(value, s) : value;
+  };
+  // A code like "ja" is a name to be found; a word like TVmaze's "English" already is one.
+  const language = fact("language");
+  const airs = type === "series" || type === "anime";
+  const rows: [string, string | false | null | undefined][] = [
+    [f.format, fact("format")],
+    [unit ? f.units[unit] : "", unit && w.total?.toLocaleString("en-US")],
+    [t.work.status, w.release && f.release[type === "movie" ? "movie" : airs ? "airs" : "other"][w.release]],
+    [f.start[type] ?? f.start.other, fact("start")],
+    [f.end[type] ?? f.end.other, fact("end")],
+    [f.schedule, fact("schedule")],
+    [f.network, fact("network")],
+    [f.studio, fact("studio")],
+    [f.runtime, fact("runtime")],
+    [f.language, language && /^[a-z]{2}$/.test(language) ? LANGUAGES.of(language) : language],
+    [f.based_on, fact("based_on")],
+    [f.age_rating, fact("age_rating")],
+    [f.original_title, w.original_title !== w.title && w.original_title],
+    [t.topics.label, w.topics.length > 3 && w.topics.join(", ")],
+    [f.also_known_as, fact("also_known_as")],
+  ];
+  return rows.flatMap(([label, value]) => (value ? [{ label, value }] : []));
+}
+
 // Whether a section has something to show. `parts` arrives in stage C and `links` in stage D.
-const HAS: Record<SectionKey, (w: Work) => boolean> = {
+const HAS: Record<SectionKey, (w: Work, s: Settings) => boolean> = {
   scores: (w) => w.ratings.length > 0 || !!w.popularity,
   story: () => true,
-  // A null original title is not a different one.
-  facts: (w) => !!w.facts?.data.length || !!w.release || !!w.total || w.topics.length > 3 || (w.original_title !== null && w.original_title !== w.title),
+  facts: (w, s) => factRows(w, s).length > 0,
   watch: (w) => !!w.watch?.data.offers.length,
   parts: () => false,
   people: (w) => !!w.cast?.data.length || !!w.trailer || w.passes.length > 1,
@@ -18,4 +54,4 @@ const HAS: Record<SectionKey, (w: Work) => boolean> = {
 
 /** The sections that are on, in the saved order, that have something to show for this work. */
 export const sectionsOf = (w: Work, s: Settings): SectionKey[] =>
-  s.work_sections.filter((x) => x.shown && x.key in HAS && HAS[x.key as SectionKey](w)).map((x) => x.key as SectionKey);
+  s.work_sections.filter((x) => x.shown && x.key in HAS && HAS[x.key as SectionKey](w, s)).map((x) => x.key as SectionKey);

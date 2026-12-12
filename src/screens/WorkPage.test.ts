@@ -163,7 +163,7 @@ test("a topic opens the library with only it", async () => {
   expect(app.filters).toMatchObject({ type: "all", status: "all", topics: ["Grief"] });
 });
 
-test("the_band_shows_at_most_three_topics", async () => {
+test("the_band_shows_three_topics", async () => {
   put({ topics: ["Grief", "Horror", "Family", "Cult", "Summer"] });
   await open();
   const band = within(document.querySelector<HTMLElement>(".about")!);
@@ -1126,4 +1126,77 @@ test("a_refused_sync_shows_its_sentence", async () => {
   await open();
   await press(t.work.sync);
   await vi.waitFor(() => expect(screen.getAllByRole("status").map((x) => x.textContent)).toContain("TMDB is off. Turn it on in Settings › Sources to sync this work."));
+});
+
+// Details, where to watch, cast and trailer
+
+const extra = <T>(source: string, data: T) => ({ source, fetched_on: "2026-12-04", data });
+const people = () => within(screen.getByRole("region", { name: t.work.sections.people }));
+
+test("the_details_list_each_fact_under_its_label", async () => {
+  put({ media_type: "series", total: 44, release: "running", facts: extra("tvmaze", [{ key: "network", value: "AMC" }, { key: "start", value: "2008-01-20" }]) });
+  await open();
+  const region = within(screen.getByRole("region", { name: t.work.sections.facts }));
+  expect(region.getByRole("heading", { level: 2 }).textContent).toBe("Details");
+  expect([...document.querySelectorAll(".facts > div")].map((row) => [row.querySelector("dt")!.textContent, row.querySelector("dd")!.textContent])).toEqual([
+    ["Episodes", "44"], ["Status", "Airing"], ["Premiered", "20 Jan 2008"], ["Network", "AMC"],
+  ]);
+});
+
+test("where_to_watch_names_the_country_the_day_and_justwatch", async () => {
+  vi.mocked(api.searchThumb).mockRejectedValue("The thumbnail could not be fetched.");
+  const offer = (kind: "stream" | "free" | "rent" | "buy", name: string) => ({ kind, name, logo: `https://image.tmdb.org/t/p/w92/${name[0]}.jpg` });
+  put({ source: "tmdb", watch: extra("tmdb", { country: "BR", offers: [offer("rent", "Apple TV"), offer("stream", "Netflix"), offer("stream", "Max"), offer("rent", "Apple TV")] }) });
+  await open();
+  const region = within(screen.getByRole("region", { name: t.work.sections.watch }));
+  expect(region.getByRole("heading", { level: 2 }).textContent).toBe("Where to watch");
+  expect(region.getByText("In Brazil · via TMDB, data from JustWatch · as of 4 Dec 2026")).toBeTruthy();
+  // Only the groups with an offer, each offer with its logo from Rust, or two letters.
+  expect(region.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Stream", "Rent"]);
+  expect(region.getAllByRole("listitem").map(flat)).toEqual(["Ne Netflix", "Ma Max", "Ap Apple TV", "Ap Apple TV"]);
+  expect(api.searchThumb).toHaveBeenCalledWith("tmdb", "https://image.tmdb.org/t/p/w92/N.jpg");
+});
+
+test("a_cast_photo_comes_through_rust_and_falls_back_to_initials", async () => {
+  vi.mocked(api.thumbUrl).mockImplementation((name) => `asset://search/${name}`);
+  vi.mocked(api.searchThumb).mockImplementation(async (_, url) => {
+    if (url.endsWith("toni.jpg")) return "toni.jpg";
+    throw "The thumbnail could not be fetched.";
+  });
+  const photo = (name: string) => `https://static.tvmaze.com/uploads/${name}.jpg`;
+  put({ media_type: "series", source: "tvmaze", cast: extra("tvmaze", [
+    { name: "Toni Collette", role: "Annie Graham", photo: photo("toni") },
+    { name: "Alex Wolff", role: "Peter Graham", photo: photo("alex") },
+    { name: "Milly Shapiro", role: "", photo: null },
+  ]) });
+  await open();
+  expect(people().getByRole("heading", { level: 2, name: "Cast" })).toBeTruthy();
+  expect(people().getByText("via TVmaze")).toBeTruthy();
+  expect(vi.mocked(api.searchThumb).mock.calls).toEqual([["tvmaze", photo("toni")], ["tvmaze", photo("alex")]]);
+  const each = people().getAllByRole("listitem");
+  await vi.waitFor(() => expect(each[0].querySelector("img")?.getAttribute("src")).toBe("asset://search/toni.jpg"));
+  expect(each[0].querySelector("img")!.getAttribute("alt")).toBe("");
+  expect(each.map(flat)).toEqual(["Toni Collette as Annie Graham", "AW Alex Wolff as Peter Graham", "MS Milly Shapiro"]);
+  expect(each[1].querySelector("img")).toBeNull();
+});
+
+test("the_trailer_opens_in_the_browser", async () => {
+  vi.mocked(api.openLink).mockResolvedValue(undefined);
+  put({ source: "tmdb", trailer: extra("tmdb", { url: "https://www.youtube.com/watch?v=abc", name: "Official Trailer" }) });
+  await open();
+  expect(people().getByText("via TMDB")).toBeTruthy();
+  await fireEvent.click(people().getByRole("button", { name: "Official Trailer Opens in your browser" }));
+  expect(api.openLink).toHaveBeenCalledWith("https://www.youtube.com/watch?v=abc");
+  vi.mocked(api.openLink).mockRejectedValue("Only https links open.");
+  await fireEvent.click(people().getByRole("button", { name: /^Official Trailer/ }));
+  await vi.waitFor(() => expect(app.toast?.text).toBe("Only https links open."));
+});
+
+test("a_synced_work_seen_once_shows_its_cast_and_trailer_in_people", async () => {
+  put({ source: "tmdb", cast: extra("tmdb", [{ name: "Toni Collette", role: "Annie Graham", photo: null }]), trailer: extra("tmdb", { url: "https://www.youtube.com/watch?v=abc", name: "" }) });
+  await open();
+  expect(stored.passes).toHaveLength(1);
+  expect(people().getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Cast", "Trailer"]);
+  // A trailer without a name is called Trailer.
+  expect(people().getByRole("button", { name: "Trailer Opens in your browser" })).toBeTruthy();
 });

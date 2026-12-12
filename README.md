@@ -60,6 +60,7 @@ What leaves your computer from stage B on:
 
 - Nothing taken from a Catalog leaves your computer. Downloading a Catalog talks only to that Catalog's own site.
 - Only the search text (when you press Enter), Work codes (such as an IMDb or TMDB id), and the address of a cover or of a result's thumbnail, and only to the Sources that are on. A Sync and the check at open send only Work codes and the address of a missing cover; the TVmaze and TMDB lists of what changed are asked only for a span of days. Open Library covers come through archive.org. Topics are not sent. Your scores, reviews, statuses, dates, name and e-mail are never sent.
+- The address of a cast photo or a service logo goes to the Source that gave it (TMDB, TVmaze), only while that Source is on. The pictures are kept until the app opens again. A trailer opens in your browser.
 - Only the Rust side of the app talks to the internet. The screen itself cannot.
 - No key is required. A key only unlocks a Source that asks for one.
 - A key you add is kept in the Windows Credential Manager. It is never written to the database, the settings, a backup or an export, and once saved it is never shown again.

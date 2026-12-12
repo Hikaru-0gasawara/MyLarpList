@@ -291,6 +291,19 @@ test("the_check_at_open_switch_saves_the_setting", async () => {
   await vi.waitFor(() => expect(stored.check_at_open).toBe(true));
 });
 
+test("the_country_for_where_to_watch_saves_the_setting", async () => {
+  await open();
+  const field = screen.getByRole("combobox", { name: "Country for where to watch" }) as HTMLSelectElement;
+  expect(field.value).toBe("BR");
+  expect([...field.options].map((o) => o.textContent).slice(0, 4)).toEqual(["Brazil", "United States", "Portugal", "United Kingdom"]);
+  expect(field.options).toHaveLength(19);
+  expect(document.getElementById(field.getAttribute("aria-describedby")!)!.textContent).toBe(
+    "Where to watch lists what streams, rents and sells there. A work gets the new country at its next Sync.",
+  );
+  await fireEvent.change(field, { target: { value: "JP" } });
+  await vi.waitFor(() => expect(stored.watch_country).toBe("JP"));
+});
+
 test("the_grid_card_shows_the_catalog_line", async () => {
   const { line } = t.sources.catalog;
   vi.mocked(api.catalogsState).mockResolvedValue([

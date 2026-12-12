@@ -463,14 +463,21 @@ const isoDay = (d) => d.toLocaleDateString("sv");
 const daysAgo = (n) => isoDay(new Date(Date.now() - n * 86_400_000));
 const lastYear = (month, day) => `${new Date().getFullYear() - 1}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 
-// Two invented works as Sync would leave them, written before the program opens: no command writes ratings or popularity.
-const SYNCED = [["The Lantern Keeper", "work-scores-movie"], ["Courier of the Night Garden", "work-scores-anime"]];
+// Two invented works as Sync would leave them, written before the program opens: no command writes ratings or the sections of a Source.
+// Each with the shot of its scores, then of its other sections. Offline, a cast photo or a logo shows its letters.
+const SYNCED = [
+  ["The Lantern Keeper", "work-scores-movie", [["Details", "work-details-movie"], ["Where to watch", "work-watch-movie"], ["People, trailer and times", "work-people-movie"]]],
+  ["Courier of the Night Garden", "work-scores-anime", [["Details", "work-details-anime"]]],
+];
 function synced(dir) {
   const db = new DatabaseSync(join(dir, "mylarplist.db"));
   const today = isoDay(new Date());
   const now = new Date().toLocaleString("sv"); // "YYYY-MM-DD HH:MM:SS", as the program writes it
   const work = db.prepare("INSERT INTO work (media_type, title, year, creator, status, score, added_on, changed_at, source, fetched_at, checked_at) VALUES (?, ?, ?, ?, 'finished', ?, ?, ?, ?, ?, ?)");
   const rating = db.prepare("INSERT INTO external_rating (work_id, origin, value, out_of, shown, votes, via, fetched_on) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
+  const section = (id, kind, source, data) => db.prepare("INSERT INTO work_extra (work_id, kind, source, json, fetched_on) VALUES (?, ?, ?, ?, ?)").run(id, kind, source, JSON.stringify(data), today);
+  const facts = (...pairs) => pairs.map(([key, value]) => ({ key, value }));
+  const invented = (path) => `https://example.org/${path}`;
   const add = (media_type, [title], year, creator, score, source, code) => {
     const { lastInsertRowid: id } = work.run(media_type, title, year, creator, score, today, now, source, now, now);
     db.prepare("INSERT INTO pass (work_id, started_on, finished_on) VALUES (?, ?, ?)").run(id, daysAgo(12), daysAgo(10));
@@ -482,9 +489,18 @@ function synced(dir) {
   rating.run(movie, "imdb", 7.9, 10, "7.9/10", 2_000_000, "mdblist", today);
   rating.run(movie, "rotten_tomatoes", 91, 100, "91%", null, "mdblist", today);
   rating.run(movie, "metacritic", 74, 100, "74/100", null, "mdblist", today);
+  db.prepare("UPDATE work SET release = 'ended' WHERE id = ?").run(movie);
+  section(movie, "facts", "tmdb", facts(["runtime", "112 min"], ["language", "en"], ["studio", "Invented Pictures, Sample Light"], ["start", "2019-10-04"]));
+  const offer = (kind, name) => ({ kind, name, logo: invented(`logos/${name.toLowerCase().replace(/\W+/g, "-")}.png`) });
+  section(movie, "watch", "tmdb", { country: "BR", offers: [offer("stream", "Harbor Plus"), offer("stream", "Vesper"), offer("free", "Lantern TV"), offer("rent", "Quayside Store"), offer("buy", "Quayside Store")] });
+  const people = [["Ines Calloway", "Mara Venn"], ["Tobias Rehn", "Aldo Venn"], ["Priya Lakeworth", "Detective Noor Haddad"], ["Grant Oyelaran", "Fitz Morrow"], ["Linnea Sorvik", ""], ["Marcus Tolle", "Harbourmaster Croft"]];
+  section(movie, "cast", "tmdb", people.map(([name, role], i) => ({ name, role, photo: invented(`cast/${i}.jpg`) })));
+  section(movie, "trailer", "tmdb", { url: invented("trailer/the-lantern-keeper"), name: "Official Trailer" });
   const anime = add("anime", SYNCED[1], 2025, "Invented Studio", 94, "myanimelist", "900000002");
   rating.run(anime, "myanimelist", 7.48, 10, "7.5/10", 98_412, null, today);
-  db.prepare("INSERT INTO work_extra (work_id, kind, source, json, fetched_on) VALUES (?, 'popularity', 'myanimelist', ?, ?)").run(anime, JSON.stringify({ rank: 1284, members: 241_530 }), today);
+  section(anime, "popularity", "myanimelist", { rank: 1284, members: 241_530 });
+  db.prepare("UPDATE work SET total = 13, release = 'ended', original_title = 'Yoru no Niwa no Hakobiya' WHERE id = ?").run(anime);
+  section(anime, "facts", "myanimelist", facts(["format", "TV"], ["schedule", "Sundays at 00:30 (JST)"], ["runtime", "24 min"], ["start", "2025-04-06"], ["end", "2025-06-29"], ["based_on", "Light novel"], ["age_rating", "PG-13"]));
   db.close();
 }
 
@@ -542,14 +558,20 @@ async function shots(evaluate, send, out) {
   };
   const mark = (selector, text) => evaluate(`(() => { const e = [...document.querySelectorAll(${JSON.stringify(selector)})].find((e) => e.textContent.includes(${JSON.stringify(text)})); if (e) e.dataset.shot = "1"; return !!e; })()`);
   const open = async (button) => { await click(evaluate, send, "nav button", button); await sleep(300); };
-  // The work page of each synced work, with its scores section in the middle of the window.
+  // The work page of each synced work: its scores section in the middle of the window, then each other section from its top.
   const scores = async (label, narrow = "") => {
-    for (const [title, name] of SYNCED) {
+    for (const [title, name, more] of SYNCED) {
       await open("Everything");
       await click(evaluate, send, "[data-work]", title);
       if (!(await until(evaluate, `${heading(title)} && !!document.querySelector('section[aria-label="Score and ratings"] .nums')`))) throw new Error(`the scores of ${title} did not show`);
       await evaluate(`document.querySelector('section[aria-label="Score and ratings"]').scrollIntoView({ block: "center" })`);
       await snap(name, label, narrow);
+      for (const [region, shot] of more) {
+        const at = `document.querySelector('section[aria-label=${JSON.stringify(region)}]')`;
+        if (!(await evaluate(`!!${at}`))) throw new Error(`${region} of ${title} did not show`);
+        await evaluate(`${at}.scrollIntoView({ block: "start" })`);
+        await snap(shot, label, narrow);
+      }
     }
   };
 

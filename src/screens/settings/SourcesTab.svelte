@@ -8,7 +8,7 @@
   import SlotList from "../../lib/parts/SlotList.svelte";
   import CatalogSection from "./CatalogSection.svelte";
   import { set } from "./set";
-  import { cardState, giveMark, SOURCE_CATALOG, type CardState, type Give, type Mark, type SourceInfo } from "../../lib/sources";
+  import { cardState, countryName, giveMark, SOURCE_CATALOG, WATCH_COUNTRIES, type CardState, type Give, type Mark, type SourceInfo } from "../../lib/sources";
   import { app, back, changeSettings, fail, go, sentence } from "../../lib/state.svelte";
   import { t } from "../../lib/strings";
   import type { CatalogState, MediaType, Slot, SourceState } from "../../lib/types";
@@ -252,6 +252,11 @@
       {t.sources.checkAtOpen}
     </label>
     <p class="dim hint" id="{uid}-check">{t.sources.checkAtOpenHint}</p>
+    <label class="pick" for="{uid}-country">{t.sources.watchCountry}</label>
+    <select id="{uid}-country" aria-describedby="{uid}-country-hint" value={app.settings.watch_country} onchange={(e) => void set({ watch_country: e.currentTarget.value })}>
+      {#each WATCH_COUNTRIES as code (code)}<option value={code}>{countryName(code)}</option>{/each}
+    </select>
+    <p class="dim hint" id="{uid}-country-hint">{t.sources.watchCountryHint}</p>
   </section>
 
   <search class="tools">
@@ -319,7 +324,8 @@
 
 <style>
   .adult{margin-bottom:18px;display:grid;gap:4px;justify-items:start}
-  .adult .switch:not(:first-child){margin-top:12px}
+  .adult .switch:not(:first-child),.pick{margin-top:12px}
+  .pick{font-weight:600}
   .tools{display:flex;flex-wrap:wrap;gap:12px 16px;align-items:end;margin-bottom:16px}
   .tools label{display:grid;gap:4px}
   .tools label span{font-size:.86em;color:var(--dim)}

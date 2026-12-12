@@ -254,3 +254,9 @@ export function giveMark(give: Give | undefined, state: CardState): Mark {
 
 /** The name a Source is shown by; an id the catalog does not know is shown as it is. */
 export const sourceName = (id: string) => SOURCE_CATALOG.find((s) => s.id === id)?.name ?? id;
+
+/** The countries the person can keep where to watch for, as codes like Rust's `watch_country`. */
+export const WATCH_COUNTRIES = ["BR", "US", "PT", "GB", "CA", "AU", "IE", "DE", "FR", "ES", "IT", "NL", "MX", "AR", "CL", "CO", "JP", "KR", "IN"];
+const REGIONS = new Intl.DisplayNames(["en"], { type: "region" });
+/** "Brazil" for "BR". */
+export const countryName = (code: string) => REGIONS.of(code) ?? code;

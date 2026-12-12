@@ -18,7 +18,10 @@
   import { t } from "../lib/strings";
   import type { CollectionCard, NewWork, Pass, Status, Work } from "../lib/types";
   import { sectionsOf, type SectionKey } from "../lib/work";
+  import Cast from "./work/Cast.svelte";
+  import Facts from "./work/Facts.svelte";
   import Scores from "./work/Scores.svelte";
+  import Watch from "./work/Watch.svelte";
 
   // One page is one work: App.svelte makes another for another work, so what is being saved here never changes owner.
   const { id: given }: { id: number } = $props();
@@ -310,8 +313,8 @@
     notify(t.work.removed(work!.title));
   }
 
-  // The sections below the ticket, each drawn by its snippet. The others have nothing to draw yet.
-  const DRAWN: Partial<Record<SectionKey, Snippet<[Work]>>> = { scores: scoresSection, story: storySection, people: peopleSection, mine: mineSection };
+  // The sections below the ticket, each drawn by its snippet. `parts` and `links` have nothing to draw yet.
+  const DRAWN: Partial<Record<SectionKey, Snippet<[Work]>>> = { scores: scoresSection, story: storySection, facts: factsSection, watch: watchSection, people: peopleSection, mine: mineSection };
 </script>
 
 <svelte:document onvisibilitychange={() => void saver.flush()} />
@@ -344,20 +347,48 @@
   </div>
 {/snippet}
 
-{#snippet peopleSection()}
-  {#if earlier.length}
-    <section aria-labelledby="{uid}-earlier">
-      <h2 id="{uid}-earlier">{t.work.earlier}</h2>
-      <div class="panel passes">
-        {#each earlier as pass, i (pass.id)}
-          <div class="pass" role="group" aria-label={t.work.nth(earlier.length - i)}>
-            <b>{t.work.nth(earlier.length - i)}</b>
-            <PassDates {pass} started finished onsave={(dates) => setDates(pass.id, dates)} />
+{#snippet factsSection(w: Work)}
+  <Facts work={w} />
+{/snippet}
+
+{#snippet watchSection(w: Work)}
+  <Watch watch={w.watch!} />
+{/snippet}
+
+{#snippet peopleSection(w: Work)}
+  <div class="cols">
+    {#if w.cast?.data.length}<Cast cast={w.cast} />{/if}
+    {#if w.trailer || earlier.length}
+      <div class="stack">
+        {#if w.trailer}
+          {@const trailer = w.trailer}
+          <div>
+            <div class="head">
+              <h2>{t.work.trailer}</h2>
+              <span class="via">{t.work.ratingVia(sourceName(trailer.source))}</span>
+            </div>
+            <button class="trailer" onclick={() => api.openLink(trailer.data.url).catch(fail)}>
+              <span class="play" aria-hidden="true"><Icon name="play" /></span>
+              <span><b>{trailer.data.name || t.work.trailer}</b> <span class="dim">{t.work.inBrowser}</span></span>
+            </button>
           </div>
-        {/each}
+        {/if}
+        {#if earlier.length}
+          <section aria-labelledby="{uid}-earlier">
+            <h2 id="{uid}-earlier">{t.work.earlier}</h2>
+            <div class="panel passes">
+              {#each earlier as pass, i (pass.id)}
+                <div class="pass" role="group" aria-label={t.work.nth(earlier.length - i)}>
+                  <b>{t.work.nth(earlier.length - i)}</b>
+                  <PassDates {pass} started finished onsave={(dates) => setDates(pass.id, dates)} />
+                </div>
+              {/each}
+            </div>
+          </section>
+        {/if}
       </div>
-    </section>
-  {/if}
+    {/if}
+  </div>
 {/snippet}
 
 {#snippet mineSection()}
@@ -565,6 +596,16 @@
   .mycollections li{display:flex;align-items:center;gap:8px}
   .mycollections form{display:flex;gap:8px;flex-wrap:wrap}
   .mycollections .err{margin:0}
+  .stack{display:grid;gap:26px;align-content:start;min-width:0}
+  .head{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;margin-bottom:12px}
+  .head h2{margin:0}
+  .via{font-size:.86em;color:var(--dim)}
+  .trailer{display:flex;align-items:center;gap:12px;width:100%;max-width:360px;padding:12px 14px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);text-align:left}
+  .trailer:hover{border-color:var(--dim)}
+  .trailer b{display:block;overflow-wrap:anywhere}
+  .trailer .dim{font-size:.86em}
+  .play{flex:none;display:grid;place-items:center;width:2.6em;height:2.6em;border-radius:50%;background:var(--raise)}
+  .play :global(.ic){fill:currentColor;stroke:none;margin-left:2px}
   .passes{display:grid;gap:14px;padding:16px;max-width:640px}
   .pass{display:grid;grid-template-columns:repeat(2,minmax(0,190px));gap:6px 12px}
   .pass+.pass{border-top:1px solid var(--line);padding-top:14px}
