@@ -61,3 +61,13 @@ test("the_imdb_sentence_is_exact", async () => {
   render(AboutTab);
   await screen.findByText("Information courtesy of IMDb (https://www.imdb.com). Used with permission.", { exact: false });
 });
+
+test("mdblist_is_credited_when_it_is_on", async () => {
+  vi.mocked(api.sourcesState).mockResolvedValue([row("mdblist", true)]);
+  vi.mocked(api.openLink).mockResolvedValue();
+  render(AboutTab);
+  await fireEvent.click(await screen.findByRole("button", { name: t.settings.openSite("MDBList") }));
+  expect(credits()).toEqual(["mdblist"]);
+  expect(screen.getByText("Ratings from MDBList.", { exact: false })).toBeTruthy();
+  expect(api.openLink).toHaveBeenCalledWith("https://mdblist.com");
+});

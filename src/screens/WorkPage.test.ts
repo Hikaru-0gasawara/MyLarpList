@@ -882,24 +882,121 @@ test("a number typed in Done or Total is sent when the window closes", async () 
   expect(api.setTotal).toHaveBeenCalledWith(ID, 130);
 });
 
+// Score and ratings
+
+const rated = (origin: string, value: number, out_of: number, shown: string, votes: number | null = null, via: string | null = null) => ({ origin, value, out_of, shown, votes, via, fetched_on: "2026-12-04" });
+const IMDB = rated("imdb", 7.9, 10, "7.9/10", 61_204);
+const RT = rated("rotten_tomatoes", 91, 100, "91%", null, "mdblist");
+const MC = rated("metacritic", 74, 100, "74/100", null, "mdblist");
+const MAL = rated("myanimelist", 7.48, 10, "7.5/10", 98_412);
+const popular = (source: string, rank: number | null, members: number | null) => ({ source, fetched_on: "2026-12-04", data: { rank, members } });
+const flat = (e: Element | null) => e!.textContent!.replace(/\s+/g, " ").trim();
+/** Your score, the public rating and the popularity, in order. */
+const cards = () => [...document.querySelectorAll(".nums > div")].map(flat);
+/** The line that begins with this label. */
+const line = (label: string) => flat(screen.getByText(label).parentElement);
+
+test("the_scores_show_yours_the_public_rating_and_the_comparison", async () => {
+  put({ source: "tmdb", ratings: [IMDB] });
+  await open();
+  const region = within(screen.getByRole("region", { name: t.work.sections.scores }));
+  expect(region.getByRole("heading", { level: 2 }).textContent).toBe(t.work.sections.scores);
+  expect(cards()).toEqual(["Your score 9.2 Awesome", "IMDb rating 7.9/10", "Popularity 61,204 votes via IMDb"]);
+  expect(region.getByText("You loved it. Most people like it.")).toBeTruthy();
+  expect(flat(document.querySelector(".key"))).toBe("You 9.2 IMDb 7.9/10, you gave 1.3 more");
+  expect(document.querySelector(".track")!.getAttribute("aria-hidden")).toBe("true");
+});
+
+test("without_a_score_the_comparison_invites_one", async () => {
+  put({ score: null, ratings: [IMDB] });
+  await open();
+  expect(cards()[0]).toBe(`Your score – ${t.score.none}`);
+  expect(screen.getByText("Give it a score to see how you compare with IMDb voters.")).toBeTruthy();
+  expect(document.querySelector(".key")).toBeNull();
+  cleanup();
+  put({ media_type: "manga", ratings: [rated("mangaupdates", 7.7, 10, "7.7/10", 900)] });
+  await open();
+  expect(screen.getByText("Give it a score to see how you compare with MangaUpdates raters.")).toBeTruthy();
+});
+
+test("critics_sit_on_their_own_line_and_never_enter_the_comparison", async () => {
+  put({ ratings: [RT, IMDB, MC] });
+  await open();
+  expect(line("Critics")).toBe("Critics Rotten Tomatoes 91% Metacritic 74/100 via MDBList 91% of critics liked it, like you. Kept apart from the comparison above.");
+  expect(flat(document.querySelector(".key"))).toBe("You 9.2 IMDb 7.9/10, you gave 1.3 more");
+  cleanup();
+  put({ ratings: [RT, MC] }); // critics alone: nothing to compare with
+  await open();
+  expect(cards()).toEqual(["Your score 9.2 Awesome"]);
+  expect(document.querySelector(".versus")).toBeNull();
+  expect(screen.queryByText(/Give it a score/)).toBeNull();
+  expect(line("Critics")).toContain("91% of critics liked it, like you.");
+});
+
+test("popularity_shows_the_rank_and_members", async () => {
+  put({ media_type: "anime", ratings: [MAL], popularity: popular("myanimelist", 1284, 241_530) });
+  await open();
+  expect(cards()).toEqual(["Your score 9.2 Awesome", "MyAnimeList rating 7.5/10 98,412 votes", "Popularity #1,284 241,530 members via MyAnimeList"]);
+  cleanup();
+  put({ media_type: "manga", ratings: [], popularity: popular("mangadex", null, 142_766) });
+  await open();
+  expect(cards()).toEqual(["Your score 9.2 Awesome", "Popularity 142,766 follows via MangaDex"]);
+});
+
+test("a_work_with_popularity_and_no_ratings_shows_your_score_and_the_popularity", async () => {
+  put({ media_type: "anime", popularity: popular("myanimelist", 1284, 241_530) });
+  await open();
+  expect(sections()).toContain(t.work.sections.scores);
+  expect(cards()).toEqual(["Your score 9.2 Awesome", "Popularity #1,284 241,530 members via MyAnimeList"]);
+  expect(document.querySelector(".versus")).toBeNull();
+});
+
+test("a_movie_without_popularity_shows_its_imdb_votes_there_and_not_in_the_rating_card", async () => {
+  put({ ratings: [IMDB] });
+  await open();
+  expect(cards().slice(1)).toEqual(["IMDb rating 7.9/10", "Popularity 61,204 votes via IMDb"]);
+  cleanup();
+  put({ media_type: "anime", ratings: [MAL, IMDB] }); // only a movie or a series counts its IMDb votes as popularity
+  await open();
+  expect(cards().slice(1)).toEqual(["MyAnimeList rating 7.5/10 98,412 votes"]);
+});
+
+test("a_rating_from_mdblist_says_via_mdblist", async () => {
+  put({ ratings: [{ ...IMDB, via: "mdblist" }] });
+  await open();
+  expect(cards().slice(1)).toEqual(["IMDb rating 7.9/10 via MDBList", "Popularity 61,204 votes via IMDb"]);
+});
+
+test("a_live_score_moves_the_comparison", async () => {
+  put({ ratings: [IMDB] });
+  await open();
+  await fireEvent.input(label(t.score.label), { target: { value: "7" } });
+  expect(screen.getByText("You thought it was fine. Most people like it.")).toBeTruthy();
+  expect(flat(document.querySelector(".key"))).toBe("You 7.0 IMDb 7.9/10, you gave 0.9 less");
+  expect(cards()[0]).toBe("Your score 7.0 Good");
+  expect(api.setScore).not.toHaveBeenCalled();
+});
+
 test("external_ratings_show_in_their_own_format_with_via", async () => {
   put({
     source: "tmdb",
     ratings: [
-      { origin: "imdb", value: 8.1, out_of: 10, shown: "8.1/10", votes: 2_000_000, via: null, fetched_on: "2026-12-04" },
-      { origin: "rotten_tomatoes", value: 95, out_of: 100, shown: "95%", votes: null, via: "mdblist", fetched_on: "2026-12-04" },
-      { origin: "openlibrary", value: 4.2, out_of: 5, shown: "4.2/5", votes: 120, via: null, fetched_on: "2026-12-04" },
+      rated("imdb", 8.1, 10, "8.1/10", 2_000_000),
+      rated("rotten_tomatoes", 95, 100, "95%", null, "mdblist"),
+      rated("openlibrary", 4.2, 5, "4.2/5", 120),
+      rated("letterboxd", 4.1, 5, "4.1/5", null, "mdblist"),
     ],
   });
   await open();
-  const list = within(screen.getByRole("list", { name: t.work.externalRatings }));
-  expect(list.getAllByRole("listitem").map((x) => x.textContent!.replace(/\s+/g, " ").trim())).toEqual(["IMDb 8.1/10", "Rotten Tomatoes 95% via MDBList", "Open Library 4.2/5"]);
+  expect(cards()).toEqual(["Your score 9.2 Awesome", "IMDb rating 8.1/10", "Popularity 2,000,000 votes via IMDb"]);
+  expect(line("Critics")).toBe("Critics Rotten Tomatoes 95% via MDBList 95% of critics liked it, like you. Kept apart from the comparison above.");
+  expect(line("Other ratings")).toBe("Other ratings Open Library 4.2/5 Letterboxd 4.1/5 via MDBList");
 });
 
 test("a_work_made_by_hand_shows_no_ratings_and_no_source_line", async () => {
   await open();
-  expect(screen.queryByRole("list", { name: t.work.externalRatings })).toBeNull();
-  expect(screen.queryByText(/^Data from/)).toBeNull();
+  expect(screen.queryByRole("region", { name: t.work.sections.scores })).toBeNull();
+  expect(screen.queryByText(/Last synced/)).toBeNull();
 });
 
 test("the_sync_button_shows_only_for_a_work_from_a_source", async () => {

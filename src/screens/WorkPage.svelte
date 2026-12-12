@@ -18,6 +18,7 @@
   import { t } from "../lib/strings";
   import type { CollectionCard, NewWork, Pass, Status, Work } from "../lib/types";
   import { sectionsOf, type SectionKey } from "../lib/work";
+  import Scores from "./work/Scores.svelte";
 
   // One page is one work: App.svelte makes another for another work, so what is being saved here never changes owner.
   const { id: given }: { id: number } = $props();
@@ -310,20 +311,13 @@
   }
 
   // The sections below the ticket, each drawn by its snippet. The others have nothing to draw yet.
-  const DRAWN: Partial<Record<SectionKey, Snippet<[Work]>>> = { scores: ratingsSection, story: storySection, people: peopleSection, mine: mineSection };
+  const DRAWN: Partial<Record<SectionKey, Snippet<[Work]>>> = { scores: scoresSection, story: storySection, people: peopleSection, mine: mineSection };
 </script>
 
 <svelte:document onvisibilitychange={() => void saver.flush()} />
 
-{#snippet ratingsSection(w: Work)}
-  {#if w.ratings.length}
-    <h2>{t.work.externalRatings}</h2>
-    <ul class="ext" aria-label={t.work.externalRatings}>
-      {#each w.ratings as r (r.origin)}
-        <li><b>{t.work.origins[r.origin] ?? r.origin}</b> {r.shown}{#if r.via}{" "}<span class="dim">{t.work.ratingVia(sourceName(r.via))}</span>{/if}</li>
-      {/each}
-    </ul>
-  {/if}
+{#snippet scoresSection(w: Work)}
+  <Scores work={w} score={shownScore} />
 {/snippet}
 
 {#snippet storySection(w: Work)}
@@ -563,7 +557,6 @@
   .sec{border-top:1px solid var(--line);padding-top:20px;margin-top:28px}
   .cols{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:22px 34px}
   .story.solo{grid-template-columns:minmax(0,640px)}
-  .ext{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:4px 18px}
   .syn{max-width:68ch;white-space:pre-line;overflow-wrap:anywhere}
   textarea{width:100%;min-height:110px;field-sizing:content;resize:none;padding:8px 10px;line-height:1.5}
   .note{min-height:1.3em;margin-top:4px;font-size:.86em;color:var(--dim)}

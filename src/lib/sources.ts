@@ -75,6 +75,7 @@ export const SOURCE_CATALOG: SourceInfo[] = [
     gives: { movie: [g("score", true)], series: [g("score", true)] },
     keyLink: "https://mdblist.com/preferences/",
     keySteps: ["Sign in at mdblist.com.", "Open Preferences and find the API section.", "Generate the key and paste it here."],
+    credit: { text: "Ratings from MDBList.", link: "https://mdblist.com" },
   }),
   data("myanimelist", "MyAnimeList", "Anime and manga with official scores, relations and recommendations.", ["anime", "manga"], "key", {
     roles: ["data", "import"],
