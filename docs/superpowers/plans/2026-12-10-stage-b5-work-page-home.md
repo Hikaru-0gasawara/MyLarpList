@@ -556,8 +556,8 @@ Cabem a quem constrói. Cada uma diz o que custa se estiver errada.
     - **Você:** 90 ou mais, "loved it"; 80, "liked it"; 60, "thought it was fine"; 40, "did not like it"; abaixo, "hated it".
     - **O público:** 80 ou mais, "love it"; 70, "like it"; 60, "find it fine"; 40, "do not like it"; abaixo, "hate it".
     - Com diferença de até 5 pontos, ou com os dois na mesma linha da tabela: "You and most people agree." Senão: "You {você}. Most people {público}."
-    - `gap` é "you gave {formatScore(|d|, f)} more", ou "less", ou "the same as yours". Em letras e estrelas, `gap` é `null`.
-  - `criticsSentence` (escolha 14) dá "{rt}% of critics liked it." A crítica gostou acima de 60. Termina em ", like you." ou ", unlike you." só quando a pessoa gostou (80 ou mais, Great para cima nas faixas padrão) ou não gostou (abaixo de 60, Bad para baixo), pelos mesmos níveis fixos de `compare`; entre os dois, ou sem nota, a frase acaba em "liked it.".
+    - `gap` é "you gave {formatScore(|d|, f)} more", ou "less", ou "the same as yours". Em letras e estrelas, `gap` é `null`. Em `percent`, a diferença sai como em `hundred` ("you gave 13 more"), para não ler como variação relativa (emenda da revisão da Task 7).
+  - `criticsSentence` (escolha 14) dá "{rt}% of critics liked it." Termina em ", like you." quando a pessoa gostou (80 ou mais, Great para cima nas faixas padrão) e em ", unlike you." quando não gostou (abaixo de 60, Bad para baixo), pelos mesmos níveis fixos de `compare`; entre os dois, ou sem nota, a frase acaba em "liked it.". O sujeito da frase são os críticos que gostaram, então o final segue só a opinião da pessoa (emenda da revisão da Task 7: o corte de 60 da crítica fazia "60% of critics liked it, like you." para quem deu 30).
   - `Scores.svelte`, com as props `{ work: Work; score: number | null }`, em que `score` é a nota viva da página:
     - o h2 `t.work.scores.title`;
     - três cartões:
@@ -569,7 +569,7 @@ Cabem a quem constrói. Cada uma diz o que custa se estiver errada.
         - sem nenhum dos dois, o cartão não aparece;
     - a frase e a linha "You {8.4}" · "{IMDb} {7.9}, {gap}", com uma faixa decorativa de dois pontos (`aria-hidden`);
     - sem nota: "Give it a score to see how you compare with {IMDb voters | MyAnimeList members | Open Library readers | {Name} raters}.";
-    - a linha "Critics": "Rotten Tomatoes 91%", "Metacritic 74", "via MDBList", a `criticsSentence` quando há Rotten Tomatoes, e "Kept apart from the comparison above.";
+    - a linha "Critics": "Rotten Tomatoes 91%", "Metacritic 74/100" (o `shown` de cada nota), "via MDBList", a `criticsSentence` quando há Rotten Tomatoes, e "Kept apart from the comparison above." só quando a comparação ou o convite aparecem acima;
     - a linha "Other ratings": as que não são nem o público nem a crítica.
     - Um bloco desenhado sobre `--panel` sem a classe `.panel` segue a regra da Task 5: o h2 dele fica em `--ink`.
   - `SOURCE_CATALOG` do MDBList ganha `credit: { text: "Ratings from MDBList.", link: "https://mdblist.com" }`.
@@ -581,7 +581,7 @@ Cabem a quem constrói. Cada uma diz o que custa se estiver errada.
     - `fewer_than_50_votes_give_no_comparison`: 49 votos dão `null`; votos `null` comparam;
     - `the_public_is_imdb_for_movies_and_myanimelist_for_anime_with_fallbacks`;
     - `a_rating_out_of_5_is_compared_out_of_100`: 3.7 de 5 dá 74;
-    - `the_critics_sentence_says_like_or_unlike_only_at_the_ends`: com 81, a nota 90 dá "81% of critics liked it, like you.", 40 dá "81% of critics liked it, unlike you.", e 70 ou `null` dão "81% of critics liked it."; com 60, a nota 30 dá "60% of critics liked it, like you." e 85 dá "60% of critics liked it, unlike you.".
+    - `the_critics_sentence_says_like_or_unlike_only_at_the_ends`: com 81, a nota 90 dá "81% of critics liked it, like you.", 40 dá "81% of critics liked it, unlike you.", e 70 ou `null` dão "81% of critics liked it."; com 60, a nota 30 dá "60% of critics liked it, unlike you." e 85 dá "60% of critics liked it, like you.".
   - `WorkPage.test.ts`:
     - `the_scores_show_yours_the_public_rating_and_the_comparison`;
     - `without_a_score_the_comparison_invites_one`;
