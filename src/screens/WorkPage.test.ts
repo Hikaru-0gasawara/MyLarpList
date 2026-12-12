@@ -933,6 +933,23 @@ test("critics_sit_on_their_own_line_and_never_enter_the_comparison", async () =>
   expect(line("Critics")).toContain("91% of critics liked it, like you.");
 });
 
+test("kept_apart_shows_only_under_a_comparison_or_an_invite", async () => {
+  const apart = "Kept apart from the comparison above.";
+  put({ ratings: [RT, MC] }); // nothing to compare with
+  await open();
+  expect(line("Critics")).toBe("Critics Rotten Tomatoes 91% Metacritic 74/100 via MDBList 91% of critics liked it, like you.");
+  cleanup();
+  put({ ratings: [RT, { ...IMDB, votes: 49 }] }); // too few votes to compare
+  await open();
+  expect(document.querySelector(".versus")).toBeNull();
+  expect(screen.queryByText(apart)).toBeNull();
+  cleanup();
+  put({ score: null, ratings: [RT, IMDB] }); // the invite is above
+  await open();
+  expect(screen.getByText(/^Give it a score/)).toBeTruthy();
+  expect(line("Critics")).toBe(`Critics Rotten Tomatoes 91% via MDBList 91% of critics liked it. ${apart}`);
+});
+
 test("popularity_shows_the_rank_and_members", async () => {
   put({ media_type: "anime", ratings: [MAL], popularity: popular("myanimelist", 1284, 241_530) });
   await open();
@@ -941,6 +958,33 @@ test("popularity_shows_the_rank_and_members", async () => {
   put({ media_type: "manga", ratings: [], popularity: popular("mangadex", null, 142_766) });
   await open();
   expect(cards()).toEqual(["Your score 9.2 Awesome", "Popularity 142,766 follows via MangaDex"]);
+  cleanup();
+  put({ media_type: "anime", ratings: [], popularity: popular("myanimelist", 3, null) });
+  await open();
+  expect(cards()).toEqual(["Your score 9.2 Awesome", "Popularity #3 via MyAnimeList"]);
+  cleanup();
+  // A popularity with neither number draws no card; on a movie, the IMDb votes then stay on the rating card.
+  put({ media_type: "movie", ratings: [IMDB], popularity: popular("myanimelist", null, null) });
+  await open();
+  expect(cards()).toEqual(["Your score 9.2 Awesome", "IMDb rating 7.9/10 61,204 votes"]);
+});
+
+test("a_count_of_one_is_singular", async () => {
+  put({ ratings: [{ ...IMDB, votes: 1 }] });
+  await open();
+  expect(cards().slice(1)).toEqual(["IMDb rating 7.9/10", "Popularity 1 vote via IMDb"]);
+  cleanup();
+  put({ media_type: "anime", ratings: [{ ...MAL, votes: 1 }], popularity: popular("myanimelist", 3, 1) });
+  await open();
+  expect(cards().slice(1)).toEqual(["MyAnimeList rating 7.5/10 1 vote", "Popularity #3 1 member via MyAnimeList"]);
+  cleanup();
+  put({ ratings: [], popularity: popular("myanimelist", null, 1) });
+  await open();
+  expect(cards().slice(1)).toEqual(["Popularity 1 member via MyAnimeList"]);
+  cleanup();
+  put({ media_type: "manga", popularity: popular("mangadex", null, 1) });
+  await open();
+  expect(cards().slice(1)).toEqual(["Popularity 1 follow via MangaDex"]);
 });
 
 test("a_work_with_popularity_and_no_ratings_shows_your_score_and_the_popularity", async () => {

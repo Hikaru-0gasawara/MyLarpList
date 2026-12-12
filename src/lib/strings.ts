@@ -261,11 +261,11 @@ export const t = {
       popularity: "Popularity",
       number: (n: number) => n.toLocaleString("en-US"),
       rank: (n: number) => `#${n.toLocaleString("en-US")}`,
-      // What a count of people is called; the number goes before it.
-      votes: "votes",
-      members: "members",
-      follows: "follows",
-      count: (n: number, what: string) => `${n.toLocaleString("en-US")} ${what}`,
+      // What a count of people is called, by how many there are; the number goes before it.
+      votes: (n: number) => (n === 1 ? "vote" : "votes"),
+      members: (n: number) => (n === 1 ? "member" : "members"),
+      follows: (n: number) => (n === 1 ? "follow" : "follows"),
+      count: (n: number, what: (n: number) => string) => `${n.toLocaleString("en-US")} ${what(n)}`,
       // The fixed levels of version 1, highest first.
       youSay: ["loved it", "liked it", "thought it was fine", "did not like it", "hated it"],
       theySay: ["love it", "like it", "find it fine", "do not like it", "hate it"],

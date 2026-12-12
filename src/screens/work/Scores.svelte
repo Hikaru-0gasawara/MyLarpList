@@ -17,16 +17,18 @@
   const tier = $derived(tierOf(score, app.settings));
   const pub = $derived(publicRating(work));
   const versus = $derived(pub && score !== null ? compare(score, pub, app.settings.score_format) : null);
+  // Whether the comparison, or the invite to one, is drawn.
+  const compared = $derived(!!pub && !fewVotes(pub));
   const critics = $derived(work.ratings.filter((r) => CRITICS.includes(r.origin)));
   const rt = $derived(critics.find((r) => r.origin === "rotten_tomatoes"));
   const others = $derived(work.ratings.filter((r) => r !== pub && !CRITICS.includes(r.origin)));
   // Without a popularity from its Source, a movie or series shows the IMDb votes there, and they leave the rating card.
   const imdbVotes = $derived(!work.popularity && (work.media_type === "movie" || work.media_type === "series") ? work.ratings.find((r) => r.origin === "imdb" && r.votes !== null) : undefined);
   const popular = $derived.by(() => {
-    if (!work.popularity) return imdbVotes && { big: s.number(imdbVotes.votes!), small: s.votes, from: "imdb" };
+    if (!work.popularity) return imdbVotes && { big: s.number(imdbVotes.votes!), small: s.votes(imdbVotes.votes!), from: "imdb" };
     const { source, data: { rank, members } } = work.popularity;
     const what = source === "mangadex" ? s.follows : s.members;
-    if (rank === null) return members === null ? undefined : { big: s.number(members), small: what, from: source };
+    if (rank === null) return members === null ? undefined : { big: s.number(members), small: what(members), from: source };
     return { big: s.rank(rank), small: members === null ? "" : s.count(members, what), from: source };
   });
 </script>
@@ -42,7 +44,7 @@
     {@const [value, of] = pub.shown.split("/")}
     <div>
       <span class="lab">{s.rating(name(pub.origin))}</span>
-      <span class="val"><strong>{value}</strong>{#if of}<span class="of">/{of}</span>{/if}</span>
+      <span class="val"><strong>{value}{#if of}<span class="of">/{of}</span>{/if}</strong></span>
       <span class="sub">
         {#if pub.votes !== null && pub !== imdbVotes}<span>{s.count(pub.votes, s.votes)}</span>{/if}
         {#if pub.via}<span class="via">{via(pub.via)}</span>{/if}
@@ -75,7 +77,7 @@
       <span>{s.them(name(pub.origin), pub.shown, versus.gap)}</span>
     </p>
   </div>
-{:else if pub && score === null && !fewVotes(pub)}
+{:else if pub && compared && score === null}
   <p class="versus dim">{s.invite(s.who[pub.origin] ?? s.raters(name(pub.origin)))}</p>
 {/if}
 
@@ -85,7 +87,7 @@
     {#each critics as r (r.origin)}<span>{name(r.origin)} <b>{r.shown}</b></span>{" "}{/each}
     {#each [...new Set(critics.flatMap((r) => r.via ?? []))] as v (v)}<span class="via">{via(v)}</span>{" "}{/each}
     {#if rt}<span>{criticsSentence(score, toHundred(rt))}</span>{/if}
-    <span class="dim">{s.apart}</span>
+    {#if compared}<span class="dim">{s.apart}</span>{/if}
   </p>
 {/if}
 
@@ -98,15 +100,16 @@
 
 <style>
   /* Three numbers side by side, on the panel color: no title inside, so the h2 above keeps the accent. */
-  .nums{display:inline-grid;grid-auto-flow:column;grid-auto-columns:minmax(150px,236px);background:var(--panel);border:1px solid var(--line);border-radius:var(--r);max-width:100%}
+  .nums{display:inline-grid;grid-auto-flow:column;grid-auto-columns:minmax(0,236px);background:var(--panel);border:1px solid var(--line);border-radius:var(--r);max-width:100%}
   .nums>div{display:grid;gap:3px;align-content:start;padding:13px 18px 14px;min-width:0}
   .nums>div+div{border-left:1px solid var(--line)}
   .lab{font-size:.9em;color:var(--dim)}
   .val{display:flex;align-items:center;min-height:72px}
-  strong{font:600 32px/1 var(--num);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-  .of{color:var(--dim);font:500 16px/1 var(--num);align-self:end;margin:0 0 20px 3px}
+  /* A number is never broken: "2,000,000" stays whole, and a smaller size makes it fit. */
+  strong{font:600 32px/1 var(--num);font-variant-numeric:tabular-nums}
+  .of{color:var(--dim);font:500 .5em/1 var(--num);margin-left:3px}
   .sub{display:grid;font-size:.86em;color:var(--dim)}
-  .via{font-size:12px;color:var(--dim);white-space:nowrap}
+  .via{color:var(--dim);white-space:nowrap}
 
   .versus{margin-top:14px;max-width:66ch;display:grid;gap:8px}
   .versus>p:first-child{font-weight:600;font-size:1.05em}
@@ -119,6 +122,7 @@
 
   /* The critics, and the ratings that are neither the public nor the critics, each on a line of its own. */
   .line{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 18px;margin-top:16px;padding-top:12px;border-top:1px dashed var(--line);max-width:820px}
+  .line .via{font-size:.86em}
   .line b{font:600 18px/1 var(--num);margin-left:2px;font-variant-numeric:tabular-nums}
 
   @media (max-width:720px){
@@ -126,5 +130,9 @@
     .nums>div{padding:11px 12px}
     strong{font-size:26px}
     .line{gap:4px 14px}
+  }
+  /* Down to the least window, a 7-digit count still fits its card. */
+  @media (max-width:560px){
+    strong{font-size:22px}
   }
 </style>

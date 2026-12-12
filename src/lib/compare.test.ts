@@ -22,6 +22,7 @@ test("the_spec_examples", () => {
 test("the_gap_follows_the_score_format", () => {
   expect(compare(84, pub(79), "ten")!.gap).toBe("you gave 0.5 more");
   expect(compare(84, pub(79), "hundred")!.gap).toBe("you gave 5 more");
+  expect(compare(92, pub(79), "percent")!.gap).toBe("you gave 13 more"); // points, not a relative change
   expect(compare(74, pub(79), "hundred")!.gap).toBe("you gave 5 less");
   expect(compare(84, pub(79), "letters")!.gap).toBeNull();
   expect(compare(84, pub(79), "stars")!.gap).toBeNull();
@@ -64,6 +65,6 @@ test("the_critics_sentence_says_like_or_unlike_only_at_the_ends", () => {
   expect(criticsSentence(40, 81)).toBe("81% of critics liked it, unlike you.");
   expect(criticsSentence(70, 81)).toBe("81% of critics liked it.");
   expect(criticsSentence(null, 81)).toBe("81% of critics liked it.");
-  expect(criticsSentence(30, 60)).toBe("60% of critics liked it, like you.");
-  expect(criticsSentence(85, 60)).toBe("60% of critics liked it, unlike you.");
+  expect(criticsSentence(30, 60)).toBe("60% of critics liked it, unlike you.");
+  expect(criticsSentence(85, 60)).toBe("60% of critics liked it, like you.");
 });

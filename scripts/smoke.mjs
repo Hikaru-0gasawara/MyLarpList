@@ -463,6 +463,31 @@ const isoDay = (d) => d.toLocaleDateString("sv");
 const daysAgo = (n) => isoDay(new Date(Date.now() - n * 86_400_000));
 const lastYear = (month, day) => `${new Date().getFullYear() - 1}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 
+// Two invented works as Sync would leave them, written before the program opens: no command writes ratings or popularity.
+const SYNCED = [["The Lantern Keeper", "work-scores-movie"], ["Courier of the Night Garden", "work-scores-anime"]];
+function synced(dir) {
+  const db = new DatabaseSync(join(dir, "mylarplist.db"));
+  const today = isoDay(new Date());
+  const now = new Date().toLocaleString("sv"); // "YYYY-MM-DD HH:MM:SS", as the program writes it
+  const work = db.prepare("INSERT INTO work (media_type, title, year, creator, status, score, added_on, changed_at, source, fetched_at, checked_at) VALUES (?, ?, ?, ?, 'finished', ?, ?, ?, ?, ?, ?)");
+  const rating = db.prepare("INSERT INTO external_rating (work_id, origin, value, out_of, shown, votes, via, fetched_on) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
+  const add = (media_type, [title], year, creator, score, source, code) => {
+    const { lastInsertRowid: id } = work.run(media_type, title, year, creator, score, today, now, source, now, now);
+    db.prepare("INSERT INTO pass (work_id, started_on, finished_on) VALUES (?, ?, ?)").run(id, daysAgo(12), daysAgo(10));
+    db.prepare("INSERT INTO work_code (work_id, source, code) VALUES (?, ?, ?)").run(id, source, code);
+    return id;
+  };
+  // A 7-digit vote count, as any well-known film has: it must not break in the middle of the number.
+  const movie = add("movie", SYNCED[0], 2019, "Invented Director", 84, "tmdb", "movie/900000001");
+  rating.run(movie, "imdb", 7.9, 10, "7.9/10", 2_000_000, "mdblist", today);
+  rating.run(movie, "rotten_tomatoes", 91, 100, "91%", null, "mdblist", today);
+  rating.run(movie, "metacritic", 74, 100, "74/100", null, "mdblist", today);
+  const anime = add("anime", SYNCED[1], 2025, "Invented Studio", 94, "myanimelist", "900000002");
+  rating.run(anime, "myanimelist", 7.48, 10, "7.5/10", 98_412, null, today);
+  db.prepare("INSERT INTO work_extra (work_id, kind, source, json, fetched_on) VALUES (?, 'popularity', 'myanimelist', ?, ?)").run(anime, JSON.stringify({ rank: 1284, members: 241_530 }), today);
+  db.close();
+}
+
 async function seed(evaluate) {
   const make = async (media_type, title, extra = {}, then = {}) => {
     const { ok, err } = await call(evaluate, "create_work", { ...fresh(media_type, title, extra) });
@@ -517,6 +542,16 @@ async function shots(evaluate, send, out) {
   };
   const mark = (selector, text) => evaluate(`(() => { const e = [...document.querySelectorAll(${JSON.stringify(selector)})].find((e) => e.textContent.includes(${JSON.stringify(text)})); if (e) e.dataset.shot = "1"; return !!e; })()`);
   const open = async (button) => { await click(evaluate, send, "nav button", button); await sleep(300); };
+  // The work page of each synced work, with its scores section in the middle of the window.
+  const scores = async (label, narrow = "") => {
+    for (const [title, name] of SYNCED) {
+      await open("Everything");
+      await click(evaluate, send, "[data-work]", title);
+      if (!(await until(evaluate, `${heading(title)} && !!document.querySelector('section[aria-label="Score and ratings"] .nums')`))) throw new Error(`the scores of ${title} did not show`);
+      await evaluate(`document.querySelector('section[aria-label="Score and ratings"]').scrollIntoView({ block: "center" })`);
+      await snap(name, label, narrow);
+    }
+  };
 
   for (const [theme, label] of THEMES) {
     await frame(1280, 800);
@@ -529,6 +564,7 @@ async function shots(evaluate, send, out) {
     await snap("work", label);
     await evaluate("document.querySelector('main').scrollTop = 1e6");
     await snap("work-more", label);
+    await scores(label);
 
     await open("Everything");
     await click(evaluate, send, ".chip", "favorite");
@@ -575,6 +611,11 @@ async function shots(evaluate, send, out) {
     await click(evaluate, send, "[data-work]", "Static River");
     await until(evaluate, heading("Static River"));
     await snap("work", label, "-narrow");
+    await scores(label, "-narrow");
+    if (theme === "dark") {
+      await frame(480, 900); // the least window: a 7-digit count must still fit its card
+      await scores(label, "-480");
+    }
     // The IMDb card with its Catalog section, in both themes (nothing is downloaded: the smoke is offline).
     await frame(1280, 800);
     if (!(await settings(evaluate, send, "Sources"))) throw new Error("the Sources tab did not open");
@@ -711,7 +752,12 @@ try {
   if (at > 0) {
     const out = process.argv[at + 1];
     if (!out) throw new Error("--shots needs a folder");
-    ok = await run("screenshots", folder(), [{ name: "a PNG of every screen", fn: (evaluate, _dir, send) => shots(evaluate, send, out) }]);
+    const dir = folder();
+    ok = await run("an empty list, to make the file", dir, []);
+    if (ok) {
+      synced(dir);
+      ok = await run("screenshots", dir, [{ name: "a PNG of every screen", fn: (evaluate, _dir, send) => shots(evaluate, send, out) }]);
+    }
   } else if (process.argv.includes("--big")) {
     const dir = folder();
     if (!(await run("an empty list, to make the file", dir, []))) {

@@ -27,12 +27,13 @@ export function compare(score: number, pub: ExternalRating, f: ScoreFormat): { s
   const s = t.work.scores;
   return {
     sentence: Math.abs(d) <= 5 || you === they ? s.agree : s.differ(s.youSay[you], s.theySay[they]),
-    gap: f === "letters" || f === "stars" ? null : d === 0 ? s.same : s.gap(formatScore(Math.abs(d), f), d > 0),
+    // In percent the gap is in points, as in hundred: "13% more" would read as a relative change.
+    gap: f === "letters" || f === "stars" ? null : d === 0 ? s.same : s.gap(formatScore(Math.abs(d), f === "percent" ? "hundred" : f), d > 0),
   };
 }
 
-/** `rt`: the Rotten Tomatoes percentage. Critics liked it above 60; like or unlike you only when you liked it or did not. */
+/** `rt`: the Rotten Tomatoes percentage. The sentence is about the critics who liked it, so its end follows only you: like you when you liked it, unlike you when you did not. */
 export function criticsSentence(score: number | null, rt: number): string {
   const you = score === null ? 2 : row(score, YOU);
-  return t.work.scores.critics(rt, you === 2 ? null : (you < 2) === (rt > 60));
+  return t.work.scores.critics(rt, you === 2 ? null : you < 2);
 }
