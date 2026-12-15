@@ -13,7 +13,7 @@
 </script>
 
 <div class="card">
-  <div class="back" style:--h={hueOf(work.title)} style:--img={work.cover && `url(${JSON.stringify(coverUrl(work.cover))})`}></div>
+  <div class="blurback" style:--h={hueOf(work.title)} style:--img={work.cover && `url(${JSON.stringify(coverUrl(work.cover))})`}></div>
   <span class="cv"><Cover {work} thumb /></span>
   <div class="tx">
     <button class="tt" data-work={work.id} title={work.title} onclick={() => go({ screen: "work", id: work.id })}>{work.title}</button>
@@ -37,7 +37,7 @@
   .card{position:relative;isolation:isolate;overflow:hidden;height:100%;display:grid;grid-template-columns:54px minmax(0,1fr) auto;gap:0 14px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:10px 12px 10px 10px;transition:border-color .12s}
   .card:hover{border-color:color-mix(in srgb,var(--dim) 55%,var(--line))}
   /* The blurred cover of app.css, under everything in the card. It does not move. */
-  .back{position:absolute;inset:0;z-index:-1;overflow:hidden;pointer-events:none}
+  .blurback{position:absolute;inset:0;z-index:-1;overflow:hidden;pointer-events:none}
   .cv{width:54px;height:81px;border-radius:calc(var(--r)*.5);overflow:hidden;background:var(--raise);box-shadow:var(--shade)}
   .tx{min-width:0;display:grid;gap:3px}
   .tt{justify-self:start;max-width:100%;border:0;background:none;padding:0;text-align:left;font-weight:600;font-size:1.06em;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-radius:4px}

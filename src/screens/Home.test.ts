@@ -53,6 +53,17 @@ test("in_progress_cards_say_how_far_and_how_much_is_left", async () => {
   expect(cardOf("Salt Harbor").textContent).not.toContain("No total yet");
 });
 
+test("thousands_are_grouped_alike_on_both_lines", async () => {
+  await open([
+    card("Long Book", { media_type: "book", status: "in_progress", done: 300, total: 1500 }),
+    card("Longer Book", { media_type: "book", status: "in_progress", done: 1200, total: 1500 }),
+  ]);
+  const long = within(cardOf("Long Book"));
+  expect(long.getByText("300 of 1,500 pages")).toBeTruthy();
+  expect(long.getByText("1,200 left")).toBeTruthy();
+  expect(within(cardOf("Longer Book")).getByText("1,200 of 1,500 pages")).toBeTruthy();
+});
+
 test("a_long_title_is_cut_and_kept_whole_in_its_title", async () => {
   const long = "The Extraordinarily Long and Winding Chronicle of the Lighthouse Keepers of the Northern Archipelago";
   const work = card(long, { media_type: "series", status: "in_progress", done: 3, total: 10 });
@@ -101,6 +112,29 @@ test("the_row_arrows_are_not_in_the_tab_order", async () => {
   } finally {
     wide.mockRestore();
     seen.mockRestore();
+  }
+});
+
+test("a_row_arrow_scrolls_nine_tenths_of_its_width_smoothly_unless_motion_is_reduced", async () => {
+  const wide = vi.spyOn(Element.prototype, "scrollWidth", "get").mockReturnValue(1000);
+  const seen = vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(300);
+  const scrollBy = vi.fn();
+  Element.prototype.scrollBy = scrollBy; // jsdom has none
+  let reduce = true;
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: reduce && query === "(prefers-reduced-motion: reduce)" }));
+  try {
+    await open(planned(12));
+    const next = (row(t.home.rows.planned).closest("section") as HTMLElement).querySelector("button[aria-hidden=true]") as HTMLElement;
+    await fireEvent.click(next);
+    expect(scrollBy).toHaveBeenLastCalledWith({ left: 270, behavior: "auto" });
+    reduce = false;
+    await fireEvent.click(next);
+    expect(scrollBy).toHaveBeenLastCalledWith({ left: 270, behavior: "smooth" });
+  } finally {
+    wide.mockRestore();
+    seen.mockRestore();
+    delete (Element.prototype as Partial<Element>).scrollBy;
+    vi.unstubAllGlobals();
   }
 });
 

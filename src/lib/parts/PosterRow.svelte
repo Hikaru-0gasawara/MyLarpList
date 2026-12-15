@@ -52,4 +52,6 @@
   .go:hover{background:var(--raise)}
   .prev{left:6px}
   .next{right:6px}
+  /* With the keyboard in the row, the arrow keys do their work, and an arrow would cover the ring of the cover at the edge. */
+  .box:has(:focus-visible) .go{display:none}
 </style>

@@ -434,7 +434,7 @@
 {#if work}
   {@const { media_type, status } = work}
   {@const unit = KINDS[media_type].unit}
-  <div class="back" style:--h={hueOf(work.title)} style:--img={work.cover && `url(${JSON.stringify(api.coverUrl(work.cover))})`}></div>
+  <div class="blurback" style:--h={hueOf(work.title)} style:--img={work.cover && `url(${JSON.stringify(api.coverUrl(work.cover))})`}></div>
   <div class="wrap">
     <button class="btn ghost" onclick={back}><Icon name="back" />{t.back}</button>
     <div class="top">
@@ -535,7 +535,7 @@
 
 <style>
   /* The blurred cover of app.css, faded out toward the bottom. */
-  .back{position:absolute;inset:0 0 auto;height:460px;overflow:hidden;pointer-events:none;mask:linear-gradient(#000 20%,transparent)}
+  .blurback{position:absolute;inset:0 0 auto;height:460px;overflow:hidden;pointer-events:none;mask:linear-gradient(#000 20%,transparent)}
   .about .dim,.about .chip,.side .quiet{color:color-mix(in srgb,var(--ink) 55%,var(--dim))}
   .about .chip{border-color:color-mix(in srgb,var(--ink) 22%,transparent)}
   .about .chip:hover,.side .quiet:hover{color:var(--ink)}

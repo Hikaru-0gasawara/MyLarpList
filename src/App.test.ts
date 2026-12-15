@@ -747,7 +747,7 @@ test("the app opens on the Home, with the rows of the list", async () => {
   expect(screen.getByRole("heading", { level: 2, name: new RegExp("^" + t.home.rows.planned) })).toBeTruthy();
   expect(screen.getByRole("heading", { level: 2, name: new RegExp("^" + t.home.rows.in_progress) })).toBeTruthy();
   expect(screen.getByText(t.home.nothingInProgress)).toBeTruthy();
-  expect(screen.queryByRole("heading", { name: t.home.rows.highest })).toBeNull();
+  expect(screen.queryByRole("heading", { name: new RegExp("^" + t.home.rows.highest) })).toBeNull();
 });
 
 test("on the Home, See all opens the library on that status, and Pick one opens a planned work", async () => {
