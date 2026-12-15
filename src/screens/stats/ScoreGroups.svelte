@@ -2,7 +2,7 @@
   import { formatScore } from "../../lib/score";
   import { groupRows, type Order } from "../../lib/stats";
   import { app } from "../../lib/state.svelte";
-  import { rove, type Move } from "./roving";
+  import { rove, type Move } from "../../lib/roving";
   import { t } from "../../lib/strings";
   import { tierOf } from "../../lib/tier";
   import type { Stats } from "../../lib/types";

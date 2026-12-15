@@ -37,15 +37,17 @@ test("recently finished skips works without a date, newest first", () => {
 test("an empty row disappears, except in progress", () => {
   const none = [E];
   expect(homeRows(none, rows(on("in_progress", "up_next", "recently_finished", "planned")))).toEqual([
-    { key: "in_progress", works: [] },
-    { key: "planned", works: [E] },
+    { key: "in_progress", works: [], total: 0 },
+    { key: "planned", works: [E], total: 1 },
   ]);
   expect(titles(homeRows(WORKS, rows(on("in_progress", "planned"))))).toEqual([["A"], ["E", "F"]]);
 });
 
-test("a row holds 20 works at most", () => {
+test("a row holds 20 works at most, and keeps its full count", () => {
   const many = Array.from({ length: 25 }, (_, i) => card(`P${i}`, { status: "planned" }));
-  expect(homeRows(many, rows(on("planned")))[0].works).toHaveLength(20);
+  const [row] = homeRows(many, rows(on("planned")));
+  expect(row.works).toHaveLength(20);
+  expect(row.total).toBe(25);
 });
 
 test("pickPlanned takes a planned work by the random number, and null without any", () => {

@@ -5,7 +5,7 @@
   import type { Stats } from "../../lib/types";
   import Mark from "./Mark.svelte";
   import Panel from "./Panel.svelte";
-  import { byStep, rove } from "./roving";
+  import { byStep, rove } from "../../lib/roving";
 
   let { stats }: { stats: Stats } = $props();
   const w = t.stats.when;

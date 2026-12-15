@@ -6,7 +6,7 @@
   import type { Stats } from "../../lib/types";
   import Mark from "./Mark.svelte";
   import Panel from "./Panel.svelte";
-  import { byStep, rove } from "./roving";
+  import { byStep, rove } from "../../lib/roving";
   import { tipOf } from "./tip.svelte";
 
   let { stats, range, last365 }: { stats: Stats; range: [string, string]; last365: boolean } = $props();

@@ -14,13 +14,16 @@ const PICK: Record<string, (works: WorkCard[]) => WorkCard[]> = {
   highest: (works) => works.filter((w) => w.score !== null).sort((a, b) => (b.score as number) - (a.score as number) || cmpTitle(a.title, b.title)),
 };
 
-/** The rows that are on, in the saved order. An empty row is left out, except what is in progress. */
-export function homeRows(works: WorkCard[], s: Settings): { key: string; works: WorkCard[] }[] {
+/** The rows that are on, in the saved order, with how many works each has before the cut. An empty row is left out, except what is in progress. */
+export function homeRows(works: WorkCard[], s: Settings): { key: string; works: WorkCard[]; total: number }[] {
   const on = s.home_rows.filter((x) => x.shown && x.key in PICK);
   // Up next leaves out what the In progress row already shows.
   const seen = on.some((x) => x.key === "in_progress") ? new Set(PICK.in_progress(works).slice(0, ROW)) : new Set<WorkCard>();
   return on
-    .map(({ key }) => ({ key, works: (key === "up_next" ? PICK[key](works).filter((w) => !seen.has(w)) : PICK[key](works)).slice(0, ROW) }))
+    .map(({ key }) => {
+      const all = key === "up_next" ? PICK[key](works).filter((w) => !seen.has(w)) : PICK[key](works);
+      return { key, works: all.slice(0, ROW), total: all.length };
+    })
     .filter((r) => r.works.length || r.key === "in_progress");
 }
 

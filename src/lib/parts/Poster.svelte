@@ -8,8 +8,8 @@
   import Cover from "./Cover.svelte";
   import Plate from "./Plate.svelte";
 
-  // `wall`: only the cover, with the text on top of it on hover and focus.
-  let { work, wall = false }: { work: WorkCard; wall?: boolean } = $props();
+  // `wall`: only the cover, with the text on top of it on hover and focus. In a row, `tab` is its tabindex and `i` its place (see lib/roving.ts).
+  let { work, wall = false, tab, i }: { work: WorkCard; wall?: boolean; tab?: 0 | -1; i?: number } = $props();
 </script>
 
 {#snippet text()}
@@ -21,6 +21,8 @@
 <button
   class="poster"
   class:wall
+  tabindex={tab}
+  data-i={i}
   data-work={work.id}
   aria-label={t.card(work.title, workMeta(work), scoreText(work.score, app.settings))}
   onclick={() => go({ screen: "work", id: work.id })}>

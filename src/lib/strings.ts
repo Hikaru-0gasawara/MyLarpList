@@ -48,6 +48,8 @@ export const t = {
     seeAllShort: "See all",
     pick: "Pick one for me",
     nothingInProgress: "Nothing in progress.",
+    allDone: "All done",
+    noTotal: "No total yet",
     rows: { in_progress: "In progress", up_next: "Up next", recently_finished: "Recently finished", planned: "Planned", highest: "Your highest scores" } as Record<string, string>,
   },
   progress: {

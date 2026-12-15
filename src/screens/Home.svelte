@@ -1,7 +1,9 @@
 <script lang="ts">
   import { homeRows, pickPlanned } from "../lib/home";
   import Icon from "../lib/parts/Icon.svelte";
+  import NowCard from "../lib/parts/NowCard.svelte";
   import Poster from "../lib/parts/Poster.svelte";
+  import PosterRow from "../lib/parts/PosterRow.svelte";
   import { app, go, openAdd, openRow, shownWorks } from "../lib/state.svelte";
   import { t } from "../lib/strings";
 
@@ -14,17 +16,6 @@
   function pick() {
     const work = pickPlanned(shown);
     if (work) go({ screen: "work", id: work.id });
-  }
-
-  // Tab walks the posters of a row; so do the arrows.
-  function arrows(e: KeyboardEvent & { currentTarget: HTMLElement }) {
-    const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
-    if (!step || e.altKey || e.ctrlKey || e.shiftKey) return;
-    const all = [...e.currentTarget.querySelectorAll<HTMLElement>(".poster")];
-    const next = all[all.indexOf(e.target as HTMLElement) + step];
-    if (!next) return;
-    e.preventDefault();
-    next.focus();
   }
 </script>
 
@@ -45,16 +36,20 @@
     {#if hasPlanned && !rowPicks}<button class="btn" onclick={pick}>{t.home.pick}</button>{/if}
   </div>
   {#each rows as row (row.key)}
+    {@const name = t.home.rows[row.key]}
     <section>
       <div class="head">
-        <h2>{t.home.rows[row.key]}</h2>
-        {#if row.works.length}<button class="btn" aria-label={t.home.seeAll(t.home.rows[row.key])} onclick={() => openRow(row.key)}>{t.home.seeAllShort}</button>{/if}
+        <h2>{name} <span class="n">{row.total}</span></h2>
+        {#if row.works.length}<button class="btn" aria-label={t.home.seeAll(name)} onclick={() => openRow(row.key)}>{t.home.seeAllShort}</button>{/if}
       </div>
-      {#if row.works.length}
-        <!-- svelte-ignore a11y_no_static_element_interactions -->
-        <div class="row" onkeydown={arrows}>
-          {#each row.works as work (work.id)}<Poster {work} />{/each}
-        </div>
+      {#if row.key === "in_progress" && row.works.length}
+        <ul class="cards" aria-label={name}>
+          {#each row.works as work (work.id)}<li><NowCard {work} /></li>{/each}
+        </ul>
+      {:else if row.works.length}
+        <PosterRow label={name} items={row.works} key={(work) => work.id}>
+          {#snippet item(work, i, tab)}<Poster {work} {i} {tab} />{/snippet}
+        </PosterRow>
       {:else}
         <p class="dim">{t.home.nothingInProgress}</p>
         {#if hasPlanned}<button class="btn" onclick={pick}>{t.home.pick}</button>{/if}
@@ -67,5 +62,6 @@
   section{margin-bottom:26px}
   .head h2{margin:0}
   .head{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:10px}
-  .row{display:grid;grid-auto-flow:column;grid-auto-columns:var(--cover);gap:calc(16px*var(--space));align-items:start;overflow-x:auto;padding:6px 6px 12px;margin:-6px -6px 0}
+  /* What is in progress, all in view: low cards side by side, as many as fit a line. */
+  .cards{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:12px}
 </style>

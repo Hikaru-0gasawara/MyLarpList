@@ -1,4 +1,4 @@
-/** One tab stop for a chart, and the arrows between its marks. The marks carry `data-i`, their place in reading order. */
+/** One tab stop for a group of marks (a chart, a row of covers), and the arrows between them. The marks carry `data-i`, their place in reading order. */
 export type Move = (key: string, from: number, count: number) => number | null;
 
 /** The place after a key, or null when the key does nothing. A step of 0 turns that axis off. */

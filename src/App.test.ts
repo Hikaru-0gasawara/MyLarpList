@@ -744,8 +744,8 @@ test("the app opens on the Home, with the rows of the list", async () => {
   await open();
   expect(button(t.pages.home).getAttribute("aria-current")).toBe("page");
   await heading(t.pages.home);
-  expect(screen.getByRole("heading", { level: 2, name: t.home.rows.planned })).toBeTruthy();
-  expect(screen.getByRole("heading", { level: 2, name: t.home.rows.in_progress })).toBeTruthy();
+  expect(screen.getByRole("heading", { level: 2, name: new RegExp("^" + t.home.rows.planned) })).toBeTruthy();
+  expect(screen.getByRole("heading", { level: 2, name: new RegExp("^" + t.home.rows.in_progress) })).toBeTruthy();
   expect(screen.getByText(t.home.nothingInProgress)).toBeTruthy();
   expect(screen.queryByRole("heading", { name: t.home.rows.highest })).toBeNull();
 });
@@ -764,7 +764,7 @@ test("on the Home, See all opens the library on that status, and Pick one opens 
 test("an empty In progress row says so and offers Pick one for me, which opens a planned work", async () => {
   vi.mocked(api.getSettings).mockResolvedValue(DEFAULTS);
   await open();
-  const row = screen.getByRole("heading", { level: 2, name: t.home.rows.in_progress }).closest("section") as HTMLElement;
+  const row = screen.getByRole("heading", { level: 2, name: new RegExp("^" + t.home.rows.in_progress) }).closest("section") as HTMLElement;
   expect(within(row).getByText(t.home.nothingInProgress)).toBeTruthy();
   expect(screen.getAllByRole("button", { name: t.home.pick })).toHaveLength(1);
   await fireEvent.click(within(row).getByRole("button", { name: t.home.pick }));
@@ -775,7 +775,7 @@ test("with works in progress, the one Pick one for me is in the header", async (
   vi.mocked(api.getSettings).mockResolvedValue(DEFAULTS);
   vi.mocked(api.listWorks).mockResolvedValue(WORKS.map((w, i) => (i === 0 ? { ...w, status: "in_progress" as const } : w)));
   await open();
-  const row = screen.getByRole("heading", { level: 2, name: t.home.rows.in_progress }).closest("section") as HTMLElement;
+  const row = screen.getByRole("heading", { level: 2, name: new RegExp("^" + t.home.rows.in_progress) }).closest("section") as HTMLElement;
   expect(screen.getAllByRole("button", { name: t.home.pick })).toHaveLength(1);
   expect(within(row).queryByRole("button", { name: t.home.pick })).toBeNull();
 });

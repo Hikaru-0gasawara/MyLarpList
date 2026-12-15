@@ -4,7 +4,7 @@
   import { tipOf } from "./tip.svelte";
 
   // A mark that shows its name and value. `tab` is its tabindex: 0 for the one stop of a chart, -1 for the rest it reaches by arrow, null for none.
-  // `i` is its place in the chart (see roving.ts).
+  // `i` is its place in the chart (see lib/roving.ts).
   let { label, color, tab = 0, i, at, class: cls = "", children }: { label: string; color?: string | null; tab?: number | null; i?: number; at?: number; class?: string; children?: Snippet } = $props();
 </script>
 

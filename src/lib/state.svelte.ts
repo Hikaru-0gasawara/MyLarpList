@@ -178,10 +178,10 @@ export function openType(type: Filters["type"]) {
   app.filters = { ...filters, type, status: "all", topics: [], tags: [], tier: null };
 }
 
-/** Opens the library for a row of the Home: its status for every type, or, for the highest, sorted by score. */
+/** Opens the page for a row of the Home: Progress for what is in progress or next, otherwise the library on its status for every type, or, for the highest, sorted by score. */
 export function openRow(key: string) {
-  if (key === "up_next") return go({ screen: "progress" });
-  const status = ({ in_progress: "in_progress", recently_finished: "finished", planned: "planned" } as Record<string, Status>)[key] ?? "all";
+  if (key === "up_next" || key === "in_progress") return go({ screen: "progress" });
+  const status = ({ recently_finished: "finished", planned: "planned" } as Record<string, Status>)[key] ?? "all";
   go({ screen: "library" });
   app.filters = { ...app.filters, type: "all", status, topics: [], tags: [], tier: null, sort: key === "highest" ? "score" : app.filters.sort };
 }

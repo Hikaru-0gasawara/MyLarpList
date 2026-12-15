@@ -504,6 +504,18 @@ function synced(dir) {
   db.close();
 }
 
+// Two invented works in progress for the cards of the Home: one with a few left, one all done. The seed below adds one with no total.
+function progressing(dir) {
+  const db = new DatabaseSync(join(dir, "mylarplist.db"));
+  const now = new Date().toLocaleString("sv");
+  const work = db.prepare("INSERT INTO work (media_type, title, year, status, total, added_on, changed_at) VALUES (?, ?, ?, 'in_progress', ?, ?, ?)");
+  for (const [media_type, title, year, done, total] of [["series", "Saltmarsh Exchange", 2024, 40, 44], ["anime", "Lamplighter Garden", 2025, 13, 13]]) {
+    const { lastInsertRowid: id } = work.run(media_type, title, year, total, isoDay(new Date()), now);
+    db.prepare("INSERT INTO pass (work_id, started_on, done) VALUES (?, ?, ?)").run(id, daysAgo(30), done);
+  }
+  db.close();
+}
+
 async function seed(evaluate) {
   const make = async (media_type, title, extra = {}, then = {}) => {
     const { ok, err } = await call(evaluate, "create_work", { ...fresh(media_type, title, extra) });
@@ -778,6 +790,7 @@ try {
     ok = await run("an empty list, to make the file", dir, []);
     if (ok) {
       synced(dir);
+      progressing(dir);
       ok = await run("screenshots", dir, [{ name: "a PNG of every screen", fn: (evaluate, _dir, send) => shots(evaluate, send, out) }]);
     }
   } else if (process.argv.includes("--big")) {

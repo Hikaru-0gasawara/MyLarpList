@@ -534,11 +534,8 @@
 {/if}
 
 <style>
+  /* The blurred cover of app.css, faded out toward the bottom. */
   .back{position:absolute;inset:0 0 auto;height:460px;overflow:hidden;pointer-events:none;mask:linear-gradient(#000 20%,transparent)}
-  /* Under the picture, the color of the cover that is drawn from the title: without a picture the top is not a hole. */
-  .back::before{content:"";position:absolute;inset:-60px;background:var(--img,none) center 30%/cover,linear-gradient(165deg,oklch(.5 .07 var(--h)),oklch(.36 .06 calc(var(--h) + 24)));filter:blur(46px) contrast(.5) saturate(2.8) brightness(.7);opacity:.45}
-  :global([data-theme=light]) .back::before{filter:blur(46px) contrast(.5) saturate(2.8) brightness(1.3);opacity:.4}
-  /* The contrast above keeps a white cover dark enough, and a black one light enough, for the text over it. */
   .about .dim,.about .chip,.side .quiet{color:color-mix(in srgb,var(--ink) 55%,var(--dim))}
   .about .chip{border-color:color-mix(in srgb,var(--ink) 22%,transparent)}
   .about .chip:hover,.side .quiet:hover{color:var(--ink)}
