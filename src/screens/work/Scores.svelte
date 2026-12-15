@@ -12,7 +12,7 @@
   const { work, score }: { work: Work; score: number | null } = $props();
   const s = t.work.scores;
   const name = (origin: string) => t.work.origins[origin] ?? origin;
-  const via = (id: string) => t.work.ratingVia(sourceName(id));
+  const via = (id: string) => t.work.via(sourceName(id));
 
   const tier = $derived(tierOf(score, app.settings));
   const pub = $derived(publicRating(work));

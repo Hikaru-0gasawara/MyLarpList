@@ -1,4 +1,5 @@
 <script lang="ts">
+  import SectionHead from "../../lib/parts/SectionHead.svelte";
   import Thumb from "../../lib/parts/Thumb.svelte";
   import { sourceName } from "../../lib/sources";
   import { t } from "../../lib/strings";
@@ -9,10 +10,7 @@
 </script>
 
 <div>
-  <div class="head">
-    <h2>{t.work.cast}</h2>
-    <span class="via">{t.work.ratingVia(sourceName(cast.source))}</span>
-  </div>
+  <SectionHead title={t.work.cast} via={t.work.via(sourceName(cast.source))} />
   <ul>
     {#each cast.data as person, i (i)}
       <li>
@@ -25,9 +23,6 @@
 </div>
 
 <style>
-  .head{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;margin-bottom:12px}
-  .head h2{margin:0}
-  .via{font-size:.86em;color:var(--dim)}
   ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(200px,100%),1fr));gap:12px 18px}
   li{display:grid;grid-template-columns:44px minmax(0,1fr);gap:2px 12px;align-items:center}
   .face{grid-row:1/3;width:44px;height:44px;border-radius:50%;overflow:hidden;background:var(--raise)}

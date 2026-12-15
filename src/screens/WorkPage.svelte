@@ -9,6 +9,7 @@
   import Icon from "../lib/parts/Icon.svelte";
   import PassDates from "../lib/parts/PassDates.svelte";
   import ScoreInput from "../lib/parts/ScoreInput.svelte";
+  import SectionHead from "../lib/parts/SectionHead.svelte";
   import Stub from "../lib/parts/Stub.svelte";
   import TopicPicker from "../lib/parts/TopicPicker.svelte";
   import WorkForm from "../lib/parts/WorkForm.svelte";
@@ -363,10 +364,7 @@
         {#if w.trailer}
           {@const trailer = w.trailer}
           <div>
-            <div class="head">
-              <h2>{t.work.trailer}</h2>
-              <span class="via">{t.work.ratingVia(sourceName(trailer.source))}</span>
-            </div>
+            <SectionHead title={t.work.trailer} via={t.work.via(sourceName(trailer.source))} />
             <button class="trailer" onclick={() => api.openLink(trailer.data.url).catch(fail)}>
               <span class="play" aria-hidden="true"><Icon name="play" /></span>
               <span><b>{trailer.data.name || t.work.trailer}</b> <span class="dim">{t.work.inBrowser}</span></span>
@@ -597,9 +595,6 @@
   .mycollections form{display:flex;gap:8px;flex-wrap:wrap}
   .mycollections .err{margin:0}
   .stack{display:grid;gap:26px;align-content:start;min-width:0}
-  .head{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;margin-bottom:12px}
-  .head h2{margin:0}
-  .via{font-size:.86em;color:var(--dim)}
   .trailer{display:flex;align-items:center;gap:12px;width:100%;max-width:360px;padding:12px 14px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);text-align:left}
   .trailer:hover{border-color:var(--dim)}
   .trailer b{display:block;overflow-wrap:anywhere}

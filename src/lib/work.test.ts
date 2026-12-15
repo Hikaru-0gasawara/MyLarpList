@@ -59,6 +59,11 @@ test("fact_rows_are_labelled_by_type_and_dates_follow_the_settings", () => {
   // A code of two letters is a language name; a word is already one.
   expect(rows(work({ release: "ended", facts: facts(["start", "1999-03-30"], ["language", "ja"]) }))).toEqual(["Status: Released", "Released: 30 Mar 1999", "Language: Japanese"]);
   expect(rows(work({ release: "upcoming" }))).toEqual(["Status: Not out yet"]);
+  // A code Intl cannot name, like TMDB's "xx" (No Language) or "cn", is no language at all.
+  expect(rows(work({ facts: facts(["language", "xx"]) }))).toEqual([]);
+  expect(rows(work({ facts: facts(["language", "cn"]) }))).toEqual([]);
+  // A year and a month read as a month; a total of one is singular.
+  expect(rows(work({ media_type: "anime", total: 1, facts: facts(["start", "2017-10"]) }))).toEqual(["Episode: 1", "Premiered: Oct 2017"]);
   // A date that is only a year stays as it is.
   expect(rows(work({ media_type: "book", total: 1200, release: "ended", facts: facts(["start", "1965"], ["end", "1966"]) }))).toEqual(["Pages: 1,200", "Status: Finished", "First published: 1965", "Finished: 1966"]);
   expect(rows(work({ media_type: "manga", release: "running", facts: facts(["start", "1997-07-22"]) }))).toEqual(["Status: Publishing", "Published: 22 Jul 1997"]);

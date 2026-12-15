@@ -8,18 +8,33 @@
   let box: HTMLElement;
   let file = $state<string | null>(null);
 
-  // Downloaded only when the box reaches the screen.
+  // Downloaded only when the box reaches the screen. A new address drops the picture of the old one, even one still on its way:
+  // a list keyed by place gives this box another person after a Sync.
   $effect(() => {
+    file = null;
     if (!url) return;
-    const load = () => api.searchThumb(source, url).then((name) => (file = api.thumbUrl(name)), () => {});
-    if (typeof IntersectionObserver === "undefined") return void load();
-    const seen = new IntersectionObserver((entries) => {
-      if (!entries.some((e) => e.isIntersecting)) return;
-      seen.disconnect();
-      load();
-    });
-    seen.observe(box);
-    return () => seen.disconnect();
+    let on = true;
+    const load = () =>
+      api.searchThumb(source, url).then(
+        (name) => {
+          if (on) file = api.thumbUrl(name);
+        },
+        () => {},
+      );
+    let seen: IntersectionObserver | undefined;
+    if (typeof IntersectionObserver === "undefined") load();
+    else {
+      seen = new IntersectionObserver((entries, self) => {
+        if (!entries.some((e) => e.isIntersecting)) return;
+        self.disconnect();
+        load();
+      });
+      seen.observe(box);
+    }
+    return () => {
+      on = false;
+      seen?.disconnect();
+    };
   });
 </script>
 

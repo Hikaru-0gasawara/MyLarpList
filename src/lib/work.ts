@@ -6,7 +6,9 @@ import type { Settings, Work } from "./types";
 /** The sections of the work page below the cover and the ticket, as `Settings.work_sections` names them. */
 export type SectionKey = "scores" | "story" | "facts" | "watch" | "parts" | "people" | "links" | "mine";
 
-const LANGUAGES = new Intl.DisplayNames(["en"], { type: "language" });
+// No name for a code Intl does not know, like TMDB's "xx" (No Language) or "cn".
+const LANGUAGES = new Intl.DisplayNames(["en"], { type: "language", fallback: "none" });
+const MONTH = new Intl.DateTimeFormat("en", { month: "short", year: "numeric", timeZone: "UTC" });
 
 /** The rows of Details, in their order: the facts of its Sources (the keys of Rust's `FACT_KEYS`), and what the work itself holds. */
 export function factRows(w: Work, s: Settings): { label: string; value: string }[] {
@@ -15,14 +17,16 @@ export function factRows(w: Work, s: Settings): { label: string; value: string }
   const unit = KINDS[type].unit;
   const fact = (key: string) => {
     const value = w.facts?.data.find((x) => x.key === key)?.value;
-    return value && /^\d{4}-\d{2}-\d{2}$/.test(value) ? formatDay(value, s) : value;
+    if (value && /^\d{4}-\d{2}-\d{2}$/.test(value)) return formatDay(value, s);
+    // A year and a month, as MyAnimeList gives some dates: "Oct 2017".
+    return value && /^\d{4}-(0[1-9]|1[0-2])$/.test(value) ? MONTH.format(new Date(value)) : value;
   };
   // A code like "ja" is a name to be found; a word like TVmaze's "English" already is one.
   const language = fact("language");
   const airs = type === "series" || type === "anime";
   const rows: [string, string | false | null | undefined][] = [
     [f.format, fact("format")],
-    [unit ? f.units[unit] : "", unit && w.total?.toLocaleString("en-US")],
+    [unit ? f.units[unit](w.total ?? 0) : "", unit && w.total?.toLocaleString("en-US")],
     [t.work.status, w.release && f.release[type === "movie" ? "movie" : airs ? "airs" : "other"][w.release]],
     [f.start[type] ?? f.start.other, fact("start")],
     [f.end[type] ?? f.end.other, fact("end")],

@@ -253,7 +253,7 @@ export const t = {
   chooseDate: (field: string) => `Choose the ${field} date from the calendar`,
   datePlaceholder: { dmy: "dd/mm/yyyy", mdy: "mm/dd/yyyy", ymd: "yyyy-mm-dd" },
   work: {
-    ratingVia: (name: string) => `via ${name}`,
+    via: (name: string) => `via ${name}`,
     // The title of the block is `sections.scores`.
     scores: {
       yours: "Your score",
@@ -290,7 +290,14 @@ export const t = {
     // The labels of Details, by what the row holds; the type decides some of them.
     facts: {
       format: "Format",
-      units: { episode: "Episodes", chapter: "Chapters", page: "Pages", issue: "Issues", hour: "Hours", minute: "Minutes" },
+      units: {
+        episode: (n: number) => (n === 1 ? "Episode" : "Episodes"),
+        chapter: (n: number) => (n === 1 ? "Chapter" : "Chapters"),
+        page: (n: number) => (n === 1 ? "Page" : "Pages"),
+        issue: (n: number) => (n === 1 ? "Issue" : "Issues"),
+        hour: (n: number) => (n === 1 ? "Hour" : "Hours"),
+        minute: (n: number) => (n === 1 ? "Minute" : "Minutes"),
+      },
       release: {
         movie: { upcoming: "Not out yet", running: "Released", ended: "Released" },
         airs: { upcoming: "Not out yet", running: "Airing", ended: "Finished airing" },

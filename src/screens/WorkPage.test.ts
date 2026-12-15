@@ -1200,3 +1200,24 @@ test("a_synced_work_seen_once_shows_its_cast_and_trailer_in_people", async () =>
   // A trailer without a name is called Trailer.
   expect(people().getByRole("button", { name: "Trailer Opens in your browser" })).toBeTruthy();
 });
+
+test("after_a_sync_a_cast_row_never_keeps_the_photo_of_the_person_before", async () => {
+  vi.mocked(api.thumbUrl).mockImplementation((name) => `asset://search/${name}`);
+  const late = deferred<string>();
+  vi.mocked(api.searchThumb).mockImplementation(async (_, url) => (url.endsWith("toni.jpg") ? "toni.jpg" : late.promise));
+  const person = (name: string, photo: string | null) => ({ name, role: "", photo });
+  put({ media_type: "series", source: "tvmaze", cast: extra("tvmaze", [person("Toni Collette", "https://static.tvmaze.com/toni.jpg"), person("Alex Wolff", "https://static.tvmaze.com/alex.jpg")]) });
+  vi.mocked(api.syncWork).mockImplementation(async () => {
+    put({ cast: extra("tvmaze", [person("Gabriel Byrne", null), person("Milly Shapiro", null)]) });
+    return "The cast changed";
+  });
+  await open();
+  const rows = () => people().getAllByRole("listitem");
+  await vi.waitFor(() => expect(rows()[0].querySelector("img")).toBeTruthy());
+  await press(t.work.sync);
+  await vi.waitFor(() => expect(rows().map(flat)).toEqual(["GB Gabriel Byrne", "MS Milly Shapiro"]));
+  // The photo still on its way for the person before lands after the Sync: it is dropped.
+  await act(() => late.resolve("alex.jpg"));
+  await settle();
+  expect(document.querySelectorAll(".face img")).toHaveLength(0);
+});

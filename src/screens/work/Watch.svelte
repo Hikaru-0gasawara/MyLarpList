@@ -1,5 +1,6 @@
 <script lang="ts">
   import { formatDay } from "../../lib/dates";
+  import SectionHead from "../../lib/parts/SectionHead.svelte";
   import Thumb from "../../lib/parts/Thumb.svelte";
   import { countryName, sourceName } from "../../lib/sources";
   import { app } from "../../lib/state.svelte";
@@ -10,10 +11,7 @@
   const KINDS = Object.keys(t.work.watch.kinds) as OfferKind[];
 </script>
 
-<div class="head">
-  <h2>{t.work.sections.watch}</h2>
-  <span class="via">{t.work.watch.line(countryName(watch.data.country), sourceName(watch.source), formatDay(watch.fetched_on, app.settings))}</span>
-</div>
+<SectionHead title={t.work.sections.watch} via={t.work.watch.line(countryName(watch.data.country), sourceName(watch.source), formatDay(watch.fetched_on, app.settings))} />
 <div class="where">
   {#each KINDS as kind (kind)}
     {@const offers = watch.data.offers.filter((o) => o.kind === kind)}
@@ -35,9 +33,6 @@
 </div>
 
 <style>
-  .head{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;margin-bottom:12px}
-  .head h2{margin:0}
-  .via{font-size:.86em;color:var(--dim)}
   .where{display:flex;flex-wrap:wrap;gap:16px 44px}
   .where>div{min-width:0}
   h3{font-size:.86em;font-weight:400;color:var(--dim);margin-bottom:8px}
