@@ -40,6 +40,9 @@
     dash: "M7 12h10",
     info: "M12 3a9 9 0 100 18 9 9 0 000-18zM12 11v5M12 7.6v.2",
     play: "M7 4.5v15l12-7.5z",
+    // Where a search went: a screen for a Catalog on this computer, a globe for a live Source.
+    here: "M4 5h16v11H4zM9 20h6M12 16v4",
+    live: "M12 3a9 9 0 100 18 9 9 0 000-18zM3 12h18M12 3c2.5 2.5 3.8 5.5 3.8 9s-1.3 6.5-3.8 9c-2.5-2.5-3.8-5.5-3.8-9s1.3-6.5 3.8-9z",
   };
   export type IconName = keyof typeof PATHS;
 </script>

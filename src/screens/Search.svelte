@@ -2,9 +2,11 @@
   import { tick } from "svelte";
   import * as api from "../lib/api";
   import { onTypes, searchWorks } from "../lib/library";
+  import { whereSent } from "../lib/search";
   import { sourceName } from "../lib/sources";
-  import FoundCard from "../lib/parts/FoundCard.svelte";
+  import FoundPoster from "../lib/parts/FoundPoster.svelte";
   import Poster from "../lib/parts/Poster.svelte";
+  import PosterRow from "../lib/parts/PosterRow.svelte";
   import WorkForm from "../lib/parts/WorkForm.svelte";
   import Icon from "../lib/parts/Icon.svelte";
   import { app, go, inOrder, notify, openAdd, openAdded, refreshWorks, say, sentence, shownWorks } from "../lib/state.svelte";
@@ -13,7 +15,7 @@
 
   const text = $derived(app.search.text.trim());
   const found = $derived(searchWorks(shownWorks(), text, app.search.type));
-  const FIRST = 6; // while the Sources are asked, the list gives way so that both parts are within reach
+  const ROW = 20; // with the results, what is in the list is a row: Show all turns it into the grid
   let showAll = $state(false);
 
   $effect(() => {
@@ -21,15 +23,21 @@
     return () => say("");
   });
 
-  type Section = { type: MediaType; id: number; state: "busy" | "found" | "error" | "none"; source: string | null; catalog: boolean; found: Found[]; error: string };
+  // One answer for a type. `skip`: what the type's first answer asked, so that this one asks the next ready Source.
+  type Row = { id: number; state: "busy" | "found" | "error" | "none"; source: string | null; catalog: boolean; found: Found[]; error: string; skip: string[] };
+  // Each type: its first answer, then the next ready Source's.
+  type Section = { type: MediaType; rows: Row[] };
+  const row = (skip: string[] = []): Row => ({ id: 0, state: "busy", source: null, catalog: false, found: [], error: "", skip });
   let sections = $state<Section[]>([]);
   let ran = $state<{ text: string; type: string } | null>(null);
   let gen = 0; // searches started: an answer to an older one is dropped
-  let ids = 0; // asks made for any type, so that a retry drops the answer it replaces
+  let ids = 0; // asks made for any row, so that a retry drops the answer it replaces
   let seen = app.asked;
 
   // What was searched is only what is on screen while the text and the type are still the same.
   const current = $derived(ran !== null && ran.text === text && ran.type === app.search.type);
+  // The rows that answered, for the sentence on where the text went.
+  const sent = $derived(sections.flatMap((s) => s.rows.filter((r) => r.state === "found").map((r) => ({ type: s.type, source: r.source!, catalog: r.catalog }))));
 
   $effect(() => {
     if (app.asked === seen) return;
@@ -51,27 +59,33 @@
       if (served) types = types.filter((type) => served.has(type));
     }
     ran = asked;
-    sections = types.map((type) => ({ type, id: 0, state: "busy", source: null, catalog: false, found: [], error: "" }));
+    sections = types.map((type) => ({ type, rows: [row()] }));
     await Promise.all(types.map((type) => ask(type, mine)));
   }
 
-  async function ask(type: MediaType, mine: number) {
+  async function ask(type: MediaType, mine: number, at = 0) {
     const section = sections.find((s) => s.type === type);
-    if (!section) return;
-    const id = (section.id = ++ids);
-    Object.assign(section, { state: "busy", found: [], error: "" });
+    const one = section?.rows[at];
+    if (!section || !one) return;
+    const id = (one.id = ++ids);
+    Object.assign(one, { state: "busy", found: [], error: "" });
     try {
-      const reply = await api.searchSources(type, ran!.text);
-      if (mine !== gen || section.id !== id) return;
-      Object.assign(section, { source: reply.source, catalog: reply.catalog, found: reply.found, state: reply.source === null ? "none" : "found" });
+      const reply = await api.searchSources(type, ran!.text, one.skip);
+      if (mine !== gen || one.id !== id) return;
+      Object.assign(one, { source: reply.source, catalog: reply.catalog, found: reply.found, state: reply.source === null ? "none" : "found" });
+      // A Source answered: the next ready one is asked too, once, in a row of its own.
+      if (at === 0 && reply.source !== null) {
+        section.rows[1] = row(reply.asked);
+        void ask(type, mine, 1);
+      }
     } catch (error) {
-      if (mine !== gen || section.id !== id) return;
-      Object.assign(section, { state: "error", error: sentence(error) });
+      if (mine !== gen || one.id !== id) return;
+      Object.assign(one, { state: "error", error: sentence(error) });
     }
   }
 
-  async function retry(type: MediaType) {
-    await ask(type, gen);
+  async function retry(type: MediaType, at: number) {
+    await ask(type, gen, at);
     await tick();
     document.getElementById(`found-${type}`)?.focus(); // the button is gone: the heading of the section takes the focus
   }
@@ -93,16 +107,24 @@
 </script>
 
 {#if text}
+  {#if current}
+    <h1>{t.found.results(text)}</h1>
+    <p class="dim told">{whereSent(sent)}</p>
+  {/if}
   <h2 id="in-list" tabindex="-1">{t.search.inList} <span class="n">{found.length}</span></h2>
-  {#if found.length}
-    <div class="posters">
-      {#each found.slice(0, current && !showAll ? FIRST : app.limit) as work (work.id)}<Poster {work} />{/each}
-    </div>
-    {#if current && !showAll && found.length > FIRST}
+  {#if !found.length}
+    <p class="dim">{t.search.none(text)}</p>
+  {:else if current && !showAll}
+    <PosterRow label={t.search.inList} items={found.slice(0, ROW)} key={(work) => work.id}>
+      {#snippet item(work, i, tab)}<Poster {work} {i} {tab} badge />{/snippet}
+    </PosterRow>
+    {#if found.length > ROW}
       <button class="btn more" onclick={revealAll}>{t.found.showAll(found.length)}</button>
     {/if}
   {:else}
-    <p class="dim">{t.search.none(text)}</p>
+    <div class="posters">
+      {#each found.slice(0, app.limit) as work (work.id)}<Poster {work} badge={current} />{/each}
+    </div>
   {/if}
 {:else}
   <h1>{t.add.title}</h1>
@@ -111,39 +133,52 @@
 
 {#if text}
   <section class="found" aria-label={t.found.title}>
-    <h2>{t.found.title}</h2>
     {#if !current}
+      <h2>{t.found.title}</h2>
       <p class="dim">{t.found.hint}</p>
       <button class="btn" onclick={() => { void search(); document.getElementById("search-field")?.focus(); }}><Icon name="search" />{t.found.button}</button>
     {:else}
       {#each sections as section (section.type)}
         {@const kind = t.types[section.type].many}
-        <section class="type" aria-label={kind} aria-busy={section.state === "busy"}>
-          <h3 id="found-{section.type}" tabindex="-1">{section.source ? (section.catalog ? t.found.here(kind, sourceName(section.source)) : t.found.section(kind, sourceName(section.source))) : kind}</h3>
-          {#if section.state === "busy"}
-            <p class="dim">{t.found.busy(kind.toLowerCase())}</p>
-          {/if}
-          <!-- Always there, so that what arrives in it is read out. -->
-          <div role="status">
-            {#if section.state === "error"}
-              <p>{section.error}</p>
-            {:else if section.state === "none"}
-              <p class="dim">{t.found.noSource(kind.toLowerCase())}</p>
-            {:else if section.state === "found"}
-              {#if section.found.length}
-                <p class="sr">{t.found.count(section.found.length, sourceName(section.source!), section.catalog)}</p>
-              {:else}
-                <p class="dim">{t.found.nothing(sourceName(section.source!), section.catalog)}</p>
-              {/if}
+        <section class="type" aria-labelledby="found-{section.type}">
+          <h2 id="found-{section.type}" tabindex="-1">{kind}</h2>
+          {#each section.rows as one, at (at)}
+            <!-- A next row with no Source left is not drawn. -->
+            {#if !(at && one.state === "none")}
+              {@const name = one.source ? sourceName(one.source) : ""}
+              <div class="row" aria-busy={one.state === "busy"}>
+                {#if one.state === "found"}
+                  <!-- Read out in the status below, as a sentence. -->
+                  <p class="via" aria-hidden="true"><Icon name={one.catalog ? "here" : "live"} />{t.found.origin(name, one.catalog, one.found.length)}</p>
+                {:else if one.state === "busy"}
+                  <p class="dim">{t.found.busy(kind.toLowerCase())}</p>
+                {/if}
+                <!-- Always there, so that what arrives in it is read out. -->
+                <div role="status">
+                  {#if one.state === "error"}
+                    <p>{one.error}</p>
+                  {:else if one.state === "none"}
+                    <p class="dim">{t.found.noSource(kind.toLowerCase())}</p>
+                  {:else if one.state === "found"}
+                    {#if one.found.length}
+                      <p class="sr">{t.found.count(one.found.length, name, one.catalog)}</p>
+                    {:else}
+                      <p class="nothing"><Icon name={one.catalog ? "here" : "live"} />{t.found.nothing(name, one.catalog)}</p>
+                    {/if}
+                  {/if}
+                </div>
+                {#if one.state === "error"}
+                  <button class="btn" onclick={() => retry(section.type, at)}>{t.found.retry}</button>
+                {:else if one.state === "none"}
+                  <button class="btn" onclick={sourcesTab}>{t.found.openSources}</button>
+                {:else if one.state === "found" && one.found.length}
+                  <PosterRow label={one.catalog ? t.found.here(kind, name) : t.found.section(kind, name)} items={one.found} key={(f, i) => `${f.source}/${f.code}/${i}`}>
+                    {#snippet item(f, i, tab)}<FoundPoster found={f} {i} {tab} />{/snippet}
+                  </PosterRow>
+                {/if}
+              </div>
             {/if}
-          </div>
-          {#if section.state === "error"}
-            <button class="btn" onclick={() => retry(section.type)}>{t.found.retry}</button>
-          {:else if section.state === "none"}
-            <button class="btn" onclick={sourcesTab}>{t.found.openSources}</button>
-          {:else if section.state === "found" && section.found.length}
-            <ul>{#each section.found as one, i (`${one.source}/${one.code}/${i}`)}<FoundCard found={one} />{/each}</ul>
-          {/if}
+          {/each}
         </section>
       {/each}
     {/if}
@@ -158,24 +193,33 @@
 {/if}
 
 {#if app.search.adding || !found.length}
+  {#if current}<p class="dim byhand">{t.found.notIt}</p>{/if}
   <!-- Once the person is in the form, the search no longer closes it. -->
   <section class="panel" aria-label={t.add.byHand} onfocusin={() => (app.search.adding = true)}>
     <h2>{t.add.byHand}</h2>
     <WorkForm title={app.search.text} type={app.search.type} fields={app.search.form} onsave={add} />
   </section>
 {:else}
-  <button class="btn" onclick={openAdd}>{t.add.byHand}</button>
+  <div class="byhand">
+    {#if current}<p class="dim">{t.found.notIt}</p>{/if}
+    <button class="btn" onclick={openAdd}>{t.add.byHand}</button>
+  </div>
 {/if}
 
 <style>
   h1{margin-bottom:8px}
-  .found{margin-top:26px;max-width:640px}
-  .type{margin-top:14px}
-  h3{font-size:1em;margin-bottom:8px}
+  .told{max-width:80ch;margin-bottom:22px}
+  .found{margin-top:26px}
+  .type{margin-top:22px}
+  .row + .row{margin-top:14px}
+  .via{display:flex;align-items:center;gap:5px;font-size:.9em;color:var(--dim);margin-bottom:8px}
+  .via :global(svg.ic){width:1.15em;height:1.15em}
+  .nothing{display:flex;align-items:center;gap:10px;padding:16px 18px;border:1px dashed var(--line);border-radius:var(--r);color:var(--dim);max-width:640px}
   .found .btn{margin-top:8px}
-  ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
   p{overflow-wrap:anywhere}
   .panel{container-type:inline-size;max-width:640px;margin-top:22px}
   .btn{margin-top:26px}
   .more{margin-top:12px}
+  .byhand{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-top:26px}
+  .byhand .btn{margin-top:0}
 </style>

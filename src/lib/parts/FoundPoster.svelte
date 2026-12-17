@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick } from "svelte";
   import * as api from "../api";
+  import { workMeta } from "../library";
   import { sourceName } from "../sources";
   import { app, fail, notify, openAdded, refreshWorks } from "../state.svelte";
   import { t } from "../strings";
@@ -8,7 +9,8 @@
   import Cover from "./Cover.svelte";
   import Thumb from "./Thumb.svelte";
 
-  let { found }: { found: Found } = $props();
+  // A search result of a Source, in a row of covers (see PosterRow): `tab` is its tabindex and `i` its place. A click adds it as Planned and opens it.
+  let { found, i, tab }: { found: Found; i: number; tab: 0 | -1 } = $props();
 
   let busy = $state(false);
   let button: HTMLButtonElement;
@@ -34,22 +36,22 @@
   }
 </script>
 
-<li>
+<button bind:this={button} class="poster" data-i={i} tabindex={tab} disabled={busy} aria-label={t.found.openLabel(found.title, workMeta(found))} onclick={add}>
   <!-- Until the thumbnail is here, and if it fails, the cover is drawn. -->
   <span class="art">
     <Thumb source={found.source} url={found.thumb}><Cover work={{ title: found.title, cover: null, media_type: found.media_type }} /></Thumb>
   </span>
-  <span class="text">
-    <b>{found.title}</b>
-    {#if found.year !== null || found.creator}<span class="dim">{[found.year, found.creator].filter((x) => x !== null && x !== "").join(" · ")}</span>{/if}
-  </span>
-  <button bind:this={button} class="btn" disabled={busy} aria-label={t.found.addLabel(found.title, found.year)} onclick={add}>{t.found.add}</button>
-</li>
+  <b>{found.title}</b>
+  <span class="meta">{workMeta(found)}</span>
+</button>
 
 <style>
-  li{display:flex;align-items:center;gap:12px;padding:8px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);min-width:0}
-  .art{flex:none;width:44px;aspect-ratio:2/3;border-radius:calc(var(--r)*.5);overflow:hidden;background:var(--raise)}
-  .text{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
-  b{overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}
-  .text span{font-size:.88em;overflow-wrap:anywhere}
+  .poster{border:0;background:transparent;padding:0;text-align:left;display:block;min-width:0;width:100%;border-radius:var(--r)}
+  .poster:focus-visible{outline-offset:4px}
+  .poster:disabled{opacity:.6}
+  .art{position:relative;display:block;aspect-ratio:2/3;border-radius:var(--r);overflow:hidden;background:var(--raise);box-shadow:var(--shade);transition:transform .16s ease-out}
+  .poster:not(:disabled):hover .art{transform:translateY(-3px)}
+  .art::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1px #ffffff1f;pointer-events:none}
+  b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;overflow-wrap:anywhere;margin-top:9px;line-height:1.25}
+  .meta{display:block;font-size:.86em;color:var(--dim);overflow-wrap:anywhere}
 </style>

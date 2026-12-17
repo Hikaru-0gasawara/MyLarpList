@@ -504,6 +504,28 @@ function synced(dir) {
   db.close();
 }
 
+// A tiny invented Open Library Catalog, as a download leaves it (the schema of src-tauri/src/catalog/build.rs, version 1), so that offline a search shows rows of covers.
+// Written just before its shot and removed right after: the other shots stay as they were, and the end of the smoke still finds no Catalog.
+const SHELF = [["The Glass Orchard Letters", 2019, "Ada Wren"], ["A House of Green Glass", 2008, "Tomas Feld"], ["Glassmakers of Low Tide", 2022, "Ines Marrow"], ["The Glass Cartographer", 1996, "Ola Brandt"], ["Sea Glass Weather", 2024, "Priya Lakeworth"]];
+function plantCatalog(dir) {
+  mkdirSync(join(dir, "catalogs"), { recursive: true });
+  const at = join(dir, "catalogs", "openlibrary.db");
+  const db = new DatabaseSync(at);
+  db.exec(`CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
+    CREATE TABLE work (id INTEGER PRIMARY KEY, media_type TEXT NOT NULL, title TEXT NOT NULL, original_title TEXT, year INTEGER, creator TEXT NOT NULL DEFAULT '', also TEXT NOT NULL DEFAULT '',
+      genres TEXT NOT NULL DEFAULT '', total INTEGER, rating REAL, votes INTEGER, adult INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE code (source TEXT NOT NULL, code TEXT NOT NULL, work INTEGER NOT NULL, PRIMARY KEY (source, code)) WITHOUT ROWID;
+    CREATE INDEX code_work ON code (work);
+    CREATE VIRTUAL TABLE work_text USING fts5(title, original_title, creator, also, content='work', content_rowid='id', tokenize='unicode61 remove_diacritics 2');`);
+  const work = db.prepare("INSERT INTO work (id, media_type, title, year, creator, votes) VALUES (?, 'book', ?, ?, ?, ?)");
+  SHELF.forEach(([title, year, creator], i) => work.run(900000001 + i, title, year, creator, 100 - i));
+  db.exec("INSERT INTO work_text (work_text) VALUES ('rebuild')");
+  // Built now, so that the refresh at open does not find it due.
+  for (const [key, value] of [["schema", "1"], ["built_at", new Date().toLocaleString("sv")], ["cast", "0"]]) db.prepare("INSERT INTO meta VALUES (?, ?)").run(key, value);
+  db.close();
+  return at;
+}
+
 // Two invented works in progress for the cards of the Home: one with a few left, one all done. The seed below adds one with no total.
 function progressing(dir) {
   const db = new DatabaseSync(join(dir, "mylarplist.db"));
@@ -550,7 +572,7 @@ async function seed(evaluate) {
   for (const id of [ids.shining, ids.moth, ids.ghost, ids.glass]) await call(evaluate, "add_to_collection", { id: made.ok, workId: id });
 }
 
-async function shots(evaluate, send, out) {
+async function shots(evaluate, send, out, dir) {
   mkdirSync(out, { recursive: true });
   await seed(evaluate);
   const frame = async (width, height) => send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
@@ -621,6 +643,20 @@ async function shots(evaluate, send, out) {
       if (!(await until(evaluate, `!document.querySelector(".found [aria-busy=true]") && document.querySelector(".found [role=status]")?.textContent.includes(${JSON.stringify(done)})`))) throw new Error(`${name} did not show`);
       await snap(name, label);
     }
+    // The results as rows of covers: what is in the list with its status, then the Catalog's books. The next ready Source is the live Open Library: offline, it says it could not search.
+    const planted = plantCatalog(dir);
+    await evaluate(`(() => { const s = document.querySelector("header select"); s.value = "book"; s.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+    await press(send, "k", 75, CTRL);
+    await type(send, "glass");
+    await enter(send);
+    if (!(await until(evaluate, `!document.querySelector(".found [aria-busy=true]") && document.querySelectorAll(".found [data-i]").length === ${SHELF.length} && document.querySelector(".found")?.textContent.includes("could not be searched")`))) throw new Error("search-results did not show");
+    await snap("search-results", label);
+    if (theme === "dark") {
+      await frame(480, 900); // the least window: only the rows scroll sideways
+      await snap("search-results", label, "-480");
+      await frame(1280, 800);
+    }
+    rmSync(planted);
     await evaluate(`(() => { const s = document.querySelector("header select"); s.value = "all"; s.dispatchEvent(new Event("change", { bubbles: true })); })()`);
 
     for (const page of ["Progress", "Statistics", "Journal", "Collections"]) {
@@ -791,7 +827,7 @@ try {
     if (ok) {
       synced(dir);
       progressing(dir);
-      ok = await run("screenshots", dir, [{ name: "a PNG of every screen", fn: (evaluate, _dir, send) => shots(evaluate, send, out) }]);
+      ok = await run("screenshots", dir, [{ name: "a PNG of every screen", fn: (evaluate, dir, send) => shots(evaluate, send, out, dir) }]);
     }
   } else if (process.argv.includes("--big")) {
     const dir = folder();

@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/svelte";
 import { beforeEach, expect, test, vi } from "vitest";
 import * as api from "../lib/api";
+import { PATHS } from "../lib/parts/Icon.svelte";
 import TopBar from "../lib/parts/TopBar.svelte";
 import { card } from "../lib/test-works";
 import { app, settled, start } from "../lib/state.svelte";
@@ -12,13 +13,21 @@ import Search from "./Search.svelte";
 vi.mock("../lib/api");
 
 const live = (id: string, types: MediaType[]): SourceState => ({ id, types, needs_key: false, key_saved: false, on: true, checked_at: null, problem: null, auth_failed: false });
-const found = (media_type: MediaType, source: string, title: string, year: number | null = 2018): Found => ({ source, code: `${source}-${title}`, media_type, title, year, creator: "", thumb: null, adult: false, anime_like: false });
-const reply = (source: string | null, ...list: Found[]): SearchReply => ({ source, catalog: false, found: list });
+const found = (media_type: MediaType, source: string, title: string, year: number | null = 2018, thumb: string | null = null): Found => ({ source, code: `${source}-${title}`, media_type, title, year, creator: "", thumb, adult: false, anime_like: false });
+// In `asked`, a live Source is its id and a Catalog is `catalog:<id>`.
+const reply = (source: string | null, ...list: Found[]): SearchReply => ({ source, catalog: false, found: list, asked: source ? [source] : [] });
+const here = (source: string, ...list: Found[]): SearchReply => ({ source, catalog: true, found: list, asked: [`catalog:${source}`] });
+const NONE = reply(null);
+/** The first ask of each type gets `first`; the ask of the next ready Source gets `next`, which by default finds none left. */
+const answer = (first: (type: MediaType) => SearchReply | Promise<SearchReply>, next: (type: MediaType) => SearchReply | Promise<SearchReply> = () => NONE) =>
+  vi.mocked(api.searchSources).mockImplementation(async (type, _text, skip = []) => (skip.length ? next(type) : first(type)));
 
 const field = () => screen.getByLabelText(t.search.label) as HTMLInputElement;
 const typeText = (text: string) => fireEvent.input(field(), { target: { value: text } });
 const enter = () => { field().focus(); return fireEvent.keyDown(field(), { key: "Enter" }); };
-const calls = () => vi.mocked(api.searchSources).mock.calls.map(([type]) => type).sort();
+/** The types asked first, each once; the asks of the next ready Source carry what to skip. */
+const calls = () => vi.mocked(api.searchSources).mock.calls.filter(([, , skip]) => !skip?.length).map(([type]) => type).sort();
+const region = (type: MediaType) => screen.findByRole("region", { name: t.types[type].many });
 
 beforeEach(async () => {
   vi.resetAllMocks();
@@ -28,7 +37,7 @@ beforeEach(async () => {
   vi.mocked(api.listWorks).mockResolvedValue([]);
   vi.mocked(api.listTopics).mockResolvedValue([]);
   vi.mocked(api.sourcesState).mockResolvedValue([live("tmdb", ["movie", "series"]), live("tvmaze", ["series"]), live("openlibrary", ["book"])]);
-  vi.mocked(api.searchSources).mockResolvedValue(reply("tmdb"));
+  answer(() => reply("tmdb"));
   await start();
   render(TopBar);
   render(Search);
@@ -42,13 +51,12 @@ test("typing_alone_asks_no_source", async () => {
 });
 
 test("enter_asks_each_turned_on_type_with_a_source_once", async () => {
-  vi.mocked(api.searchSources).mockImplementation(async (type) => (type === "series" ? reply("tvmaze", found("series", "tvmaze", "Hereditary")) : reply("tmdb")));
+  answer((type) => (type === "series" ? reply("tvmaze", found("series", "tvmaze", "Hereditary")) : reply("tmdb")));
   await typeText("hereditary");
   await enter();
   expect(await screen.findByText("Hereditary", { selector: "b" })).toBeTruthy();
   expect(calls()).toEqual(["book", "movie", "series"]); // anime and manga: no Source serves them
-  expect(api.searchSources).toHaveBeenCalledWith("series", "hereditary");
-  expect(screen.getByText(t.found.section(t.types.series.many, "TVmaze"))).toBeTruthy();
+  expect(api.searchSources).toHaveBeenCalledWith("series", "hereditary", []);
   expect(document.activeElement).toBe(field());
 });
 
@@ -59,9 +67,38 @@ test("a type that was chosen asks only that type", async () => {
   await vi.waitFor(() => expect(calls()).toEqual(["book"]));
 });
 
+test("each_type_is_a_row_of_covers_with_its_source_and_count", async () => {
+  answer((type) =>
+    type === "movie" ? reply("tmdb", found("movie", "tmdb", "Hereditary"), found("movie", "tmdb", "Midsommar", 2019)) : type === "series" ? reply("tvmaze", found("series", "tvmaze", "Hereditary")) : reply("openlibrary"),
+  );
+  await typeText("hereditary");
+  await enter();
+  const movies = await region("movie");
+  expect(within(movies).getByRole("heading", { level: 2 }).id).toBe("found-movie");
+  expect(within(movies).getByText("TMDB · 2 results")).toBeTruthy();
+  const row = within(movies).getByRole("list", { name: t.found.section(t.types.movie.many, "TMDB") });
+  expect(within(row).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Hereditary, Movie, 2018. Adds it as Planned and opens it.", "Midsommar, Movie, 2019. Adds it as Planned and opens it."]);
+  expect(within(await region("series")).getByText("TVmaze · 1 result")).toBeTruthy();
+  // Each next Source found none left: no row of its own, and nothing says no Source is ready.
+  await vi.waitFor(() => expect(api.searchSources).toHaveBeenCalledTimes(6));
+  await vi.waitFor(() => expect(document.querySelector(".found [aria-busy=true]")).toBeNull());
+  expect(document.querySelectorAll(".found .row").length).toBe(3);
+  expect(screen.queryByRole("button", { name: t.found.openSources })).toBeNull();
+});
+
+test("an_empty_row_says_nothing_was_found_on_its_source", async () => {
+  app.search.type = "movie";
+  await typeText("zzz");
+  await enter();
+  const box = await screen.findByText(t.found.nothing("TMDB"));
+  expect(box.closest("[role=status]")).toBeTruthy();
+  expect(box.querySelector("path")?.getAttribute("d")).toBe(PATHS.live);
+  expect(within(await region("movie")).queryByRole("list")).toBeNull();
+});
+
 test("a_failing_source_shows_its_sentence_and_try_again_asks_only_that_type", async () => {
   const sentence = "TVmaze could not be searched. The site did not answer.";
-  vi.mocked(api.searchSources).mockImplementation(async (type) => {
+  answer((type) => {
     if (type === "series") throw new Error(sentence);
     return reply("tmdb");
   });
@@ -69,7 +106,7 @@ test("a_failing_source_shows_its_sentence_and_try_again_asks_only_that_type", as
   await enter();
   expect(await screen.findByText(sentence)).toBeTruthy();
   vi.mocked(api.searchSources).mockClear();
-  vi.mocked(api.searchSources).mockResolvedValue(reply("tvmaze", found("series", "tvmaze", "Hereditary")));
+  answer(() => reply("tvmaze", found("series", "tvmaze", "Hereditary")));
   await fireEvent.click(screen.getByRole("button", { name: t.found.retry }));
   expect(await screen.findByText("Hereditary", { selector: "b" })).toBeTruthy();
   expect(calls()).toEqual(["series"]);
@@ -77,7 +114,7 @@ test("a_failing_source_shows_its_sentence_and_try_again_asks_only_that_type", as
 });
 
 test("no_ready_source_offers_to_open_sources", async () => {
-  vi.mocked(api.searchSources).mockResolvedValue(reply(null));
+  answer(() => NONE);
   app.search.type = "book";
   await typeText("dune");
   await enter();
@@ -86,15 +123,8 @@ test("no_ready_source_offers_to_open_sources", async () => {
   expect(app.route).toEqual({ screen: "settings", tab: "sources" });
 });
 
-test("nothing found names the Source", async () => {
-  app.search.type = "movie";
-  await typeText("zzz");
-  await enter();
-  expect(await screen.findByText(t.found.nothing("TMDB"))).toBeTruthy();
-});
-
 test("changing_the_text_after_a_search_shows_the_hint_not_the_old_results", async () => {
-  vi.mocked(api.searchSources).mockResolvedValue(reply("tmdb", found("movie", "tmdb", "Hereditary")));
+  answer(() => reply("tmdb", found("movie", "tmdb", "Hereditary")));
   app.search.type = "movie";
   await typeText("hereditary");
   await enter();
@@ -102,7 +132,7 @@ test("changing_the_text_after_a_search_shows_the_hint_not_the_old_results", asyn
   await typeText("hereditar");
   expect(await screen.findByText(t.found.hint)).toBeTruthy();
   expect(screen.queryByText("Hereditary", { selector: "b" })).toBeNull();
-  expect(api.searchSources).toHaveBeenCalledTimes(1);
+  expect(calls()).toEqual(["movie"]);
 });
 
 test("answers_for_an_older_search_are_ignored", async () => {
@@ -113,37 +143,40 @@ test("answers_for_an_older_search_are_ignored", async () => {
   await enter();
   await vi.waitFor(() => expect(api.searchSources).toHaveBeenCalledTimes(1));
   await typeText("new");
-  vi.mocked(api.searchSources).mockResolvedValueOnce(reply("tmdb", found("movie", "tmdb", "Fresh")));
+  answer(() => reply("tmdb", found("movie", "tmdb", "Fresh")));
   await enter();
   expect(await screen.findByText("Fresh", { selector: "b" })).toBeTruthy();
   late(reply("tmdb", found("movie", "tmdb", "Stale")));
   await new Promise((r) => setTimeout(r, 10));
   expect(screen.queryByText("Stale", { selector: "b" })).toBeNull();
   expect(screen.getByText("Fresh", { selector: "b" })).toBeTruthy();
+  expect(api.searchSources).toHaveBeenCalledTimes(3); // the old ask, then the new one and its next Source: the old answer asks no next Source
 });
 
+const open = (title: string, meta = "Movie, 2018") => screen.findByRole("button", { name: t.found.openLabel(title, meta) });
+
 async function addHereditary(added: { id: number; existing: boolean; missed: string[] }) {
-  vi.mocked(api.searchSources).mockResolvedValue(reply("tmdb", found("movie", "tmdb", "Hereditary")));
+  answer(() => reply("tmdb", found("movie", "tmdb", "Hereditary")));
   vi.mocked(api.addFromSource).mockResolvedValue(added);
   app.search.type = "movie";
   await typeText("hereditary");
   await enter();
-  await fireEvent.click(await screen.findByRole("button", { name: t.found.addLabel("Hereditary", 2018) }));
+  await fireEvent.click(await open("Hereditary"));
   await vi.waitFor(() => expect(api.addFromSource).toHaveBeenCalledWith("movie", "tmdb", "tmdb-Hereditary"));
 }
 
 test("a pending add does not hold the write queue", async () => {
   vi.mocked(api.addFromSource).mockReturnValue(new Promise(() => {}));
-  vi.mocked(api.searchSources).mockResolvedValue(reply("tmdb", found("movie", "tmdb", "Hereditary")));
+  answer(() => reply("tmdb", found("movie", "tmdb", "Hereditary")));
   app.search.type = "movie";
   await typeText("hereditary");
   await enter();
-  await fireEvent.click(await screen.findByRole("button", { name: t.found.addLabel("Hereditary", 2018) }));
+  await fireEvent.click(await open("Hereditary"));
   await vi.waitFor(() => expect(api.addFromSource).toHaveBeenCalled());
   await expect(Promise.race([settled().then(() => "settled"), new Promise((r) => setTimeout(() => r("held"), 50))])).resolves.toBe("settled");
 });
 
-test("add_opens_the_new_work", async () => {
+test("clicking_a_source_cover_adds_it_as_planned_and_opens_it", async () => {
   await addHereditary({ id: 7, existing: false, missed: [] });
   await vi.waitFor(() => expect(app.route).toEqual({ screen: "work", id: 7 }));
   expect(api.listWorks).toHaveBeenCalledTimes(2); // start() and the refresh
@@ -161,30 +194,33 @@ test("missed_sources_are_named_in_the_notice", async () => {
 });
 
 test("each section tells how many results came, politely", async () => {
-  vi.mocked(api.searchSources).mockResolvedValue(reply("tmdb", found("movie", "tmdb", "A"), found("movie", "tmdb", "B")));
+  answer(() => reply("tmdb", found("movie", "tmdb", "A"), found("movie", "tmdb", "B")));
   app.search.type = "movie";
   await typeText("x");
   await enter();
-  const section = await screen.findByRole("region", { name: new RegExp(t.types.movie.many) });
+  const section = await region("movie");
   await vi.waitFor(() => expect(within(section).getByText(t.found.count(2, "TMDB")).closest("[role=status]")).toBeTruthy());
 });
 
 test("try again puts the focus on the heading of that section", async () => {
-  vi.mocked(api.searchSources).mockRejectedValueOnce(new Error("TMDB could not be searched. The site did not answer."));
+  answer(() => {
+    throw new Error("TMDB could not be searched. The site did not answer.");
+  });
   app.search.type = "movie";
   await typeText("x");
   await enter();
-  vi.mocked(api.searchSources).mockResolvedValue(reply("tmdb", found("movie", "tmdb", "Hereditary")));
-  await fireEvent.click(await screen.findByRole("button", { name: t.found.retry }));
+  const retry = await screen.findByRole("button", { name: t.found.retry });
+  answer(() => reply("tmdb", found("movie", "tmdb", "Hereditary")));
+  await fireEvent.click(retry);
   await screen.findByText("Hereditary", { selector: "b" });
-  await vi.waitFor(() => expect(document.activeElement?.tagName).toBe("H3"));
-  expect(document.activeElement?.textContent).toContain("TMDB");
+  await vi.waitFor(() => expect(document.activeElement).toBe(document.getElementById("found-movie")));
+  expect(document.activeElement?.tagName).toBe("H2");
 });
 
 test("the error and the no-source sentences are in a live region that was there before them", async () => {
-  vi.mocked(api.searchSources).mockImplementation(async (type) => {
+  answer((type) => {
     if (type === "movie") throw new Error("TMDB could not be searched. The site did not answer.");
-    return reply(null);
+    return NONE;
   });
   await typeText("x");
   await enter();
@@ -193,19 +229,19 @@ test("the error and the no-source sentences are in a live region that was there 
 });
 
 test("a failed add puts the focus back on its button", async () => {
-  vi.mocked(api.searchSources).mockResolvedValue(reply("tmdb", found("movie", "tmdb", "Hereditary")));
+  answer(() => reply("tmdb", found("movie", "tmdb", "Hereditary")));
   vi.mocked(api.addFromSource).mockRejectedValue(new Error("TMDB did not answer."));
   app.search.type = "movie";
   await typeText("h");
   await enter();
-  const add = await screen.findByRole("button", { name: t.found.addLabel("Hereditary", 2018) });
+  const add = await open("Hereditary");
   await fireEvent.click(add);
   await vi.waitFor(() => expect(document.activeElement).toBe(add));
   expect((add as HTMLButtonElement).disabled).toBe(false);
 });
 
 test("in All, the old results go away at once and nothing serving a type says so", async () => {
-  vi.mocked(api.searchSources).mockResolvedValue(reply("tmdb", found("movie", "tmdb", "Hereditary")));
+  answer(() => reply("tmdb", found("movie", "tmdb", "Hereditary")));
   await typeText("old");
   await enter();
   await screen.findAllByText("Hereditary", { selector: "b" });
@@ -218,27 +254,47 @@ test("in All, the old results go away at once and nothing serving a type says so
   expect(await screen.findByText(t.found.noneServed)).toBeTruthy();
 });
 
-test("while the Sources are asked, the list shows six works and Show all reveals the rest", async () => {
-  vi.mocked(api.listWorks).mockResolvedValue(Array.from({ length: 8 }, (_, i) => card(`Dune ${i}`)));
+test("in_your_list_comes_first_with_status_badges", async () => {
+  vi.mocked(api.listWorks).mockResolvedValue([card("Dune", { year: 2021 }), card("Dune", { media_type: "book", status: "planned", year: 1965 })]);
+  await start();
+  await typeText("dune");
+  expect(document.querySelector(".badge")).toBeNull(); // before Enter, the list is as it was
+  await enter();
+  expect(await screen.findByRole("heading", { level: 1, name: "Results for “dune”" })).toBeTruthy();
+  const row = screen.getByRole("list", { name: t.search.inList });
+  const covers = within(row).getAllByRole("button");
+  expect(covers.map((b) => b.getAttribute("aria-label"))).toEqual([
+    `${t.card("Dune", "Movie, 2021", t.score.none)}. In your list: Watched.`,
+    `${t.card("Dune", "Book, 1965", t.score.none)}. In your list: Planned.`,
+  ]);
+  expect(covers.map((b) => b.querySelector(".badge")?.textContent)).toEqual(["Watched", "Planned"]);
+  expect(covers[0].querySelector(".badge")?.getAttribute("aria-hidden")).toBe("true");
+  expect(row.compareDocumentPosition(await region("movie")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+test("show_all_turns_in_your_list_into_a_grid", async () => {
+  vi.mocked(api.listWorks).mockResolvedValue(Array.from({ length: 21 }, (_, i) => card(`Dune ${i}`)));
   await start();
   app.search.type = "movie";
   await typeText("dune");
-  expect(document.querySelectorAll("[data-work]").length).toBe(8);
+  expect(document.querySelectorAll(".posters [data-work]").length).toBe(21); // before Enter, the grid as before
   await enter();
   await screen.findByText(t.found.nothing("TMDB"));
-  expect(document.querySelectorAll("[data-work]").length).toBe(6);
-  await fireEvent.click(screen.getByRole("button", { name: t.found.showAll(8) }));
-  expect(document.querySelectorAll("[data-work]").length).toBe(8);
+  expect(within(screen.getByRole("list", { name: t.search.inList })).getAllByRole("button").length).toBe(20);
+  expect(document.querySelector(".posters")).toBeNull();
+  await fireEvent.click(screen.getByRole("button", { name: t.found.showAll(21) }));
+  expect(screen.queryByRole("list", { name: t.search.inList })).toBeNull();
+  expect(document.querySelectorAll(".posters [data-work]").length).toBe(21);
 });
 
 test("Show all puts the focus on the list heading, not the body", async () => {
-  vi.mocked(api.listWorks).mockResolvedValue(Array.from({ length: 8 }, (_, i) => card(`Dune ${i}`)));
+  vi.mocked(api.listWorks).mockResolvedValue(Array.from({ length: 21 }, (_, i) => card(`Dune ${i}`)));
   await start();
   app.search.type = "movie";
   await typeText("dune");
   await enter();
   await screen.findByText(t.found.nothing("TMDB"));
-  await fireEvent.click(screen.getByRole("button", { name: t.found.showAll(8) }));
+  await fireEvent.click(screen.getByRole("button", { name: t.found.showAll(21) }));
   await vi.waitFor(() => expect(document.activeElement).toBe(document.getElementById("in-list")));
 });
 
@@ -254,7 +310,7 @@ test("the none-served sentence arrives inside a status region that was already t
 });
 
 test("two results with the same code do not break the list", async () => {
-  vi.mocked(api.searchSources).mockResolvedValue(reply("tmdb", found("movie", "tmdb", "Twin"), found("movie", "tmdb", "Twin")));
+  answer(() => reply("tmdb", found("movie", "tmdb", "Twin"), found("movie", "tmdb", "Twin")));
   app.search.type = "movie";
   await typeText("twin");
   await enter();
@@ -262,19 +318,101 @@ test("two results with the same code do not break the list", async () => {
 });
 
 test("a_catalog_answer_is_labelled_on_this_computer", async () => {
-  vi.mocked(api.searchSources).mockImplementation(async (type) =>
-    type === "movie" ? { source: "imdb", catalog: true, found: [found("movie", "imdb", "Hereditary")] } : type === "book" ? { source: "openlibrary", catalog: true, found: [] } : reply("tmdb"));
+  answer((type) => (type === "movie" ? here("imdb", found("movie", "imdb", "Hereditary")) : type === "book" ? here("openlibrary") : reply("tmdb")));
   await typeText("hereditary");
   await enter();
-  expect(await screen.findByText(t.found.here(t.types.movie.many, "IMDb"))).toBeTruthy();
+  expect(await screen.findByText("IMDb, on this computer · 1 result")).toBeTruthy();
   expect(screen.getByText(t.found.count(1, "IMDb", true))).toBeTruthy();
-  expect(screen.getByText(t.found.nothing("Open Library", true))).toBeTruthy();
+  const box = screen.getByText(t.found.nothing("Open Library", true));
+  expect(box.querySelector("path")?.getAttribute("d")).toBe(PATHS.here);
+  expect(screen.getByText("Movies and books were searched on this computer. For series, the text was sent to TMDB.")).toBeTruthy();
 });
 
-test("a_catalog_result_asks_for_no_thumbnail", async () => {
-  vi.mocked(api.searchSources).mockResolvedValue({ source: "imdb", catalog: true, found: [found("movie", "imdb", "Hereditary")] });
+test("a_catalog_hit_gets_a_drawn_cover_and_a_live_one_its_picture_through_rust", async () => {
+  const url = "https://static.tvmaze.com/uploads/images/medium_portrait/1/1.jpg";
+  vi.mocked(api.searchThumb).mockResolvedValue("tvmaze-1.jpg");
+  vi.mocked(api.thumbUrl).mockImplementation((name) => `asset://search/${name}`);
+  answer((type) => (type === "movie" ? here("imdb", found("movie", "imdb", "Hereditary")) : type === "series" ? reply("tvmaze", found("series", "tvmaze", "Hereditary", 2018, url)) : NONE));
   await typeText("hereditary");
   await enter();
-  await screen.findAllByText("Hereditary", { selector: "b" });
-  expect(api.searchThumb).not.toHaveBeenCalled();
+  const drawn = await open("Hereditary");
+  expect(drawn.querySelector(".drawn")).toBeTruthy();
+  const pictured = await open("Hereditary", "Series, 2018");
+  await vi.waitFor(() => expect(pictured.querySelector("img")?.getAttribute("src")).toBe("asset://search/tvmaze-1.jpg"));
+  expect(drawn.querySelector("img")).toBeNull();
+  expect(vi.mocked(api.searchThumb).mock.calls).toEqual([["tvmaze", url]]);
+});
+
+// Choice 15: each type also asks the next ready Source, once, in a row of its own.
+
+test("each_type_asks_the_next_ready_source_once_and_shows_its_own_row", async () => {
+  answer(() => here("imdb", found("movie", "imdb", "Hereditary")), () => reply("tmdb", found("movie", "tmdb", "Hereditary")));
+  app.search.type = "movie";
+  await typeText("hereditary");
+  await enter();
+  const movies = await region("movie");
+  await within(movies).findByText("TMDB · 1 result");
+  expect(within(movies).getByText("IMDb, on this computer · 1 result")).toBeTruthy();
+  expect(within(movies).getAllByRole("list").map((l) => l.getAttribute("aria-label"))).toEqual([t.found.here(t.types.movie.many, "IMDb"), t.found.section(t.types.movie.many, "TMDB")]);
+  expect(vi.mocked(api.searchSources).mock.calls).toEqual([
+    ["movie", "hereditary", []],
+    ["movie", "hereditary", ["catalog:imdb"]],
+  ]);
+  expect(screen.getByText("Movies were searched on this computer. For movies, the text was sent to TMDB.")).toBeTruthy();
+});
+
+test("a_failed_first_source_asks_no_second", async () => {
+  answer(
+    () => {
+      throw new Error("TMDB could not be searched. The site did not answer.");
+    },
+    () => reply("tmdb", found("movie", "tmdb", "Hereditary")),
+  );
+  app.search.type = "movie";
+  await typeText("hereditary");
+  await enter();
+  await screen.findByText("TMDB could not be searched. The site did not answer.");
+  await new Promise((r) => setTimeout(r, 10));
+  expect(api.searchSources).toHaveBeenCalledTimes(1);
+});
+
+test("a_slow_or_failing_second_source_leaves_the_first_row_as_it_is", async () => {
+  let fail!: (e: Error) => void;
+  answer(() => here("imdb", found("movie", "imdb", "Hereditary")), () => new Promise((_, no) => (fail = no)));
+  app.search.type = "movie";
+  await typeText("hereditary");
+  await enter();
+  const movies = await region("movie");
+  await within(movies).findByText("Hereditary", { selector: "b" });
+  expect(within(movies).getByText(t.found.busy("movies"))).toBeTruthy(); // the next row waits for its answer
+  await vi.waitFor(() => expect(fail).toBeTruthy());
+  fail(new Error("TMDB could not be searched. The site did not answer."));
+  expect((await within(movies).findByText("TMDB could not be searched. The site did not answer.")).closest("[role=status]")).toBeTruthy();
+  expect(within(movies).getByText("IMDb, on this computer · 1 result")).toBeTruthy();
+  expect(within(movies).getAllByText("Hereditary", { selector: "b" }).length).toBe(1);
+  // Its own Try again asks only the next Source again, with the same skip.
+  answer(() => here("imdb"), () => reply("tmdb", found("movie", "tmdb", "Midsommar")));
+  await fireEvent.click(within(movies).getByRole("button", { name: t.found.retry }));
+  await within(movies).findByText("Midsommar", { selector: "b" });
+  expect(vi.mocked(api.searchSources)).toHaveBeenLastCalledWith("movie", "hereditary", ["catalog:imdb"]);
+  expect(within(movies).getByText("Hereditary", { selector: "b" })).toBeTruthy();
+  await vi.waitFor(() => expect(document.activeElement).toBe(document.getElementById("found-movie")));
+});
+
+test("a_second_reply_from_an_old_search_is_dropped", async () => {
+  let late!: (r: SearchReply) => void;
+  answer(() => reply("tmdb", found("movie", "tmdb", "Old")), () => new Promise((r) => (late = r)));
+  app.search.type = "movie";
+  await typeText("old");
+  await enter();
+  await screen.findByText("Old", { selector: "b" });
+  await vi.waitFor(() => expect(late).toBeTruthy());
+  answer(() => reply("tmdb", found("movie", "tmdb", "Fresh")));
+  await typeText("new");
+  await enter();
+  expect(await screen.findByText("Fresh", { selector: "b" })).toBeTruthy();
+  late(reply("imdb", found("movie", "imdb", "Stale")));
+  await new Promise((r) => setTimeout(r, 10));
+  expect(screen.queryByText("Stale", { selector: "b" })).toBeNull();
+  expect(screen.queryByText("Old", { selector: "b" })).toBeNull();
 });

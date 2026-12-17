@@ -181,6 +181,8 @@ export const t = {
     },
   },
   card: (title: string, meta: string, score: string) => `${title}, ${meta}. ${score}`,
+  // "series, anime and manga"
+  and: (items: string[]) => (items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`),
   search: {
     label: "Search your list or add something new",
     type: "Search in",
@@ -203,8 +205,15 @@ export const t = {
     openSources: "Open Sources",
     noneServed: "No Source is ready for the types you have turned on.",
     showAll: (n: number) => `Show all ${n}`,
-    add: "Add",
-    addLabel: (title: string, year: number | null) => (year === null ? `Add ${title}` : `Add ${title} (${year})`),
+    results: (text: string) => `Results for “${text}”`,
+    // Where the text went: each half only when a row answered from there.
+    searchedHere: (types: string) => `${types[0].toUpperCase()}${types.slice(1)} were searched on this computer.`,
+    sentTo: (types: string, sources: string) => `For ${types}, the text was sent to ${sources}.`,
+    // The line over a row: "IMDb, on this computer · 24 results".
+    origin: (source: string, here: boolean, n: number) => `${source}${here ? ", on this computer" : ""}${n ? ` · ${n.toLocaleString("en-US")} ${n === 1 ? "result" : "results"}` : ""}`,
+    openLabel: (title: string, meta: string) => `${title}, ${meta}. Adds it as Planned and opens it.`,
+    listed: (status: string) => `In your list: ${status}.`,
+    notIt: "Not what you were looking for?",
     already: (title: string) => `${title} is already in your list.`,
     missed: (sources: string) => `Added. ${sources} did not answer, so some details are missing.`,
   },

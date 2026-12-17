@@ -91,8 +91,8 @@ export const deleteCatalog = (id: string) => invoke<CatalogState[]>("delete_cata
 /** Only https links open. */
 export const openLink = (url: string) => invoke<void>("open_link", { url });
 
-/** Asks the first ready Source of the type. Blank text is refused; `source` is null when no Source of the type is ready. */
-export const searchSources = (mediaType: MediaType, text: string) => invoke<SearchReply>("search_sources", { mediaType, text });
+/** Asks the Catalog, then the first ready Source of the type, passing over those in `skip` (an earlier answer's `asked`). Blank text is refused; `source` is null when no Source of the type is ready. */
+export const searchSources = (mediaType: MediaType, text: string, skip: string[] = []) => invoke<SearchReply>("search_sources", { mediaType, text, skip });
 /** Adds a result as a Planned work; the ready Sources after it fill the gaps. A work already in the list answers with `existing`. */
 export const addFromSource = (mediaType: MediaType, source: string, code: string) => invoke<Added>("add_from_source", { mediaType, source, code });
 /** Brings a work up to date from its Source and answers what changed; `null` when it was synced a moment ago. */

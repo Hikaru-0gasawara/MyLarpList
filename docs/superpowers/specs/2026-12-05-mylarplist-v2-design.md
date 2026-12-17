@@ -141,7 +141,7 @@ Um catálogo é a cópia de uma fonte guardada no computador. Com ele, a busca d
 
 - **Nada é baixado sem a pessoa pedir.** O cartão da fonte mostra o tamanho e um botão de baixar. Ao ligar um tipo pela primeira vez, o app oferece o catálogo daquele tipo **(minha)**. O IMDb permite a cópia para uso pessoal; baixar só quando a pessoa pede é a leitura mais prudente dos termos dele.
 - O app guarda só os campos que usa, num arquivo SQLite próprio dentro da pasta de dados. Esse arquivo fica **fora da cópia de segurança**, porque dá para baixar de novo **(minha)**.
-- A busca olha primeiro o catálogo. A fonte ao vivo só é chamada para os detalhes da obra escolhida (imagens, sinopse) ou quando o catálogo não acha nada **(minha)**.
+- A busca olha primeiro o catálogo e também a próxima fonte pronta, numa fileira própria **(decisão do dono, 2026-12-11)**. A fonte ao vivo também é chamada para os detalhes da obra escolhida (imagens, sinopse).
 - Renovação ao abrir o app, em segundo plano, com o andamento visível no cartão: no máximo uma vez por semana para IMDb, VNDB e Podcast Index, e uma vez por mês para a Open Library. A pessoa pode desligar a renovação **(minha)**.
 - Nada tirado de um catálogo sai do computador ou entra no repositório.
 

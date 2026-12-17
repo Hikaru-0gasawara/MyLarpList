@@ -432,26 +432,27 @@ pub async fn save_key(state: State<'_, AppState>, source: String, key: String) -
 
 // As with the key, the list is locked only to plan and to write, never while the Catalog is read or a Source is called.
 // The Catalog's turn and its answer are decided in `order`, so the tests run the same decisions.
+// `skip`: the Sources an earlier answer for the same text and type already asked (its `asked`), so that this one asks the next ready Source.
 #[tauri::command]
-pub async fn search_sources(state: State<'_, AppState>, media_type: MediaType, text: String) -> Result<SearchReply, String> {
+pub async fn search_sources(state: State<'_, AppState>, media_type: MediaType, text: String, skip: Vec<String>) -> Result<SearchReply, String> {
     let query = text.trim().to_owned();
     if query.is_empty() {
         return Err("Type what to search for.".to_owned());
     }
     let s = with(&state, |c| settings::load(c).map_err(self::text))?;
     let (catalogs, q) = (state.catalogs.clone(), query.clone());
-    let (s, turn) = tauri::async_runtime::spawn_blocking(move || {
-        let turn = order::search_catalog(&s, &catalogs, media_type, &q);
-        (s, turn)
+    let (s, skip, turn) = tauri::async_runtime::spawn_blocking(move || {
+        let turn = order::search_catalog(&s, &catalogs, media_type, &q, &skip);
+        (s, skip, turn)
     })
     .await
     .map_err(|_| "The search could not be finished.".to_owned())?;
-    let none_ready = match turn {
+    let (before, none_ready) = match turn {
         CatalogTurn::Found(def, hits) => return with(&state, |c| order::finish_catalog_search(c, def, hits).map_err(self::text)),
-        CatalogTurn::Live(none_ready) => none_ready,
+        CatalogTurn::Live(before, none_ready) => (before, none_ready),
     };
     let (asked, anime_on) = with(&state, |c| {
-        let asked = order::plan_search(c, state.vault.as_ref(), &s, media_type, now().date()).map_err(self::text)?;
+        let asked = order::plan_search(c, state.vault.as_ref(), &s, media_type, now().date(), &skip).map_err(self::text)?;
         Ok((asked, order::hides_anime(c, state.vault.as_ref(), &s).map_err(self::text)?))
     })?;
     let Some(asked) = asked else { return none_ready.map_err(self::text) };
@@ -463,7 +464,7 @@ pub async fn search_sources(state: State<'_, AppState>, media_type: MediaType, t
     .await
     .map_err(|_| "The search could not be finished.".to_owned())?;
     let found = with(&state, |c| order::finish_search(c, &asked, result, anime_on, now()).map_err(self::text))?;
-    Ok(SearchReply { source: Some(asked.source()), catalog: false, found })
+    Ok(order::live_reply(before, &asked, found))
 }
 
 #[tauri::command]

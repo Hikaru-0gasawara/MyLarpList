@@ -188,9 +188,9 @@ pub(crate) fn failure(conn: &Connection, def: &SourceDef, e: NetError, now: Naiv
     }
 }
 
-/// The first ready Source of the type that answers, in the person's order, with its call counted. `None`: no Source of the type is ready.
-pub fn plan_search(conn: &Connection, vault: &dyn Vault, settings: &Settings, t: MediaType, today: NaiveDate) -> Result<Option<Asked>, SourceError> {
-    for def in in_order(settings, t).into_iter().filter(|d| answering(d.id).is_some()) {
+/// The first ready Source of the type that answers, in the person's order, with its call counted, passing over those in `skip`. `None`: no Source of the type is ready.
+pub fn plan_search(conn: &Connection, vault: &dyn Vault, settings: &Settings, t: MediaType, today: NaiveDate, skip: &[String]) -> Result<Option<Asked>, SourceError> {
+    for def in in_order(settings, t).into_iter().filter(|d| answering(d.id).is_some() && !skip.iter().any(|s| s == d.id)) {
         if let Some(asked) = ready(conn, vault, settings, def)? {
             count_call(conn, def.id, today)?;
             return Ok(Some(asked));
@@ -222,31 +222,47 @@ pub fn plan_catalog(settings: &Settings, catalogs: &Catalogs, t: MediaType) -> O
 }
 
 /// What a search answers. `source` is the Source that answered, `None` when no Source of the type is ready; `catalog`: its Catalog, on this computer, answered.
+/// `asked`: every Source this answer consulted, in order, which the next search of the same text and type skips.
 #[derive(Debug, Serialize)]
 pub struct SearchReply {
     pub source: Option<&'static str>,
     pub catalog: bool,
     pub found: Vec<Found>,
+    pub asked: Vec<String>,
+}
+
+/// A Catalog in `asked` and `skip`. Not its bare id: the Open Library Catalog and the live Open Library share one, and skipping the Catalog must not skip the live search.
+fn catalog_name(def: &CatalogDef) -> String {
+    format!("catalog:{}", def.id)
 }
 
 /// The Catalog's turn in a search.
 pub enum CatalogTurn {
     /// It found these: they answer, through `finish_catalog_search`.
     Found(&'static CatalogDef, Vec<Hit>),
-    /// The first ready Source answers. With none ready, this is the answer.
-    Live(Result<SearchReply, SourceError>),
+    /// The first ready Source answers, after what was asked so far (the Catalog, when it was searched). With none ready, the second is the answer.
+    Live(Vec<String>, Result<SearchReply, SourceError>),
 }
 
-/// The Catalog's turn in a search, before any live Source. Reads only the Catalog, so it runs with no list lock, off the async thread.
-pub fn search_catalog(settings: &Settings, catalogs: &Catalogs, t: MediaType, text: &str) -> CatalogTurn {
-    let Some(def) = plan_catalog(settings, catalogs, t) else { return CatalogTurn::Live(Ok(SearchReply { source: None, catalog: false, found: vec![] })) };
+/// The Catalog's turn in a search, before any live Source, unless it is in `skip`. Reads only the Catalog, so it runs with no list lock, off the async thread.
+pub fn search_catalog(settings: &Settings, catalogs: &Catalogs, t: MediaType, text: &str, skip: &[String]) -> CatalogTurn {
+    let Some(def) = plan_catalog(settings, catalogs, t).filter(|def| !skip.contains(&catalog_name(def))) else {
+        return CatalogTurn::Live(vec![], Ok(SearchReply { source: None, catalog: false, found: vec![], asked: vec![] }));
+    };
+    let asked = vec![catalog_name(def)];
     match find::search(catalogs, def, t, text, settings.show_adult) {
         Ok(hits) if !hits.is_empty() => CatalogTurn::Found(def, hits),
         // It was searched: say it found nothing, not that no Source is ready.
-        Ok(_) => CatalogTurn::Live(Ok(SearchReply { source: Some(def.id), catalog: true, found: vec![] })),
-        // Its own sentence says how to get it back.
-        Err(e) => CatalogTurn::Live(Err(e.into())),
+        Ok(_) => CatalogTurn::Live(asked.clone(), Ok(SearchReply { source: Some(def.id), catalog: true, found: vec![], asked })),
+        // Its own sentence says how to get it back. It was asked: a live answer leaves it out of the next search, as it stays out of this one.
+        Err(e) => CatalogTurn::Live(asked, Err(e.into())),
     }
+}
+
+/// A live Source's answer: `before` (the Catalog, when it was searched), then the Source.
+pub fn live_reply(mut before: Vec<String>, asked: &Asked, found: Vec<Found>) -> SearchReply {
+    before.push(asked.source().to_owned());
+    SearchReply { source: Some(asked.source()), catalog: false, found, asked: before }
 }
 
 /// The Catalog's answer: drops what is already in the list, by the result's own code or by any other code the Catalog knows for it.
@@ -257,7 +273,7 @@ pub fn finish_catalog_search(conn: &Connection, def: &'static CatalogDef, hits: 
         .filter(|h| !std::iter::once((h.found.source.clone(), h.found.code.clone())).chain(h.codes.iter().cloned()).any(|c| have.contains(&c)))
         .map(|h| h.found)
         .collect();
-    Ok(SearchReply { source: Some(def.id), catalog: true, found })
+    Ok(SearchReply { source: Some(def.id), catalog: true, found, asked: vec![catalog_name(def)] })
 }
 
 /// What an add asks. A work already listed under the result's own code is answered without a call.
@@ -495,6 +511,7 @@ mod tests {
     const OL_WORK: &str = "https://openlibrary.org/works/OL893414W.json";
     const OL_EXTRA: &str = "https://openlibrary.org/search.json?q=key%3A%2Fworks%2FOL893414W&fields=author_name%2Cfirst_publish_year%2Cnumber_of_pages_median%2Cratings_average%2Cratings_count";
     const OL_COVER: &str = "https://covers.openlibrary.org/b/id/11481354-L.jpg";
+    const OL_SEARCH: &str = "https://openlibrary.org/search.json?q=dune&limit=20&fields=key%2Ctitle%2Cauthor_name%2Cfirst_publish_year%2Ccover_i";
     const KITSU_ONE_PIECE: &str = "https://kitsu.app/api/edge/anime/12?include=categories,mappings";
 
     fn today() -> NaiveDate {
@@ -528,16 +545,23 @@ mod tests {
         (r.source, r.catalog, r.found)
     }
 
-    /// The steps of a search, as the command runs them: the Catalog's turn, then the first ready Source.
-    fn search_in(conn: &Connection, vault: &MemoryVault, cat: &Catalogs, f: &dyn Fetch, t: MediaType, text: &str) -> Result<Reply, SourceError> {
+    /// The steps of a search, as the command runs them: the Catalog's turn, then the first ready Source, each passing over those in `skip`.
+    fn search_skipping(conn: &Connection, vault: &MemoryVault, cat: &Catalogs, f: &dyn Fetch, t: MediaType, text: &str, skip: &[&str]) -> Result<SearchReply, SourceError> {
         let s = settings(conn);
-        let none_ready = match search_catalog(&s, cat, t, text) {
-            CatalogTurn::Found(def, hits) => return finish_catalog_search(conn, def, hits).map(parts),
-            CatalogTurn::Live(none_ready) => none_ready,
+        let skip: Vec<String> = skip.iter().map(|x| x.to_string()).collect();
+        let (before, none_ready) = match search_catalog(&s, cat, t, text, &skip) {
+            CatalogTurn::Found(def, hits) => return finish_catalog_search(conn, def, hits),
+            CatalogTurn::Live(before, none_ready) => (before, none_ready),
         };
-        let Some(asked) = plan_search(conn, vault, &s, t, today())? else { return none_ready.map(parts) };
+        let Some(asked) = plan_search(conn, vault, &s, t, today(), &skip)? else { return none_ready };
         let result = run_search(f, &asked, t, text, s.show_adult);
-        Ok((Some(asked.source()), false, finish_search(conn, &asked, result, hides_anime(conn, vault, &s)?, now())?))
+        let found = finish_search(conn, &asked, result, hides_anime(conn, vault, &s)?, now())?;
+        Ok(live_reply(before, &asked, found))
+    }
+
+    /// A first search: nothing skipped.
+    fn search_in(conn: &Connection, vault: &MemoryVault, cat: &Catalogs, f: &dyn Fetch, t: MediaType, text: &str) -> Result<Reply, SourceError> {
+        search_skipping(conn, vault, cat, f, t, text, &[]).map(parts)
     }
 
     /// A search with no Catalog downloaded. `None`: no Source of the type is ready.
@@ -603,7 +627,11 @@ mod tests {
     }
 
     fn asked_by(conn: &Connection, vault: &MemoryVault, t: MediaType) -> Option<&'static str> {
-        plan_search(conn, vault, &settings(conn), t, today()).unwrap().map(|a| a.source())
+        plan_search(conn, vault, &settings(conn), t, today(), &[]).unwrap().map(|a| a.source())
+    }
+
+    fn names(list: &[&str]) -> Vec<String> {
+        list.iter().map(|x| x.to_string()).collect()
     }
 
     fn calls(conn: &Connection, source: &str) -> i64 {
@@ -978,6 +1006,70 @@ mod tests {
         let e = search_in(&conn, &vault, &cat, &rec, Movie, "matrix").unwrap_err();
         assert_eq!(e.to_string(), "The IMDb Catalog could not be read. Download it again in Settings › Sources.");
         assert_eq!(calls(&conn, "tmdb"), 1);
+    }
+
+    #[test]
+    fn a_search_passes_over_the_sources_already_asked() {
+        let (_d, conn, vault) = setup();
+        let (_c, cat) = catalogs_with(&["imdb"]);
+        vault.set("tmdb", TMDB_KEY).unwrap();
+        change(&conn, |s| s.sources_off = vec!["tvmaze".into()]); // so that TMDB is the first ready Source of series
+        let rec = Recorded::new(&[(TMDB_SEARCH_TV, 200, Some("tmdb-search-tv.json"))]);
+        let first = search_skipping(&conn, &vault, &cat, &rec, Series, "breaking bad", &[]).unwrap();
+        assert_eq!((first.source, first.catalog, found_codes(&first.found), first.asked.clone()), (Some("imdb"), true, vec![("imdb", "tt0903747")], names(&["catalog:imdb"])));
+        assert_eq!(calls(&conn, "tmdb"), 0);
+        let next = search_skipping(&conn, &vault, &cat, &rec, Series, "breaking bad", &["catalog:imdb"]).unwrap();
+        assert_eq!((next.source, next.catalog, found_codes(&next.found), next.asked), (Some("tmdb"), false, vec![("tmdb", "tv/1396")], names(&["tmdb"])));
+        assert_eq!(calls(&conn, "tmdb"), 1);
+        // Past both, no Source of series is left: TVmaze is off.
+        let rest = search_skipping(&conn, &vault, &cat, &rec, Series, "breaking bad", &["catalog:imdb", "tmdb"]).unwrap();
+        assert_eq!((rest.source, rest.asked.len()), (None, 0));
+        assert_eq!(calls(&conn, "tmdb"), 1);
+    }
+
+    #[test]
+    fn a_catalog_that_found_nothing_is_asked_with_the_live_source() {
+        let (_d, conn, vault) = setup();
+        let (_c, cat) = catalogs_with(&["imdb"]);
+        vault.set("tmdb", TMDB_KEY).unwrap();
+        let rec = Recorded::new(&[(TMDB_SEARCH_MOVIE, 200, Some("tmdb-search-movie.json"))]);
+        let reply = search_skipping(&conn, &vault, &cat, &rec, Movie, "matrix", &[]).unwrap();
+        assert_eq!((reply.source, reply.asked), (Some("tmdb"), names(&["catalog:imdb", "tmdb"])));
+        // One that could not be read was asked too: the next search does not read it again.
+        let (_b, broken) = broken_imdb();
+        let reply = search_skipping(&conn, &vault, &broken, &rec, Movie, "matrix", &[]).unwrap();
+        assert_eq!((reply.source, reply.asked), (Some("tmdb"), names(&["catalog:imdb", "tmdb"])));
+    }
+
+    #[test]
+    fn the_live_open_library_is_asked_after_its_own_catalog() {
+        let (_d, conn, vault) = setup();
+        let (_c, cat) = catalogs_with(&["openlibrary"]);
+        let first = search_skipping(&conn, &vault, &cat, &Recorded::new(&[]), Book, "dune", &[]).unwrap();
+        assert_eq!((first.source, first.catalog, found_codes(&first.found), first.asked), (Some("openlibrary"), true, vec![("openlibrary", "OL893414W")], names(&["catalog:openlibrary"])));
+        // The Catalog and the live Source share the id: skipping the one must not skip the other.
+        let rec = Recorded::new(&[(OL_SEARCH, 200, Some("openlibrary-search-dune.json"))]);
+        let next = search_skipping(&conn, &vault, &cat, &rec, Book, "dune", &["catalog:openlibrary"]).unwrap();
+        assert_eq!((next.source, next.catalog, next.asked), (Some("openlibrary"), false, names(&["openlibrary"])));
+        assert_eq!(found_codes(&next.found), [("openlibrary", "OL893414W"), ("openlibrary", "OL893461W"), ("openlibrary", "OL893516W")]);
+        assert_eq!(calls(&conn, "openlibrary"), 1);
+    }
+
+    #[test]
+    fn with_no_source_left_the_next_search_is_empty_not_an_error() {
+        let (_d, conn, vault) = setup();
+        let none = Recorded::new(&[]); // panics on any call
+        // The IMDb Catalog answered the first search, and no live Source of movies is ready: TMDB has no key.
+        let (_c, cat) = catalogs_with(&["imdb"]);
+        let next = search_skipping(&conn, &vault, &cat, &none, Movie, "amelie", &["catalog:imdb"]).unwrap();
+        assert_eq!((next.source, next.catalog, next.found.len(), next.asked.len()), (None, false, 0, 0));
+        // Even when that Catalog cannot be read, which with nothing skipped is today's error.
+        let (_b, broken) = broken_imdb();
+        assert!(search_skipping(&conn, &vault, &broken, &none, Movie, "amelie", &[]).is_err());
+        let next = search_skipping(&conn, &vault, &broken, &none, Movie, "amelie", &["catalog:imdb"]).unwrap();
+        assert_eq!((next.source, next.found.len(), next.asked.len()), (None, 0, 0));
+        let rows: i64 = conn.query_row("SELECT count(*) FROM source_status", [], |r| r.get(0)).unwrap();
+        assert_eq!(rows, 0, "no call was counted");
     }
 
     #[test]
