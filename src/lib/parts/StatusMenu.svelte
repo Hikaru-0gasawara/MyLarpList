@@ -47,7 +47,8 @@
   // A click on the button that opened it is left to the button, which closes it.
   function leave(e: FocusEvent) {
     const to = e.relatedTarget as Node | null;
-    if (!menu.contains(to) && to !== opener) onclose();
+    if (!to) back(); // another window, or a click on nothing: the focus waits on the button
+    else if (!menu.contains(to) && to !== opener) onclose();
   }
 </script>
 
@@ -59,7 +60,7 @@
 </div>
 
 <style>
-  .menu{position:fixed;z-index:8;min-width:13em;display:grid;gap:2px;padding:5px;background:var(--panel);border:1px solid var(--line);border-radius:calc(var(--r)*.8);box-shadow:var(--shade)}
+  .menu{position:fixed;z-index:10;min-width:13em;display:grid;gap:2px;padding:5px;background:var(--panel);border:1px solid var(--line);border-radius:calc(var(--r)*.8);box-shadow:var(--shade)}
   p{font-size:.86em;color:var(--dim);padding:5px 9px 3px}
   button{display:flex;align-items:center;gap:9px;border:0;background:none;text-align:left;padding:7px 9px;border-radius:calc(var(--r)*.55)}
   button:hover{background:var(--raise)}

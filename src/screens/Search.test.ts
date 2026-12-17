@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, within } from "@testing-library/svelte";
+import { tick } from "svelte";
 import { beforeEach, expect, test, vi } from "vitest";
 import * as api from "../lib/api";
 import { PATHS } from "../lib/parts/Icon.svelte";
@@ -474,14 +475,16 @@ async function results(...list: Found[]) {
 }
 /** What the list reads once the add is done. */
 const listed = (...over: Parameters<typeof card>[1][]) => vi.mocked(api.listWorks).mockResolvedValue(over.map((o) => card("Hereditary", { year: 2018, ...o })));
-/** As the notice's Undo button does: the notice closes, then Undo runs. */
+/** As the notice's Undo button does: it has the focus and goes with the notice, then Undo runs. */
 async function undo() {
   const run = app.toast!.undo!;
+  (document.activeElement as HTMLElement | null)?.blur();
   app.toast = null;
   await run();
 }
 /** Opens the status menu of a cover from its button, which a click leaves with the focus, and picks a status in it. */
 async function pick(button: HTMLElement, status: string) {
+  await new Promise((r) => setTimeout(r)); // an add before it has read the list again: the menu does not open during one
   button.focus();
   await fireEvent.click(button);
   await fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitemradio", { name: status }));
@@ -508,7 +511,7 @@ test("bookmark_adds_as_planned_with_undo_and_focus_goes_to_change_status", async
 });
 
 test("undo_deletes_only_the_work_just_added_and_focus_returns_to_bookmark", async () => {
-  await results(found("movie", "tmdb", "Hereditary"), found("movie", "tmdb", "Midsommar", 2019));
+  await results(found("movie", "tmdb", "Hereditary"), found("movie", "tmdb", "Midsommar", 2019), found("movie", "tmdb", "Talk to Me", 2023));
   const midsommar = actions("Midsommar");
   vi.mocked(api.addFromSource).mockResolvedValueOnce(NEW).mockResolvedValueOnce({ ...NEW, id: 8 });
   listed({ id: 7, status: "planned" });
@@ -524,6 +527,13 @@ test("undo_deletes_only_the_work_just_added_and_focus_returns_to_bookmark", asyn
   expect(app.toast).toEqual({ kind: "notice", text: "Undone." });
   await vi.waitFor(() => expect(document.activeElement).toBe(midsommar.bookmark()));
   expect(hereditary.change()).toBeTruthy(); // the one added before stays
+  // SQLite gives the id of the deleted work to the next one: the cover that was undone is a result again, not that work.
+  vi.mocked(api.addFromSource).mockResolvedValueOnce({ ...NEW, id: 8 });
+  vi.mocked(api.listWorks).mockResolvedValue([card("Hereditary", { id: 7, status: "planned", year: 2018 }), card("Talk to Me", { id: 8, status: "planned", year: 2023 })]);
+  await fireEvent.click(actions("Talk to Me").bookmark());
+  await vi.waitFor(() => expect(actions("Talk to Me").change()).toBeTruthy());
+  expect(midsommar.bookmark()).toBeTruthy();
+  expect(screen.queryByRole("button", { name: t.found.changeOf("Midsommar") })).toBeNull();
 });
 
 test("add_to_list_sets_the_chosen_status_after_adding", async () => {
@@ -660,4 +670,82 @@ test("two clicks on Bookmark add it once, so the notice keeps its Undo", async (
   await vi.waitFor(() => expect(hereditary.change()).toBeTruthy());
   expect(api.addFromSource).toHaveBeenCalledTimes(1);
   expect(app.toast?.undo).toBeTypeOf("function");
+});
+
+// Fix round 1.
+
+/** Bookmarks a cover from its button, which a click leaves with the focus, and waits for the focus on its Change status. */
+async function bookmarkFrom(cover: ReturnType<typeof actions>) {
+  cover.bookmark().focus();
+  await fireEvent.click(cover.bookmark());
+  await vi.waitFor(() => expect(document.activeElement).toBe(cover.change()));
+}
+
+test("a failed undo says why and puts the focus on the change status of the work still there", async () => {
+  await results(found("movie", "tmdb", "Hereditary"));
+  vi.mocked(api.addFromSource).mockResolvedValue(NEW);
+  listed({ id: 7, status: "planned" });
+  await bookmarkFrom(hereditary);
+  vi.mocked(api.deleteWork).mockRejectedValue(new Error("The list could not be read or saved. Details: x."));
+  await undo();
+  expect(app.toast).toEqual({ kind: "error", text: "The list could not be read or saved. Details: x." });
+  await vi.waitFor(() => expect(document.activeElement).toBe(hereditary.change()));
+});
+
+test("an undo after the cover went away puts the focus in the search field", async () => {
+  await results(found("movie", "tmdb", "Hereditary"));
+  vi.mocked(api.addFromSource).mockResolvedValue(NEW);
+  listed({ id: 7, status: "planned" });
+  await bookmarkFrom(hereditary);
+  await typeText("hereditary 2"); // more text: the rows of the last search are gone
+  vi.mocked(api.deleteWork).mockResolvedValue();
+  listed();
+  await undo();
+  expect(api.deleteWork).toHaveBeenCalledWith(7);
+  await vi.waitFor(() => expect(document.activeElement).toBe(field()));
+});
+
+test("while the list is read again after an undo, the work does not show in your list", async () => {
+  await results(found("movie", "tmdb", "Hereditary"));
+  vi.mocked(api.addFromSource).mockResolvedValue(NEW);
+  listed({ id: 7, status: "planned" });
+  await bookmarkFrom(hereditary);
+  const said = app.said;
+  let read!: (works: ReturnType<typeof card>[]) => void;
+  vi.mocked(api.listWorks).mockImplementation(() => new Promise((r) => (read = r))); // `read` is set once the list is asked for
+  vi.mocked(api.deleteWork).mockResolvedValue();
+  const undone = undo();
+  await vi.waitFor(() => expect(read).toBeTruthy());
+  await tick();
+  expect(screen.queryByRole("list", { name: t.search.inList })).toBeNull();
+  expect(app.said).toBe(said);
+  read([]);
+  await undone;
+  expect(app.said).toBe(said);
+});
+
+test("a status that could not be saved still shows the work that was added, as it is", async () => {
+  await results(found("movie", "tmdb", "Hereditary"));
+  vi.mocked(api.addFromSource).mockResolvedValue(NEW);
+  vi.mocked(api.setStatus).mockRejectedValue(new Error("The list could not be read or saved. Details: x."));
+  listed({ id: 7, status: "planned" });
+  await pick(hereditary.add(), statusName("finished", "movie"));
+  await vi.waitFor(() => expect(app.toast).toEqual({ kind: "error", text: "The list could not be read or saved. Details: x." }));
+  await vi.waitFor(() => expect(hereditary.change()).toBeTruthy());
+  const row = screen.getByRole("list", { name: t.found.section(t.types.movie.many, "TMDB") });
+  expect(covers(row)[0].querySelector(".badge")?.textContent).toBe("Planned");
+  expect(screen.queryByRole("button", { name: t.found.bookmark("Hereditary") })).toBeNull();
+});
+
+test("the menu does not open while an add is running", async () => {
+  await results(found("movie", "tmdb", "Hereditary"));
+  let done!: (a: typeof NEW) => void;
+  vi.mocked(api.addFromSource).mockReturnValue(new Promise((r) => (done = r)));
+  listed({ id: 7, status: "planned" });
+  await fireEvent.click(hereditary.bookmark());
+  await fireEvent.click(hereditary.add());
+  expect(screen.queryByRole("menu")).toBeNull();
+  expect(hereditary.add().getAttribute("aria-expanded")).toBe("false");
+  done(NEW);
+  await vi.waitFor(() => expect(hereditary.change()).toBeTruthy());
 });

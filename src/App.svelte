@@ -83,19 +83,38 @@
     last = route;
     // When the control that was used went away with its screen, the keyboard would start over from the top.
     if (document.activeElement !== document.body && document.activeElement !== main) return;
-    const field = route.screen === "search" ? document.getElementById("search-field") : null;
-    (opened ?? field ?? main).focus({ preventScroll: true });
+    (opened ?? landing())?.focus({ preventScroll: true });
   });
 
-  // The notice the pointer is over, and the one the focus is in: either waits, and gets its whole time again once left.
-  // Each holds the notice it names, so that a new one in its place is not held by mistake.
+  /** Where the focus goes when its control went away: the search field on the search screen, otherwise the page. */
+  const landing = () => (app.route.screen === "search" ? document.getElementById("search-field") : null) ?? main;
+
+  // A notice waits while the pointer is over it or the focus is in it, and gets its whole time again once left.
+  // The pointer holds the notice it names, so that a new one under a still pointer is not held by mistake.
+  // The focus holds whatever notice is there: one that replaces it keeps the button that has the focus.
   let hovered = $state.raw<typeof app.toast>(null);
-  let focused = $state.raw<typeof app.toast>(null);
+  let focusIn = $state(false);
+  let notices = $state<HTMLElement>();
   $effect(() => {
     const toast = app.toast;
-    if (toast?.kind !== "notice" || toast === hovered || toast === focused) return;
+    if (toast?.kind !== "notice" || toast === hovered || focusIn) return;
     const timer = setTimeout(() => (app.toast = null), toast.undo ? UNDO_MS : NOTICE_MS);
     return () => clearTimeout(timer);
+  });
+
+  // A notice that goes away with the focus in it would leave the focus nowhere.
+  let hadFocus = false;
+  $effect.pre(() => {
+    void app.toast;
+    hadFocus = !!notices?.contains(document.activeElement);
+  });
+  $effect(() => {
+    void app.toast;
+    if (!hadFocus) return;
+    hadFocus = false;
+    if (notices?.contains(document.activeElement)) return;
+    focusIn = false;
+    landing()?.focus({ preventScroll: true });
   });
 
   function undo() {
@@ -176,7 +195,16 @@
   </div>
   <!-- The regions are always there: a screen reader only announces what changes inside one it already knows. -->
   <div class="toasts">
-    <div role="status" onpointerenter={() => (hovered = app.toast)} onpointerleave={() => (hovered = null)} onfocusin={() => (focused = app.toast)} onfocusout={() => (focused = null)}>
+    <!-- Another window taking the focus leaves it here: the notice still waits. -->
+    <div
+      role="status"
+      bind:this={notices}
+      onpointerenter={() => (hovered = app.toast)}
+      onpointerleave={() => (hovered = null)}
+      onfocusin={() => (focusIn = true)}
+      onfocusout={(e) => {
+        if (e.relatedTarget || document.hasFocus()) focusIn = false;
+      }}>
       {#if app.toast?.kind === "notice"}
         <div class="toast">
           <p>{app.toast.text}{#if app.toast.undo}<span class="sr">{` ${t.undoAt}`}</span>{/if}</p>
@@ -200,7 +228,7 @@
   .app{display:grid;grid-template-columns:216px minmax(0,1fr);height:100%}
   .app[data-side=right]{grid-template-columns:minmax(0,1fr) 216px}
   .col{display:flex;flex-direction:column;min-width:0;min-height:0}
-  main{position:relative;flex:1;min-height:0;overflow:auto;scrollbar-gutter:stable;padding:26px 30px 70px;outline:0}
+  main{position:relative;flex:1;min-height:0;overflow:auto;scrollbar-gutter:stable;padding:26px 30px 70px;outline:0;scroll-padding-bottom:7em} /* what gets the focus stays above the notices */
   .banner,.toast{display:flex;align-items:center;gap:12px;overflow-wrap:anywhere}
   .banner p,.toast p{flex:1;min-width:0}
   .banner{padding:9px 20px 9px 30px;border-bottom:1px solid var(--line);background:color-mix(in srgb,var(--accent) 12%,var(--bg))}

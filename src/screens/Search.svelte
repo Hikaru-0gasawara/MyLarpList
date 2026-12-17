@@ -112,10 +112,11 @@
     try {
       const { id, existing, missed } = await api.addFromSource(f.media_type, f.source, f.code); // not queued: it only creates a work, and Rust serialises it
       if (existing) return notify(t.found.already(f.title));
+      // Before the status: one that cannot be saved still leaves the work, which the cover then shows as it is.
+      if (mine === gen) added[keyOf(f)] = id;
       if (status !== "planned") await inOrder(() => api.setStatus(id, status));
-      const here = mine === gen; // otherwise the person left, or searched again: no Undo, as its cover is gone
-      if (here) added[keyOf(f)] = id;
-      notify(missed.length ? t.found.missed(missed.map(sourceName).join(", ")) : said, here ? () => undo(keyOf(f), id) : undefined);
+      // Once the person left, or searched again, no Undo: its cover is gone.
+      notify(missed.length ? t.found.missed(missed.map(sourceName).join(", ")) : said, mine === gen ? () => undo(keyOf(f), id) : undefined);
     } catch (error) {
       fail(error);
     } finally {
@@ -136,20 +137,22 @@
     await refreshWorks();
   }
 
-  /** Deletes the work just added, and gives the focus to the Bookmark of its cover. */
+  /** Deletes the work just added. Its Undo button went with the notice, so the focus goes to the Bookmark of its cover;
+   * to its Change status when the work is still there; to the search field when the cover is gone. */
   async function undo(key: string, id: number) {
     try {
       await inOrder(() => api.deleteWork(id));
+      await refreshWorks();
+      delete added[key]; // only now: with the list not read yet, the work would show in your list for a moment
+      dropWork(id);
+      notify(t.found.undone);
     } catch (error) {
-      return fail(error);
+      fail(error);
     }
-    delete added[key];
-    await refreshWorks();
-    dropWork(id);
-    notify(t.found.undone);
     await tick();
-    const cover = [...document.querySelectorAll<HTMLElement>("[data-found]")].find((e) => e.dataset.found === key);
-    cover?.parentElement?.querySelector<HTMLElement>("[data-act=bookmark]")?.focus();
+    if (app.route.screen !== "search") return; // the person went elsewhere meanwhile, and the focus went with them
+    const cover = [...document.querySelectorAll<HTMLElement>("[data-found],[data-work]")].find((e) => e.dataset.found === key || e.dataset.work === String(id));
+    (cover?.parentElement?.querySelector<HTMLElement>("[data-act=bookmark],[data-act=status]") ?? document.getElementById("search-field"))?.focus();
   }
 
   async function add(fields: NewWork) {

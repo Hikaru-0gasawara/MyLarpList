@@ -543,6 +543,31 @@ test("an_undo_notice_waits_while_it_has_the_focus_or_the_pointer", async () => {
   expect(toastRegion().textContent).toBe("");
 });
 
+test("a notice that replaces the one with the focus waits too, and the focus never falls to the page", async () => {
+  await open();
+  vi.useFakeTimers();
+  notify(BOOKMARKED, vi.fn());
+  await act();
+  button(t.undo).focus();
+  notify("Bookmarked: Dune Messiah is in Planned.", vi.fn());
+  await act();
+  expect(document.activeElement).toBe(button(t.undo));
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(toastRegion().textContent).toContain("Dune Messiah");
+  // Another window takes the focus, with nowhere to go here: the notice still waits.
+  const away = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+  await fireEvent.focusOut(button(t.undo), { relatedTarget: null });
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(toastRegion().textContent).toContain("Dune Messiah");
+  away.mockRestore();
+  // A notice with nothing to undo takes the button away: the focus goes to the page, not to nowhere.
+  notify("Saved.");
+  await act();
+  expect(document.activeElement).toBe(main());
+  await vi.advanceTimersByTimeAsync(6000);
+  expect(toastRegion().textContent).toBe("");
+});
+
 test("the theme follows the system live, unless the person chose one", async () => {
   await open();
   const theme = () => document.documentElement.dataset.theme;

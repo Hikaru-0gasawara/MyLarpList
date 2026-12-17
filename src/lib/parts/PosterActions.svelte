@@ -35,7 +35,9 @@
   {#if status === null}
     <button class="act" data-act="bookmark" tabindex={tab} aria-label={t.found.bookmark(title)} title={t.found.bookmarkTip} onclick={bookmark}><Icon name="bookmark" /></button>
   {/if}
-  <button bind:this={change} class="act" data-act="status" tabindex={tab} aria-haspopup="menu" aria-expanded={menu} aria-label={status ? t.found.changeOf(title) : t.found.addTo(title)} title={status ? t.found.changeTip : t.found.addTip} onclick={() => (menu = !menu)}>
+  <button bind:this={change} class="act" data-act="status" tabindex={tab} aria-haspopup="menu" aria-expanded={menu} aria-label={status ? t.found.changeOf(title) : t.found.addTo(title)} title={status ? t.found.changeTip : t.found.addTip} onclick={() => {
+      if (!busy) menu = !menu; // a status picked while an add runs would be lost
+    }}>
     <Icon name={status ? "edit" : "plus"} />
   </button>
   {#if menu}
@@ -59,5 +61,6 @@
   :global(li:is(:hover,:focus-within)) > .acts > :global(*){pointer-events:auto}
   .act{display:grid;place-items:center;width:2.4em;height:2.4em;padding:0;border:1px solid var(--line);border-radius:50%;background:var(--panel);box-shadow:var(--shade);transition:background .12s}
   .act:is(:hover,[aria-expanded=true]){background:var(--raise)}
+  .act:focus-visible{outline-offset:-2px} /* on the button, not on the cover around it */
   .act :global(svg.ic){width:1.2em;height:1.2em}
 </style>

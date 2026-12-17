@@ -67,3 +67,12 @@ test("a scroll closes it, as it would be left away from its button", async () =>
   await fireEvent.scroll(document.body); // gone with the menu
   expect(onclose).not.toHaveBeenCalled();
 });
+
+test("a window switch closes it with the focus on its button, not on the page", async () => {
+  const button = opener();
+  const onclose = vi.fn();
+  render(StatusMenu, { label: t.found.addAs("Dune"), header: t.found.addAsHead, type: "book", current: null, onpick: vi.fn(), onclose });
+  await fireEvent.focusOut(items()[0], { relatedTarget: null });
+  expect(onclose).toHaveBeenCalled();
+  expect(document.activeElement).toBe(button);
+});
