@@ -517,6 +517,46 @@ test("an_undo_notice_stays_eight_seconds_and_its_button_runs_it", async () => {
   expect(toastRegion().textContent).toBe("");
 });
 
+test("undo moves the focus once, from its button straight to the Bookmark of the cover", async () => {
+  const zama = { source: "tmdb", code: "tmdb-zama", media_type: "movie", title: "Zama", year: 2017, creator: "", thumb: null, adult: false, anime_like: false } as const;
+  vi.mocked(api.sourcesState).mockResolvedValue([{ id: "tmdb", types: ["movie"], needs_key: false, key_saved: false, on: true, checked_at: null, problem: null, auth_failed: false }]);
+  vi.mocked(api.searchSources).mockImplementation(async (_type, _text, skip = []) => ({ source: skip.length ? null : "tmdb", catalog: false, found: skip.length ? [] : [zama], asked: ["tmdb"] }));
+  vi.mocked(api.addFromSource).mockResolvedValue({ id: 900, existing: false, missed: [] });
+  vi.mocked(api.deleteWork).mockResolvedValue();
+  await open();
+  app.search.type = "movie";
+  await search("zama");
+  field().focus();
+  await fireEvent.keyDown(field(), { key: "Enter" });
+  const bookmark = () => screen.getByRole("button", { name: t.found.bookmark("Zama") });
+  await vi.waitFor(() => bookmark());
+  vi.mocked(api.listWorks).mockResolvedValue([card("Zama", { id: 900, status: "planned", year: 2017 }), ...WORKS]);
+  bookmark().focus();
+  await fireEvent.click(bookmark());
+  await vi.waitFor(() => expect(app.toast?.undo).toBeTruthy());
+  vi.mocked(api.listWorks).mockResolvedValue(WORKS);
+  button(t.undo).focus();
+  const went: (string | null)[] = [];
+  const log = (e: FocusEvent) => went.push((e.target as HTMLElement).getAttribute("aria-label"));
+  document.addEventListener("focusin", log);
+  onTestFinished(() => document.removeEventListener("focusin", log));
+  await press(t.undo);
+  await vi.waitFor(() => expect(document.activeElement).toBe(bookmark()));
+  expect(api.deleteWork).toHaveBeenCalledWith(900);
+  expect(went).toEqual([t.found.bookmark("Zama")]);
+});
+
+test("an undo that moves the focus nowhere leaves it in the search field, not on the page", async () => {
+  await open();
+  app.route = { screen: "search" };
+  await act();
+  notify(BOOKMARKED, async () => {});
+  await act();
+  button(t.undo).focus();
+  await press(t.undo);
+  await vi.waitFor(() => expect(document.activeElement).toBe(field()));
+});
+
 test("an_undo_notice_waits_while_it_has_the_focus_or_the_pointer", async () => {
   await open();
   vi.useFakeTimers();

@@ -103,7 +103,9 @@
   });
 
   // A notice that goes away with the focus in it would leave the focus nowhere.
+  // Not after Undo: what it runs puts the focus where it belongs, and a stop on the way would be heard too.
   let hadFocus = false;
+  let undoing = false;
   $effect.pre(() => {
     void app.toast;
     hadFocus = !!notices?.contains(document.activeElement);
@@ -114,13 +116,19 @@
     hadFocus = false;
     if (notices?.contains(document.activeElement)) return;
     focusIn = false;
-    landing()?.focus({ preventScroll: true });
+    if (!undoing) landing()?.focus({ preventScroll: true });
   });
 
-  function undo() {
+  async function undo() {
     const run = app.toast?.undo;
+    undoing = true;
     app.toast = null;
-    run?.();
+    try {
+      await run?.();
+    } finally {
+      undoing = false;
+    }
+    if (document.activeElement === document.body || document.activeElement === main) landing()?.focus({ preventScroll: true });
   }
 
   // The next page of a long list comes while there is still a screen of it left to see, by scroll or by Tab.
