@@ -28,6 +28,7 @@ const enter = () => { field().focus(); return fireEvent.keyDown(field(), { key: 
 /** The types asked first, each once; the asks of the next ready Source carry what to skip. */
 const calls = () => vi.mocked(api.searchSources).mock.calls.filter(([, , skip]) => !skip?.length).map(([type]) => type).sort();
 const region = (type: MediaType) => screen.findByRole("region", { name: t.types[type].many });
+let view: ReturnType<typeof render>;
 
 beforeEach(async () => {
   vi.resetAllMocks();
@@ -40,7 +41,7 @@ beforeEach(async () => {
   answer(() => reply("tmdb"));
   await start();
   render(TopBar);
-  render(Search);
+  view = render(Search);
 });
 
 test("typing_alone_asks_no_source", async () => {
@@ -97,7 +98,7 @@ test("an_empty_row_says_nothing_was_found_on_its_source", async () => {
 });
 
 test("a_failing_source_shows_its_sentence_and_try_again_asks_only_that_type", async () => {
-  const sentence = "TVmaze could not be searched. The site did not answer.";
+  const sentence = "TVmaze could not be searched online. The site did not answer.";
   answer((type) => {
     if (type === "series") throw new Error(sentence);
     return reply("tmdb");
@@ -204,7 +205,7 @@ test("each section tells how many results came, politely", async () => {
 
 test("try again puts the focus on the heading of that section", async () => {
   answer(() => {
-    throw new Error("TMDB could not be searched. The site did not answer.");
+    throw new Error("TMDB could not be searched online. The site did not answer.");
   });
   app.search.type = "movie";
   await typeText("x");
@@ -219,12 +220,12 @@ test("try again puts the focus on the heading of that section", async () => {
 
 test("the error and the no-source sentences are in a live region that was there before them", async () => {
   answer((type) => {
-    if (type === "movie") throw new Error("TMDB could not be searched. The site did not answer.");
+    if (type === "movie") throw new Error("TMDB could not be searched online. The site did not answer.");
     return NONE;
   });
   await typeText("x");
   await enter();
-  expect((await screen.findByText("TMDB could not be searched. The site did not answer.")).closest("[role=status]")).toBeTruthy();
+  expect((await screen.findByText("TMDB could not be searched online. The site did not answer.")).closest("[role=status]")).toBeTruthy();
   expect(screen.getAllByText(t.found.noSource("books"))[0].closest("[role=status]")).toBeTruthy();
 });
 
@@ -364,14 +365,14 @@ test("each_type_asks_the_next_ready_source_once_and_shows_its_own_row", async ()
 test("a_failed_first_source_asks_no_second", async () => {
   answer(
     () => {
-      throw new Error("TMDB could not be searched. The site did not answer.");
+      throw new Error("TMDB could not be searched online. The site did not answer.");
     },
     () => reply("tmdb", found("movie", "tmdb", "Hereditary")),
   );
   app.search.type = "movie";
   await typeText("hereditary");
   await enter();
-  await screen.findByText("TMDB could not be searched. The site did not answer.");
+  await screen.findByText("TMDB could not be searched online. The site did not answer.");
   await new Promise((r) => setTimeout(r, 10));
   expect(api.searchSources).toHaveBeenCalledTimes(1);
 });
@@ -386,8 +387,8 @@ test("a_slow_or_failing_second_source_leaves_the_first_row_as_it_is", async () =
   await within(movies).findByText("Hereditary", { selector: "b" });
   expect(within(movies).getByText(t.found.busy("movies"))).toBeTruthy(); // the next row waits for its answer
   await vi.waitFor(() => expect(fail).toBeTruthy());
-  fail(new Error("TMDB could not be searched. The site did not answer."));
-  expect((await within(movies).findByText("TMDB could not be searched. The site did not answer.")).closest("[role=status]")).toBeTruthy();
+  fail(new Error("TMDB could not be searched online. The site did not answer."));
+  expect((await within(movies).findByText("TMDB could not be searched online. The site did not answer.")).closest("[role=status]")).toBeTruthy();
   expect(within(movies).getByText("IMDb, on this computer · 1 result")).toBeTruthy();
   expect(within(movies).getAllByText("Hereditary", { selector: "b" }).length).toBe(1);
   // Its own Try again asks only the next Source again, with the same skip.
@@ -415,4 +416,41 @@ test("a_second_reply_from_an_old_search_is_dropped", async () => {
   await new Promise((r) => setTimeout(r, 10));
   expect(screen.queryByText("Stale", { selector: "b" })).toBeNull();
   expect(screen.queryByText("Old", { selector: "b" })).toBeNull();
+});
+
+test("no_next_source_is_asked_once_the_screen_is_gone", async () => {
+  let first!: (r: SearchReply) => void;
+  answer(() => new Promise((r) => (first = r)), () => reply("tmdb", found("movie", "tmdb", "Hereditary")));
+  app.search.type = "movie";
+  await typeText("hereditary");
+  await enter();
+  await vi.waitFor(() => expect(first).toBeTruthy());
+  view.unmount();
+  first(here("imdb", found("movie", "imdb", "Hereditary")));
+  await new Promise((r) => setTimeout(r, 10));
+  expect(api.searchSources).toHaveBeenCalledTimes(1);
+});
+
+test("no_next_source_is_asked_for_a_text_that_was_changed", async () => {
+  let first!: (r: SearchReply) => void;
+  answer(() => new Promise((r) => (first = r)), () => reply("tmdb", found("movie", "tmdb", "Hereditary")));
+  app.search.type = "movie";
+  await typeText("hereditary");
+  await enter();
+  await vi.waitFor(() => expect(first).toBeTruthy());
+  await typeText("hereditar"); // no Enter: nobody will see this search's rows
+  first(here("imdb", found("movie", "imdb", "Hereditary")));
+  await new Promise((r) => setTimeout(r, 10));
+  expect(api.searchSources).toHaveBeenCalledTimes(1);
+});
+
+test("a_long_list_groups_its_thousands", async () => {
+  vi.mocked(api.listWorks).mockResolvedValue(Array.from({ length: 1001 }, (_, i) => card(`Dune ${i}`)));
+  await start();
+  app.search.type = "movie";
+  await typeText("dune");
+  expect(screen.getByRole("heading", { level: 2, name: "In your list 1,001" })).toBeTruthy();
+  await vi.waitFor(() => expect(app.said).toBe("1,001 in your list."));
+  await enter();
+  expect(await screen.findByRole("button", { name: "Show all 1,001" })).toBeTruthy();
 });

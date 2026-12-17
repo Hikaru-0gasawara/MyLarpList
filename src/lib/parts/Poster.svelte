@@ -40,12 +40,8 @@
 </button>
 
 <style>
-  .poster{border:0;background:transparent;padding:0;text-align:left;display:block;min-width:0;width:100%;border-radius:var(--r)}
-  .poster:focus-visible{outline-offset:4px}
+  /* The cover itself, its focus, its lift and its text are in app.css, shared with FoundPoster. */
   .poster.wall:focus-visible{outline-offset:1px}
-  .art{position:relative;display:block;aspect-ratio:2/3;border-radius:var(--r);overflow:hidden;background:var(--raise);box-shadow:var(--shade);transition:transform .16s ease-out}
-  .poster:hover .art{transform:translateY(-3px)}
-  .art::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1px #ffffff1f;pointer-events:none}
   .art :global(.plate){position:absolute;right:8px;bottom:8px;height:28px;min-width:40px;font-size:16px;box-shadow:0 2px 8px #0009}
   .badge{position:absolute;left:8px;top:8px;max-width:calc(100% - 16px);display:inline-flex;gap:4px;align-items:center;padding:2px 9px 2px 6px;border-radius:99px;background:var(--panel);color:var(--ink);font-size:.82em;font-weight:600;box-shadow:var(--shade);white-space:nowrap;overflow:hidden}
   .badge :global(svg.ic){width:1.1em;height:1.1em;stroke-width:2.3}
@@ -53,9 +49,6 @@
   .badged :global(.drawn > span){top:26cqi}
   .bar{position:absolute;inset:auto 0 0;height:4px;background:#0009}
   .bar i{display:block;height:100%;background:#ffffffd9} /* light in every theme: the art and the track under it are always dark */
-  b,b~span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:3;overflow:hidden;overflow-wrap:anywhere;flex:none}
-  b{margin-top:9px;line-height:1.25}
-  b~span{font-size:.86em;color:var(--dim)}
   .over{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:flex-end;overflow:hidden;padding:10px 10px 42px;background:linear-gradient(#0b0c10cc,#0b0c10f2);color:#fff;opacity:0;transition:opacity .12s}
   .over b{margin:0}
   .over b~span{color:#c9cfcf}

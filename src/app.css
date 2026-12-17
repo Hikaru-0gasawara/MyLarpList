@@ -32,6 +32,17 @@ svg.ic{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:calc(18px*var(--space)) calc(20px*var(--space)) calc(20px*var(--space));min-width:0}
 .posters{display:grid;grid-template-columns:repeat(auto-fill,minmax(var(--cover),1fr));gap:calc(22px*var(--space)) calc(16px*var(--space));align-items:start}
 .wall{display:grid;grid-template-columns:repeat(auto-fill,minmax(calc(var(--cover)*.94),1fr));gap:calc(6px*var(--space))}
+/* A cover that is a button: Poster, for a Work in the list, and FoundPoster, for one a Source found.
+   `button.poster` outweighs `.wall`, so that a Poster on a wall stays a block. */
+button.poster{border:0;background:transparent;padding:0;text-align:left;display:block;min-width:0;width:100%;border-radius:var(--r)}
+.poster:focus-visible{outline-offset:4px}
+.poster:disabled{opacity:.6}
+.poster .art{position:relative;display:block;aspect-ratio:2/3;border-radius:var(--r);overflow:hidden;background:var(--raise);box-shadow:var(--shade);transition:transform .16s ease-out}
+.poster:not(:disabled):hover .art{transform:translateY(-3px)}
+.poster .art::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1px #ffffff1f;pointer-events:none}
+.poster b,.poster b~span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:3;overflow:hidden;overflow-wrap:anywhere;flex:none}
+.poster b{margin-top:9px;line-height:1.25}
+.poster b~span{font-size:.86em;color:var(--dim)}
 .empty{display:grid;justify-items:center;gap:14px;padding:80px 20px;text-align:center}
 .empty .ic{width:44px;height:44px;stroke-width:1.2;color:var(--dim)}
 .empty p{font:600 19px/1.3 var(--num)}

@@ -847,7 +847,7 @@ mod tests {
         assert_eq!(asked_by(&conn, &vault, Movie), Some("tmdb"));
         // A Source with no key is never marked: a 403 is only a failed search, named.
         let e = search(&conn, &vault, &rec, Series, "breaking bad").unwrap_err();
-        assert_eq!(e.to_string(), "TVmaze could not be searched. The site answered with an error (status 403). Try again later.");
+        assert_eq!(e.to_string(), "TVmaze could not be searched online. The site answered with an error (status 403). Try again later.");
         assert!(!attention(&conn, "tvmaze"));
     }
 

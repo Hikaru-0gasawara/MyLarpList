@@ -39,6 +39,8 @@
   // The rows that answered, for the sentence on where the text went.
   const sent = $derived(sections.flatMap((s) => s.rows.filter((r) => r.state === "found").map((r) => ({ type: s.type, source: r.source!, catalog: r.catalog }))));
 
+  $effect(() => () => void gen++); // leaving the screen drops every answer still to come, and asks no next Source
+
   $effect(() => {
     if (app.asked === seen) return;
     seen = app.asked;
@@ -73,8 +75,8 @@
       const reply = await api.searchSources(type, ran!.text, one.skip);
       if (mine !== gen || one.id !== id) return;
       Object.assign(one, { source: reply.source, catalog: reply.catalog, found: reply.found, state: reply.source === null ? "none" : "found" });
-      // A Source answered: the next ready one is asked too, once, in a row of its own.
-      if (at === 0 && reply.source !== null) {
+      // A Source answered: the next ready one is asked too, once, in a row of its own, unless the text changed since.
+      if (at === 0 && reply.source !== null && current) {
         section.rows[1] = row(reply.asked);
         void ask(type, mine, 1);
       }
@@ -111,7 +113,7 @@
     <h1>{t.found.results(text)}</h1>
     <p class="dim told">{whereSent(sent)}</p>
   {/if}
-  <h2 id="in-list" tabindex="-1">{t.search.inList} <span class="n">{found.length}</span></h2>
+  <h2 id="in-list" tabindex="-1">{t.search.inList} <span class="n">{found.length.toLocaleString("en-US")}</span></h2>
   {#if !found.length}
     <p class="dim">{t.search.none(text)}</p>
   {:else if current && !showAll}
@@ -207,7 +209,7 @@
 {/if}
 
 <style>
-  h1{margin-bottom:8px}
+  h1{margin-bottom:8px;overflow-wrap:anywhere}
   .told{max-width:80ch;margin-bottom:22px}
   .found{margin-top:26px}
   .type{margin-top:22px}

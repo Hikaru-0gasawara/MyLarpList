@@ -506,7 +506,7 @@ function synced(dir) {
 
 // A tiny invented Open Library Catalog, as a download leaves it (the schema of src-tauri/src/catalog/build.rs, version 1), so that offline a search shows rows of covers.
 // Written just before its shot and removed right after: the other shots stay as they were, and the end of the smoke still finds no Catalog.
-const SHELF = [["The Glass Orchard Letters", 2019, "Ada Wren"], ["A House of Green Glass", 2008, "Tomas Feld"], ["Glassmakers of Low Tide", 2022, "Ines Marrow"], ["The Glass Cartographer", 1996, "Ola Brandt"], ["Sea Glass Weather", 2024, "Priya Lakeworth"]];
+const INVENTED_BOOKS = [["The Glass Orchard Letters", 2019, "Ada Wren"], ["A House of Green Glass", 2008, "Tomas Feld"], ["Glassmakers of Low Tide", 2022, "Ines Marrow"], ["The Glass Cartographer", 1996, "Ola Brandt"], ["Sea Glass Weather", 2024, "Priya Lakeworth"]];
 function plantCatalog(dir) {
   mkdirSync(join(dir, "catalogs"), { recursive: true });
   const at = join(dir, "catalogs", "openlibrary.db");
@@ -518,7 +518,7 @@ function plantCatalog(dir) {
     CREATE INDEX code_work ON code (work);
     CREATE VIRTUAL TABLE work_text USING fts5(title, original_title, creator, also, content='work', content_rowid='id', tokenize='unicode61 remove_diacritics 2');`);
   const work = db.prepare("INSERT INTO work (id, media_type, title, year, creator, votes) VALUES (?, 'book', ?, ?, ?, ?)");
-  SHELF.forEach(([title, year, creator], i) => work.run(900000001 + i, title, year, creator, 100 - i));
+  INVENTED_BOOKS.forEach(([title, year, creator], i) => work.run(900000001 + i, title, year, creator, 100 - i));
   db.exec("INSERT INTO work_text (work_text) VALUES ('rebuild')");
   // Built now, so that the refresh at open does not find it due.
   for (const [key, value] of [["schema", "1"], ["built_at", new Date().toLocaleString("sv")], ["cast", "0"]]) db.prepare("INSERT INTO meta VALUES (?, ?)").run(key, value);
@@ -649,7 +649,7 @@ async function shots(evaluate, send, out, dir) {
     await press(send, "k", 75, CTRL);
     await type(send, "glass");
     await enter(send);
-    if (!(await until(evaluate, `!document.querySelector(".found [aria-busy=true]") && document.querySelectorAll(".found [data-i]").length === ${SHELF.length} && document.querySelector(".found")?.textContent.includes("could not be searched")`))) throw new Error("search-results did not show");
+    if (!(await until(evaluate, `!document.querySelector(".found [aria-busy=true]") && document.querySelectorAll(".found [data-i]").length === ${INVENTED_BOOKS.length} && document.querySelector(".found")?.textContent.includes("could not be searched")`))) throw new Error("search-results did not show");
     await snap("search-results", label);
     if (theme === "dark") {
       await frame(480, 900); // the least window: only the rows scroll sideways

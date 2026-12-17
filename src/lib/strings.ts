@@ -188,7 +188,7 @@ export const t = {
     type: "Search in",
     keys: "Ctrl K",
     inList: "In your list",
-    count: (n: number) => `${n} in your list.`,
+    count: (n: number) => `${n.toLocaleString("en-US")} in your list.`,
     none: (text: string) => `Nothing in your list matches “${text}”.`,
   },
   found: {
@@ -204,7 +204,7 @@ export const t = {
     noSource: (type: string) => `No Source for ${type} is ready.`,
     openSources: "Open Sources",
     noneServed: "No Source is ready for the types you have turned on.",
-    showAll: (n: number) => `Show all ${n}`,
+    showAll: (n: number) => `Show all ${n.toLocaleString("en-US")}`,
     results: (text: string) => `Results for “${text}”`,
     // Where the text went: each half only when a row answered from there.
     searchedHere: (types: string) => `${types[0].toUpperCase()}${types.slice(1)} were searched on this computer.`,
@@ -615,7 +615,7 @@ export const t = {
       line: { on: "On this computer", downloading: "Downloading", waiting: "Waiting", reading: "Reading", indexing: "Building the index", stopping: "Stopping", attention: "Needs attention" },
       percent: (n: number) => `Downloading ${n}%`,
       title: "Catalog",
-      offer: (types: string) => `Search ${types} on this computer. Nothing you search for leaves it.`,
+      offer: (types: string) => `Search ${types} on this computer as well. Each search still sends its text to the next ready Source.`,
       download: (size: string) => `Download (about ${size})`,
       resume: (done: string, size: string) => `Resume (${done} of ${size})`,
       need: (size: string) => `Needs about ${size} free on the disk.`,
@@ -642,6 +642,7 @@ export const t = {
       deleteText: (types: string) => `Search for ${types} goes back to the live Sources. You can download it again.`,
       deleteLeftovers: (name: string) => `This removes what was downloaded for the ${name} Catalog.`,
     },
-    orderHint: "For each type, a downloaded Catalog answers a search first, then the first Source that is ready. The Sources after it fill in what is missing.",
+    orderHint:
+      "For each type, a search asks the downloaded Catalog and the first ready Source, each in a row of its own. With no Catalog, or when it finds nothing, the first two ready Sources are asked. The Sources after them fill in what is missing.",
   },
 };

@@ -35,7 +35,8 @@ const button = (name: string | RegExp) => screen.getByRole("button", { name });
 
 test("a_catalog_card_shows_its_size_and_download", () => {
   show("imdb", base("imdb", { download_bytes: 1_300_000_000 }));
-  expect(screen.getByText(c.offer("movies and series"))).toBeTruthy();
+  // Since choice 15 the next ready Source also gets the text: the offer must not promise that a search stays here.
+  expect(screen.getByText("Search movies and series on this computer as well. Each search still sends its text to the next ready Source.")).toBeTruthy();
   expect(button(c.download("1.3 GB"))).toBeTruthy();
   expect(screen.getByText(c.need("1.3 GB"))).toBeTruthy();
 });

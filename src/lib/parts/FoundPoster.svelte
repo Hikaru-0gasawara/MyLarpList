@@ -42,16 +42,6 @@
     <Thumb source={found.source} url={found.thumb}><Cover work={{ title: found.title, cover: null, media_type: found.media_type }} /></Thumb>
   </span>
   <b>{found.title}</b>
-  <span class="meta">{workMeta(found)}</span>
+  <span>{workMeta(found)}</span>
 </button>
 
-<style>
-  .poster{border:0;background:transparent;padding:0;text-align:left;display:block;min-width:0;width:100%;border-radius:var(--r)}
-  .poster:focus-visible{outline-offset:4px}
-  .poster:disabled{opacity:.6}
-  .art{position:relative;display:block;aspect-ratio:2/3;border-radius:var(--r);overflow:hidden;background:var(--raise);box-shadow:var(--shade);transition:transform .16s ease-out}
-  .poster:not(:disabled):hover .art{transform:translateY(-3px)}
-  .art::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1px #ffffff1f;pointer-events:none}
-  b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;overflow-wrap:anywhere;margin-top:9px;line-height:1.25}
-  .meta{display:block;font-size:.86em;color:var(--dim);overflow-wrap:anywhere}
-</style>

@@ -77,7 +77,7 @@ pub enum SourceError {
     #[error("{0}")]
     Net(#[from] NetError),
     /// A failed search, named, so the screen can say which Source failed.
-    #[error("{0} could not be searched. {1}")]
+    #[error("{0} could not be searched online. {1}")]
     Search(&'static str, NetError),
     #[error("{0}")]
     Work(#[from] crate::works::Error),
