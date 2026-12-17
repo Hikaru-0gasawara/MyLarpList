@@ -21,6 +21,7 @@
   import WorkPage from "./screens/WorkPage.svelte";
 
   const NOTICE_MS = 6000;
+  const UNDO_MS = 8000; // a notice with Undo has something to do in it
   const CLOSE_MS = 2000; // a save that never answers keeps the window open no longer than this
   const light = new MediaQuery("prefers-color-scheme: light");
   let main = $state<HTMLElement>();
@@ -86,11 +87,22 @@
     (opened ?? field ?? main).focus({ preventScroll: true });
   });
 
+  // The notice the pointer is over, and the one the focus is in: either waits, and gets its whole time again once left.
+  // Each holds the notice it names, so that a new one in its place is not held by mistake.
+  let hovered = $state.raw<typeof app.toast>(null);
+  let focused = $state.raw<typeof app.toast>(null);
   $effect(() => {
-    if (app.toast?.kind !== "notice") return;
-    const timer = setTimeout(() => (app.toast = null), NOTICE_MS);
+    const toast = app.toast;
+    if (toast?.kind !== "notice" || toast === hovered || toast === focused) return;
+    const timer = setTimeout(() => (app.toast = null), toast.undo ? UNDO_MS : NOTICE_MS);
     return () => clearTimeout(timer);
   });
+
+  function undo() {
+    const run = app.toast?.undo;
+    app.toast = null;
+    run?.();
+  }
 
   // The next page of a long list comes while there is still a screen of it left to see, by scroll or by Tab.
   // Focus too: a card already in view gets it without any scroll, and Tab from the last one would leave the list.
@@ -164,8 +176,13 @@
   </div>
   <!-- The regions are always there: a screen reader only announces what changes inside one it already knows. -->
   <div class="toasts">
-    <div role="status">
-      {#if app.toast?.kind === "notice"}<div class="toast"><p>{app.toast.text}</p></div>{/if}
+    <div role="status" onpointerenter={() => (hovered = app.toast)} onpointerleave={() => (hovered = null)} onfocusin={() => (focused = app.toast)} onfocusout={() => (focused = null)}>
+      {#if app.toast?.kind === "notice"}
+        <div class="toast">
+          <p>{app.toast.text}{#if app.toast.undo}<span class="sr">{` ${t.undoAt}`}</span>{/if}</p>
+          {#if app.toast.undo}<button class="btn" onclick={undo}>{t.undo}</button>{/if}
+        </div>
+      {/if}
     </div>
     <div role="alert">
       {#if app.toast?.kind === "error"}
@@ -192,7 +209,7 @@
   .x:hover{background:var(--raise);color:var(--ink)}
   .toasts{position:fixed;inset:auto 14px 20px;display:grid;justify-items:center;pointer-events:none;z-index:9}
   .toast{pointer-events:auto;max-width:560px;min-height:44px;padding:8px 10px 8px 16px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);box-shadow:var(--shade)}
-  [role=status] .toast{padding-right:16px}
+  [role=status] .toast:not(:has(.btn)){padding-right:16px}
   [role=alert] .toast{border-color:#d8412f}
   [role=alert] .toast>:global(.ic){color:#e5604f}
   @media (max-width:720px){

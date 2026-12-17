@@ -1,7 +1,7 @@
 import { beforeEach, expect, test, vi } from "vitest";
 import * as api from "./api";
 import { filterWorks, noFilters, searchWorks } from "./library";
-import { app, back, blankAdd, changeSettings, dropWork, go, inOrder, openAdd, openAdded, openTag, openTier, openTopic, openType, PAGE, refreshWorks, setSearch, settled, shownWorks, start } from "./state.svelte";
+import { app, back, blankAdd, changeSettings, dropWork, fail, go, inOrder, notify, openAdd, openAdded, openTag, openTier, openTopic, openType, PAGE, refreshWorks, setSearch, settled, shownWorks, start } from "./state.svelte";
 import { DEFAULTS, LIBRARY } from "./test-settings";
 import { DUNE, HEREDITARY, POKEMON, SHINING, WORKS } from "./test-works";
 import type { Settings } from "./types";
@@ -257,4 +257,31 @@ test("Back skips the page of a work whose type was turned off", async () => {
   await changeSettings(turn("anime", false));
   back();
   expect(app.route.screen).toBe("library");
+});
+
+// An Undo deletes the work just added: once the person has moved on, they may have opened it and changed it.
+test("an_undo_is_dropped_when_the_person_goes_elsewhere", () => {
+  const undo = vi.fn();
+  go({ screen: "search" });
+  notify("Bookmarked: Dune is in Planned.", undo);
+  go(work(DUNE.id));
+  expect(app.toast).toBeNull();
+  notify("Bookmarked: Dune is in Planned.", undo);
+  back();
+  expect(app.route.screen).toBe("search");
+  expect(app.toast).toBeNull();
+  // A notice with nothing to undo stays where it is.
+  notify("Saved.");
+  go({ screen: "library" });
+  expect(app.toast).toEqual({ kind: "notice", text: "Saved." });
+  expect(undo).not.toHaveBeenCalled();
+});
+
+test("an_undo_notice_replaces_an_open_error", () => {
+  const undo = vi.fn();
+  fail("That work could not be found.");
+  notify("Saved.");
+  expect(app.toast).toEqual({ kind: "error", text: "That work could not be found." });
+  notify("Bookmarked: Dune is in Planned.", undo);
+  expect(app.toast).toEqual({ kind: "notice", text: "Bookmarked: Dune is in Planned.", undo });
 });

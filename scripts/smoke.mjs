@@ -656,6 +656,23 @@ async function shots(evaluate, send, out, dir) {
       await snap("search-results", label, "-480");
       await frame(1280, 800);
     }
+    // The round buttons over the first book, from the keyboard, then its status menu. A Catalog hit is added offline too; Undo takes it out again, so the shots after these are as before.
+    await evaluate(`document.querySelector(".found [data-i]").focus()`);
+    await press(send, "Tab", 9);
+    if (!(await until(evaluate, `document.activeElement?.dataset.act === "bookmark"`))) throw new Error("the cover actions did not take the focus");
+    await snap("search-actions", label);
+    await press(send, "Tab", 9);
+    await enter(send);
+    if (!(await until(evaluate, `document.activeElement?.getAttribute("role") === "menuitemradio"`))) throw new Error("the status menu did not open");
+    await snap("search-menu", label);
+    await press(send, "Escape", 27);
+    await evaluate(`document.querySelector(".found [data-act=bookmark]").focus()`);
+    await enter(send);
+    if (!(await until(evaluate, `!!document.querySelector(".toasts [role=status] .btn")`))) throw new Error("the notice with Undo did not show");
+    await snap("search-undo", label);
+    await click(evaluate, send, ".toasts .btn", "Undo");
+    if (!(await until(evaluate, `document.activeElement?.dataset.act === "bookmark" && document.querySelector(".toasts")?.textContent.includes("Undone.")`))) throw new Error("Undo did not take the book out");
+    await sleep(6500); // "Undone." goes by itself: no shot after this one shows it
     rmSync(planted);
     await evaluate(`(() => { const s = document.querySelector("header select"); s.value = "all"; s.dispatchEvent(new Event("change", { bubbles: true })); })()`);
 

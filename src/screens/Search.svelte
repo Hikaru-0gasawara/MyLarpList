@@ -1,20 +1,25 @@
 <script lang="ts">
   import { tick } from "svelte";
   import * as api from "../lib/api";
-  import { onTypes, searchWorks } from "../lib/library";
+  import { onTypes, searchWorks, statusName } from "../lib/library";
   import { whereSent } from "../lib/search";
   import { sourceName } from "../lib/sources";
   import FoundPoster from "../lib/parts/FoundPoster.svelte";
   import Poster from "../lib/parts/Poster.svelte";
+  import PosterActions from "../lib/parts/PosterActions.svelte";
   import PosterRow from "../lib/parts/PosterRow.svelte";
   import WorkForm from "../lib/parts/WorkForm.svelte";
   import Icon from "../lib/parts/Icon.svelte";
-  import { app, go, inOrder, notify, openAdd, openAdded, refreshWorks, say, sentence, shownWorks } from "../lib/state.svelte";
+  import { app, dropWork, fail, go, inOrder, notify, openAdd, openAdded, refreshWorks, say, sentence, shownWorks } from "../lib/state.svelte";
   import { t } from "../lib/strings";
-  import type { Found, MediaType, NewWork } from "../lib/types";
+  import type { Found, MediaType, NewWork, Status, WorkCard } from "../lib/types";
 
+  // The works this search added from its rows, by `${source}/${code}`. One that was already in the list is not here.
+  let added = $state<Record<string, number>>({});
+  const keyOf = (f: Found) => `${f.source}/${f.code}`;
   const text = $derived(app.search.text.trim());
-  const found = $derived(searchWorks(shownWorks(), text, app.search.type));
+  // While the search is the same, a work it added shows in its row, with its status, and not here as well.
+  const found = $derived(searchWorks(shownWorks(), text, app.search.type).filter((w) => !current || !Object.values(added).includes(w.id)));
   const ROW = 20; // with the results, what is in the list is a row: Show all turns it into the grid
   let showAll = $state(false);
 
@@ -51,6 +56,7 @@
     const mine = ++gen;
     ran = null; // nothing of an older search stays on screen while this one starts
     sections = [];
+    added = {};
     showAll = false;
     const asked = { text, type: app.search.type };
     let types: MediaType[] = onTypes(app.settings);
@@ -100,6 +106,52 @@
 
   const sourcesTab = () => go({ screen: "settings", tab: "sources" });
 
+  /** Bookmark and Add as: the result becomes a work, which Undo deletes. One that was already in the list only says so, and keeps its status. */
+  async function addFound(f: Found, status: Status, said: string) {
+    const mine = gen;
+    try {
+      const { id, existing, missed } = await api.addFromSource(f.media_type, f.source, f.code); // not queued: it only creates a work, and Rust serialises it
+      if (existing) return notify(t.found.already(f.title));
+      if (status !== "planned") await inOrder(() => api.setStatus(id, status));
+      const here = mine === gen; // otherwise the person left, or searched again: no Undo, as its cover is gone
+      if (here) added[keyOf(f)] = id;
+      notify(missed.length ? t.found.missed(missed.map(sourceName).join(", ")) : said, here ? () => undo(keyOf(f), id) : undefined);
+    } catch (error) {
+      fail(error);
+    } finally {
+      await refreshWorks();
+    }
+  }
+  const bookmark = (f: Found) => addFound(f, "planned", t.found.bookmarked(f.title));
+  const addAs = (f: Found, status: Status) => addFound(f, status, t.found.addedAs(f.title, statusName(status, f.media_type)));
+
+  /** No Undo: going back would not undo the dates the change wrote. The same menu changes it again. */
+  async function changeStatus(work: WorkCard, status: Status) {
+    try {
+      await inOrder(() => api.setStatus(work.id, status));
+      notify(t.found.changed(work.title, statusName(status, work.media_type)));
+    } catch (error) {
+      fail(error);
+    }
+    await refreshWorks();
+  }
+
+  /** Deletes the work just added, and gives the focus to the Bookmark of its cover. */
+  async function undo(key: string, id: number) {
+    try {
+      await inOrder(() => api.deleteWork(id));
+    } catch (error) {
+      return fail(error);
+    }
+    delete added[key];
+    await refreshWorks();
+    dropWork(id);
+    notify(t.found.undone);
+    await tick();
+    const cover = [...document.querySelectorAll<HTMLElement>("[data-found]")].find((e) => e.dataset.found === key);
+    cover?.parentElement?.querySelector<HTMLElement>("[data-act=bookmark]")?.focus();
+  }
+
   async function add(fields: NewWork) {
     const work = await inOrder(() => api.createWork(fields));
     refreshWorks();
@@ -118,7 +170,11 @@
     <p class="dim">{t.search.none(text)}</p>
   {:else if current && !showAll}
     <PosterRow label={t.search.inList} items={found.slice(0, ROW)} key={(work) => work.id}>
-      {#snippet item(work, i, tab)}<Poster {work} {i} {tab} badge />{/snippet}
+      {#snippet item(work, i, tab)}
+        <Poster {work} {i} {tab} badge />
+        <!-- A work in the list has a status, so its Bookmark is never drawn. -->
+        <PosterActions title={work.title} type={work.media_type} {tab} status={work.status} onbookmark={() => {}} onstatus={(s) => changeStatus(work, s)} />
+      {/snippet}
     </PosterRow>
     {#if found.length > ROW}
       <button class="btn more" onclick={revealAll}>{t.found.showAll(found.length)}</button>
@@ -175,7 +231,10 @@
                   <button class="btn" onclick={sourcesTab}>{t.found.openSources}</button>
                 {:else if one.state === "found" && one.found.length}
                   <PosterRow label={one.catalog ? t.found.here(kind, name) : t.found.section(kind, name)} items={one.found} key={(f, i) => `${f.source}/${f.code}/${i}`}>
-                    {#snippet item(f, i, tab)}<FoundPoster found={f} {i} {tab} />{/snippet}
+                    {#snippet item(f, i, tab)}
+                      {@const work = app.works.find((w) => w.id === added[keyOf(f)]) ?? null}
+                      <FoundPoster found={f} {i} {tab} {work} onbookmark={() => bookmark(f)} onstatus={(s) => (work ? changeStatus(work, s) : addAs(f, s))} />
+                    {/snippet}
                   </PosterRow>
                 {/if}
               </div>

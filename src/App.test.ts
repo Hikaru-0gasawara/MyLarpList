@@ -493,6 +493,56 @@ test("a notice goes away by itself, and a new one gets its whole time", async ()
   expect(notice()).toBe("");
 });
 
+const BOOKMARKED = "Bookmarked: Dune is in Planned.";
+const toastRegion = () => document.querySelector(".toasts [role=status]")!;
+
+test("an_undo_notice_stays_eight_seconds_and_its_button_runs_it", async () => {
+  await open();
+  vi.useFakeTimers();
+  const undo = vi.fn();
+  notify(BOOKMARKED, undo);
+  await act();
+  // Only a screen reader hears where the button is.
+  expect(toastRegion().querySelector("p")!.textContent).toBe(`${BOOKMARKED} Undo is at the bottom of the window.`);
+  expect(toastRegion().querySelector(".sr")!.textContent!.trim()).toBe("Undo is at the bottom of the window.");
+  await vi.advanceTimersByTimeAsync(7000); // a notice with nothing to undo would be gone
+  expect(toastRegion().textContent).toContain(BOOKMARKED);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(toastRegion().textContent).toBe("");
+  expect(undo).not.toHaveBeenCalled();
+  notify(BOOKMARKED, undo);
+  await act();
+  await press(t.undo);
+  expect(undo).toHaveBeenCalledTimes(1);
+  expect(toastRegion().textContent).toBe("");
+});
+
+test("an_undo_notice_waits_while_it_has_the_focus_or_the_pointer", async () => {
+  await open();
+  vi.useFakeTimers();
+  notify(BOOKMARKED, vi.fn());
+  await act();
+  // The pointer on the notice is on its region too: pointerenter is sent to each box it enters.
+  await fireEvent.pointerEnter(toastRegion());
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(toastRegion().textContent).toContain(BOOKMARKED);
+  await fireEvent.pointerLeave(toastRegion());
+  await vi.advanceTimersByTimeAsync(7000); // its whole time again, from when the pointer left
+  expect(toastRegion().textContent).toContain(BOOKMARKED);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(toastRegion().textContent).toBe("");
+  notify(BOOKMARKED, vi.fn());
+  await act();
+  button(t.undo).focus();
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(toastRegion().textContent).toContain(BOOKMARKED);
+  button(t.undo).blur();
+  await vi.advanceTimersByTimeAsync(7000);
+  expect(toastRegion().textContent).toContain(BOOKMARKED);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(toastRegion().textContent).toBe("");
+});
+
 test("the theme follows the system live, unless the person chose one", async () => {
   await open();
   const theme = () => document.documentElement.dataset.theme;

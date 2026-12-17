@@ -46,7 +46,7 @@
 <style>
   .box{position:relative}
   ul{list-style:none;display:grid;grid-auto-flow:column;grid-auto-columns:var(--cover);gap:calc(16px*var(--space));align-items:start;overflow-x:auto;padding:6px 6px 12px;margin:-6px -6px 0}
-  li{min-width:0}
+  li{position:relative;min-width:0} /* the box of what goes over a cover (PosterActions) */
   /* Halfway down the covers, over the first and the last one in view. */
   .go{position:absolute;top:calc(var(--cover)*.75);translate:0 -50%;display:grid;place-items:center;width:2.6em;height:2.6em;padding:0;border:1px solid var(--line);border-radius:50%;background:var(--panel);box-shadow:var(--shade);transition:background .12s}
   .go:hover{background:var(--raise)}

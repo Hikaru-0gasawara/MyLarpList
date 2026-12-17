@@ -3,6 +3,9 @@ export const t = {
   appName: "MyLarpList",
   back: "Back",
   dismiss: "Dismiss",
+  undo: "Undo",
+  // Read after a notice with Undo: the focus stays where the person was.
+  undoAt: "Undo is at the bottom of the window.",
   browserOnly: "MyLarpList runs in its own window, not in a browser. Open the app to see your list.",
   types: {
     movie: { one: "Movie", many: "Movies" },
@@ -216,6 +219,20 @@ export const t = {
     notIt: "Not what you were looking for?",
     already: (title: string) => `${title} is already in your list.`,
     missed: (sources: string) => `Added. ${sources} did not answer, so some details are missing.`,
+    // The round buttons over a cover, and the status menu they open.
+    bookmark: (title: string) => `Bookmark ${title}: add it as Planned`,
+    bookmarkTip: "Bookmark: add as Planned",
+    addTo: (title: string) => `Add ${title} to your list`,
+    addTip: "Add to list",
+    changeOf: (title: string) => `Change the status of ${title}`,
+    changeTip: "Change status",
+    addAs: (title: string) => `Add as ${title}`,
+    statusOf: (title: string) => `Status of ${title}`,
+    addAsHead: "Add as",
+    bookmarked: (title: string) => `Bookmarked: ${title} is in Planned.`,
+    addedAs: (title: string, status: string) => `${title} added as ${status}.`,
+    changed: (title: string, status: string) => `${title}: ${status}.`,
+    undone: "Undone.",
   },
   library: {
     status: "Status",

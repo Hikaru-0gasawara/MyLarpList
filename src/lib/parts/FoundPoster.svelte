@@ -5,15 +5,18 @@
   import { sourceName } from "../sources";
   import { app, fail, notify, openAdded, refreshWorks } from "../state.svelte";
   import { t } from "../strings";
-  import type { Found } from "../types";
+  import type { Found, Status, WorkCard } from "../types";
   import Cover from "./Cover.svelte";
+  import Poster from "./Poster.svelte";
+  import PosterActions from "./PosterActions.svelte";
   import Thumb from "./Thumb.svelte";
 
   // A search result of a Source, in a row of covers (see PosterRow): `tab` is its tabindex and `i` its place. A click adds it as Planned and opens it.
-  let { found, i, tab }: { found: Found; i: number; tab: 0 | -1 } = $props();
+  // `work`: the work it became, from Bookmark or Add to list; the cover is then that work's, with its status, and opens its page.
+  let { found, i, tab, work, onbookmark, onstatus }: { found: Found; i: number; tab: 0 | -1; work: WorkCard | null; onbookmark: () => unknown; onstatus: (s: Status) => unknown } = $props();
 
   let busy = $state(false);
-  let button: HTMLButtonElement;
+  let button = $state<HTMLButtonElement>();
 
   async function add() {
     busy = true;
@@ -36,12 +39,17 @@
   }
 </script>
 
-<button bind:this={button} class="poster" data-i={i} tabindex={tab} disabled={busy} aria-label={t.found.openLabel(found.title, workMeta(found))} onclick={add}>
-  <!-- Until the thumbnail is here, and if it fails, the cover is drawn. -->
-  <span class="art">
-    <Thumb source={found.source} url={found.thumb}><Cover work={{ title: found.title, cover: null, media_type: found.media_type }} /></Thumb>
-  </span>
-  <b>{found.title}</b>
-  <span>{workMeta(found)}</span>
-</button>
+{#if work}
+  <Poster {work} {i} {tab} badge />
+{:else}
+  <button bind:this={button} class="poster" data-i={i} data-found="{found.source}/{found.code}" tabindex={tab} disabled={busy} aria-label={t.found.openLabel(found.title, workMeta(found))} onclick={add}>
+    <!-- Until the thumbnail is here, and if it fails, the cover is drawn. -->
+    <span class="art">
+      <Thumb source={found.source} url={found.thumb}><Cover work={{ title: found.title, cover: null, media_type: found.media_type }} /></Thumb>
+    </span>
+    <b>{found.title}</b>
+    <span>{workMeta(found)}</span>
+  </button>
+{/if}
+<PosterActions title={found.title} type={found.media_type} {tab} status={work?.status ?? null} {onbookmark} {onstatus} />
 

@@ -1,0 +1,63 @@
+<script lang="ts">
+  import { tick } from "svelte";
+  import { t } from "../strings";
+  import type { MediaType, Status } from "../types";
+  import Icon from "./Icon.svelte";
+  import StatusMenu from "./StatusMenu.svelte";
+
+  // The round buttons over a cover in a row, beside its button in the row's item: Bookmark adds it as Planned, the other opens the status menu.
+  // `status` is null for a result that is not in the list. They take the cover's `tab`, and show on hover and with the focus in the item.
+  let { title, type, tab, status, onbookmark, onstatus }: { title: string; type: MediaType; tab: 0 | -1; status: Status | null; onbookmark: () => unknown; onstatus: (s: Status) => unknown } = $props();
+
+  let menu = $state(false);
+  let change: HTMLButtonElement;
+  let busy = false; // one at a time: a second add would answer "already in your list" over the notice with Undo
+
+  async function run(act: () => unknown) {
+    if (busy) return;
+    busy = true;
+    try {
+      await act();
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function bookmark() {
+    await run(onbookmark);
+    await tick();
+    // The Bookmark went away with the add, and the focus with it, unless the person had moved it.
+    if (status !== null && document.activeElement === document.body) change.focus();
+  }
+</script>
+
+<div class="acts">
+  {#if status === null}
+    <button class="act" data-act="bookmark" tabindex={tab} aria-label={t.found.bookmark(title)} title={t.found.bookmarkTip} onclick={bookmark}><Icon name="bookmark" /></button>
+  {/if}
+  <button bind:this={change} class="act" data-act="status" tabindex={tab} aria-haspopup="menu" aria-expanded={menu} aria-label={status ? t.found.changeOf(title) : t.found.addTo(title)} title={status ? t.found.changeTip : t.found.addTip} onclick={() => (menu = !menu)}>
+    <Icon name={status ? "edit" : "plus"} />
+  </button>
+  {#if menu}
+    <StatusMenu
+      label={status ? t.found.statusOf(title) : t.found.addAs(title)}
+      header={status ? t.found.changeTip : t.found.addAsHead}
+      {type}
+      current={status}
+      onpick={(s) => {
+        menu = false;
+        run(() => onstatus(s));
+      }}
+      onclose={() => (menu = false)} />
+  {/if}
+</div>
+
+<style>
+  /* Over the foot of the cover: the row's item is their box (see PosterRow), as wide as a cover. */
+  .acts{position:absolute;inset:calc(var(--cover)*1.5 - 3.2em) 0 auto;display:flex;justify-content:center;gap:8px;opacity:0;transition:opacity .14s;pointer-events:none}
+  :global(li:is(:hover,:focus-within)) > .acts{opacity:1}
+  :global(li:is(:hover,:focus-within)) > .acts > :global(*){pointer-events:auto}
+  .act{display:grid;place-items:center;width:2.4em;height:2.4em;padding:0;border:1px solid var(--line);border-radius:50%;background:var(--panel);box-shadow:var(--shade);transition:background .12s}
+  .act:is(:hover,[aria-expanded=true]){background:var(--raise)}
+  .act :global(svg.ic){width:1.2em;height:1.2em}
+</style>

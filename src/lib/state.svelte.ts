@@ -13,7 +13,8 @@ export type AddFields = { title?: string; type?: MediaType; year: string; creato
 export const blankAdd = (): AddFields => ({ year: "", creator: "", synopsis: "", topics: [], status: "planned", when: "unknown", date: "" });
 // `adding`: the form to add a work stays open, whatever the search finds. `form`: kept here, so that Back finds it.
 type Search = { text: string; type: MediaType | "all"; adding: boolean; form: AddFields };
-type Toast = { kind: "error" | "notice"; text: string };
+// `undo`: what the Undo button of a notice runs.
+type Toast = { kind: "error" | "notice"; text: string; undo?: () => unknown };
 
 /** How many works a list draws at first, and how many more each time the person nears its end. Hundreds cost tens of ms. */
 export const PAGE = 200;
@@ -137,7 +138,13 @@ export function go(route: Route) {
   open(route);
 }
 
+/** An Undo deletes what was just added: on another screen the person may have opened it and changed it. */
+const dropUndo = () => {
+  if (app.toast?.undo) app.toast = null;
+};
+
 function open(route: Route) {
+  dropUndo();
   app.route = route;
   app.search.text = "";
   app.search.adding = false;
@@ -152,6 +159,7 @@ export function back() {
   past = past.filter((p) => p.route.screen !== "work" || !app.works.some((w) => w.id === (p.route as { id: number }).id && !on.includes(w.media_type)));
   const place = past.pop();
   if (!place) return;
+  dropUndo();
   app.route = place.route;
   app.filters = { ...app.filters, ...place.filters };
   app.search.text = place.search.text;
@@ -249,9 +257,9 @@ export function fail(error: unknown) {
   app.toast = { kind: "error", text: sentence(error) };
 }
 
-/** Says that something worked. It goes away by itself, and never covers an error. */
-export function notify(text: string) {
-  if (app.toast?.kind !== "error") app.toast = { kind: "notice", text };
+/** Says that something worked. It goes away by itself, and never covers an error, unless it can be undone: then it is what matters now. */
+export function notify(text: string, undo?: () => unknown) {
+  if (undo || app.toast?.kind !== "error") app.toast = { kind: "notice", text, undo };
 }
 
 export const say = (text: string) => {

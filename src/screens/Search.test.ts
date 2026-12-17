@@ -5,9 +5,10 @@ import { PATHS } from "../lib/parts/Icon.svelte";
 import TopBar from "../lib/parts/TopBar.svelte";
 import { card } from "../lib/test-works";
 import { app, settled, start } from "../lib/state.svelte";
+import { statusName } from "../lib/library";
 import { t } from "../lib/strings";
 import { LIBRARY } from "../lib/test-settings";
-import type { Found, MediaType, SearchReply, SourceState } from "../lib/types";
+import type { Found, MediaType, SearchReply, SourceState, Work } from "../lib/types";
 import Search from "./Search.svelte";
 
 vi.mock("../lib/api");
@@ -28,6 +29,8 @@ const enter = () => { field().focus(); return fireEvent.keyDown(field(), { key: 
 /** The types asked first, each once; the asks of the next ready Source carry what to skip. */
 const calls = () => vi.mocked(api.searchSources).mock.calls.filter(([, , skip]) => !skip?.length).map(([type]) => type).sort();
 const region = (type: MediaType) => screen.findByRole("region", { name: t.types[type].many });
+/** The covers of a row, without the buttons over them. */
+const covers = (row: HTMLElement) => [...row.querySelectorAll<HTMLElement>("[data-i]")];
 let view: ReturnType<typeof render>;
 
 beforeEach(async () => {
@@ -78,7 +81,7 @@ test("each_type_is_a_row_of_covers_with_its_source_and_count", async () => {
   expect(within(movies).getByRole("heading", { level: 2 }).id).toBe("found-movie");
   expect(within(movies).getByText("TMDB · 2 results")).toBeTruthy();
   const row = within(movies).getByRole("list", { name: t.found.section(t.types.movie.many, "TMDB") });
-  expect(within(row).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Hereditary, Movie, 2018. Adds it as Planned and opens it.", "Midsommar, Movie, 2019. Adds it as Planned and opens it."]);
+  expect(covers(row).map((b) => b.getAttribute("aria-label"))).toEqual(["Hereditary, Movie, 2018. Adds it as Planned and opens it.", "Midsommar, Movie, 2019. Adds it as Planned and opens it."]);
   expect(within(await region("series")).getByText("TVmaze · 1 result")).toBeTruthy();
   // Each next Source found none left: no row of its own, and nothing says no Source is ready.
   await vi.waitFor(() => expect(api.searchSources).toHaveBeenCalledTimes(6));
@@ -263,13 +266,13 @@ test("in_your_list_comes_first_with_status_badges", async () => {
   await enter();
   expect(await screen.findByRole("heading", { level: 1, name: "Results for “dune”" })).toBeTruthy();
   const row = screen.getByRole("list", { name: t.search.inList });
-  const covers = within(row).getAllByRole("button");
-  expect(covers.map((b) => b.getAttribute("aria-label"))).toEqual([
+  const listed = covers(row);
+  expect(listed.map((b) => b.getAttribute("aria-label"))).toEqual([
     `${t.card("Dune", "Movie, 2021", t.score.none)}. In your list: Watched.`,
     `${t.card("Dune", "Book, 1965", t.score.none)}. In your list: Planned.`,
   ]);
-  expect(covers.map((b) => b.querySelector(".badge")?.textContent)).toEqual(["Watched", "Planned"]);
-  expect(covers[0].querySelector(".badge")?.getAttribute("aria-hidden")).toBe("true");
+  expect(listed.map((b) => b.querySelector(".badge")?.textContent)).toEqual(["Watched", "Planned"]);
+  expect(listed[0].querySelector(".badge")?.getAttribute("aria-hidden")).toBe("true");
   expect(row.compareDocumentPosition(await region("movie")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
@@ -281,7 +284,7 @@ test("show_all_turns_in_your_list_into_a_grid", async () => {
   expect(document.querySelectorAll(".posters [data-work]").length).toBe(21); // before Enter, the grid as before
   await enter();
   await screen.findByText(t.found.nothing("TMDB"));
-  expect(within(screen.getByRole("list", { name: t.search.inList })).getAllByRole("button").length).toBe(20);
+  expect(covers(screen.getByRole("list", { name: t.search.inList })).length).toBe(20);
   expect(document.querySelector(".posters")).toBeNull();
   await fireEvent.click(screen.getByRole("button", { name: t.found.showAll(21) }));
   expect(screen.queryByRole("list", { name: t.search.inList })).toBeNull();
@@ -453,4 +456,208 @@ test("a_long_list_groups_its_thousands", async () => {
   await vi.waitFor(() => expect(app.said).toBe("1,001 in your list."));
   await enter();
   expect(await screen.findByRole("button", { name: "Show all 1,001" })).toBeTruthy();
+});
+
+// Bookmark and Add to list, on the covers of a row, with Undo.
+
+const NEW = { id: 7, existing: false, missed: [] };
+const act = (name: string) => screen.getByRole("button", { name });
+const actions = (title: string) => ({ bookmark: () => act(t.found.bookmark(title)), add: () => act(t.found.addTo(title)), change: () => act(t.found.changeOf(title)) });
+const hereditary = actions("Hereditary");
+/** A search for movies whose answer is these results. */
+async function results(...list: Found[]) {
+  answer(() => reply("tmdb", ...list));
+  app.search.type = "movie";
+  await typeText("hereditary");
+  await enter();
+  await open(list[0].title, `Movie, ${list[0].year}`);
+}
+/** What the list reads once the add is done. */
+const listed = (...over: Parameters<typeof card>[1][]) => vi.mocked(api.listWorks).mockResolvedValue(over.map((o) => card("Hereditary", { year: 2018, ...o })));
+/** As the notice's Undo button does: the notice closes, then Undo runs. */
+async function undo() {
+  const run = app.toast!.undo!;
+  app.toast = null;
+  await run();
+}
+/** Opens the status menu of a cover from its button, which a click leaves with the focus, and picks a status in it. */
+async function pick(button: HTMLElement, status: string) {
+  button.focus();
+  await fireEvent.click(button);
+  await fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitemradio", { name: status }));
+}
+
+test("bookmark_adds_as_planned_with_undo_and_focus_goes_to_change_status", async () => {
+  await results(found("movie", "tmdb", "Hereditary"));
+  vi.mocked(api.addFromSource).mockResolvedValue(NEW);
+  listed({ id: 7, status: "planned" });
+  const bookmark = hereditary.bookmark();
+  expect(bookmark.getAttribute("title")).toBe("Bookmark: add as Planned");
+  expect(hereditary.add().getAttribute("title")).toBe("Add to list");
+  bookmark.focus();
+  await fireEvent.click(bookmark);
+  await vi.waitFor(() => expect(app.toast?.text).toBe("Bookmarked: Hereditary is in Planned."));
+  expect(app.toast?.undo).toBeTypeOf("function");
+  expect(api.addFromSource).toHaveBeenCalledWith("movie", "tmdb", "tmdb-Hereditary");
+  expect(api.setStatus).not.toHaveBeenCalled();
+  await vi.waitFor(() => expect(document.activeElement).toBe(hereditary.change()));
+  expect(hereditary.change().dataset.act).toBe("status");
+  expect(hereditary.change().getAttribute("title")).toBe("Change status");
+  expect(screen.queryByRole("button", { name: t.found.bookmark("Hereditary") })).toBeNull();
+  expect(app.route).toEqual({ screen: "search" });
+});
+
+test("undo_deletes_only_the_work_just_added_and_focus_returns_to_bookmark", async () => {
+  await results(found("movie", "tmdb", "Hereditary"), found("movie", "tmdb", "Midsommar", 2019));
+  const midsommar = actions("Midsommar");
+  vi.mocked(api.addFromSource).mockResolvedValueOnce(NEW).mockResolvedValueOnce({ ...NEW, id: 8 });
+  listed({ id: 7, status: "planned" });
+  await fireEvent.click(hereditary.bookmark());
+  await vi.waitFor(() => expect(hereditary.change()).toBeTruthy());
+  vi.mocked(api.listWorks).mockResolvedValue([card("Hereditary", { id: 7, status: "planned", year: 2018 }), card("Midsommar", { id: 8, status: "planned", year: 2019 })]);
+  await fireEvent.click(midsommar.bookmark());
+  await vi.waitFor(() => expect(midsommar.change()).toBeTruthy());
+  vi.mocked(api.deleteWork).mockResolvedValue();
+  listed({ id: 7, status: "planned" });
+  await undo();
+  expect(vi.mocked(api.deleteWork).mock.calls).toEqual([[8]]);
+  expect(app.toast).toEqual({ kind: "notice", text: "Undone." });
+  await vi.waitFor(() => expect(document.activeElement).toBe(midsommar.bookmark()));
+  expect(hereditary.change()).toBeTruthy(); // the one added before stays
+});
+
+test("add_to_list_sets_the_chosen_status_after_adding", async () => {
+  await results(found("movie", "tmdb", "Hereditary"));
+  vi.mocked(api.addFromSource).mockResolvedValue(NEW);
+  vi.mocked(api.setStatus).mockResolvedValue({} as Work);
+  listed({ id: 7, status: "finished" });
+  const add = hereditary.add();
+  expect(add.dataset.act).toBe("status");
+  expect(add.getAttribute("aria-haspopup")).toBe("menu");
+  expect(add.getAttribute("aria-expanded")).toBe("false");
+  add.focus();
+  await fireEvent.click(add);
+  const menu = screen.getByRole("menu", { name: "Add as Hereditary" });
+  expect(add.getAttribute("aria-expanded")).toBe("true");
+  expect(within(menu).getByText("Add as")).toBeTruthy();
+  expect(document.activeElement).toBe(within(menu).getByRole("menuitemradio", { name: "Planned" }));
+  await fireEvent.click(within(menu).getByRole("menuitemradio", { name: statusName("finished", "movie") }));
+  // P21: the menu closes and the focus is back on its button.
+  expect(screen.queryByRole("menu")).toBeNull();
+  expect(document.activeElement).toBe(add);
+  await vi.waitFor(() => expect(app.toast?.text).toBe("Hereditary added as Watched."));
+  expect(app.toast?.undo).toBeTypeOf("function");
+  expect(api.setStatus).toHaveBeenCalledWith(7, "finished");
+  expect(vi.mocked(api.addFromSource).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(api.setStatus).mock.invocationCallOrder[0]);
+  await vi.waitFor(() => expect(add.getAttribute("aria-label")).toBe(t.found.changeOf("Hereditary")));
+  expect(document.activeElement).toBe(add);
+});
+
+test("a_work_that_was_already_there_says_so_with_no_undo", async () => {
+  await results(found("movie", "tmdb", "Hereditary"));
+  vi.mocked(api.addFromSource).mockResolvedValue({ id: 3, existing: true, missed: [] });
+  await fireEvent.click(hereditary.bookmark());
+  await vi.waitFor(() => expect(app.toast?.text).toBe(t.found.already("Hereditary")));
+  expect(app.toast?.undo).toBeUndefined();
+  app.toast = null;
+  await pick(hereditary.add(), statusName("finished", "movie"));
+  await vi.waitFor(() => expect(app.toast).toEqual({ kind: "notice", text: t.found.already("Hereditary") })); // and no Undo
+  expect(api.addFromSource).toHaveBeenCalledTimes(2);
+  expect(api.setStatus).not.toHaveBeenCalled();
+  expect(api.deleteWork).not.toHaveBeenCalled();
+});
+
+test("a_bookmarked_work_shows_once_with_its_status", async () => {
+  await results(found("movie", "tmdb", "Hereditary"));
+  vi.mocked(api.addFromSource).mockResolvedValue(NEW);
+  listed({ id: 7, status: "planned" });
+  await fireEvent.click(hereditary.bookmark());
+  await vi.waitFor(() => expect(hereditary.change()).toBeTruthy());
+  expect(screen.queryByRole("list", { name: t.search.inList })).toBeNull();
+  const row = screen.getByRole("list", { name: t.found.section(t.types.movie.many, "TMDB") });
+  const cover = covers(row)[0];
+  expect(cover.dataset.work).toBe("7");
+  expect(document.querySelectorAll("[data-work]").length).toBe(1);
+  expect(cover.querySelector(".badge")?.textContent).toBe("Planned");
+  await fireEvent.click(cover);
+  expect(app.route).toEqual({ screen: "work", id: 7 });
+  expect(api.addFromSource).toHaveBeenCalledTimes(1);
+});
+
+test("a_failed_bookmark_says_why_and_keeps_the_focus_on_the_cover", async () => {
+  await results(found("movie", "tmdb", "Hereditary"));
+  vi.mocked(api.addFromSource).mockRejectedValue(new Error("TMDB did not answer."));
+  const bookmark = hereditary.bookmark();
+  bookmark.focus();
+  await fireEvent.click(bookmark);
+  await vi.waitFor(() => expect(app.toast).toEqual({ kind: "error", text: "TMDB did not answer." }));
+  expect(document.activeElement).toBe(bookmark);
+  expect(bookmark.isConnected).toBe(true);
+  // The same from the menu: the focus is on its button.
+  app.toast = null;
+  await pick(hereditary.add(), "Planned");
+  await vi.waitFor(() => expect(app.toast).toEqual({ kind: "error", text: "TMDB did not answer." }));
+  expect(document.activeElement).toBe(hereditary.add());
+  expect(api.setStatus).not.toHaveBeenCalled();
+});
+
+test("a_source_that_did_not_answer_is_named_and_undo_still_works", async () => {
+  await results(found("movie", "tmdb", "Hereditary"));
+  vi.mocked(api.addFromSource).mockResolvedValue({ ...NEW, missed: ["mdblist"] });
+  listed({ id: 7, status: "planned" });
+  await fireEvent.click(hereditary.bookmark());
+  await vi.waitFor(() => expect(app.toast?.text).toBe(t.found.missed("MDBList")));
+  vi.mocked(api.deleteWork).mockResolvedValue();
+  listed();
+  await undo();
+  expect(api.deleteWork).toHaveBeenCalledWith(7);
+  await vi.waitFor(() => expect(document.activeElement).toBe(hereditary.bookmark()));
+});
+
+test("change_status_of_a_work_in_the_list_has_no_undo", async () => {
+  listed({ id: 5, status: "planned" });
+  await start();
+  await results(found("movie", "tmdb", "Midsommar", 2019));
+  const row = screen.getByRole("list", { name: t.search.inList });
+  expect(within(row).queryByRole("button", { name: t.found.bookmark("Hereditary") })).toBeNull();
+  const change = within(row).getByRole("button", { name: t.found.changeOf("Hereditary") });
+  vi.mocked(api.setStatus).mockResolvedValue({} as Work);
+  change.focus();
+  await fireEvent.click(change);
+  const menu = screen.getByRole("menu", { name: "Status of Hereditary" });
+  expect(within(menu).getByText("Change status")).toBeTruthy();
+  expect(document.activeElement).toBe(within(menu).getByRole("menuitemradio", { name: "Planned", checked: true }));
+  listed({ id: 5, status: "finished" });
+  await fireEvent.click(within(menu).getByRole("menuitemradio", { name: "Watched" }));
+  await vi.waitFor(() => expect(app.toast?.text).toBe("Hereditary: Watched."));
+  expect(app.toast?.undo).toBeUndefined();
+  expect(api.setStatus).toHaveBeenCalledWith(5, "finished");
+  expect(api.addFromSource).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(change);
+  await vi.waitFor(() => expect(covers(row)[0].querySelector(".badge")?.textContent).toBe("Watched"));
+});
+
+test("the_actions_follow_the_row_focus", async () => {
+  await results(found("movie", "tmdb", "Hereditary"), found("movie", "tmdb", "Midsommar", 2019));
+  const midsommar = actions("Midsommar");
+  const [first, second] = covers(screen.getByRole("list", { name: t.found.section(t.types.movie.many, "TMDB") }));
+  const tabs = () => [first, hereditary.bookmark(), hereditary.add(), second, midsommar.bookmark(), midsommar.add()].map((e) => e.tabIndex);
+  expect(tabs()).toEqual([0, 0, 0, -1, -1, -1]);
+  first.focus();
+  await fireEvent.keyDown(first, { key: "ArrowRight" });
+  expect(document.activeElement).toBe(second);
+  expect(tabs()).toEqual([-1, -1, -1, 0, 0, 0]);
+});
+
+test("two clicks on Bookmark add it once, so the notice keeps its Undo", async () => {
+  await results(found("movie", "tmdb", "Hereditary"));
+  let done!: (a: typeof NEW) => void;
+  vi.mocked(api.addFromSource).mockReturnValue(new Promise((r) => (done = r)));
+  listed({ id: 7, status: "planned" });
+  await fireEvent.click(hereditary.bookmark());
+  await fireEvent.click(hereditary.bookmark());
+  done(NEW);
+  await vi.waitFor(() => expect(hereditary.change()).toBeTruthy());
+  expect(api.addFromSource).toHaveBeenCalledTimes(1);
+  expect(app.toast?.undo).toBeTypeOf("function");
 });
