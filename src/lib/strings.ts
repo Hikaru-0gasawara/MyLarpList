@@ -631,7 +631,7 @@ export const t = {
     watchCountryHint: "Where to watch lists what streams, rents and sells there. A work gets the new country at its next Sync.",
     catalog: {
       refresh: "Refresh downloaded Catalogs when the app opens",
-      refreshHint: "IMDb at most once a week, Open Library once a month. The manami database no longer changes.",
+      refreshHint: "IMDb at most once a week (about 825 MB, more with cast and crew names), Open Library once a month (about 3.4 GB). The manami database no longer changes.",
       line: { on: "On this computer", downloading: "Downloading", waiting: "Waiting", reading: "Reading", indexing: "Building the index", stopping: "Stopping", attention: "Needs attention" },
       percent: (n: number) => `Downloading ${n}%`,
       title: "Catalog",

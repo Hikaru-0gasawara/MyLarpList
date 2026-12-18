@@ -77,7 +77,7 @@ pub fn details(f: &dyn Fetch, _key: Option<&str>, t: MediaType, code: &str) -> R
     let of_type = |name: &'static str| included.iter().filter(move |i| i["type"] == name).map(|i| &i["attributes"]);
     let codes = of_type("mappings")
         .filter_map(|m| {
-            let site = m["externalSite"].as_str()?.strip_prefix("myanimelist/").filter(|s| matches!(*s, "anime" | "manga"))?;
+            let site = m["externalSite"].as_str()?.strip_prefix("myanimelist/").filter(|s| *s == kind(t))?;
             Some(("myanimelist".to_string(), format!("{site}/{}", m["externalId"].as_str()?)))
         })
         .collect();
@@ -165,6 +165,14 @@ mod tests {
         let m = details(&rec, None, Manga, "manga/7").unwrap();
         assert_eq!((m.total, m.codes), (Some(5), vec![("myanimelist".to_string(), "manga/99".to_string())]));
         assert_eq!(m.ratings[0].shown, "78.5%");
+    }
+
+    #[test]
+    fn a_myanimelist_code_of_the_other_kind_is_not_kept() {
+        let path = |id: &str| format!("{SEARCH}/anime/{id}?include=categories,mappings");
+        let rec = Recorded::new(&[(&path("61"), 200, Some("kitsu-anime-wrong-kind.json")), (&path("62"), 200, Some("kitsu-anime-both-kinds.json"))]);
+        assert!(details(&rec, None, Anime, "anime/61").unwrap().codes.is_empty());
+        assert_eq!(details(&rec, None, Anime, "anime/62").unwrap().codes, vec![("myanimelist".to_string(), "anime/400".to_string())]);
     }
 
     #[test]

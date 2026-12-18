@@ -1,5 +1,7 @@
 //! Searching a Catalog on this computer. Nothing here leaves it.
 
+use std::cmp::Reverse;
+
 use rusqlite::{params, Connection, OpenFlags};
 
 use super::{imdb, openlibrary, site_name, CatalogDef, CatalogError, Catalogs};
@@ -39,6 +41,9 @@ fn type_name(t: MediaType) -> String {
 fn expression(text: &str) -> Option<String> {
     let words: Vec<String> = text.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).take(WORDS).map(|w| w.chars().take(WORD_LEN).collect()).collect();
     let last = words.len().checked_sub(1)?;
+    // "&" is not a word in the index, so "Marley e Eu" must still find "Marley & Eu": a middle "e" or "and" is left out.
+    let words: Vec<String> = words.into_iter().enumerate().filter(|(i, w)| *i == 0 || *i == last || !["e", "and"].contains(&w.to_lowercase().as_str())).map(|(_, w)| w).collect();
+    let last = words.len() - 1;
     let parts: Vec<String> = words.iter().enumerate().map(|(i, w)| format!("\"{w}\"{}", if i == last && w.chars().count() >= 3 { "*" } else { "" })).collect();
     Some(parts.join(" "))
 }
@@ -91,25 +96,25 @@ pub fn search(catalogs: &Catalogs, def: &CatalogDef, t: MediaType, text: &str, a
     read(catalogs, def, |conn| {
         // The whole text as a title still comes first: "Blade Runner 2049" is a title, not a year. The year acts here, before LIMIT, or a Work with few votes is lost.
         let mut q = conn.prepare(&format!(
-            "SELECT w.id, w.title, w.year, w.creator, w.adult, w.original_title, w.also FROM work_text JOIN work w ON w.id = work_text.rowid
+            "SELECT w.id, w.title, w.year, w.creator, w.adult, w.original_title, w.also, w.votes FROM work_text JOIN work w ON w.id = work_text.rowid
              WHERE work_text MATCH ?1 AND w.media_type = ?2 AND (?3 OR w.adult = 0)
              ORDER BY {} DESC, ifnull(abs(w.year - ?6) <= 1, 0) DESC, {} DESC, w.votes IS NULL, w.votes DESC, w.id LIMIT ?5",
             named("?4"),
             named("?7"),
         ))?;
         let rows = q.query_map(params![expr, type_name(t), adult, text.trim(), CANDIDATES as i64, year, words], |r| {
-            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get::<_, Option<String>>(5)?, r.get::<_, String>(6)?))
+            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get::<_, Option<String>>(5)?, r.get::<_, String>(6)?, r.get::<_, Option<i64>>(7)?))
         })?;
         let mut found = Vec::new();
         for row in rows {
-            let (id, title, year, creator, is_adult, original, also) = row?;
+            let (id, title, year, creator, is_adult, original, also, votes) = row?;
             let names: Vec<String> = [Some(title.as_str()), original.as_deref()].into_iter().flatten().chain(also.lines()).map(fold).collect();
-            found.push((id, Found { source: def.id.to_string(), code: code_for(def, id), media_type: t, title, year, creator, thumb: None, adult: is_adult, anime_like: false }, names));
+            found.push((id, Found { source: def.id.to_string(), code: code_for(def, id), media_type: t, title, year, creator, thumb: None, adult: is_adult, anime_like: false }, names, votes));
         }
-        // Stable, so what the query put first (by votes) stays first inside each group. Accents and punctuation do not count here. The same keys as the ORDER BY: change both together.
-        found.sort_by_key(|(_, f, names)| (!names.contains(&whole), !near(f.year), !names.contains(&wanted)));
+        // Accents and punctuation do not count here. The first three keys are those of the ORDER BY: change both together. The SQL cannot see a title typed without its accents, so votes (None last, like `votes IS NULL`) and then the Work's own title over a synonym put the order right inside each group.
+        found.sort_by_key(|(_, f, names, votes)| (!names.contains(&whole), !near(f.year), !names.contains(&wanted), Reverse(*votes), names[0] != wanted));
         found.truncate(SHOWN);
-        found.into_iter().map(|(id, found, _)| Ok(Hit { codes: codes_of(conn, id)?, found })).collect()
+        found.into_iter().map(|(id, found, _, _)| Ok(Hit { codes: codes_of(conn, id)?, found })).collect()
     })
 }
 
@@ -280,6 +285,42 @@ mod tests {
     fn part_of_an_other_title_is_not_an_exact_title() {
         let (_d, c) = titled(&[("Alpha", None, "Obsessão Fatal", Some(10)), ("Obsessão", None, "", Some(1))]);
         assert_eq!(titles(&find(&c, "imdb", Movie, "Obsessão", false)), ["Obsessão", "Alpha"]);
+    }
+
+    #[test]
+    fn a_title_typed_without_its_accents_or_hyphen_still_goes_by_votes() {
+        let (_d, c) = titled(&[("Obsessao", None, "", Some(3)), ("Obsession", None, "Obsessão", Some(40_000))]);
+        assert_eq!(titles(&find(&c, "imdb", Movie, "obsessao", false)), ["Obsession", "Obsessao"]);
+        let (_d, c) = titled(&[("Homem Aranha", None, "", Some(5)), ("Spider-Man", None, "Homem-Aranha", Some(800_000))]);
+        assert_eq!(titles(&find(&c, "imdb", Movie, "homem aranha", false)), ["Spider-Man", "Homem Aranha"]);
+    }
+
+    #[test]
+    fn with_no_votes_the_works_own_title_comes_before_a_synonym() {
+        let (_d, c) = titled(&[("Alpha Special", None, "Naruuto", None), ("Beta Movie", None, "NARUUTO", None), ("Naruuto", None, "", None)]);
+        assert_eq!(find(&c, "imdb", Movie, "Naruuto", false)[0].found.title, "Naruuto");
+    }
+
+    #[test]
+    fn a_portuguese_title_followed_by_a_year_is_still_exact() {
+        let (_d, c) = titled(&[("Obsession", None, "Obsessão", Some(40)), ("Alpha", None, "Obsessão Fatal", Some(90))]);
+        Connection::open(c.path("imdb")).unwrap().execute("UPDATE work SET year = 2025", []).unwrap();
+        assert_eq!(titles(&find(&c, "imdb", Movie, "Obsessão 2026", false)), ["Obsession", "Alpha"]);
+    }
+
+    #[test]
+    fn and_is_optional_in_the_middle_of_a_title() {
+        let (_d, c) = titled(&[("Marley & Eu", None, "", Some(5)), ("Velozes & Furiosos 7", None, "", Some(5)), ("Fast & Furious", None, "", Some(5)), ("Marley e Eu", None, "", Some(1)), ("E.T.", None, "", Some(1)), ("And Then", None, "", Some(1)), ("Only Then", None, "", Some(9))]);
+        let has = |text: &str, title: &str| assert!(titles(&find(&c, "imdb", Movie, text, false)).contains(&title), "{text}");
+        has("marley e eu", "Marley & Eu");
+        has("velozes e furiosos 7", "Velozes & Furiosos 7");
+        has("fast and furious", "Fast & Furious");
+        has("FAST AND FURIOUS", "Fast & Furious");
+        has("marley & eu", "Marley e Eu");
+        has("e.t.", "E.T.");
+        has("e", "E.T.");
+        assert_eq!(titles(&find(&c, "imdb", Movie, "and then", false)), ["And Then"], "a first word stays");
+        assert_eq!(titles(&find(&c, "imdb", Movie, "marley e", false)), ["Marley e Eu"], "a last word stays");
     }
 
     #[test]

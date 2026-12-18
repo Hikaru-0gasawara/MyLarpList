@@ -1,6 +1,6 @@
 # MyLarpList
 
-A private, local tracker for 12 kinds of media: movies, series, anime, manga, books and more. It runs as a Windows desktop app (Tauri 2 + Svelte 5) and keeps your data on your own computer, in `%APPDATA%\dev.mylarplist.desktop`. It does not use the internet.
+A private, local tracker for 12 kinds of media: movies, series, anime, manga, books and more. It runs as a Windows desktop app (Tauri 2 + Svelte 5) and keeps your data on your own computer, in `%APPDATA%\dev.mylarplist.desktop`. It uses the internet only for the Sources you leave on; what is sent is listed below.
 
 ## What Stage 1 does
 
