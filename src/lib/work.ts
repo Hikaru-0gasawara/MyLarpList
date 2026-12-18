@@ -22,7 +22,8 @@ export function factRows(w: Work, s: Settings): { label: string; value: string }
     return value && /^\d{4}-(0[1-9]|1[0-2])$/.test(value) ? MONTH.format(new Date(value)) : value;
   };
   // A code like "ja" or "zh-hk" is a name to be found; a word like TVmaze's "English" already is one.
-  const language = fact("language");
+  // MangaDex's "es-la" is Latin American Spanish, and its "-ro" is romanized, so "ja-ro" is Japanese.
+  const language = fact("language")?.replace(/^es-la$/, "es-419").replace(/-ro$/, "");
   const airs = type === "series" || type === "anime";
   const rows: [string, string | false | null | undefined][] = [
     [f.format, fact("format")],
@@ -35,7 +36,7 @@ export function factRows(w: Work, s: Settings): { label: string; value: string }
     [f.network, fact("network")],
     [f.studio, fact("studio")],
     [f.runtime, fact("runtime")],
-    [f.language, language && /^[a-z]{2}(-[a-z]{2})?$/.test(language) ? LANGUAGES.of(language) : language],
+    [f.language, language && /^[a-z]{2}(-([a-z]{2}|419))?$/.test(language) ? LANGUAGES.of(language) : language],
     [f.based_on, fact("based_on")],
     [f.age_rating, fact("age_rating")],
     [f.original_title, w.original_title !== w.title && w.original_title],

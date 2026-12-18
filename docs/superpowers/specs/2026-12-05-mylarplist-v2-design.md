@@ -472,7 +472,7 @@ O polimento visual acontece em cada tela à medida que ela é feita, com as skil
 - o estado de cada cartão de provedor, e a consulta de prova ao salvar uma chave (com respostas gravadas, sem internet);
 - a busca local num catálogo pequeno de exemplo;
 - a regra de checagem ao abrir: 1, 3, 7 e 30 dias, e conferir tudo quando o app ficou fechado demais;
-- a ordem de fontes: a primeira pronta responde, as seguintes só completam.
+- a ordem de fontes: a primeira pronta responde, a próxima responde numa fileira própria, e as outras só completam.
 
 ## Fica com quem constrói
 

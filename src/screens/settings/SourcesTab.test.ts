@@ -219,7 +219,7 @@ test("turning_a_source_off_saves_sources_off_and_shows_off", async () => {
 test("reordering_saves_source_order", async () => {
   await open();
   expect(
-    screen.getByText("For each type, a search asks the downloaded Catalog and the first ready Source, each in a row of its own. With no Catalog, or when it finds nothing, the first two ready Sources are asked. The Sources after them fill in what is missing."),
+    screen.getByText("For each type, a search asks the downloaded Catalog and the first ready Source, each in a row of its own. With no Catalog, or when it finds nothing, the first two ready Sources are asked. The other ready Sources fill in what is missing."),
   ).toBeTruthy();
   // Only the types with two or more Sources get a list.
   for (const type of ["movie", "series", "anime", "manga"] as const) expect(screen.getByRole("group", { name: t.types[type].many })).toBeTruthy();

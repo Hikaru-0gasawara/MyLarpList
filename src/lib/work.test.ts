@@ -65,6 +65,9 @@ test("fact_rows_are_labelled_by_type_and_dates_follow_the_settings", () => {
   expect(rows(work({ release: "upcoming" }))).toEqual(["Status: Not out yet"]);
   // A regional code, as MangaDex gives some, is named with its region.
   expect(rows(work({ facts: facts(["language", "zh-hk"]) }))).toEqual([expect.stringMatching(/^Language: Chinese \(Hong Kong/)]);
+  // MangaDex's own codes: "es-la" is Latin American Spanish, and "-ro" is romanized, not Romania.
+  expect(rows(work({ facts: facts(["language", "es-la"]) }))).toEqual([expect.stringMatching(/^Language: (Latin American Spanish|Spanish \(Latin America\))$/)]);
+  expect(["ja-ro", "ko-ro", "zh-ro"].map((code) => rows(work({ facts: facts(["language", code]) })))).toEqual([["Language: Japanese"], ["Language: Korean"], ["Language: Chinese"]]);
   // A code Intl cannot name, like TMDB's "xx" (No Language) or "cn", is no language at all.
   expect(rows(work({ facts: facts(["language", "xx"]) }))).toEqual([]);
   expect(rows(work({ facts: facts(["language", "cn"]) }))).toEqual([]);

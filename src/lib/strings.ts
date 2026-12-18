@@ -662,6 +662,6 @@ export const t = {
       deleteLeftovers: (name: string) => `This removes what was downloaded for the ${name} Catalog.`,
     },
     orderHint:
-      "For each type, a search asks the downloaded Catalog and the first ready Source, each in a row of its own. With no Catalog, or when it finds nothing, the first two ready Sources are asked. The Sources after them fill in what is missing.",
+      "For each type, a search asks the downloaded Catalog and the first ready Source, each in a row of its own. With no Catalog, or when it finds nothing, the first two ready Sources are asked. The other ready Sources fill in what is missing.",
   },
 };
