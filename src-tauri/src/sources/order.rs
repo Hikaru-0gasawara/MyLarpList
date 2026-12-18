@@ -1,4 +1,4 @@
-//! The Source order of each Media Type: a downloaded Catalog answers a search first, then the first ready Source; the ready Sources after it only fill what is missing when a work is added.
+//! The Source order of each Media Type: a downloaded Catalog answers a search first, then the first ready Source; the other ready Sources only fill what is missing when a work is added.
 //! Like the key test, each operation has three steps: plan with the list locked, ask the Catalog and the Sources with no lock, write with the list locked.
 use std::path::Path;
 
@@ -283,7 +283,7 @@ pub fn plan_add(conn: &Connection, vault: &dyn Vault, settings: &Settings, catal
 }
 
 /// The base of the result and who fills its gaps. `catalog` is what `plan_catalog` answered for the type.
-/// A live base is filled by the ready Sources after it in the order, and by the Catalog in its place; a Catalog base by every ready Source that fills gaps, its own included.
+/// A live base is filled by every other ready Source of the type, in the order, and by the Catalog in its place; a Catalog base by every ready Source that fills gaps, its own included.
 /// Every call is counted; one over its daily cap is left out. With `existing`, nothing is asked or counted.
 pub(crate) fn plan_fetch(conn: &Connection, vault: &dyn Vault, settings: &Settings, catalog: Option<&'static CatalogDef>, t: MediaType, source: &str, code: &str, existing: Option<i64>, today: NaiveDate) -> Result<AddPlan, SourceError> {
     let order = in_order(settings, t);
@@ -298,7 +298,7 @@ pub(crate) fn plan_fetch(conn: &Connection, vault: &dyn Vault, settings: &Settin
         (None, None) => return Err(SourceError::Said("That Source does not search for works.")),
     };
     let (fills, catalog) = match base {
-        Base::Live(..) => (&order[at + 1..], catalog),
+        Base::Live(..) => (&order[..], catalog),
         Base::Catalog(_) => (&order[..], None),
     };
     let mut plan = AddPlan { t, code: code.to_owned(), base, fill: vec![], existing, known: vec![], country: settings.watch_country.clone() };
@@ -309,6 +309,10 @@ pub(crate) fn plan_fetch(conn: &Connection, vault: &dyn Vault, settings: &Settin
         count_call(conn, def.id, today)?;
     }
     for &def in fills {
+        // A live base never shares its id with the Catalog: that case is a Catalog base.
+        if def.id == source && matches!(plan.base, Base::Live(..)) {
+            continue;
+        }
         if let Some(c) = catalog.filter(|c| c.id == def.id) {
             plan.fill.push(Fill::Catalog(c));
             continue;
@@ -1113,6 +1117,64 @@ mod tests {
         let again = add(&mut conn, d.path(), &vault, &entries(500), Manga, "mangadex", id).unwrap();
         assert_eq!(again.missed, ["kitsu"]);
         assert!(works::get(&conn, again.id).unwrap().ratings.is_empty());
+    }
+
+    /// Who an add asks, base first, with no Catalog downloaded.
+    fn plan_of(conn: &Connection, vault: &MemoryVault, t: MediaType, source: &str, code: &str) -> Vec<&'static str> {
+        plan_add(conn, vault, &settings(conn), None, t, source, code, today()).unwrap().sources()
+    }
+
+    #[test]
+    fn an_anime_added_from_kitsu_is_filled_by_myanimelist_by_kitsu_s_code() {
+        let (d, mut conn, vault) = setup();
+        vault.set("myanimelist", "mal-id").unwrap();
+        // MyAnimeList comes before Kitsu in the order: the Kitsu row's add still asks it.
+        assert_eq!(plan_of(&conn, &vault, Anime, "kitsu", "anime/12"), ["kitsu", "myanimelist"]);
+        let mal = format!("https://api.myanimelist.net/v2/anime/21?fields={}", myanimelist::DETAILS_FIELDS);
+        let rec = Recorded::new(&[
+            (KITSU_ONE_PIECE, 200, Some("kitsu-anime-one-piece.json")),
+            (&mal, 200, Some("myanimelist-anime.json")),
+            ("https://media.kitsu.app/anime/poster_images/12/large.jpg", 200, Some("image-example.png")),
+        ]);
+        let added = add(&mut conn, d.path(), &vault, &rec, Anime, "kitsu", "anime/12").unwrap();
+        assert!(added.missed.is_empty());
+        let w = works::get(&conn, added.id).unwrap();
+        assert_eq!(codes_of(&conn, added.id), pairs(&[("kitsu", "anime/12"), ("myanimelist", "anime/21")]));
+        // A filler before the base still fills only what is missing: Kitsu keeps its Source, synopsis, rating first and facts.
+        assert_eq!((w.source.as_deref(), w.title.as_str()), (Some("kitsu"), "One Piece"));
+        assert!(w.synopsis.contains("Monkey D. Luffy"), "{}", w.synopsis);
+        assert_eq!(w.ratings.iter().map(|r| r.origin.as_str()).collect::<Vec<_>>(), ["kitsu", "myanimelist"]);
+        assert_eq!(w.facts.map(|f| f.source).as_deref(), Some("kitsu"));
+        assert_eq!(w.popularity.map(|p| p.source).as_deref(), Some("myanimelist"));
+        assert!(w.cover.unwrap().starts_with(&format!("src-{}-", added.id)));
+    }
+
+    #[test]
+    fn a_series_added_from_the_tmdb_row_also_gets_tvmaze() {
+        let (d, mut conn, vault) = setup();
+        vault.set("tmdb", TMDB_KEY).unwrap();
+        assert_eq!(plan_of(&conn, &vault, Series, "tmdb", "tv/1396"), ["tmdb", "tvmaze"]);
+        let rec = Recorded::new(&[
+            (TMDB_TV, 200, Some("tmdb-tv-details-pt.json")),
+            (TVMAZE_BY_IMDB, 200, Some("tvmaze-show-breaking-bad.json")),
+            (TVMAZE_SHOW, 200, Some("tvmaze-show-breaking-bad.json")),
+            (TMDB_TV_COVER, 200, Some("image-example.png")),
+        ]);
+        let added = add(&mut conn, d.path(), &vault, &rec, Series, "tmdb", "tv/1396").unwrap();
+        assert!(added.missed.is_empty());
+        let w = works::get(&conn, added.id).unwrap();
+        assert_eq!((w.source.as_deref(), w.title.as_str()), (Some("tmdb"), "Breaking Bad (TMDB)"));
+        assert_eq!(w.ratings.iter().map(|r| r.origin.as_str()).collect::<Vec<_>>(), ["tmdb", "tvmaze"]);
+        assert_eq!(codes_of(&conn, added.id), pairs(&[("imdb", "tt0903747"), ("tmdb", "tv/1396"), ("tvmaze", "169")]));
+    }
+
+    #[test]
+    fn a_work_added_from_the_first_row_asks_the_same_sources_as_before() {
+        let (_d, conn, vault) = setup();
+        vault.set("tmdb", TMDB_KEY).unwrap();
+        vault.set("myanimelist", "mal-id").unwrap();
+        assert_eq!(plan_of(&conn, &vault, Series, "tvmaze", "169"), ["tvmaze", "tmdb"]);
+        assert_eq!(plan_of(&conn, &vault, Anime, "myanimelist", "anime/21"), ["myanimelist", "kitsu"]);
     }
 
     #[test]

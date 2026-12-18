@@ -559,8 +559,8 @@
 
   /* The ticket: your part, with the score on its stub at the right edge. */
   .mine{align-self:start;margin-top:22px;display:grid;grid-template-columns:minmax(0,1fr) 128px;border-radius:var(--r);overflow:hidden;background:var(--panel);box-shadow:var(--shade)}
-  .mine :global(.stub strong){font-size:50px}
-  .mine :global(.stub span){font-size:13px}
+  .mine :global(.stub strong){font-size:3.57em}
+  .mine :global(.stub span){font-size:.93em}
   .in{display:grid;grid-template-columns:minmax(150px,.8fr) minmax(200px,1.1fr) minmax(220px,1.1fr);gap:14px 22px;padding:16px 18px;min-width:0}
   .state,.score{display:grid;gap:5px;align-content:start;min-width:0}
   .state>label,.lab,.count b{font-size:.86em;font-weight:400;color:var(--dim)}
@@ -625,7 +625,7 @@
     .mine{grid-template-columns:minmax(0,1fr) 96px}
     .in{gap:12px 14px;padding:14px}
     .sync{margin:2px -14px -14px;padding:12px 14px}
-    .mine :global(.stub strong){font-size:36px}
+    .mine :global(.stub strong){font-size:2.57em}
     h1{font-size:min(var(--size),30px)}
   }
   @media (max-width:560px){

@@ -289,6 +289,15 @@ mod tests {
         NaiveDate::from_ymd_opt(2026, 12, d).unwrap()
     }
 
+    /// TVmaze off: a TMDB series is then synced by TMDB alone, as TVmaze comes before it in the order and would fill it.
+    fn tmdb_alone(conn: &Mutex<Result<Connection, String>>) {
+        sql(conn, |c| {
+            let mut s = crate::settings::load(c).unwrap();
+            s.sources_off = vec!["tvmaze".into()];
+            crate::settings::save(c, &s).unwrap();
+        });
+    }
+
     #[test]
     fn days_follow_the_table() {
         let cases = [
@@ -474,6 +483,7 @@ mod tests {
     fn the_tmdb_list_is_dropped_when_it_costs_more_pages_than_works() {
         let (d, conn, vault, cat) = setup();
         vault.set("tmdb", TMDB_KEY).unwrap();
+        tmdb_alone(&conn);
         let (a, b) = sql(&conn, |c| (work(c, Series, "tmdb", "tv/1396", Some(Running), Some(Duration::days(2))), work(c, Series, "tmdb", "tv/9201", Some(Running), Some(Duration::days(2)))));
         let (fresh, old) = (Some(stamp(now())), Some(stamp(now() - Duration::days(60))));
         let back = |conn: &Mutex<Result<Connection, String>>| {
@@ -516,6 +526,7 @@ mod tests {
         // Neither is on the list. A check on the 25th is older than 12 days: it is not covered, and is fetched.
         let (d, conn, vault, cat) = setup();
         vault.set("tmdb", TMDB_KEY).unwrap();
+        tmdb_alone(&conn);
         let (covered, older) = sql(&conn, |c| {
             let at = |d: u32, h: u32, m: u32| Some(now() - NaiveDate::from_ymd_opt(2026, 11, d).unwrap().and_hms_opt(h, m, 0).unwrap());
             (work(c, Series, "tmdb", "tv/9202", Some(Running), at(26, 0, 30)), work(c, Series, "tmdb", "tv/1396", Some(Running), at(25, 10, 0)))
@@ -535,6 +546,7 @@ mod tests {
         // At 22:00 on the 8th west of UTC, it is already the 9th in UTC: a change made since is on the list that ends on the 9th.
         let (d, conn, vault, cat) = setup();
         vault.set("tmdb", TMDB_KEY).unwrap();
+        tmdb_alone(&conn);
         let evening = day(8).and_hms_opt(22, 0, 0).unwrap();
         let (listed, unlisted) = sql(&conn, |c| (work(c, Series, "tmdb", "tv/9201", Some(Running), Some(Duration::days(2))), work(c, Series, "tmdb", "tv/9202", Some(Running), Some(Duration::days(2)))));
         let rec = Recorded::new(&[

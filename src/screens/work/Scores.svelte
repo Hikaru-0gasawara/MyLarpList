@@ -106,7 +106,7 @@
   .lab{font-size:.9em;color:var(--dim)}
   .val{display:flex;align-items:center;min-height:72px}
   /* A number is never broken: "2,000,000" stays whole, and a smaller size makes it fit. */
-  strong{font:600 32px/1 var(--num);font-variant-numeric:tabular-nums}
+  strong{font:600 2.29em/1 var(--num);font-variant-numeric:tabular-nums}
   .of{color:var(--dim);font:500 .5em/1 var(--num);margin-left:3px}
   .sub{display:grid;font-size:.86em;color:var(--dim)}
   .via{color:var(--dim);white-space:nowrap}
@@ -123,16 +123,16 @@
   /* The critics, and the ratings that are neither the public nor the critics, each on a line of its own. */
   .line{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 18px;margin-top:16px;padding-top:12px;border-top:1px dashed var(--line);max-width:820px}
   .line .via{font-size:.86em}
-  .line b{font:600 18px/1 var(--num);margin-left:2px;font-variant-numeric:tabular-nums}
+  .line b{font:600 1.29em/1 var(--num);margin-left:2px;font-variant-numeric:tabular-nums}
 
   @media (max-width:720px){
     .nums{display:grid;grid-auto-columns:minmax(0,1fr);width:100%}
     .nums>div{padding:11px 12px}
-    strong{font-size:26px}
+    strong{font-size:1.86em}
     .line{gap:4px 14px}
   }
   /* Down to the least window, a 7-digit count still fits its card. */
   @media (max-width:560px){
-    strong{font-size:22px}
+    strong{font-size:1.57em}
   }
 </style>

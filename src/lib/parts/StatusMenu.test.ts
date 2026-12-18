@@ -37,7 +37,7 @@ test("the_menu_opens_on_the_checked_status_and_the_arrows_walk_it", async () => 
   view.unmount();
   // Nothing checked yet: it opens on Planned.
   render(StatusMenu, { label: t.found.addAs("Dune"), header: t.found.addAsHead, type: "book", current: null, onpick: vi.fn(), onclose: vi.fn() });
-  expect(screen.getByRole("menu", { name: "Add as Dune" })).toBeTruthy();
+  expect(screen.getByRole("menu", { name: "Add Dune as" })).toBeTruthy();
   expect(items().map((i) => i.getAttribute("aria-checked"))).toEqual(["false", "false", "false", "false"]);
   expect(document.activeElement).toBe(items()[0]);
 });

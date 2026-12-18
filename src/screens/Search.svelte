@@ -20,6 +20,7 @@
   const text = $derived(app.search.text.trim());
   // While the search is the same, a work it added shows in its row, with its status, and not here as well.
   const found = $derived(searchWorks(shownWorks(), text, app.search.type).filter((w) => !current || !Object.values(added).includes(w.id)));
+  const byId = $derived(new Map(app.works.map((w) => [w.id, w]))); // for the covers of the works added, read once per change of the list
   const ROW = 20; // with the results, what is in the list is a row: Show all turns it into the grid
   let showAll = $state(false);
 
@@ -93,9 +94,9 @@
   }
 
   async function retry(type: MediaType, at: number) {
-    await ask(type, gen, at);
+    void ask(type, gen, at); // the row is busy at once, and its button gone
     await tick();
-    document.getElementById(`found-${type}`)?.focus(); // the button is gone: the heading of the section takes the focus
+    document.getElementById(`found-${type}`)?.focus(); // so the heading of the section takes the focus now, not once the Source answers
   }
 
   async function revealAll() {
@@ -151,6 +152,7 @@
     }
     await tick();
     if (app.route.screen !== "search") return; // the person went elsewhere meanwhile, and the focus went with them
+    if (document.activeElement && !document.activeElement.matches("body, main")) return; // or put it somewhere meanwhile: it stays there
     const cover = [...document.querySelectorAll<HTMLElement>("[data-found],[data-work]")].find((e) => e.dataset.found === key || e.dataset.work === String(id));
     (cover?.parentElement?.querySelector<HTMLElement>("[data-act=bookmark],[data-act=status]") ?? document.getElementById("search-field"))?.focus();
   }
@@ -235,7 +237,7 @@
                 {:else if one.state === "found" && one.found.length}
                   <PosterRow label={one.catalog ? t.found.here(kind, name) : t.found.section(kind, name)} items={one.found} key={(f, i) => `${f.source}/${f.code}/${i}`}>
                     {#snippet item(f, i, tab)}
-                      {@const work = app.works.find((w) => w.id === added[keyOf(f)]) ?? null}
+                      {@const work = byId.get(added[keyOf(f)]) ?? null}
                       <FoundPoster found={f} {i} {tab} {work} onbookmark={() => bookmark(f)} onstatus={(s) => (work ? changeStatus(work, s) : addAs(f, s))} />
                     {/snippet}
                   </PosterRow>

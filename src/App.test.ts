@@ -271,6 +271,28 @@ test("a search draws a page of what it finds, and another text starts again from
   expect(cards()).toHaveLength(PAGE);
 });
 
+test("after a Bookmark, Show all still brings its next page", async () => {
+  const zama = { source: "tmdb", code: "tmdb-zama", media_type: "movie", title: "Zama", year: 2017, creator: "", thumb: null, adult: false, anime_like: false } as const;
+  vi.mocked(api.sourcesState).mockResolvedValue([{ id: "tmdb", types: ["movie"], needs_key: false, key_saved: false, on: true, checked_at: null, problem: null, auth_failed: false }]);
+  vi.mocked(api.searchSources).mockImplementation(async (_type, _text, skip = []) => ({ source: skip.length ? null : "tmdb", catalog: false, found: skip.length ? [] : [zama], asked: ["tmdb"] }));
+  vi.mocked(api.addFromSource).mockResolvedValue({ id: 900, existing: false, missed: [] });
+  vi.mocked(api.listWorks).mockResolvedValue(many(PAGE + 50));
+  await open();
+  app.search.type = "movie";
+  await search("work");
+  field().focus();
+  await fireEvent.keyDown(field(), { key: "Enter" });
+  const bookmark = await screen.findByRole("button", { name: t.found.bookmark("Zama") });
+  vi.mocked(api.listWorks).mockResolvedValue([card("Zama", { id: 900, status: "planned", year: 2017 }), ...many(PAGE + 50)]);
+  await fireEvent.click(bookmark);
+  await screen.findByRole("button", { name: t.found.changeOf("Zama") });
+  await press(t.found.showAll(PAGE + 50));
+  const grid = () => document.querySelectorAll(".posters [data-work]");
+  expect(grid()).toHaveLength(PAGE); // and Zama's cover in its row has a `data-work` too
+  await scrollTo(8900);
+  expect(grid()).toHaveLength(PAGE + 50);
+});
+
 test("the search shows what is in the list, or says that nothing is", async () => {
   await open();
   await fireEvent.input(field(), { target: { value: "POKEMON" } });
@@ -874,6 +896,30 @@ test("on the Home, See all opens the library on that status, and Pick one opens 
   await press(t.pages.home);
   await fireEvent.click(screen.getAllByRole("button", { name: t.home.pick })[0]);
   expect(app.route).toEqual({ screen: "work", id: WORKS[3].id });
+});
+
+test("Back to the Home brings the cover into view in its row, and the page keeps its scroll", async () => {
+  vi.mocked(api.getSettings).mockResolvedValue(DEFAULTS);
+  const asked: [Element, unknown][] = [];
+  // jsdom has none. A browser may scroll the page too, which this one does.
+  Element.prototype.scrollIntoView = function (this: Element, options?: unknown) {
+    asked.push([this, options]);
+    main().scrollTop = 0;
+  };
+  onTestFinished(() => void delete (Element.prototype as Partial<Element>).scrollIntoView);
+  await open();
+  main().scrollTop = 120;
+  await fireEvent.scroll(main());
+  const cover = main().querySelector<HTMLElement>("ul [data-work]")!;
+  cover.focus();
+  await fireEvent.click(cover);
+  await vi.waitFor(() => expect(app.route.screen).toBe("work"));
+  asked.length = 0; // only what Back does
+  await press(t.back);
+  const back = main().querySelector<HTMLElement>(`[data-work="${cover.dataset.work}"]`);
+  expect(document.activeElement).toBe(back);
+  expect(asked).toEqual([[back, { block: "nearest", inline: "nearest" }]]);
+  expect(main().scrollTop).toBe(120);
 });
 
 test("an empty In progress row says so and offers Pick one for me, which opens a planned work", async () => {

@@ -21,20 +21,21 @@ export function factRows(w: Work, s: Settings): { label: string; value: string }
     // A year and a month, as MyAnimeList gives some dates: "Oct 2017".
     return value && /^\d{4}-(0[1-9]|1[0-2])$/.test(value) ? MONTH.format(new Date(value)) : value;
   };
-  // A code like "ja" is a name to be found; a word like TVmaze's "English" already is one.
+  // A code like "ja" or "zh-hk" is a name to be found; a word like TVmaze's "English" already is one.
   const language = fact("language");
   const airs = type === "series" || type === "anime";
   const rows: [string, string | false | null | undefined][] = [
     [f.format, fact("format")],
     [unit ? f.units[unit](w.total ?? 0) : "", unit && w.total?.toLocaleString("en-US")],
-    [t.work.status, w.release && f.release[type === "movie" ? "movie" : airs ? "airs" : "other"][w.release]],
+    // A movie that is out says so in its release day, so "Released" is not said twice.
+    [t.work.status, w.release && !(type === "movie" && w.release !== "upcoming" && fact("start")) && f.release[type === "movie" ? "movie" : airs ? "airs" : "other"][w.release]],
     [f.start[type] ?? f.start.other, fact("start")],
     [f.end[type] ?? f.end.other, fact("end")],
     [f.schedule, fact("schedule")],
     [f.network, fact("network")],
     [f.studio, fact("studio")],
     [f.runtime, fact("runtime")],
-    [f.language, language && /^[a-z]{2}$/.test(language) ? LANGUAGES.of(language) : language],
+    [f.language, language && /^[a-z]{2}(-[a-z]{2})?$/.test(language) ? LANGUAGES.of(language) : language],
     [f.based_on, fact("based_on")],
     [f.age_rating, fact("age_rating")],
     [f.original_title, w.original_title !== w.title && w.original_title],

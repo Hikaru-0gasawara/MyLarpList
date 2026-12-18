@@ -71,7 +71,7 @@ fn extras(d: &Value, ended: bool) -> Vec<(String, Extra)> {
     let text = |key: &str| str_at(d, key).map(str::to_string);
     let (broadcast, titles) = (&d["broadcast"], &d["alternative_titles"]);
     let synonyms = titles["synonyms"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|s| !s.is_empty());
-    let others: Vec<&str> = str_at(titles, "ja").into_iter().chain(synonyms).collect();
+    let others: Vec<&str> = str_at(titles, "ja").into_iter().chain(synonyms).take(3).collect();
     let facts = facts([
         ("format", str_at(d, "media_type").filter(|m| *m != "unknown").map(pretty)),
         ("schedule", schedule(&[str_at(broadcast, "day_of_the_week").unwrap_or_default()], str_at(broadcast, "start_time").unwrap_or_default(), Some("JST"))),
@@ -79,7 +79,7 @@ fn extras(d: &Value, ended: bool) -> Vec<(String, Extra)> {
         ("start", text("start_date")),
         // A work still coming out may already say when it is planned to end.
         ("end", text("end_date").filter(|_| ended)),
-        ("based_on", str_at(d, "source").map(pretty)),
+        ("based_on", str_at(d, "source").filter(|s| *s != "unknown").map(pretty)),
         ("age_rating", str_at(d, "rating").map(|r| r.to_uppercase().replace('_', "-"))),
         ("also_known_as", Some(others.join("; ")).filter(|s| !s.is_empty())),
     ]);
@@ -254,8 +254,15 @@ mod tests {
             facts_of(&a.extras),
             ["format: TV", "schedule: Sundays at 00:30 (JST)", "runtime: 24 min", "start: 1999-10-20", "end: 2026-11-29", "based_on: Light novel", "age_rating: PG-13", "also_known_as: ワンピース; OP Example"]
         );
-        // MyAnimeList's "unknown" is no format.
+        // MyAnimeList's "unknown" is no format, and no source either.
         assert!(extras(&json!({ "media_type": "unknown" }), false).is_empty());
+        assert!(extras(&json!({ "source": "unknown" }), false).is_empty());
+    }
+
+    #[test]
+    fn myanimelist_gives_three_other_titles_at_most_as_mangadex_does() {
+        let titles = json!({ "alternative_titles": { "ja": "ワンピース", "synonyms": ["One Example", "Two Example", "Three Example"] } });
+        assert_eq!(facts_of(&extras(&titles, false)), ["also_known_as: ワンピース; One Example; Two Example"]);
     }
 
     #[test]

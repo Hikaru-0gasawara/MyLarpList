@@ -57,8 +57,14 @@ test("fact_rows_are_labelled_by_type_and_dates_follow_the_settings", () => {
     "Network: AMC", "Studio: Sony", "Runtime: 47 min", "Language: English", "Based on: Original", "Age rating: TV-MA",
   ]);
   // A code of two letters is a language name; a word is already one.
-  expect(rows(work({ release: "ended", facts: facts(["start", "1999-03-30"], ["language", "ja"]) }))).toEqual(["Status: Released", "Released: 30 Mar 1999", "Language: Japanese"]);
+  // A movie out with its release day does not say "Released" twice; one with no day keeps its status.
+  expect(rows(work({ release: "ended", facts: facts(["start", "1999-03-30"], ["language", "ja"]) }))).toEqual(["Released: 30 Mar 1999", "Language: Japanese"]);
+  expect(rows(work({ release: "running", facts: facts(["start", "1999-03-30"]) }))).toEqual(["Released: 30 Mar 1999"]);
+  expect(rows(work({ release: "ended" }))).toEqual(["Status: Released"]);
+  expect(rows(work({ release: "upcoming", facts: facts(["start", "2027-05-01"]) }))).toEqual(["Status: Not out yet", "Released: 1 May 2027"]);
   expect(rows(work({ release: "upcoming" }))).toEqual(["Status: Not out yet"]);
+  // A regional code, as MangaDex gives some, is named with its region.
+  expect(rows(work({ facts: facts(["language", "zh-hk"]) }))).toEqual([expect.stringMatching(/^Language: Chinese \(Hong Kong/)]);
   // A code Intl cannot name, like TMDB's "xx" (No Language) or "cn", is no language at all.
   expect(rows(work({ facts: facts(["language", "xx"]) }))).toEqual([]);
   expect(rows(work({ facts: facts(["language", "cn"]) }))).toEqual([]);

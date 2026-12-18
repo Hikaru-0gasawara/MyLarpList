@@ -7,6 +7,8 @@ import { DEFAULTS, LIBRARY } from "../lib/test-settings";
 import { card, work } from "../lib/test-works";
 import type { Work } from "../lib/types";
 import WorkPage from "./WorkPage.svelte";
+import page from "./WorkPage.svelte?raw";
+import scores from "./work/Scores.svelte?raw";
 
 vi.mock("../lib/api");
 
@@ -173,8 +175,12 @@ test("the_band_shows_three_topics", async () => {
 test("a tag opens the library with only it, from its chip in the block of tags", async () => {
   put({ tags: ["DVD"] });
   await open();
-  expect(within(document.querySelector<HTMLElement>(".about")!).queryByRole("button", { name: "DVD" })).toBeNull();
-  await fireEvent.click(within(screen.getByRole("region", { name: t.work.sections.mine })).getByRole("button", { name: "DVD" }));
+  expect(within(document.querySelector<HTMLElement>(".about")!).queryByRole("button", { name: t.tags.open("DVD") })).toBeNull();
+  const chip = within(screen.getByRole("region", { name: t.work.sections.mine })).getByRole("button", { name: t.tags.open("DVD") });
+  // Its name starts with what it shows, so that saying the tag finds it, and says what it does.
+  expect(chip.textContent).toBe("DVD");
+  expect(chip.getAttribute("aria-label")).toBe("DVD, show your works with this tag");
+  await fireEvent.click(chip);
   expect(app.route.screen).toBe("library");
   expect(app.filters).toMatchObject({ type: "all", status: "all", topics: [], tags: ["DVD"] });
 });
@@ -1220,4 +1226,12 @@ test("after_a_sync_a_cast_row_never_keeps_the_photo_of_the_person_before", async
   await act(() => late.resolve("alex.jpg"));
   await settle();
   expect(document.querySelectorAll(".face img")).toHaveLength(0);
+});
+
+test("the score numbers and the ticket stub follow the text size, and look as before at the default one", () => {
+  // jsdom draws nothing, so the rules are read. In em at the default 14px, each is within a pixel of its old size.
+  const at14 = (css: string, rule: RegExp) => [...css.matchAll(rule)].map(([, n, unit]) => (unit === "em" ? Math.round(Number(n) * 14) : `${n}${unit}`));
+  expect(at14(scores, /strong\{font(?:-size)?:(?:600 )?([\d.]+)(px|em)/g)).toEqual([32, 26, 22]);
+  expect(at14(scores, /\.line b\{font:600 ([\d.]+)(px|em)/g)).toEqual([18]);
+  expect(at14(page, /\.stub (?:strong|span)\)\{font-size:([\d.]+)(px|em)/g)).toEqual([50, 13, 36]);
 });

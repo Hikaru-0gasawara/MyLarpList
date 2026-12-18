@@ -161,8 +161,9 @@ pub const CAST_MAX: usize = 12;
 /// The keys of the facts a Source may give.
 pub const FACT_KEYS: [&str; 11] = ["format", "network", "studio", "schedule", "runtime", "language", "start", "end", "based_on", "age_rating", "also_known_as"];
 
-/// The facts among the sections, as "key: value", for the tests of each Source.
+/// The facts among the sections, as "key: value", for the tests of each Source. Every key must be one of `FACT_KEYS`.
 #[cfg(test)]
 pub(crate) fn facts_of(extras: &[(String, Extra)]) -> Vec<String> {
-    extras.iter().filter_map(|(_, e)| if let Extra::Facts(f) = e { Some(f) } else { None }).flatten().map(|f| format!("{}: {}", f.key, f.value)).collect()
+    let facts = extras.iter().filter_map(|(_, e)| if let Extra::Facts(f) = e { Some(f) } else { None }).flatten();
+    facts.inspect(|f| assert!(FACT_KEYS.contains(&f.key.as_str()), "{} is not one of FACT_KEYS", f.key)).map(|f| format!("{}: {}", f.key, f.value)).collect()
 }

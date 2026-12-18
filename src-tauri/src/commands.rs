@@ -538,10 +538,14 @@ pub async fn sync_work(state: State<'_, AppState>, id: i64) -> Result<Option<Str
     said.map(Some)
 }
 
-/// Reads the Sources turned off with the list locked, and lets go of the lock before the call: the fetch uses only the network and the `search` folder.
 #[tauri::command]
 pub async fn search_thumb(state: State<'_, AppState>, source: String, url: String) -> Result<String, String> {
-    let off = with(&state, |c| settings::load(c).map(|s| s.sources_off).map_err(text))?;
+    thumb_for(&state, source, url).await
+}
+
+/// Reads the Sources turned off with the list locked, and lets go of the lock before the call: the fetch uses only the network and the `search` folder.
+pub async fn thumb_for(state: &AppState, source: String, url: String) -> Result<String, String> {
+    let off = with(state, |c| settings::load(c).map(|s| s.sources_off).map_err(text))?;
     let (fetch, data_dir) = (state.fetch.clone(), state.data_dir.clone());
     tauri::async_runtime::spawn_blocking(move || order::thumb(fetch.as_ref(), &data_dir, &off, &source, &url)).await.map_err(|_| "The thumbnail could not be fetched.".to_owned())?
 }
@@ -1046,6 +1050,24 @@ mod tests {
         restore_from(&state, &zip).unwrap();
         let kinds = with(&state, |c| Ok(c.prepare("SELECT kind FROM work_extra").unwrap().query_map([], |r| r.get::<_, String>(0)).unwrap().map(Result::unwrap).collect::<Vec<_>>())).unwrap();
         assert_eq!(kinds, ["trailer"]);
+    }
+
+    #[test]
+    fn a_thumbnail_of_a_source_turned_off_in_the_settings_is_never_fetched() {
+        let (d, conn) = setup();
+        settings::save(&conn, &Settings { sources_off: vec!["tvmaze".into()], ..Settings::default() }).unwrap();
+        let state = AppState {
+            data_dir: d.path().to_path_buf(),
+            conn: Mutex::new(Ok(conn)),
+            backup_problem: None,
+            fetch: Arc::new(crate::net::Recorded::new(&[])), // panics on any call
+            vault: Arc::new(crate::vault::MemoryVault::default()),
+            catalogs: Arc::new(Catalogs::new(d.path().join("catalogs"))),
+            synced: Default::default(),
+        };
+        let url = "https://static.tvmaze.com/uploads/images/medium_portrait/501/1253519.jpg";
+        assert_eq!(tauri::async_runtime::block_on(thumb_for(&state, "tvmaze".into(), url.into())), Err("That Source is off.".to_owned()));
+        assert!(!d.path().join("search").exists());
     }
 
     #[test]

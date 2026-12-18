@@ -222,6 +222,25 @@ test("try again puts the focus on the heading of that section", async () => {
   expect(document.activeElement?.tagName).toBe("H2");
 });
 
+test("try again moves the focus to the heading at once, and it stays there while the source answers", async () => {
+  answer(() => {
+    throw new Error("TMDB could not be searched online. The site did not answer.");
+  });
+  app.search.type = "movie";
+  await typeText("x");
+  await enter();
+  const retry = await screen.findByRole("button", { name: t.found.retry });
+  let end!: (r: SearchReply) => void;
+  answer(() => new Promise((r) => (end = r)));
+  retry.focus();
+  await fireEvent.click(retry);
+  const heading = document.getElementById("found-movie");
+  await vi.waitFor(() => expect(document.activeElement).toBe(heading));
+  end(reply("tmdb", found("movie", "tmdb", "Hereditary")));
+  await screen.findByText("Hereditary", { selector: "b" });
+  expect(document.activeElement).toBe(heading);
+});
+
 test("the error and the no-source sentences are in a live region that was there before them", async () => {
   answer((type) => {
     if (type === "movie") throw new Error("TMDB could not be searched online. The site did not answer.");
@@ -520,6 +539,7 @@ test("undo_deletes_only_the_work_just_added_and_focus_returns_to_bookmark", asyn
   vi.mocked(api.listWorks).mockResolvedValue([card("Hereditary", { id: 7, status: "planned", year: 2018 }), card("Midsommar", { id: 8, status: "planned", year: 2019 })]);
   await fireEvent.click(midsommar.bookmark());
   await vi.waitFor(() => expect(midsommar.change()).toBeTruthy());
+  await new Promise((r) => setTimeout(r)); // the covers are done with the focus after their adds: an undo leaves alone a focus put somewhere
   vi.mocked(api.deleteWork).mockResolvedValue();
   listed({ id: 7, status: "planned" });
   await undo();
@@ -547,7 +567,7 @@ test("add_to_list_sets_the_chosen_status_after_adding", async () => {
   expect(add.getAttribute("aria-expanded")).toBe("false");
   add.focus();
   await fireEvent.click(add);
-  const menu = screen.getByRole("menu", { name: "Add as Hereditary" });
+  const menu = screen.getByRole("menu", { name: "Add Hereditary as" });
   expect(add.getAttribute("aria-expanded")).toBe("true");
   expect(within(menu).getByText("Add as")).toBeTruthy();
   expect(document.activeElement).toBe(within(menu).getByRole("menuitemradio", { name: "Planned" }));
@@ -748,4 +768,22 @@ test("the menu does not open while an add is running", async () => {
   expect(hereditary.add().getAttribute("aria-expanded")).toBe("false");
   done(NEW);
   await vi.waitFor(() => expect(hereditary.change()).toBeTruthy());
+});
+
+test("an undo leaves the focus where the person put it while the delete ran", async () => {
+  await results(found("movie", "tmdb", "Hereditary"), found("movie", "tmdb", "Midsommar", 2019));
+  vi.mocked(api.addFromSource).mockResolvedValue(NEW);
+  listed({ id: 7, status: "planned" });
+  await bookmarkFrom(hereditary);
+  let deleted!: () => void;
+  vi.mocked(api.deleteWork).mockReturnValue(new Promise<void>((r) => (deleted = r)));
+  listed();
+  const undone = undo();
+  const other = actions("Midsommar").bookmark();
+  other.focus(); // a click on another cover while the work is deleted
+  deleted();
+  await undone;
+  await tick();
+  expect(api.deleteWork).toHaveBeenCalledWith(7);
+  expect(document.activeElement).toBe(other);
 });

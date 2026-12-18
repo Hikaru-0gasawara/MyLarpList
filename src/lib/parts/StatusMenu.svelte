@@ -5,7 +5,7 @@
   import Icon from "./Icon.svelte";
 
   // The four statuses as a menu (WAI-ARIA, with radio items), next to the button that opened it, which has the focus.
-  // It opens on the checked status, or on Planned. Escape, Tab and a pick give the focus back to that button; a click elsewhere only closes it.
+  // It opens on the checked status, or on Planned. Escape, Tab, a pick and a click on nothing give the focus back to that button; a click on another control only closes it.
   let { label, header, type, current, onpick, onclose }: { label: string; header: string; type: MediaType; current: Status | null; onpick: (s: Status) => void; onclose: () => void } = $props();
 
   const opener = document.activeElement as HTMLElement | null;

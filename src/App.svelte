@@ -84,6 +84,9 @@
     // When the control that was used went away with its screen, the keyboard would start over from the top.
     if (document.activeElement !== document.body && document.activeElement !== main) return;
     (opened ?? landing())?.focus({ preventScroll: true });
+    // Its row starts at its left end again: the cover comes into view in it, and the page keeps the scroll it had.
+    opened?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    main.scrollTop = app.scroll;
   });
 
   /** Where the focus goes when its control went away: the search field on the search screen, otherwise the page. */
@@ -135,7 +138,7 @@
   // Focus too: a card already in view gets it without any scroll, and Tab from the last one would leave the list.
   function onScroll(main: HTMLElement) {
     app.scroll = main.scrollTop;
-    const cut = main.querySelectorAll("[data-work]").length === app.limit;
+    const cut = main.querySelectorAll("[data-work]").length >= app.limit; // more: the works a search added also show in its Source rows
     const near = main.scrollHeight - main.scrollTop - main.clientHeight < main.clientHeight;
     if (cut && near) app.limit += PAGE;
     if (near) app.more?.();

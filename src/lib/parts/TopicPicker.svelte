@@ -114,7 +114,7 @@
           {#if ordered && i > 0}
             <button type="button" aria-label={words.earlier(topic)} title={words.earlier(topic)} onclick={() => move(topic, -1)} onkeydown={(e) => onChipKey(e, topic)}><Icon name="earlier" /></button>
           {/if}
-          {#if onopen}<button type="button" class="name" onclick={() => onopen(topic)}>{topic}</button>{:else}<span>{topic}</span>{/if}
+          {#if onopen}<button type="button" class="name" aria-label={words.open(topic)} onclick={() => onopen(topic)}>{topic}</button>{:else}<span>{topic}</span>{/if}
           <button type="button" aria-label={words.remove(topic)} title={words.remove(topic)} onclick={() => remove(topic)} onkeydown={(e) => onChipKey(e, topic)}><Icon name="close" /></button>
         </li>
       {/each}

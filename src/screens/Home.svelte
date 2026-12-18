@@ -39,7 +39,7 @@
     {@const name = t.home.rows[row.key]}
     <section>
       <div class="head">
-        <h2>{name} <span class="n">{row.total}</span></h2>
+        <h2>{name} <span class="n">{row.total.toLocaleString("en-US")}</span></h2>
         {#if row.works.length}<button class="btn" aria-label={t.home.seeAll(name)} onclick={() => openRow(row.key)}>{t.home.seeAllShort}</button>{/if}
       </div>
       {#if row.key === "in_progress" && row.works.length}

@@ -145,6 +145,21 @@ test("row_titles_show_how_many_there_are", async () => {
   expect(within(row(t.home.rows.planned)).getAllByRole("button")).toHaveLength(20);
 });
 
+test("a_row_count_groups_its_thousands", async () => {
+  await open(planned(1001));
+  expect(screen.getByRole("heading", { level: 2, name: "Planned 1,001" })).toBeTruthy();
+});
+
+test("alt_and_ctrl_arrows_on_a_cover_leave_the_focus_where_it_is", async () => {
+  await open(planned(4));
+  const posters = within(row(t.home.rows.planned)).getAllByRole("button");
+  posters[1].focus();
+  for (const mod of ["altKey", "ctrlKey", "metaKey"]) {
+    expect(await fireEvent.keyDown(posters[1], { key: "ArrowLeft", [mod]: true })).toBe(true); // not taken: Alt+Left goes back
+    expect(document.activeElement).toBe(posters[1]);
+  }
+});
+
 test("see_all_on_in_progress_opens_progress", async () => {
   await open([card("Now", { media_type: "series", status: "in_progress", done: 1, total: 2 })]);
   await fireEvent.click(screen.getByRole("button", { name: t.home.seeAll(t.home.rows.in_progress) }));

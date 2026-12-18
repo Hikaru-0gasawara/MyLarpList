@@ -24,6 +24,7 @@ export function rove(node: HTMLElement, options: Options) {
   const marks = () => [...node.querySelectorAll<HTMLElement>("[data-i]")];
   const place = (target: EventTarget | null) => marks().indexOf((target as HTMLElement | null)?.closest<HTMLElement>("[data-i]") as HTMLElement);
   const keydown = (e: KeyboardEvent) => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return; // Alt+Left goes back, and the others belong to the program
     const list = marks();
     const from = place(e.target);
     const to = from < 0 ? null : o.move(e.key, from, list.length);
