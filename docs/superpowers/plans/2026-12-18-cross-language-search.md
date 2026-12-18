@@ -35,7 +35,7 @@
 2. **Texto sem acento ou em maiúsculas** ("obsessao", "OBSESSÃO") acha e ordena como "Obsessão" (Tasks 1 e 2).
 3. **A obra que a pessoa acabou de adicionar numa fileira** volta como "já na lista" pela fileira seguinte: ela aparece uma vez só (Task 4, `a_work_added_here_is_not_repeated_in_your_list`).
 4. **Uma Source que só achou obras da lista** não diz "Nothing found" (Task 4, `a_row_that_found_only_listed_works_says_so`).
-5. **Um filme estrangeiro com muitos títulos em português** não enche a coluna: no máximo 5, na ordem do IMDb (Task 3, `at_most_five_portuguese_titles_per_work`).
+5. **Um filme estrangeiro com muitos títulos em português** não enche a coluna: no máximo 5, primeiro os que o IMDb mostra no país (Task 3, `at_most_five_portuguese_titles_per_work`).
 
 ---
 
@@ -133,7 +133,7 @@ tt0100005	1	Piloto	BR	\N	\N	\N	0
 - [ ] **Step 4: Implement**
   - `CATALOGS`, depois de `title.episode`: `FileDef { name: "title.akas.tsv.gz", url: "https://datasets.imdbws.com/title.akas.tsv.gz", approx: 528 * MB, cap: 2 * GB, cast: false }`. `built_approx` do IMDb vai para `330 * MB`. O host já é permitido.
   - `import_akas(conn, files, ctx)`, chamada no fim de `run`, **depois** de `import_cast`, que escreve `also` por cima. Uma tabela de rascunho `scratch.aka (work, ord, title)`, com `PRIMARY KEY (work, title)`, e um `UPDATE` só, que junta os títulos depois do que já está em `also`, sem quebra de linha sobrando no começo nem no fim.
-  - Entra a linha com região `BR` ou `PT`, ou com língua `pt`, de uma obra que ficou no Catalog, com título diferente de `title` e de `original_title`. As outras linhas são lidas e deixadas de lado, sem contar como ruins. `types` e `attributes` não filtram. `AKAS_MAX: u32 = 5`, pela ordem de `ordering`.
+  - Entra a linha com região `BR` ou `PT`, ou com língua `pt`, de uma obra que ficou no Catalog, com título diferente de `title` e de `original_title`. As outras linhas são lidas e deixadas de lado, sem contar como ruins. `types` e `attributes` não filtram. `AKAS_MAX: u32 = 5`: primeiro os títulos com `imdbDisplay` em `types`, depois os outros, cada grupo pela ordem de `ordering`.
   - `ctx.check_stop()?` antes da leitura e antes do `UPDATE`, como em `import_cast`.
 - [ ] **Step 5: Update the docs.** README: "about 825 MB, with the Brazilian and Portuguese titles (1.1 GB more for cast and crew names, if you choose them)". Na frase da renovação, diga que a do IMDb baixa o arquivo inteiro de novo, uns 825 MB por semana. Diga também que um Catalog do IMDb baixado antes ganha os títulos na próxima renovação ou ao apertar Download. Spec, linha 136: "cerca de 825 MB, com os títulos do Brasil e de Portugal; o elenco por nome acrescenta cerca de 1,1 GB".
 - [ ] **Step 6: Run the Rust suite.** Expected: tudo passa.

@@ -146,12 +146,14 @@ fn import_akas(conn: &Connection, files: &HashMap<&'static str, PathBuf>, ctx: &
     ctx.check_stop()?;
     conn.execute_batch("CREATE TABLE scratch.aka (work INTEGER NOT NULL, ord INTEGER NOT NULL, title TEXT NOT NULL, PRIMARY KEY (work, title)) WITHOUT ROWID")?;
     batch(conn, &mut open(files, AKAS, AKAS_HEADER)?, AKAS, ctx, |c, line| {
-        let Some([tconst, ordering, title, region, language, _, _, _]) = fields(line) else { return Ok(false) };
+        let Some([tconst, ordering, title, region, language, types, _, _]) = fields(line) else { return Ok(false) };
         // Before any SQL: most of the file's 50 million lines are in other languages.
         if !matches!(region, "BR" | "PT") && language != "pt" {
             return Ok(true);
         }
-        let (Some(work), Ok(ord), Some(title)) = (id_of(tconst), ordering.parse::<i64>(), present(title)) else { return Ok(false) };
+        let (Some(work), Ok(ord), Some(title)) = (id_of(tconst), ordering.parse::<u32>(), present(title)) else { return Ok(false) };
+        // `ordering` is only a row number, so the title IMDb shows in that country goes before all the others.
+        let ord = i64::from(ord) + if types.contains("imdbDisplay") { 0 } else { 1 << 32 };
         // Only the Works that were kept, and not a title they already have.
         c.prepare_cached(
             "INSERT INTO scratch.aka SELECT id, ?2, ?3 FROM work WHERE id = ?1 AND ?3 NOT IN (title, ifnull(original_title, ''))
@@ -162,7 +164,7 @@ fn import_akas(conn: &Connection, files: &HashMap<&'static str, PathBuf>, ctx: &
     })?;
     ctx.check_stop()?;
     conn.execute_batch(&format!(
-        "UPDATE work SET also = trim(also || char(10) || (SELECT group_concat(title, char(10)) FROM (SELECT a.title FROM scratch.aka a WHERE a.work = work.id ORDER BY a.ord LIMIT {AKAS_MAX})), char(10))
+        "UPDATE work SET also = trim(also || char(10) || (SELECT group_concat(title, char(10)) FROM (SELECT a.title FROM scratch.aka a WHERE a.work = work.id ORDER BY a.ord, a.title LIMIT {AKAS_MAX})), char(10))
            WHERE id IN (SELECT work FROM scratch.aka)"
     ))?;
     Ok(())
@@ -377,24 +379,39 @@ mod tests {
         assert_eq!(found, 1);
     }
 
-    /// `also` of a movie when these (ordering, title, region) lines are the whole akas file.
-    fn also_from(rows: &[(i64, &str, &str)]) -> String {
+    /// `also` of Amelie when these (ordering, title, region, types) lines are the whole akas file.
+    fn also_from(rows: &[(i64, &str, &str, &str)]) -> String {
         let (_d, cat, files) = setup();
-        let lines: String = rows.iter().map(|(ord, title, region)| format!("tt0100007\t{ord}\t{title}\t{region}\t\\N\timdbDisplay\t\\N\t0\n")).collect();
+        let lines: String = rows.iter().map(|(ord, title, region, types)| format!("tt0100001\t{ord}\t{title}\t{region}\t\\N\t{types}\t\\N\t0\n")).collect();
         gz_file(&files[AKAS], format!("{AKAS_HEADER}\n{lines}").as_bytes());
         build_with(&cat, &files, false).unwrap();
-        text_of(&open_db(&cat), 100007).1
+        text_of(&open_db(&cat), 100001).1
     }
 
     #[test]
     fn at_most_five_portuguese_titles_per_work() {
-        let rows = [(10, "Dez", "BR"), (2, "Dois", "BR"), (5, "Cinco", "BR"), (1, "Um", "BR"), (9, "Nove", "BR"), (3, "Três", "BR"), (4, "Quatro", "BR")];
+        let rows = [(10, "Dez"), (2, "Dois"), (5, "Cinco"), (1, "Um"), (9, "Nove"), (3, "Três"), (4, "Quatro")].map(|(ord, title)| (ord, title, "BR", "imdbDisplay"));
         assert_eq!(also_from(&rows), "Um\nDois\nTrês\nQuatro\nCinco");
     }
 
     #[test]
+    fn the_title_imdb_shows_there_comes_before_the_others() {
+        // The field can hold several types.
+        for shown in ["imdbDisplay", "working\u{2}imdbDisplay"] {
+            let rows = [(2, "Dois", "BR", "working"), (3, "Três", "BR", "festival"), (4, "Quatro", "BR", "dvd"), (5, "Cinco", "BR", "working"), (6, "Seis", "BR", "tv"), (7, "Obra Verdadeira", "BR", shown)];
+            assert_eq!(also_from(&rows), "Obra Verdadeira\nDois\nTrês\nQuatro\nCinco", "{shown:?}");
+        }
+    }
+
+    #[test]
+    fn a_portuguese_title_equal_to_the_original_is_not_repeated() {
+        let rows = [(1, "Le Fabuleux Destin d’Amélie Poulain", "BR", "imdbDisplay"), (2, "O Destino de Amélie", "BR", "imdbDisplay")];
+        assert_eq!(also_from(&rows), "O Destino de Amélie");
+    }
+
+    #[test]
     fn a_repeated_portuguese_title_is_kept_once() {
-        assert_eq!(also_from(&[(3, "Pare", "BR"), (2, "Ele Disse Pare", "BR"), (1, "Pare", "PT")]), "Pare\nEle Disse Pare", "at its lowest ordering");
+        assert_eq!(also_from(&[(3, "Pare", "BR", "imdbDisplay"), (2, "Ele Disse Pare", "BR", "imdbDisplay"), (1, "Pare", "PT", "imdbDisplay")]), "Pare\nEle Disse Pare", "at its lowest ordering");
     }
 
     #[test]
