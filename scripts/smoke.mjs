@@ -660,14 +660,20 @@ async function shots(evaluate, send, out, dir) {
     await press(send, "k", 75, CTRL);
     await type(send, "cinza");
     await enter(send);
-    if (!(await until(evaluate, `(() => {
+    const listed = `(() => {
       const mine = [...document.querySelectorAll('[aria-label="In your list"] [data-work]')];
       return mine.length === 1 && mine[0].querySelector("b").textContent === "Orbit of Ash" && mine[0].querySelector(".badge").textContent === "Read"
         && document.querySelector(".found [role=status]").textContent.trim() === "Everything found on Open Library, on this computer, was already in your list."
         && !document.querySelector(".found [aria-busy=true], .found [data-i]") && document.querySelector(".found").textContent.includes("could not be searched");
-    })()`))) throw new Error("search-listed did not show");
+    })()`;
+    if (!(await until(evaluate, listed))) throw new Error("search-listed did not show");
     await snap("search-listed", label);
     list("DELETE FROM work_code WHERE source = 'openlibrary' AND code = ?");
+    // Its page and Back: the same answers, with the focus on its cover. The list no longer has its code, so a new search would not find it.
+    await click(evaluate, send, '[aria-label="In your list"] [data-work]', "");
+    if (!(await until(evaluate, heading("Orbit of Ash")))) throw new Error("the listed book did not open from the search");
+    await press(send, "ArrowLeft", 37, ALT);
+    if (!(await until(evaluate, `${listed} && document.activeElement?.matches('[aria-label="In your list"] [data-work]')`))) throw new Error("Back did not bring the answers of the search");
     // The results as rows of covers: what is in the list with its status, then the Catalog's books. The next ready Source is the live Open Library: offline, it says it could not search.
     await press(send, "k", 75, CTRL);
     await type(send, "glass");

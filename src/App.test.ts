@@ -2,11 +2,11 @@ import { act, fireEvent, render, screen, within } from "@testing-library/svelte"
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import App from "./App.svelte";
 import * as api from "./lib/api";
-import { app, fail, inOrder, notify, PAGE, start } from "./lib/state.svelte";
+import { app, dropWork, fail, inOrder, notify, PAGE, refreshWorks, start } from "./lib/state.svelte";
 import { t } from "./lib/strings";
 import { DEFAULTS, LIBRARY } from "./lib/test-settings";
 import { card, HEREDITARY, work, WORKS } from "./lib/test-works";
-import type { Work } from "./lib/types";
+import type { Found, SearchReply, Work } from "./lib/types";
 
 vi.mock("./lib/api");
 
@@ -426,6 +426,144 @@ test("Open on the work already in the list, then Back, finds the form as the per
   const value = (text: string) => (screen.getByLabelText(text) as HTMLInputElement).value;
   expect([value(t.form.year), value(t.form.creator), value(t.form.synopsis)]).toEqual(["2017", "Ari Aster", "A family."]);
   expect(document.querySelector<HTMLSelectElement>("form select:not(:first-of-type)")!.value).toBe("dropped");
+});
+
+// What the search found, kept while the person is on the page of a work.
+
+const OBSESSION = card("Obsession", { media_type: "movie", status: "planned" });
+const hit = (title: string): Found => ({ source: "imdb", code: title, media_type: "movie", title, year: 2025, creator: "", thumb: null, adult: false, anime_like: false });
+const imdb = (found: Found[], ...in_list: number[]): SearchReply => ({ source: "imdb", catalog: true, found, in_list, asked: ["catalog:imdb"] });
+const NONE: SearchReply = { source: null, catalog: false, found: [], in_list: [], asked: [] };
+const found = (title: string) => screen.findByRole("button", { name: new RegExp(`^${title}, Movie, 2025. Adds it`) });
+const badge = (id: number) => document.querySelector(`.found [data-work="${id}"] .badge`)?.textContent;
+/** A click as a mouse does it: the focus goes to what was clicked. */
+const click = (e: HTMLElement) => (e.focus(), fireEvent.click(e));
+const asks = () => vi.mocked(api.searchSources).mock.calls.length;
+/** The list holds these works, and "Obsessão" is searched in movies: the first Source gives `first`, and no other is ready. */
+async function obsessao(first: () => SearchReply | Promise<SearchReply>, works = [OBSESSION]) {
+  vi.mocked(api.listWorks).mockResolvedValue(works);
+  vi.mocked(api.getWork).mockImplementation(async (id) => work(app.works.find((w) => w.id === id) as Partial<Work>));
+  vi.mocked(api.searchSources).mockReset().mockImplementation(async (_type, _text, skip = []) => (skip.length ? NONE : first()));
+  await open();
+  app.search.type = "movie";
+  await search("Obsessão");
+  await fireEvent.keyDown(field(), { key: "Enter" });
+}
+/** An add from a result gives this id, and the list then has the work too. */
+function adds(title: string, id: number, ...others: typeof WORKS) {
+  vi.mocked(api.addFromSource).mockReset().mockImplementation(async () => {
+    vi.mocked(api.listWorks).mockResolvedValue([card(title, { id, media_type: "movie", year: 2025, status: "planned" }), ...others]);
+    return { id, existing: false, missed: [] };
+  });
+}
+
+test("Back from a work finds the search as it was, and asks no Source again", async () => {
+  await obsessao(() => imdb([hit("Obsessed")], OBSESSION.id));
+  await found("Obsessed");
+  await vi.waitFor(() => expect(asks()).toBe(2)); // and the next ready Source
+  await click(button(/^Obsession, Movie/));
+  await heading("Obsession");
+  await press(t.back);
+  await heading(t.found.results("Obsessão"));
+  expect(cards()).toEqual(["Obsession"]);
+  expect(document.activeElement?.getAttribute("data-work")).toBe(String(OBSESSION.id));
+  expect(await found("Obsessed")).toBeTruthy();
+  expect(title()).toBeNull(); // the form to add by hand is closed: the work is in the list
+  expect(asks()).toBe(2);
+});
+
+test("a result that was opened is a work of the list on Back, with the focus, and one more Back leaves the search", async () => {
+  await obsessao(() => imdb([hit("Obsessed"), hit("Obsession 2")]), []);
+  adds("Obsessed", 900);
+  await click(await found("Obsessed"));
+  await heading("Obsessed");
+  await press(t.back);
+  await heading(t.found.results("Obsessão"));
+  expect(badge(900)).toBe("Planned");
+  expect(cards()).toEqual(["Obsessed"]); // in its row, and not in your list as well
+  expect(document.activeElement?.getAttribute("data-work")).toBe("900");
+  expect(await found("Obsession 2")).toBeTruthy();
+  await fireEvent.keyDown(document.body, { key: "ArrowLeft", altKey: true });
+  await heading("Everything");
+});
+
+test("a Source still asked when the person left is asked again on Back, and its old answer is dropped", async () => {
+  const come: ((r: SearchReply) => void)[] = [];
+  await obsessao(() => new Promise((r) => come.push(r)), [OBSESSION, card("Obsessão Fatal", { media_type: "movie" })]);
+  await vi.waitFor(() => expect(come).toHaveLength(1));
+  await click(button(/^Obsessão Fatal, Movie/));
+  await heading("Obsessão Fatal");
+  await press(t.back);
+  await vi.waitFor(() => expect(come).toHaveLength(2));
+  come[0](imdb([hit("Old")]));
+  await act();
+  expect(asks()).toBe(2); // the old answer asks no next Source either
+  come[1](imdb([hit("New")], OBSESSION.id));
+  expect(await found("New")).toBeTruthy();
+  expect(screen.queryByText("Old")).toBeNull();
+  expect(cards()).toEqual(["Obsessão Fatal", "Obsession"]);
+});
+
+test("a Bookmark that ends after the person left shows on its cover on Back", async () => {
+  await obsessao(() => imdb([hit("Obsessed")], OBSESSION.id));
+  let end!: () => void;
+  vi.mocked(api.addFromSource).mockReset().mockReturnValue(new Promise((r) => (end = () => r({ id: 900, existing: false, missed: [] }))));
+  await fireEvent.click(await screen.findByRole("button", { name: t.found.bookmark("Obsessed") }));
+  await click(button(/^Obsession, Movie/));
+  await heading("Obsession");
+  vi.mocked(api.listWorks).mockResolvedValue([card("Obsessed", { id: 900, media_type: "movie", year: 2025, status: "planned" }), OBSESSION]);
+  end();
+  await vi.waitFor(() => expect(app.toast?.text).toBe(t.found.bookmarked("Obsessed")));
+  await press(t.back);
+  await heading(t.found.results("Obsessão"));
+  await vi.waitFor(() => expect(badge(900)).toBe("Planned"));
+});
+
+test("opening Settings forgets the answers, as the Sources may change there", async () => {
+  await obsessao(() => imdb([hit("Obsessed")], OBSESSION.id));
+  await found("Obsessed");
+  await click(button(/^Obsession, Movie/));
+  await heading("Obsession");
+  await press(t.settings.title);
+  await heading(t.settings.title);
+  await fireEvent.keyDown(document.body, { key: "ArrowLeft", altKey: true });
+  await heading("Obsession");
+  await press(t.back);
+  await vi.waitFor(() => expect(field().value).toBe("Obsessão"));
+  expect(button(t.found.button)).toBeTruthy();
+  expect(cards()).toEqual([]);
+  expect(asks()).toBe(2);
+});
+
+test("a work deleted from its page is a result again, and the next work with its id does not take its cover", async () => {
+  await obsessao(() => imdb([hit("Obsessed"), hit("Obsession 2")], OBSESSION.id));
+  // SQLite gives the id of the last work, once deleted, to the next one: here to both that this test deletes.
+  for (const open of [() => click(button(/^Obsession, Movie/)), async () => (adds("Obsessed", OBSESSION.id), click(await found("Obsessed")))]) {
+    await found("Obsession 2");
+    await open();
+    await vi.waitFor(() => expect(app.route.screen).toBe("work"));
+    vi.mocked(api.listWorks).mockResolvedValue([]);
+    await refreshWorks();
+    dropWork(OBSESSION.id);
+    await heading(t.found.results("Obsessão"));
+  }
+  expect(await found("Obsessed")).toBeTruthy();
+  adds("Obsession 2", OBSESSION.id);
+  await press(t.found.bookmark("Obsession 2"));
+  await vi.waitFor(() => expect(badge(OBSESSION.id)).toBe("Planned"));
+  expect(cards()).toEqual(["Obsession 2"]);
+  expect(await found("Obsessed")).toBeTruthy();
+});
+
+test("Show all is still open on Back", async () => {
+  await obsessao(() => imdb([]), Array.from({ length: 22 }, (_, i) => card(`Obsessão ${i + 1}`, { media_type: "movie" })));
+  await fireEvent.click(await screen.findByRole("button", { name: t.found.showAll(22) }));
+  await click(button(/^Obsessão 22, Movie/));
+  await heading("Obsessão 22");
+  await press(t.back);
+  await heading(t.found.results("Obsessão"));
+  expect(cards()).toHaveLength(22);
+  expect(document.activeElement?.getAttribute("aria-label")).toMatch(/^Obsessão 22,/);
 });
 
 test("how many were found is read out loud, in a region that was there before the search", async () => {

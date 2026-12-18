@@ -171,3 +171,33 @@ tt0100005	1	Piloto	BR	\N	\N	\N	0
   - Spec, em português: um resultado que já está na lista aparece em "Na sua lista", mesmo quando só a Source reconheceu o título digitado.
 - [ ] **Step 5: Run everything:** Rust, Vitest, `npm run check`, `npx tauri build --no-bundle` e `node scripts/smoke.mjs --shots <pasta da task>`. Expected: tudo passa, e os nomes dos prints não mudam.
 - [ ] **Step 6: Commit** `feat: what a Source found that is already in your list shows in your list`
+
+### Task 5: Abrir uma obra e voltar mantém os resultados da busca
+
+Pedido do dono depois das quatro partes: "Guardar resultados".
+
+**Decisões**
+- Os resultados passam a morar em `app.search`, ao lado do texto e do formulário, que já voltam pelo histórico. Nada é gravado no disco: o programa esquece tudo ao fechar.
+- Voltar não pergunta de novo às Sources. Só a fileira que ainda esperava resposta quando a pessoa saiu pergunta outra vez.
+- Um resultado clicado vira obra e abre a página dela, como antes. Agora o Voltar dali leva à busca, com a capa já mostrando a Status, e não ao lugar de antes da busca. O formulário de adicionar à mão continua fora do histórico.
+- Abrir Settings esquece os resultados guardados, porque lá a pessoa liga Sources, cola chaves e desliga tipos. A volta mostra o texto e o botão de buscar, como hoje.
+- O SQLite dá o id de uma obra apagada à próxima. Por isso `dropWork` tira o id dos resultados guardados.
+
+**Files:**
+- Modify: `src/lib/state.svelte.ts`, `src/screens/Search.svelte`, `src/lib/parts/FoundPoster.svelte`, `scripts/smoke.mjs`, uma frase na spec
+- Test: `src/App.test.ts`, `src/screens/Search.test.ts`
+
+**Interfaces:**
+- `type Answers = { ran: { text: string; type: string } | null; sections: Section[]; showAll: boolean }` e `blankAnswers()`, em `app.search.answers`. Uma resposta que chega para outro `answers` é descartada.
+- `app.added: Record<string, number>`: as obras adicionadas pelos resultados, por `source/code`. Fica fora do histórico, para que um Bookmark que termina depois de a pessoa sair também apareça na volta.
+
+- [ ] **Step 1: Write the failing tests** em `App.test.ts`
+  - `Back from a work finds the search as it was, and asks no Source again`
+  - `a result that was opened is a work of the list on Back, with the focus, and one more Back leaves the search`
+  - `a Source still asked when the person left is asked again on Back, and its old answer is dropped`
+  - `a Bookmark that ends after the person left shows on its cover on Back`
+  - `opening Settings forgets the answers, as the Sources may change there`
+  - `a work deleted from its page is a result again, and the next work with its id does not take its cover`
+  - `Show all is still open on Back`
+- [ ] **Step 2: Implement, run everything, and add to the smoke:** abrir "Orbit of Ash" achado por "cinza", voltar e ver a mesma tela.
+- [ ] **Step 3: Commit** `feat: coming back from a work keeps what the search found`

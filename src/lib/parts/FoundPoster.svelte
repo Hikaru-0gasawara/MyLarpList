@@ -3,7 +3,7 @@
   import * as api from "../api";
   import { workMeta } from "../library";
   import { sourceName } from "../sources";
-  import { app, fail, notify, openAdded, refreshWorks } from "../state.svelte";
+  import { app, fail, go, notify, refreshWorks } from "../state.svelte";
   import { t } from "../strings";
   import type { Found, Status, WorkCard } from "../types";
   import Cover from "./Cover.svelte";
@@ -22,9 +22,10 @@
     busy = true;
     try {
       const { id, existing, missed } = await api.addFromSource(found.media_type, found.source, found.code); // not queued: it only creates a work, and Rust serialises it
+      if (!existing) app.added[`${found.source}/${found.code}`] = id;
       await refreshWorks();
       const here = app.route.screen === "search";
-      if (here) openAdded(id);
+      if (here) go({ screen: "work", id }); // Back finds the results again, with this one as the work it became
       if (missed.length) notify(t.found.missed(missed.map(sourceName).join(", ")));
       else if (existing) notify(t.found.already(found.title));
       else if (!here) notify(t.add.added(found.title)); // the person did not wait, and is somewhere else now

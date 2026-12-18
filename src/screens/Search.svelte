@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from "svelte";
+  import { tick, untrack } from "svelte";
   import * as api from "../lib/api";
   import { ofType, onTypes, searchWorks, statusName } from "../lib/library";
   import { whereSent } from "../lib/search";
@@ -10,16 +10,19 @@
   import PosterRow from "../lib/parts/PosterRow.svelte";
   import WorkForm from "../lib/parts/WorkForm.svelte";
   import Icon from "../lib/parts/Icon.svelte";
-  import { app, dropWork, fail, go, inOrder, notify, openAdd, openAdded, refreshWorks, say, sentence, shownWorks } from "../lib/state.svelte";
+  import { app, blankAnswers, dropWork, fail, go, inOrder, notify, openAdd, openAdded, refreshWorks, say, sentence, shownWorks, type AnswerRow, type Answers } from "../lib/state.svelte";
   import { t } from "../lib/strings";
   import type { Found, MediaType, NewWork, Status, WorkCard } from "../lib/types";
 
-  // The works this search added from its rows, by `${source}/${code}`. One that was already in the list is not here.
-  let added = $state<Record<string, number>>({});
   const keyOf = (f: Found) => `${f.source}/${f.code}`;
   const text = $derived(app.search.text.trim());
-  // While the search is the same, a work it added shows in its row, with its status, and not here as well.
-  const elsewhere = (w: WorkCard) => current && Object.values(added).includes(w.id);
+  // Kept in `app`, so that Back finds them.
+  const { sections, ran, showAll } = $derived(app.search.answers);
+  // What was searched is only what is on screen while the text and the type are still the same.
+  const current = $derived(ran !== null && ran.text === text && ran.type === app.search.type);
+  // While the search is the same, a work added from one of its rows shows there, with its status, and not here as well.
+  const inRows = $derived(new Set(current ? sections.flatMap((s) => s.rows.flatMap((r) => r.found.map((f) => app.added[keyOf(f)]))) : []));
+  const elsewhere = (w: WorkCard) => inRows.has(w.id);
   const byText = $derived(searchWorks(shownWorks(), text, app.search.type).filter((w) => !elsewhere(w)));
   // Then the works that only a Source of this search knew by the text, as under a title the list does not have.
   const bySource = $derived.by(() => {
@@ -31,30 +34,26 @@
   const ROW = 20; // with the results, what is in the list is a row: Show all turns it into the grid
   // All that the Sources found is in the row: cut too, a work that joins would push out the cover that has the focus.
   const inRow = $derived([...byText.slice(0, ROW), ...bySource]);
-  let showAll = $state(false);
 
   $effect(() => {
     say(text ? t.search.count(found.length) : "");
     return () => say("");
   });
 
-  // One answer for a type. `skip`: what the type's first answer asked, so that this one asks the next ready Source.
-  type Row = { id: number; state: "busy" | "found" | "error" | "none"; source: string | null; catalog: boolean; found: Found[]; in_list: number[]; error: string; skip: string[] };
-  // Each type: its first answer, then the next ready Source's.
-  type Section = { type: MediaType; rows: Row[] };
-  const row = (skip: string[] = []): Row => ({ id: 0, state: "busy", source: null, catalog: false, found: [], in_list: [], error: "", skip });
-  let sections = $state<Section[]>([]);
-  let ran = $state<{ text: string; type: string } | null>(null);
-  let gen = 0; // searches started: an answer to an older one is dropped
+  const row = (skip: string[] = []): AnswerRow => ({ id: 0, state: "busy", source: null, catalog: false, found: [], in_list: [], error: "", skip });
   let ids = 0; // asks made for any row, so that a retry drops the answer it replaces
   let seen = app.asked;
 
-  // What was searched is only what is on screen while the text and the type are still the same.
-  const current = $derived(ran !== null && ran.text === text && ran.type === app.search.type);
   // The rows that answered, for the sentence on where the text went.
   const sent = $derived(sections.flatMap((s) => s.rows.filter((r) => r.state === "found").map((r) => ({ type: s.type, source: r.source!, catalog: r.catalog }))));
 
-  $effect(() => () => void gen++); // leaving the screen drops every answer still to come, and asks no next Source
+  // Back brings the answers as they were when the person left: a row that still waited for its Source asks it again.
+  $effect(() => {
+    void app.route;
+    untrack(() => {
+      for (const { type, rows } of sections) rows.forEach((r, at) => r.state === "busy" && void ask(type, app.search.answers, at));
+    });
+  });
 
   $effect(() => {
     if (app.asked === seen) return;
@@ -63,33 +62,30 @@
   });
 
   async function search() {
-    const mine = ++gen;
-    ran = null; // nothing of an older search stays on screen while this one starts
-    sections = [];
-    added = {};
-    showAll = false;
+    app.search.answers = blankAnswers(); // nothing of an older search stays on screen while this one starts
+    const mine = app.search.answers; // another search, or leaving the screen, puts others there: what still comes for these is dropped
     const asked = { text, type: app.search.type };
     let types: MediaType[] = onTypes(app.settings);
     if (app.search.type !== "all") types = [app.search.type];
     else {
       const served = await api.sourcesState().then((all) => new Set(all.flatMap((s) => s.types)), () => null);
-      if (mine !== gen) return;
+      if (mine !== app.search.answers) return;
       if (served) types = types.filter((type) => served.has(type));
     }
-    ran = asked;
-    sections = types.map((type) => ({ type, rows: [row()] }));
+    mine.ran = asked;
+    mine.sections = types.map((type) => ({ type, rows: [row()] }));
     await Promise.all(types.map((type) => ask(type, mine)));
   }
 
-  async function ask(type: MediaType, mine: number, at = 0) {
-    const section = sections.find((s) => s.type === type);
+  async function ask(type: MediaType, mine: Answers, at = 0) {
+    const section = mine.sections.find((s) => s.type === type);
     const one = section?.rows[at];
     if (!section || !one) return;
     const id = (one.id = ++ids);
     Object.assign(one, { state: "busy", found: [], in_list: [], error: "" });
     try {
-      const reply = await api.searchSources(type, ran!.text, one.skip);
-      if (mine !== gen || one.id !== id) return;
+      const reply = await api.searchSources(type, mine.ran!.text, one.skip);
+      if (mine !== app.search.answers || one.id !== id) return;
       Object.assign(one, { source: reply.source, catalog: reply.catalog, found: reply.found, in_list: reply.in_list, state: reply.source === null ? "none" : "found" });
       // A Source answered: the next ready one is asked too, once, in a row of its own, unless the text changed since.
       if (at === 0 && reply.source !== null && current) {
@@ -97,19 +93,19 @@
         void ask(type, mine, 1);
       }
     } catch (error) {
-      if (mine !== gen || one.id !== id) return;
+      if (mine !== app.search.answers || one.id !== id) return;
       Object.assign(one, { state: "error", error: sentence(error) });
     }
   }
 
   async function retry(type: MediaType, at: number) {
-    void ask(type, gen, at); // the row is busy at once, and its button gone
+    void ask(type, app.search.answers, at); // the row is busy at once, and its button gone
     await tick();
     document.getElementById(`found-${type}`)?.focus(); // so the heading of the section takes the focus now, not once the Source answers
   }
 
   async function revealAll() {
-    showAll = true;
+    app.search.answers.showAll = true;
     await tick();
     document.getElementById("in-list")?.focus(); // the button is gone: the heading takes the focus
   }
@@ -118,15 +114,15 @@
 
   /** Bookmark and Add as: the result becomes a work, which Undo deletes. One that was already in the list only says so, and keeps its status. */
   async function addFound(f: Found, status: Status, said: string) {
-    const mine = gen;
+    const mine = app.search.answers;
     try {
       const { id, existing, missed } = await api.addFromSource(f.media_type, f.source, f.code); // not queued: it only creates a work, and Rust serialises it
       if (existing) return notify(t.found.already(f.title));
       // Before the status: one that cannot be saved still leaves the work, which the cover then shows as it is.
-      if (mine === gen) added[keyOf(f)] = id;
+      app.added[keyOf(f)] = id;
       if (status !== "planned") await inOrder(() => api.setStatus(id, status));
       // Once the person left, or searched again, no Undo: its cover is gone.
-      notify(missed.length ? t.found.missed(missed.map(sourceName).join(", ")) : said, mine === gen ? () => undo(keyOf(f), id) : undefined);
+      notify(missed.length ? t.found.missed(missed.map(sourceName).join(", ")) : said, mine === app.search.answers ? () => undo(keyOf(f), id) : undefined);
     } catch (error) {
       fail(error);
     } finally {
@@ -153,8 +149,7 @@
     try {
       await inOrder(() => api.deleteWork(id));
       await refreshWorks();
-      delete added[key]; // only now: with the list not read yet, the work would show in your list for a moment
-      dropWork(id);
+      dropWork(id); // only now: with the list not read yet, the work would show in your list for a moment
       notify(t.found.undone);
     } catch (error) {
       fail(error);
@@ -251,7 +246,7 @@
                 {:else if one.state === "found" && one.found.length}
                   <PosterRow label={one.catalog ? t.found.here(kind, name) : t.found.section(kind, name)} items={one.found} key={(f, i) => `${f.source}/${f.code}/${i}`}>
                     {#snippet item(f, i, tab)}
-                      {@const work = byId.get(added[keyOf(f)]) ?? null}
+                      {@const work = byId.get(app.added[keyOf(f)]) ?? null}
                       <FoundPoster found={f} {i} {tab} {work} onbookmark={() => bookmark(f)} onstatus={(s) => (work ? changeStatus(work, s) : addAs(f, s))} />
                     {/snippet}
                   </PosterRow>

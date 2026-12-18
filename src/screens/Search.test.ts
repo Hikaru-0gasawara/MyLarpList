@@ -5,7 +5,7 @@ import * as api from "../lib/api";
 import { PATHS } from "../lib/parts/Icon.svelte";
 import TopBar from "../lib/parts/TopBar.svelte";
 import { card } from "../lib/test-works";
-import { app, settled, start } from "../lib/state.svelte";
+import { app, go, settled, start } from "../lib/state.svelte";
 import { statusName } from "../lib/library";
 import { t } from "../lib/strings";
 import { LIBRARY } from "../lib/test-settings";
@@ -450,6 +450,7 @@ test("no_next_source_is_asked_once_the_screen_is_gone", async () => {
   await typeText("hereditary");
   await enter();
   await vi.waitFor(() => expect(first).toBeTruthy());
+  go({ screen: "library" });
   view.unmount();
   first(here("imdb", found("movie", "imdb", "Hereditary")));
   await new Promise((r) => setTimeout(r, 10));

@@ -3,7 +3,7 @@ import * as api from "./api";
 import { firstPage } from "./home";
 import { noFilters, onTypes, type Filters } from "./library";
 import type { ThemeFile } from "./themes";
-import type { MediaType, Settings, Status, Tag, WorkCard } from "./types";
+import type { Found, MediaType, Settings, Status, Tag, WorkCard } from "./types";
 
 export type SettingsTab = "appearance" | "menu" | "work" | "home" | "dates" | "scores" | "sources" | "data" | "about";
 export const SETTINGS_TABS: SettingsTab[] = ["appearance", "menu", "work", "home", "dates", "scores", "sources", "data", "about"];
@@ -11,8 +11,14 @@ export type Route = { screen: "home" } | { screen: "library" } | { screen: "work
 /** What the person wrote in the form to add a work. Without `title` or `type` the form follows the search. */
 export type AddFields = { title?: string; type?: MediaType; year: string; creator: string; synopsis: string; topics: string[]; status: Status; when: "unknown" | "today" | "another"; date: string };
 export const blankAdd = (): AddFields => ({ year: "", creator: "", synopsis: "", topics: [], status: "planned", when: "unknown", date: "" });
-// `adding`: the form to add a work stays open, whatever the search finds. `form`: kept here, so that Back finds it.
-type Search = { text: string; type: MediaType | "all"; adding: boolean; form: AddFields };
+/** One answer for a type. `skip`: what the type's first answer asked, so that this one asks the next ready Source. */
+export type AnswerRow = { id: number; state: "busy" | "found" | "error" | "none"; source: string | null; catalog: boolean; found: Found[]; in_list: number[]; error: string; skip: string[] };
+/** What the last search of the Sources found: for each type its first answer, then the next ready Source's. `ran`: what was searched. */
+export type Answers = { ran: { text: string; type: string } | null; sections: { type: MediaType; rows: AnswerRow[] }[]; showAll: boolean };
+export const blankAnswers = (): Answers => ({ ran: null, sections: [], showAll: false });
+// `adding`: the form to add a work stays open, whatever the search finds. `form` and `answers`: kept here, so that Back finds them.
+type Search = { text: string; type: MediaType | "all"; adding: boolean; form: AddFields; answers: Answers };
+const blankSearch = (): Search => ({ text: "", type: "all", adding: false, form: blankAdd(), answers: blankAnswers() });
 // `undo`: what the Undo button of a notice runs.
 type Toast = { kind: "error" | "notice"; text: string; undo?: () => unknown };
 
@@ -36,7 +42,9 @@ class App {
   /** The version of the program, from Rust. */
   version = $state("");
   filters = $state(noFilters());
-  search = $state<Search>({ text: "", type: "all", adding: false, form: blankAdd() });
+  search = $state(blankSearch());
+  /** The works added from a result of a Source, by `source/code`: the result's cover is then that work's. One that was already in the list is not here. */
+  added = $state<Record<string, number>>({});
   toast = $state.raw<Toast | null>(null);
   /** Read out loud by a screen reader, never drawn. The region is always there, in App.svelte. */
   said = $state.raw("");
@@ -108,7 +116,8 @@ export async function start() {
   drafts.clear();
   app.route = app.problem ? { screen: "library" } : firstPage(app.settings);
   app.filters = noFilters();
-  app.search = { text: "", type: "all", adding: false, form: blankAdd() };
+  app.search = blankSearch();
+  app.added = {};
   app.toast = null;
   app.scroll = 0;
   app.limit = PAGE;
@@ -149,6 +158,9 @@ function open(route: Route) {
   app.search.text = "";
   app.search.adding = false;
   app.search.form = blankAdd();
+  app.search.answers = blankAnswers();
+  // The Sources and the types may change there, and a kept answer would then be wrong.
+  if (route.screen === "settings") for (const place of past) place.search.answers = blankAnswers();
   app.scroll = 0;
   app.limit = PAGE;
 }
@@ -165,6 +177,7 @@ export function back() {
   app.search.text = place.search.text;
   app.search.adding = place.search.adding;
   app.search.form = place.search.form;
+  app.search.answers = place.search.answers;
   // Outside a result, the type is whatever the person last chose in the field.
   if (place.route.screen === "search") app.search.type = place.search.type;
   app.scroll = place.scroll;
@@ -228,8 +241,14 @@ function drop(isIt: (route: Route) => boolean) {
   if (isIt(app.route)) back();
 }
 
-/** Takes a work that no longer exists out of the history, and leaves its page when it is open. */
-export const dropWork = (id: number) => drop((route) => route.screen === "work" && route.id === id);
+/** Takes a work that no longer exists out of the history and of what the searches found, and leaves its page when it is open. */
+export function dropWork(id: number) {
+  // SQLite gives its id to the next work, which must not show in its place.
+  for (const key of Object.keys(app.added)) if (app.added[key] === id) delete app.added[key];
+  // 0 is no work: its row can still say that all it found was in the list.
+  for (const { search } of [...past, app]) for (const { rows } of search.answers.sections) for (const row of rows) row.in_list = row.in_list.map((w) => (w === id ? 0 : w));
+  drop((route) => route.screen === "work" && route.id === id);
+}
 
 /** The same for a collection that was deleted. */
 export const dropCollection = (id: number) => drop((route) => route.screen === "collection" && route.id === id);
