@@ -130,12 +130,11 @@ pub fn details(f: &dyn Fetch, key: Option<&str>, t: MediaType, code: &str) -> Re
     })
 }
 
-/// By the `myanimelist` code, like `anime/21`.
+/// By the `myanimelist` code of the work's kind, like `anime/21`: Kitsu keeps a manga's code on an anime too.
 pub fn lookup(f: &dyn Fetch, key: Option<&str>, t: MediaType, codes: &[(String, String)]) -> Result<Option<Details>, NetError> {
-    match codes.iter().find(|(s, _)| s == "myanimelist") {
-        Some((_, code)) => details(f, key, t, code).map(Some),
-        None => Ok(None),
-    }
+    let kind = format!("{}/", kind(t));
+    let Some((_, code)) = codes.iter().find(|(source, code)| source == "myanimelist" && code.starts_with(&kind)) else { return Ok(None) };
+    details(f, key, t, code).map(Some)
 }
 
 #[cfg(test)]
@@ -179,6 +178,16 @@ mod tests {
     fn details_rec() -> Recorded {
         let f = format!("fields={DETAILS_FIELDS}");
         Recorded::new(&[(&format!("{API}/anime/21?{f}"), 200, Some("myanimelist-anime.json")), (&format!("{API}/manga/13?{f}"), 200, Some("myanimelist-manga.json"))])
+    }
+
+    #[test]
+    fn a_kitsu_anime_is_filled_only_by_a_myanimelist_code_of_its_kind() {
+        // Kitsu keeps MyAnimeList's anime and manga mappings both, in its own order.
+        let codes = |c: &[(&str, &str)]| c.iter().map(|(s, c)| (s.to_string(), c.to_string())).collect::<Vec<_>>();
+        let both = codes(&[("kitsu", "anime/12"), ("myanimelist", "manga/13"), ("myanimelist", "anime/21")]);
+        assert_eq!(lookup(&details_rec(), Some(KEY), Anime, &both).unwrap().unwrap().code, "anime/21");
+        let none = Recorded::new(&[]); // panics on any call
+        assert_eq!(lookup(&none, Some(KEY), Anime, &codes(&[("kitsu", "anime/12"), ("myanimelist", "manga/13")])).unwrap(), None);
     }
 
     #[test]

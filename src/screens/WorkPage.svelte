@@ -558,7 +558,7 @@
   .meta{margin-bottom:14px}
 
   /* The ticket: your part, with the score on its stub at the right edge. */
-  .mine{align-self:start;margin-top:22px;display:grid;grid-template-columns:minmax(0,1fr) 128px;border-radius:var(--r);overflow:hidden;background:var(--panel);box-shadow:var(--shade)}
+  .mine{align-self:start;margin-top:22px;display:grid;grid-template-columns:minmax(0,1fr) 9.14em;border-radius:var(--r);overflow:hidden;background:var(--panel);box-shadow:var(--shade)}
   .mine :global(.stub strong){font-size:3.57em}
   .mine :global(.stub span){font-size:.93em}
   .in{display:grid;grid-template-columns:minmax(150px,.8fr) minmax(200px,1.1fr) minmax(220px,1.1fr);gap:14px 22px;padding:16px 18px;min-width:0}
@@ -622,7 +622,7 @@
   }
   @media (max-width:720px){
     .top{grid-template-columns:116px minmax(0,1fr);gap:0 16px}
-    .mine{grid-template-columns:minmax(0,1fr) 96px}
+    .mine{grid-template-columns:minmax(0,1fr) 6.86em}
     .in{gap:12px 14px;padding:14px}
     .sync{margin:2px -14px -14px;padding:12px 14px}
     .mine :global(.stub strong){font-size:2.57em}

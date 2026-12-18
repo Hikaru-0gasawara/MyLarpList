@@ -1231,7 +1231,12 @@ test("after_a_sync_a_cast_row_never_keeps_the_photo_of_the_person_before", async
 test("the score numbers and the ticket stub follow the text size, and look as before at the default one", () => {
   // jsdom draws nothing, so the rules are read. In em at the default 14px, each is within a pixel of its old size.
   const at14 = (css: string, rule: RegExp) => [...css.matchAll(rule)].map(([, n, unit]) => (unit === "em" ? Math.round(Number(n) * 14) : `${n}${unit}`));
-  expect(at14(scores, /strong\{font(?:-size)?:(?:600 )?([\d.]+)(px|em)/g)).toEqual([32, 26, 22]);
+  expect(at14(scores, /strong\{font(?:-size)?:(?:600 |min\()?([\d.]+)(px|em)/g)).toEqual([32, 26, 22]);
   expect(at14(scores, /\.line b\{font:600 ([\d.]+)(px|em)/g)).toEqual([18]);
   expect(at14(page, /\.stub (?:strong|span)\)\{font-size:([\d.]+)(px|em)/g)).toEqual([50, 13, 36]);
+  // The stub's column grows with the text too: 128px, and 96px in a narrow window.
+  expect(at14(page, /\.mine\{[^}]*grid-template-columns:minmax\(0,1fr\) ([\d.]+)(px|em)/g)).toEqual([128, 96]);
+  // In the least window the big numbers stop growing at 25px, where "2,000,000" still fits its card at text size 18.
+  const [, em, cap] = scores.match(/max-width:560px\)\{\s*strong\{font-size:min\(([\d.]+)em,(\d+)px\)\}/) ?? [];
+  expect([Math.round(Math.min(Number(em) * 14, Number(cap))), Math.min(Number(em) * 18, Number(cap))]).toEqual([22, 25]);
 });

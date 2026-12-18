@@ -131,8 +131,8 @@
     strong{font-size:1.86em}
     .line{gap:4px 14px}
   }
-  /* Down to the least window, a 7-digit count still fits its card. */
+  /* Down to the least window, a 7-digit count still fits its card, also at a larger text size. */
   @media (max-width:560px){
-    strong{font-size:1.57em}
+    strong{font-size:min(1.57em,25px)}
   }
 </style>

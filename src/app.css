@@ -36,6 +36,7 @@ svg.ic{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-wid
    `button.poster` outweighs `.wall`, so that a Poster on a wall stays a block. */
 button.poster{border:0;background:transparent;padding:0;text-align:left;display:block;min-width:0;width:100%;border-radius:var(--r)}
 .poster:focus-visible{outline-offset:4px}
+.poster{scroll-margin-inline:6px} /* a cover brought into view in its row shows its focus ring whole */
 .poster:disabled{opacity:.6}
 .poster .art{position:relative;display:block;aspect-ratio:2/3;border-radius:var(--r);overflow:hidden;background:var(--raise);box-shadow:var(--shade);transition:transform .16s ease-out}
 .poster:not(:disabled):hover .art{transform:translateY(-3px)}
