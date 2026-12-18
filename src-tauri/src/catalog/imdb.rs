@@ -1,4 +1,4 @@
-//! The IMDb Catalog: movies and series from the non-commercial data files, with ratings, episode counts and, if asked, the cast.
+//! The IMDb Catalog: movies and series from the non-commercial data files, with ratings, episode counts, the titles used in Brazil and Portugal and, if asked, the cast.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -11,17 +11,20 @@ use super::CatalogError;
 const BASICS: &str = "title.basics.tsv.gz";
 const RATINGS: &str = "title.ratings.tsv.gz";
 const EPISODE: &str = "title.episode.tsv.gz";
+const AKAS: &str = "title.akas.tsv.gz";
 const NAMES: &str = "name.basics.tsv.gz";
 const PRINCIPALS: &str = "title.principals.tsv.gz";
 
 const BASICS_HEADER: &str = "tconst\ttitleType\tprimaryTitle\toriginalTitle\tisAdult\tstartYear\tendYear\truntimeMinutes\tgenres";
 const RATINGS_HEADER: &str = "tconst\taverageRating\tnumVotes";
 const EPISODE_HEADER: &str = "tconst\tparentTconst\tseasonNumber\tepisodeNumber";
+const AKAS_HEADER: &str = "titleId\tordering\ttitle\tregion\tlanguage\ttypes\tattributes\tisOriginalTitle";
 const NAMES_HEADER: &str = "nconst\tprimaryName\tbirthYear\tdeathYear\tprimaryProfession\tknownForTitles";
 const PRINCIPALS_HEADER: &str = "tconst\tordering\tnconst\tcategory\tjob\tcharacters";
 
 const DIRECTORS: u32 = 3;
 const ACTORS: u32 = 5;
+const AKAS_MAX: u32 = 5;
 
 fn number(code: &str, prefix: &str) -> Option<i64> {
     let digits = code.strip_prefix(prefix)?;
@@ -100,7 +103,8 @@ fn run(conn: &Connection, files: &HashMap<&'static str, PathBuf>, cast: bool, ct
     if cast {
         import_cast(conn, files, ctx)?;
     }
-    Ok(())
+    // After the cast, which writes over `also`.
+    import_akas(conn, files, ctx)
 }
 
 fn import_cast(conn: &Connection, files: &HashMap<&'static str, PathBuf>, ctx: &Ctx) -> Result<(), CatalogError> {
@@ -138,15 +142,45 @@ fn import_cast(conn: &Connection, files: &HashMap<&'static str, PathBuf>, ctx: &
     Ok(())
 }
 
+fn import_akas(conn: &Connection, files: &HashMap<&'static str, PathBuf>, ctx: &Ctx) -> Result<(), CatalogError> {
+    ctx.check_stop()?;
+    conn.execute_batch("CREATE TABLE scratch.aka (work INTEGER NOT NULL, ord INTEGER NOT NULL, title TEXT NOT NULL, PRIMARY KEY (work, title)) WITHOUT ROWID")?;
+    batch(conn, &mut open(files, AKAS, AKAS_HEADER)?, AKAS, ctx, |c, line| {
+        let Some([tconst, ordering, title, region, language, _, _, _]) = fields(line) else { return Ok(false) };
+        // Before any SQL: most of the file's 50 million lines are in other languages.
+        if !matches!(region, "BR" | "PT") && language != "pt" {
+            return Ok(true);
+        }
+        let (Some(work), Ok(ord), Some(title)) = (id_of(tconst), ordering.parse::<i64>(), present(title)) else { return Ok(false) };
+        // Only the Works that were kept, and not a title they already have.
+        c.prepare_cached(
+            "INSERT INTO scratch.aka SELECT id, ?2, ?3 FROM work WHERE id = ?1 AND ?3 NOT IN (title, ifnull(original_title, ''))
+             ON CONFLICT (work, title) DO UPDATE SET ord = min(ord, excluded.ord)",
+        )?
+        .execute(params![work, ord, title])?;
+        Ok(true)
+    })?;
+    ctx.check_stop()?;
+    conn.execute_batch(&format!(
+        "UPDATE work SET also = trim(also || char(10) || (SELECT group_concat(title, char(10)) FROM (SELECT a.title FROM scratch.aka a WHERE a.work = work.id ORDER BY a.ord LIMIT {AKAS_MAX})), char(10))
+           WHERE id IN (SELECT work FROM scratch.aka)"
+    ))?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
-    use super::super::build::{finish, gz_file};
-    use super::super::{Catalogs, Step};
+    use super::super::build::{finish, gz_file, SCHEMA};
+    use super::super::{def, find, Catalogs, Step};
     use super::*;
+    use crate::works::MediaType::Movie;
     use chrono::NaiveDate;
     use std::sync::atomic::{AtomicBool, Ordering};
 
-    const FILES: [&str; 5] = [BASICS, RATINGS, EPISODE, NAMES, PRINCIPALS];
+    const FILES: [&str; 6] = [BASICS, RATINGS, EPISODE, AKAS, NAMES, PRINCIPALS];
+
+    /// What the akas sample gives Amelie.
+    const AMELIE: &str = "O Fabuloso Destino de Amélie Poulain\nO Fabuloso Destino de Amélie";
 
     fn now() -> chrono::NaiveDateTime {
         NaiveDate::from_ymd_opt(2026, 12, 7).unwrap().and_hms_opt(10, 30, 0).unwrap()
@@ -278,8 +312,11 @@ mod tests {
     fn a_changed_header_fails_and_changes_nothing() {
         let (_d, cat, files) = setup();
         build_with(&cat, &files, false).unwrap();
-        let missing: HashMap<_, _> = files.iter().filter(|(k, _)| **k != EPISODE).map(|(k, v)| (*k, v.clone())).collect();
-        assert!(matches!(build_with(&cat, &missing, false), Err(CatalogError::BadFile(EPISODE))));
+        for gone in [EPISODE, AKAS] {
+            let missing: HashMap<_, _> = files.iter().filter(|(k, _)| **k != gone).map(|(k, v)| (*k, v.clone())).collect();
+            let r = build_with(&cat, &missing, false);
+            assert!(matches!(r, Err(CatalogError::BadFile(name)) if name == gone), "{gone}: {r:?}");
+        }
         gz_file(&files[RATINGS], b"tconst\trating\tvotes\ntt0903747\t9.5\t1\n");
         assert!(matches!(build_with(&cat, &files, false), Err(CatalogError::BadFile(RATINGS))));
         assert!(!cat.dir.join("imdb.next.db").exists());
@@ -293,9 +330,9 @@ mod tests {
         let c = open_db(&cat);
         let text = |id: i64| c.query_row("SELECT creator, also FROM work WHERE id = ?1", [id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))).unwrap();
         // Four directors listed, three kept; six actors listed, five kept, in the order of the file.
-        assert_eq!(text(100001), ("Ada Voss, Ben Okoro, Caro Lind".to_string(), "Eli Marsh\nFay Ito\nGus Pena\nHana Roth\nIvo Kane".to_string()));
-        assert_eq!(text(903747), (String::new(), "Kit Brandt".to_string()), "a series has no directors, and a writer is not an actor");
-        assert_eq!(text(100002), (String::new(), String::new()));
+        assert_eq!(text(100001), ("Ada Voss, Ben Okoro, Caro Lind".to_string(), format!("Eli Marsh\nFay Ito\nGus Pena\nHana Roth\nIvo Kane\n{AMELIE}")), "the actors, then the Portuguese titles");
+        assert_eq!(text(903747), (String::new(), "Kit Brandt\nBreaking Bad: A Química do Mal".to_string()), "a series has no directors, and a writer is not an actor");
+        assert_eq!(text(100002), (String::new(), "Uma Noite Tranquila".to_string()));
         assert!(cat.installed("imdb").unwrap().cast);
         let found: i64 = c.query_row("SELECT count(*) FROM work_text WHERE work_text MATCH 'voss'", [], |r| r.get(0)).unwrap();
         assert_eq!(found, 1, "the cast is indexed");
@@ -304,7 +341,7 @@ mod tests {
         files2.remove(NAMES);
         files2.remove(PRINCIPALS);
         build_with(&cat2, &files2, false).unwrap();
-        assert_eq!(text_of(&open_db(&cat2), 100001), (String::new(), String::new()));
+        assert_eq!(text_of(&open_db(&cat2), 100001), (String::new(), AMELIE.to_string()));
     }
 
     #[test]
@@ -318,12 +355,66 @@ mod tests {
         gz_file(&files[PRINCIPALS], principals.as_bytes());
         build_with(&cat, &files, true).unwrap();
         let c = open_db(&cat);
-        assert_eq!(text_of(&c, 100002), (String::new(), String::new()));
+        assert_eq!(text_of(&c, 100002), (String::new(), "Uma Noite Tranquila".to_string()));
         assert_eq!(text_of(&c, 100001).0, "Ada Voss, Ben Okoro, Caro Lind");
     }
 
     fn text_of(c: &Connection, id: i64) -> (String, String) {
         c.query_row("SELECT creator, also FROM work WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?))).unwrap()
+    }
+
+    #[test]
+    fn portuguese_titles_from_brazil_and_portugal_go_in_also() {
+        let (_d, cat, files) = setup();
+        build_with(&cat, &files, false).unwrap();
+        let c = open_db(&cat);
+        // The German title stays out, and the Brazilian "Amelie" is the title already.
+        assert_eq!(text_of(&c, 100001).1, AMELIE);
+        assert_eq!(text_of(&c, 903747).1, "Breaking Bad: A Química do Mal");
+        assert_eq!(text_of(&c, 100002).1, "Uma Noite Tranquila", "the language alone is enough");
+        assert_eq!(count(&c), 7, "the title of an episode adds no Work");
+        let found: i64 = c.query_row("SELECT count(*) FROM work_text WHERE work_text MATCH 'quimica'", [], |r| r.get(0)).unwrap();
+        assert_eq!(found, 1);
+    }
+
+    /// `also` of a movie when these (ordering, title, region) lines are the whole akas file.
+    fn also_from(rows: &[(i64, &str, &str)]) -> String {
+        let (_d, cat, files) = setup();
+        let lines: String = rows.iter().map(|(ord, title, region)| format!("tt0100007\t{ord}\t{title}\t{region}\t\\N\timdbDisplay\t\\N\t0\n")).collect();
+        gz_file(&files[AKAS], format!("{AKAS_HEADER}\n{lines}").as_bytes());
+        build_with(&cat, &files, false).unwrap();
+        text_of(&open_db(&cat), 100007).1
+    }
+
+    #[test]
+    fn at_most_five_portuguese_titles_per_work() {
+        let rows = [(10, "Dez", "BR"), (2, "Dois", "BR"), (5, "Cinco", "BR"), (1, "Um", "BR"), (9, "Nove", "BR"), (3, "Três", "BR"), (4, "Quatro", "BR")];
+        assert_eq!(also_from(&rows), "Um\nDois\nTrês\nQuatro\nCinco");
+    }
+
+    #[test]
+    fn a_repeated_portuguese_title_is_kept_once() {
+        assert_eq!(also_from(&[(3, "Pare", "BR"), (2, "Ele Disse Pare", "BR"), (1, "Pare", "PT")]), "Pare\nEle Disse Pare", "at its lowest ordering");
+    }
+
+    #[test]
+    fn a_catalog_built_before_the_portuguese_titles_still_answers() {
+        let d = tempfile::tempdir().unwrap();
+        let cat = Catalogs::new(d.path().join("catalogs"));
+        cat.make_downloads().unwrap();
+        let c = Connection::open(cat.path("imdb")).unwrap();
+        c.execute_batch(SCHEMA).unwrap();
+        // '1' is what those Catalogs say, so it is not `VERSION`: raising that would make every Catalog be downloaded again.
+        c.execute_batch(
+            "INSERT INTO work (id, media_type, title) VALUES (100001, 'movie', 'Amelie');
+             INSERT INTO meta VALUES ('built_at', '2026-12-07 10:30:00'), ('cast', '0'), ('schema', '1');
+             INSERT INTO work_text(work_text) VALUES('rebuild');",
+        )
+        .unwrap();
+        drop(c);
+        assert!(cat.installed("imdb").is_some());
+        let hits = find::search(&cat, def("imdb").unwrap(), Movie, "Amelie", false).unwrap();
+        assert_eq!(hits.iter().map(|h| h.found.title.as_str()).collect::<Vec<_>>(), ["Amelie"]);
     }
 
     #[test]
@@ -361,7 +452,7 @@ mod tests {
         let build = Build::begin(&cat.dir, "imdb").unwrap();
         import(&build, &files, true, &ctx).unwrap();
         assert!(!cat.installed("imdb").unwrap().cast, "the old one still answers");
-        assert_eq!(text_of(&open_db(&cat), 100001), (String::new(), String::new()));
+        assert_eq!(text_of(&open_db(&cat), 100001), (String::new(), AMELIE.to_string()));
         finish(build, &cat, &[("cast", "1")], now()).unwrap();
         assert!(cat.installed("imdb").unwrap().cast);
         assert_eq!(text_of(&open_db(&cat), 100001).0, "Ada Voss, Ben Okoro, Caro Lind");

@@ -133,7 +133,7 @@ Um catálogo é a cópia de uma fonte guardada no computador. Com ele, a busca d
 
 | Catálogo | Serve para | Tamanho baixado | A fonte renova |
 |---|---|---|---|
-| IMDb | filme e série: títulos, episódios, notas | cerca de 300 MB; o elenco por nome acrescenta cerca de 1,1 GB | todo dia |
+| IMDb | filme e série: títulos, episódios, notas | cerca de 825 MB, com os títulos do Brasil e de Portugal; o elenco por nome acrescenta cerca de 1,1 GB | todo dia |
 | Open Library | livro: obras, autores, notas | cerca de 3,4 GB | todo mês |
 | VNDB | visual novel | a medir | todo dia |
 | Podcast Index | podcast | cerca de 1,85 GB | toda semana |

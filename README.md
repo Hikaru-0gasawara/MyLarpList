@@ -41,14 +41,14 @@ A Catalog is a file of titles kept on your computer, so that a search is also an
 
 | Catalog | Types | Download |
 |---|---|---|
-| IMDb | movies and series | about 300 MB (1.1 GB more for cast and crew names, if you choose them) |
+| IMDb | movies and series | about 825 MB, with the Brazilian and Portuguese titles (1.1 GB more for cast and crew names, if you choose them) |
 | Open Library | books | about 3.4 GB |
 | manami | anime | about 60 MB |
 
 - Nothing is downloaded until you press Download on the Source's card in Settings, Sources (or on the offer that appears when you turn a type on). The IMDb files are for personal, non-commercial use only.
 - Catalogs are kept in the `catalogs` folder of the data folder. They are not in a backup or an export, and each one can be deleted on its card.
 - With a Catalog, a search runs on your computer and the search text also goes to the next ready Source, which answers in a row of its own. When the Catalog finds nothing or cannot be read, the search text goes to the first two ready Sources instead. The screen says after each search where its text went.
-- A Catalog you downloaded renews itself when the app opens: IMDb at most once a week, Open Library once a month, and manami never (it no longer changes). Turn this off in Settings, Sources, "Refresh downloaded Catalogs when the app opens". A Source that is turned off is never renewed.
+- A Catalog you downloaded renews itself when the app opens: IMDb at most once a week, Open Library once a month, and manami never (it no longer changes). Turn this off in Settings, Sources, "Refresh downloaded Catalogs when the app opens". A Source that is turned off is never renewed. An IMDb renewal downloads its files whole again, about 825 MB a week (more with cast and crew names). An IMDb Catalog downloaded before it had the Brazilian and Portuguese titles gets them at its next renewal, or when you press Update on its card.
 
 ### Sync and the check at open
 

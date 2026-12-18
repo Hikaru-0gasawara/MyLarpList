@@ -56,12 +56,13 @@ pub static CATALOGS: [CatalogDef; 3] = [
             FileDef { name: "title.basics.tsv.gz", url: "https://datasets.imdbws.com/title.basics.tsv.gz", approx: 232 * MB, cap: GB, cast: false },
             FileDef { name: "title.ratings.tsv.gz", url: "https://datasets.imdbws.com/title.ratings.tsv.gz", approx: 9 * MB, cap: 100 * MB, cast: false },
             FileDef { name: "title.episode.tsv.gz", url: "https://datasets.imdbws.com/title.episode.tsv.gz", approx: 56 * MB, cap: 500 * MB, cast: false },
+            FileDef { name: "title.akas.tsv.gz", url: "https://datasets.imdbws.com/title.akas.tsv.gz", approx: 528 * MB, cap: 2 * GB, cast: false },
             FileDef { name: "name.basics.tsv.gz", url: "https://datasets.imdbws.com/name.basics.tsv.gz", approx: 314 * MB, cap: 1_500 * MB, cast: true },
             FileDef { name: "title.principals.tsv.gz", url: "https://datasets.imdbws.com/title.principals.tsv.gz", approx: 794 * MB, cap: 3 * GB, cast: true },
         ],
         hosts: &["datasets.imdbws.com"],
         refresh_days: Some(7),
-        built_approx: 300 * MB,
+        built_approx: 330 * MB,
         cast_built_approx: 300 * MB,
         scratch_approx: GB,
     },
@@ -398,8 +399,8 @@ mod tests {
         assert!(c.installed("manami").is_none());
         let s = c.state(false);
         assert_eq!(s.iter().map(|s| s.id).collect::<Vec<_>>(), ["imdb", "openlibrary", "manami"]);
-        assert_eq!(s[0].download_bytes, (232 + 9 + 56) * MB);
-        assert_eq!(c.state(true)[0].download_bytes, (232 + 9 + 56 + 314 + 794) * MB);
+        assert_eq!(s[0].download_bytes, (232 + 9 + 56 + 528) * MB);
+        assert_eq!(c.state(true)[0].download_bytes, (232 + 9 + 56 + 528 + 314 + 794) * MB);
     }
 
     #[test]

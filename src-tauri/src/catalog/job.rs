@@ -296,6 +296,7 @@ mod tests {
     const BASICS: &str = "title.basics.tsv.gz";
     const RATINGS: &str = "title.ratings.tsv.gz";
     const EPISODE: &str = "title.episode.tsv.gz";
+    const AKAS: &str = "title.akas.tsv.gz";
     const SMALL: u64 = 1000;
 
     /// The IMDb files with sizes small enough that the disk of the test machine always has room.
@@ -306,6 +307,7 @@ mod tests {
             FileDef { name: BASICS, url: "https://datasets.imdbws.com/title.basics.tsv.gz", approx: SMALL, cap: 1 << 20, cast: false },
             FileDef { name: RATINGS, url: "https://datasets.imdbws.com/title.ratings.tsv.gz", approx: SMALL, cap: 1 << 20, cast: false },
             FileDef { name: EPISODE, url: "https://datasets.imdbws.com/title.episode.tsv.gz", approx: SMALL, cap: 1 << 20, cast: false },
+            FileDef { name: AKAS, url: "https://datasets.imdbws.com/title.akas.tsv.gz", approx: SMALL, cap: 1 << 20, cast: false },
         ],
         hosts: &["datasets.imdbws.com"],
         refresh_days: Some(7),
@@ -320,6 +322,7 @@ mod tests {
             FileDef { name: BASICS, url: "https://datasets.imdbws.com/title.basics.tsv.gz", approx: SMALL, cap: 1 << 20, cast: false },
             FileDef { name: RATINGS, url: "https://datasets.imdbws.com/title.ratings.tsv.gz", approx: SMALL, cap: 1 << 20, cast: false },
             FileDef { name: EPISODE, url: "https://datasets.imdbws.com/title.episode.tsv.gz", approx: SMALL, cap: 1 << 20, cast: false },
+            FileDef { name: AKAS, url: "https://datasets.imdbws.com/title.akas.tsv.gz", approx: SMALL, cap: 1 << 20, cast: false },
             FileDef { name: "title.principals.tsv.gz", url: "https://datasets.imdbws.com/title.principals.tsv.gz", approx: SMALL, cap: 1 << 20, cast: true },
         ],
         ..TINY
@@ -418,7 +421,7 @@ mod tests {
         assert!(!c.dir.join("imdb.next.db").exists() && !c.dir.join("imdb.scratch.db").exists());
         let mut kept = leftovers(&c);
         kept.sort();
-        assert_eq!(kept, [BASICS, EPISODE]);
+        assert_eq!(kept, [AKAS, BASICS, EPISODE]);
         // The next run asks the site for the dropped file only.
         let good = serving(&TINY);
         run(&c, &good, &TINY, false).unwrap();
@@ -527,7 +530,7 @@ mod tests {
         }
         let rec = serving(&TINY);
         run(&c, &rec, &TINY_CAST, false).unwrap();
-        assert_eq!(rec.streamed().len(), 3);
+        assert_eq!(rec.streamed().len(), 4);
         assert!(leftovers(&c).is_empty(), "{:?}", leftovers(&c));
     }
 
@@ -554,7 +557,7 @@ mod tests {
         assert!(matches!(e, CatalogError::Stopped), "{e}");
         assert_eq!(c.installed("imdb").unwrap().built_at, at(7));
         assert!(!c.dir.join("imdb.next.db").exists() && !c.dir.join("imdb.scratch.db").exists());
-        assert_eq!(leftovers(&c).len(), 3, "the downloads stay for next time");
+        assert_eq!(leftovers(&c).len(), 4, "the downloads stay for next time");
     }
 
     #[test]
@@ -642,7 +645,7 @@ mod tests {
         let e = run_job(&c, &serving(&TINY), &TINY, false, &Ctx { stop: &stop, progress: &progress }, || at(7), &|_| {}).unwrap_err();
         assert!(matches!(e, CatalogError::Stopped), "{e}");
         assert!(!c.dir.join("imdb.next.db").exists() && !c.dir.join("imdb.scratch.db").exists() && c.installed("imdb").is_none());
-        assert_eq!(leftovers(&c).len(), 3, "the downloads stay for next time");
+        assert_eq!(leftovers(&c).len(), 4, "the downloads stay for next time");
     }
 
     #[test]

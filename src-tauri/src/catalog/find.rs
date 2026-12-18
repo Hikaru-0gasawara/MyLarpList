@@ -291,6 +291,14 @@ mod tests {
     }
 
     #[test]
+    fn a_portuguese_title_finds_the_imdb_work() {
+        let (_d, c) = catalogs_with(&["imdb"]);
+        assert_eq!(titles(&find(&c, "imdb", Movie, "o fabuloso destino", false)), ["Amelie"]);
+        assert_eq!(titles(&find(&c, "imdb", Series, "A Química do Mal", false)), ["Breaking Bad"]);
+        assert!(find(&c, "imdb", Movie, "die fabelhafte", false).is_empty(), "a German title is not kept");
+    }
+
+    #[test]
     fn the_last_word_is_also_a_prefix_when_it_has_three_letters() {
         let (_d, c) = small(&[("Star Wars", Some(5))]);
         assert_eq!(find(&c, "imdb", Movie, "star war", false).len(), 1);
