@@ -341,7 +341,7 @@ Estimativas iniciais. São suposições, editáveis nos ajustes **(minha, aceita
   - Um catálogo baixado preenche no computador as fileiras de mais bem avaliados, por gênero e por ano. Ele não tem imagens; a capa vem pelo código, de uma Source ligada, ou é desenhada.
 - Uma maquete é mostrada antes de construir.
 
-**A busca no mesmo estilo (você).** O resultado da barra de busca também vira fileiras de capas, com as mesmas três ações. "In your list" vem primeiro, e depois até duas fileiras por tipo: a primeira fonte pronta (ou o catálogo) e a próxima. Capa vem antes do texto; o texto fica curto: título, ano e o tipo.
+**A busca no mesmo estilo (você).** O resultado da barra de busca também vira fileiras de capas, com as mesmas três ações. "In your list" vem primeiro, e depois até duas fileiras por tipo: a primeira fonte pronta (ou o catálogo) e a próxima. Um resultado que já está na lista aparece em "In your list", mesmo quando só a Source reconheceu o título digitado. Capa vem antes do texto; o texto fica curto: título, ano e o tipo.
 
 ## Importar
 

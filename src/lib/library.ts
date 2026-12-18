@@ -68,7 +68,7 @@ const ORDER = {
   year: (a: WorkCard, b: WorkCard) => (b.year ?? 0) - (a.year ?? 0),
 };
 
-const ofType = (works: WorkCard[], type: Filters["type"]) => (type === "all" ? works : works.filter((w) => w.media_type === type));
+export const ofType = (works: WorkCard[], type: Filters["type"]) => (type === "all" ? works : works.filter((w) => w.media_type === type));
 const withTopics = (works: WorkCard[], topics: string[]) => (topics.length ? works.filter((w) => topics.every((x) => w.topics.includes(x))) : works);
 const withTags = (works: WorkCard[], tags: string[]) => (tags.length ? works.filter((w) => tags.every((x) => w.tags.includes(x))) : works);
 const withStatus = (works: WorkCard[], status: Filters["status"]) => (status === "all" ? works : works.filter((w) => w.status === status));

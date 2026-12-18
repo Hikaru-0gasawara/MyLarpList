@@ -274,7 +274,7 @@ test("a search draws a page of what it finds, and another text starts again from
 test("after a Bookmark, Show all still brings its next page", async () => {
   const zama = { source: "tmdb", code: "tmdb-zama", media_type: "movie", title: "Zama", year: 2017, creator: "", thumb: null, adult: false, anime_like: false } as const;
   vi.mocked(api.sourcesState).mockResolvedValue([{ id: "tmdb", types: ["movie"], needs_key: false, key_saved: false, on: true, checked_at: null, problem: null, auth_failed: false }]);
-  vi.mocked(api.searchSources).mockImplementation(async (_type, _text, skip = []) => ({ source: skip.length ? null : "tmdb", catalog: false, found: skip.length ? [] : [zama], asked: ["tmdb"] }));
+  vi.mocked(api.searchSources).mockImplementation(async (_type, _text, skip = []) => ({ source: skip.length ? null : "tmdb", catalog: false, found: skip.length ? [] : [zama], in_list: [], asked: ["tmdb"] }));
   vi.mocked(api.addFromSource).mockResolvedValue({ id: 900, existing: false, missed: [] });
   vi.mocked(api.listWorks).mockResolvedValue(many(PAGE + 50));
   await open();
@@ -542,7 +542,7 @@ test("an_undo_notice_stays_eight_seconds_and_its_button_runs_it", async () => {
 test("undo moves the focus once, from its button straight to the Bookmark of the cover", async () => {
   const zama = { source: "tmdb", code: "tmdb-zama", media_type: "movie", title: "Zama", year: 2017, creator: "", thumb: null, adult: false, anime_like: false } as const;
   vi.mocked(api.sourcesState).mockResolvedValue([{ id: "tmdb", types: ["movie"], needs_key: false, key_saved: false, on: true, checked_at: null, problem: null, auth_failed: false }]);
-  vi.mocked(api.searchSources).mockImplementation(async (_type, _text, skip = []) => ({ source: skip.length ? null : "tmdb", catalog: false, found: skip.length ? [] : [zama], asked: ["tmdb"] }));
+  vi.mocked(api.searchSources).mockImplementation(async (_type, _text, skip = []) => ({ source: skip.length ? null : "tmdb", catalog: false, found: skip.length ? [] : [zama], in_list: [], asked: ["tmdb"] }));
   vi.mocked(api.addFromSource).mockResolvedValue({ id: 900, existing: false, missed: [] });
   vi.mocked(api.deleteWork).mockResolvedValue();
   await open();

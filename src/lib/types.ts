@@ -358,6 +358,8 @@ export interface SearchReply {
   /** The Source's Catalog, on this computer, answered. */
   catalog: boolean;
   found: Found[];
+  /** The works of the list that the answer found, each once. They are not in `found`. */
+  in_list: number[];
   /** Every Source this answer asked, in order: a Catalog as `catalog:<id>`, a live Source as `<id>`. The next ask skips them. */
   asked: string[];
 }

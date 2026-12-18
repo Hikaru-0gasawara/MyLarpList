@@ -17,8 +17,10 @@ vi.mock("../lib/api");
 const live = (id: string, types: MediaType[]): SourceState => ({ id, types, needs_key: false, key_saved: false, on: true, checked_at: null, problem: null, auth_failed: false });
 const found = (media_type: MediaType, source: string, title: string, year: number | null = 2018, thumb: string | null = null): Found => ({ source, code: `${source}-${title}`, media_type, title, year, creator: "", thumb, adult: false, anime_like: false });
 // In `asked`, a live Source is its id and a Catalog is `catalog:<id>`.
-const reply = (source: string | null, ...list: Found[]): SearchReply => ({ source, catalog: false, found: list, asked: source ? [source] : [] });
-const here = (source: string, ...list: Found[]): SearchReply => ({ source, catalog: true, found: list, asked: [`catalog:${source}`] });
+const reply = (source: string | null, ...list: Found[]): SearchReply => ({ source, catalog: false, found: list, in_list: [], asked: source ? [source] : [] });
+const here = (source: string, ...list: Found[]): SearchReply => ({ source, catalog: true, found: list, in_list: [], asked: [`catalog:${source}`] });
+/** The same answer, which also found these works of the list. */
+const knows = (r: SearchReply, ...in_list: number[]): SearchReply => ({ ...r, in_list });
 const NONE = reply(null);
 /** The first ask of each type gets `first`; the ask of the next ready Source gets `next`, which by default finds none left. */
 const answer = (first: (type: MediaType) => SearchReply | Promise<SearchReply>, next: (type: MediaType) => SearchReply | Promise<SearchReply> = () => NONE) =>
@@ -786,4 +788,167 @@ test("an undo leaves the focus where the person put it while the delete ran", as
   await tick();
   expect(api.deleteWork).toHaveBeenCalledWith(7);
   expect(document.activeElement).toBe(other);
+});
+
+// What a Source found that is already in the list: it shows in "In your list", also when only the Source knew the text as one of its titles.
+
+const inList = () => screen.getByRole("list", { name: t.search.inList });
+const names = (row: HTMLElement) => covers(row).map((c) => c.querySelector("b")?.textContent);
+const heading = () => document.getElementById("in-list")?.textContent;
+/** The list holds these works, and "Obsessão" is searched in movies: the first answer, then the next Source's. */
+async function obsessao(works: ReturnType<typeof card>[], first: () => SearchReply | Promise<SearchReply>, next?: () => SearchReply | Promise<SearchReply>) {
+  vi.mocked(api.listWorks).mockResolvedValue(works);
+  await start();
+  answer(first, next);
+  app.search.type = "movie";
+  await typeText("Obsessão");
+  await enter();
+}
+/** An answer that comes when the test says so. */
+function later() {
+  let come!: (r: SearchReply) => void;
+  const reply = new Promise<SearchReply>((r) => (come = r));
+  return { reply: () => reply, come };
+}
+
+test("a_list_work_a_source_found_joins_in_your_list", async () => {
+  const obsession = card("Obsession", { status: "in_progress" });
+  const tmdb = later();
+  await obsessao([card("Dune"), obsession], tmdb.reply);
+  expect(await screen.findByText(t.search.none("Obsessão"))).toBeTruthy(); // the text alone finds nothing
+  expect(screen.getByRole("region", { name: t.add.byHand })).toBeTruthy();
+  tmdb.come(knows(reply("tmdb"), obsession.id));
+  const row = await screen.findByRole("list", { name: t.search.inList });
+  expect(names(row)).toEqual(["Obsession"]);
+  expect(covers(row)[0].querySelector(".badge")?.textContent).toBe(statusName("in_progress", "movie"));
+  expect(heading()).toBe("In your list 1");
+  expect(app.said).toBe("1 in your list.");
+  expect(screen.queryByText(t.search.none("Obsessão"))).toBeNull();
+  expect(screen.queryByRole("region", { name: t.add.byHand })).toBeNull(); // the form is open by itself only while the list has nothing
+});
+
+test("source_matches_come_after_text_matches_and_leave_with_a_new_text", async () => {
+  const [compulsion, fatal, dune, obsession] = [card("Compulsion"), card("Obsessão Fatal"), card("Dune"), card("Obsession")];
+  // Each Source knows two, one of them the same, and one that the text finds too.
+  await obsessao([compulsion, fatal, dune, obsession], () => knows(here("imdb"), obsession.id, fatal.id), () => knows(reply("tmdb"), obsession.id, compulsion.id));
+  await vi.waitFor(() => expect(names(inList())).toEqual(["Obsessão Fatal", "Compulsion", "Obsession"])); // in the order of the list
+  expect(heading()).toBe("In your list 3");
+  await typeText("Obsessão f");
+  expect([...document.querySelectorAll(".posters [data-work] b")].map((b) => b.textContent)).toEqual(["Obsessão Fatal"]);
+  expect(heading()).toBe("In your list 1");
+  // Nor do they come back with a new search that finds others.
+  answer(() => reply("tmdb"));
+  await enter();
+  await screen.findByText(t.found.nothing("TMDB"));
+  expect(names(inList())).toEqual(["Obsessão Fatal"]);
+});
+
+test("a_work_added_here_is_not_repeated_in_your_list", async () => {
+  const tmdb = later();
+  await obsessao([], () => here("imdb", found("movie", "imdb", "Obsession")), tmdb.reply);
+  const cover = actions("Obsession");
+  await vi.waitFor(() => expect(cover.bookmark()).toBeTruthy());
+  vi.mocked(api.addFromSource).mockResolvedValue(NEW);
+  vi.mocked(api.listWorks).mockResolvedValue([card("Obsession", { id: 7, status: "planned" })]);
+  await fireEvent.click(cover.bookmark());
+  await vi.waitFor(() => expect(cover.change()).toBeTruthy());
+  tmdb.come(knows(reply("tmdb"), 7)); // added before this Source answered
+  await screen.findByText(t.found.onlyListed("TMDB"));
+  expect(screen.queryByRole("list", { name: t.search.inList })).toBeNull();
+  expect(heading()).toBe("In your list 0");
+  expect(document.querySelectorAll("[data-work]").length).toBe(1);
+  expect(screen.getByRole("list", { name: t.found.here(t.types.movie.many, "IMDb") }).querySelector("[data-work='7']")).toBeTruthy();
+});
+
+test("a_listed_work_of_another_type_stays_out", async () => {
+  const [anime, movie] = [card("Perfect Blue", { media_type: "anime" }), card("Obsession")];
+  await obsessao([anime, movie], () => knows(reply("tmdb"), anime.id, movie.id));
+  await vi.waitFor(() => expect(names(inList())).toEqual(["Obsession"]));
+  expect(heading()).toBe("In your list 1");
+  app.search.type = "all";
+  await enter();
+  await vi.waitFor(() => expect(names(inList())).toEqual(["Perfect Blue", "Obsession"]));
+  // Nor does one of a type that is turned off.
+  app.settings = { ...app.settings, menu_types: app.settings.menu_types.map((x) => (x.key === "anime" ? { ...x, shown: false } : x)) };
+  await vi.waitFor(() => expect(names(inList())).toEqual(["Obsession"]));
+});
+
+test("a_row_that_found_only_listed_works_says_so", async () => {
+  const obsession = card("Obsession");
+  await obsessao([obsession], () => knows(here("imdb"), obsession.id), () => knows(reply("tmdb"), obsession.id));
+  const box = await screen.findByText("Everything found on TMDB is already in your list.");
+  expect(box.closest("[role=status]")).toBeTruthy();
+  expect(box.classList.contains("nothing")).toBe(true);
+  expect(box.querySelector("path")?.getAttribute("d")).toBe(PATHS.live);
+  const local = screen.getByText("Everything found on IMDb, on this computer, is already in your list.");
+  expect(local.querySelector("path")?.getAttribute("d")).toBe(PATHS.here);
+  expect(screen.queryByText(t.found.nothing("TMDB"))).toBeNull();
+  expect(screen.queryByText(t.found.nothing("IMDb", true))).toBeNull();
+});
+
+test("a late answer to an older search brings no work into your list", async () => {
+  const obsession = card("Obsession");
+  const old = later();
+  await obsessao([obsession], old.reply);
+  await vi.waitFor(() => expect(api.searchSources).toHaveBeenCalledTimes(1));
+  answer(() => reply("tmdb"));
+  await typeText("Dune");
+  await enter();
+  await screen.findByText(t.found.nothing("TMDB"));
+  old.come(knows(reply("tmdb"), obsession.id));
+  await new Promise((r) => setTimeout(r, 10));
+  expect(api.searchSources).toHaveBeenCalledTimes(3); // the old ask, then the new one and its next Source
+  expect(heading()).toBe("In your list 0");
+  expect(screen.getByText(t.search.none("Dune"))).toBeTruthy();
+});
+
+test("a work that joins before the focused cover leaves it the focus and the tab stop", async () => {
+  const [compulsion, obsession] = [card("Compulsion"), card("Obsession")];
+  const tmdb = later();
+  await obsessao([compulsion, obsession], () => knows(here("imdb"), obsession.id), tmdb.reply);
+  await vi.waitFor(() => expect(names(inList())).toEqual(["Obsession"]));
+  const [cover] = covers(inList());
+  cover.focus();
+  tmdb.come(knows(reply("tmdb"), compulsion.id));
+  await vi.waitFor(() => expect(names(inList())).toEqual(["Compulsion", "Obsession"]));
+  expect(document.activeElement).toBe(cover);
+  expect(covers(inList()).map((c) => c.tabIndex)).toEqual([-1, 0]);
+  expect(within(inList()).getByRole("button", { name: t.found.changeOf("Obsession") }).tabIndex).toBe(0); // Tab goes on to its own buttons
+  await fireEvent.keyDown(cover, { key: "ArrowLeft" });
+  expect(document.activeElement).toBe(covers(inList())[0]);
+  expect(covers(inList()).map((c) => c.tabIndex)).toEqual([0, -1]);
+});
+
+test("the works that the Sources found are always in the row, so one that joins pushes no focused cover out", async () => {
+  const texts = (n: number) => Array.from({ length: n }, (_, i) => card(`Obsessão ${i}`));
+  const [compulsion, obsession] = [card("Compulsion"), card("Obsession")];
+  const tmdb = later();
+  await obsessao([compulsion, obsession, ...texts(19)], () => knows(here("imdb"), obsession.id), tmdb.reply);
+  await vi.waitFor(() => expect(covers(inList()).length).toBe(20));
+  const last = covers(inList())[19];
+  last.focus();
+  tmdb.come(knows(reply("tmdb"), compulsion.id));
+  await vi.waitFor(() => expect(names(inList()).slice(19)).toEqual(["Compulsion", "Obsession"]));
+  expect(document.activeElement).toBe(last);
+  expect(heading()).toBe("In your list 21");
+  expect(screen.queryByRole("button", { name: t.found.showAll(21) })).toBeNull(); // all 21 are in the row
+  // With more than a row that the text finds, Show all counts and shows every one.
+  await obsessao([compulsion, obsession, ...texts(21)], () => knows(reply("tmdb"), obsession.id));
+  await vi.waitFor(() => expect(names(inList()).slice(19)).toEqual(["Obsessão 19", "Obsession"]));
+  expect(heading()).toBe("In your list 22");
+  await fireEvent.click(screen.getByRole("button", { name: "Show all 22" }));
+  const all = [...document.querySelectorAll(".posters [data-work] b")].map((b) => b.textContent);
+  expect([all.length, all[0], all[21]]).toEqual([22, "Obsessão 0", "Obsession"]); // the same order as the row
+});
+
+test("a work that joins late does not close the form the person is in", async () => {
+  const obsession = card("Obsession");
+  const tmdb = later();
+  await obsessao([obsession], tmdb.reply);
+  const title = document.querySelector<HTMLInputElement>("form [name=title]")!;
+  title.focus();
+  tmdb.come(knows(reply("tmdb"), obsession.id));
+  await vi.waitFor(() => expect(names(inList())).toEqual(["Obsession"]));
+  expect(title.isConnected).toBe(true);
+  expect(document.activeElement).toBe(title);
 });

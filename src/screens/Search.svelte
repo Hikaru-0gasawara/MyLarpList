@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick } from "svelte";
   import * as api from "../lib/api";
-  import { onTypes, searchWorks, statusName } from "../lib/library";
+  import { ofType, onTypes, searchWorks, statusName } from "../lib/library";
   import { whereSent } from "../lib/search";
   import { sourceName } from "../lib/sources";
   import FoundPoster from "../lib/parts/FoundPoster.svelte";
@@ -19,9 +19,18 @@
   const keyOf = (f: Found) => `${f.source}/${f.code}`;
   const text = $derived(app.search.text.trim());
   // While the search is the same, a work it added shows in its row, with its status, and not here as well.
-  const found = $derived(searchWorks(shownWorks(), text, app.search.type).filter((w) => !current || !Object.values(added).includes(w.id)));
+  const elsewhere = (w: WorkCard) => current && Object.values(added).includes(w.id);
+  const byText = $derived(searchWorks(shownWorks(), text, app.search.type).filter((w) => !elsewhere(w)));
+  // Then the works that only a Source of this search knew by the text, as under a title the list does not have.
+  const bySource = $derived.by(() => {
+    const ids = new Set(current ? sections.flatMap((s) => s.rows.flatMap((r) => r.in_list)) : []);
+    return ofType(shownWorks(), app.search.type).filter((w) => ids.has(w.id) && !byText.includes(w) && !elsewhere(w));
+  });
+  const found = $derived([...byText, ...bySource]);
   const byId = $derived(new Map(app.works.map((w) => [w.id, w]))); // for the covers of the works added, read once per change of the list
   const ROW = 20; // with the results, what is in the list is a row: Show all turns it into the grid
+  // All that the Sources found is in the row: cut too, a work that joins would push out the cover that has the focus.
+  const inRow = $derived([...byText.slice(0, ROW), ...bySource]);
   let showAll = $state(false);
 
   $effect(() => {
@@ -30,10 +39,10 @@
   });
 
   // One answer for a type. `skip`: what the type's first answer asked, so that this one asks the next ready Source.
-  type Row = { id: number; state: "busy" | "found" | "error" | "none"; source: string | null; catalog: boolean; found: Found[]; error: string; skip: string[] };
+  type Row = { id: number; state: "busy" | "found" | "error" | "none"; source: string | null; catalog: boolean; found: Found[]; in_list: number[]; error: string; skip: string[] };
   // Each type: its first answer, then the next ready Source's.
   type Section = { type: MediaType; rows: Row[] };
-  const row = (skip: string[] = []): Row => ({ id: 0, state: "busy", source: null, catalog: false, found: [], error: "", skip });
+  const row = (skip: string[] = []): Row => ({ id: 0, state: "busy", source: null, catalog: false, found: [], in_list: [], error: "", skip });
   let sections = $state<Section[]>([]);
   let ran = $state<{ text: string; type: string } | null>(null);
   let gen = 0; // searches started: an answer to an older one is dropped
@@ -77,11 +86,11 @@
     const one = section?.rows[at];
     if (!section || !one) return;
     const id = (one.id = ++ids);
-    Object.assign(one, { state: "busy", found: [], error: "" });
+    Object.assign(one, { state: "busy", found: [], in_list: [], error: "" });
     try {
       const reply = await api.searchSources(type, ran!.text, one.skip);
       if (mine !== gen || one.id !== id) return;
-      Object.assign(one, { source: reply.source, catalog: reply.catalog, found: reply.found, state: reply.source === null ? "none" : "found" });
+      Object.assign(one, { source: reply.source, catalog: reply.catalog, found: reply.found, in_list: reply.in_list, state: reply.source === null ? "none" : "found" });
       // A Source answered: the next ready one is asked too, once, in a row of its own, unless the text changed since.
       if (at === 0 && reply.source !== null && current) {
         section.rows[1] = row(reply.asked);
@@ -174,14 +183,14 @@
   {#if !found.length}
     <p class="dim">{t.search.none(text)}</p>
   {:else if current && !showAll}
-    <PosterRow label={t.search.inList} items={found.slice(0, ROW)} key={(work) => work.id}>
+    <PosterRow label={t.search.inList} items={inRow} key={(work) => work.id}>
       {#snippet item(work, i, tab)}
         <Poster {work} {i} {tab} badge />
         <!-- A work in the list has a status, so its Bookmark is never drawn. -->
         <PosterActions title={work.title} type={work.media_type} {tab} status={work.status} onbookmark={() => {}} onstatus={(s) => changeStatus(work, s)} />
       {/snippet}
     </PosterRow>
-    {#if found.length > ROW}
+    {#if found.length > inRow.length}
       <button class="btn more" onclick={revealAll}>{t.found.showAll(found.length)}</button>
     {/if}
   {:else}
@@ -226,7 +235,7 @@
                     {#if one.found.length}
                       <p class="sr">{t.found.count(one.found.length, name, one.catalog)}</p>
                     {:else}
-                      <p class="nothing"><Icon name={one.catalog ? "here" : "live"} />{t.found.nothing(name, one.catalog)}</p>
+                      <p class="nothing"><Icon name={one.catalog ? "here" : "live"} />{one.in_list.length ? t.found.onlyListed(name, one.catalog) : t.found.nothing(name, one.catalog)}</p>
                     {/if}
                   {/if}
                 </div>

@@ -7,7 +7,8 @@
   // `item` draws a cover whose control carries `data-i={i}` and `tabindex={tab}`.
   let { label, items, key, item }: { label: string; items: T[]; key: (item: T, i: number) => string | number; item: Snippet<[item: T, i: number, tab: 0 | -1]> } = $props();
 
-  let cur = $state(0);
+  let cur = $state<string | number>(); // the key of the cover with the tab stop, so that one that comes in before it does not take it
+  const at = $derived(Math.max(0, items.findIndex((x, i) => key(x, i) === cur)));
   let list = $state<HTMLUListElement>();
   // Whether the row can scroll back toward its start, and on toward its end.
   let back = $state(false);
@@ -36,8 +37,8 @@
 <svelte:window onresize={check} />
 
 <div class="box">
-  <ul aria-label={label} bind:this={list} onscroll={check} use:rove={{ move: byStep(1, 0), set: (i) => (cur = i) }}>
-    {#each items as x, i (key(x, i))}<li>{@render item(x, i, i === Math.min(cur, items.length - 1) ? 0 : -1)}</li>{/each}
+  <ul aria-label={label} bind:this={list} onscroll={check} use:rove={{ move: byStep(1, 0), set: (i) => (cur = key(items[i], i)) }}>
+    {#each items as x, i (key(x, i))}<li>{@render item(x, i, i === at ? 0 : -1)}</li>{/each}
   </ul>
   {#if back}<button class="go prev" tabindex="-1" aria-hidden="true" onmousedown={keep} onclick={() => scroll(-1)}><Icon name="earlier" /></button>{/if}
   {#if more}<button class="go next" tabindex="-1" aria-hidden="true" onmousedown={keep} onclick={() => scroll(1)}><Icon name="right" /></button>{/if}

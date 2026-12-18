@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use chrono::{NaiveDate, NaiveDateTime};
 use rusqlite::{params, Connection, OptionalExtension, Row, Transaction};
@@ -383,9 +383,9 @@ pub fn media_type_of(conn: &Connection, id: i64) -> rusqlite::Result<Option<Medi
     conn.query_row("SELECT media_type FROM work WHERE id = ?1", [id], |r| from_text(r.get(0)?)).optional()
 }
 
-/// Every (Source, code) already in the list, so a search can mark what is there.
-pub fn codes_in_list(conn: &Connection) -> Result<HashSet<(String, String)>, Error> {
-    Ok(conn.prepare("SELECT source, code FROM work_code")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?)
+/// Every (Source, code) already in the list, with its work, so a search can tell what is there.
+pub fn codes_in_list(conn: &Connection) -> Result<HashMap<(String, String), i64>, Error> {
+    Ok(conn.prepare("SELECT source, code, work_id FROM work_code")?.query_map([], |r| Ok(((r.get(0)?, r.get(1)?), r.get(2)?)))?.collect::<rusqlite::Result<_>>()?)
 }
 
 pub fn get(conn: &Connection, id: i64) -> Result<Work, Error> {
@@ -1578,7 +1578,7 @@ mod tests {
         codes.sort();
         assert_eq!(codes, [("imdb".to_string(), "tt0903747".to_string()), ("tmdb".to_string(), "1396".to_string())]); // the second tmdb code is dropped
         assert_eq!(w.ratings.iter().map(|r| (r.origin.as_str(), r.shown.as_str(), r.via.as_deref(), r.fetched_on)).collect::<Vec<_>>(), [("imdb", "9.5/10", Some("mdblist"), now().date()), ("tmdb", "89%", None, now().date())]);
-        assert!(codes_in_list(&c).unwrap().contains(&("imdb".to_string(), "tt0903747".to_string())));
+        assert_eq!(codes_in_list(&c).unwrap().get(&("imdb".to_string(), "tt0903747".to_string())), Some(&id));
     }
 
     #[test]
@@ -1672,7 +1672,7 @@ mod tests {
         ];
         let Created::New(id) = create_from_source(&mut c, &d, now()).unwrap() else { panic!() };
         assert_eq!(get(&c, id).unwrap().ratings.iter().map(|r| r.origin.as_str()).collect::<Vec<_>>(), ["metacritic"]);
-        assert_eq!(codes_in_list(&c).unwrap().into_iter().filter(|(s, _)| s == "imdb" || s == "kitsu").collect::<Vec<_>>(), [("imdb".to_string(), "tt5".to_string())]);
+        assert_eq!(codes_in_list(&c).unwrap().into_keys().filter(|(s, _)| s == "imdb" || s == "kitsu").collect::<Vec<_>>(), [("imdb".to_string(), "tt5".to_string())]);
         d.title = " ".into();
         assert!(matches!(create_from_source(&mut c, &d, now()), Err(Error::EmptyTitle)));
     }

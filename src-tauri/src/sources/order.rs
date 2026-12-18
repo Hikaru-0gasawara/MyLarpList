@@ -1,5 +1,6 @@
 //! The Source order of each Media Type: a downloaded Catalog answers a search first, then the first ready Source; the other ready Sources only fill what is missing when a work is added.
 //! Like the key test, each operation has three steps: plan with the list locked, ask the Catalog and the Sources with no lock, write with the list locked.
+use std::collections::HashSet;
 use std::path::Path;
 
 use chrono::{NaiveDate, NaiveDateTime};
@@ -205,15 +206,31 @@ pub fn run_search(f: &dyn Fetch, asked: &Asked, t: MediaType, text: &str, adult:
     search(f, asked.key.as_deref(), t, text, adult)
 }
 
-/// Drops what is already in the list, and Japanese animation while the anime type is on. A failure names the Source.
-pub fn finish_search(conn: &Connection, asked: &Asked, result: Result<Vec<Found>, NetError>, anime_on: bool, now: NaiveDateTime) -> Result<Vec<Found>, SourceError> {
+/// The ids, each once, in their order.
+fn each_once(mut ids: Vec<i64>) -> Vec<i64> {
+    let mut seen = HashSet::new();
+    ids.retain(|id| seen.insert(*id));
+    ids
+}
+
+/// What was found and is not in the list, then the works of the list that were found too. Japanese animation is dropped from the first while the anime type is on. A failure names the Source.
+pub fn finish_search(conn: &Connection, asked: &Asked, result: Result<Vec<Found>, NetError>, anime_on: bool, now: NaiveDateTime) -> Result<(Vec<Found>, Vec<i64>), SourceError> {
     let found = result.map_err(|e| match failure(conn, asked.def, e, now) {
         SourceError::Net(NetError::Said(s)) => SourceError::Said(s),
         SourceError::Net(e) => SourceError::Search(asked.def.name, e),
         other => other,
     })?;
     let have = works::codes_in_list(conn)?;
-    Ok(found.into_iter().filter(|f| !(anime_on && f.anime_like) && !have.contains(&(f.source.clone(), f.code.clone()))).collect())
+    let mut in_list = vec![];
+    let found = found
+        .into_iter()
+        .filter(|f| {
+            let work = have.get(&(f.source.clone(), f.code.clone()));
+            in_list.extend(work);
+            work.is_none() && !(anime_on && f.anime_like)
+        })
+        .collect();
+    Ok((found, each_once(in_list)))
 }
 
 /// The Catalog of the type, when its Source is on and it is downloaded. Reads the Catalog's own file: never with the list locked, never on the async thread.
@@ -228,6 +245,8 @@ pub struct SearchReply {
     pub source: Option<&'static str>,
     pub catalog: bool,
     pub found: Vec<Found>,
+    /// The works of the list that the answer found, in its order, each once: they are not in `found`.
+    pub in_list: Vec<i64>,
     pub asked: Vec<String>,
 }
 
@@ -247,33 +266,38 @@ pub enum CatalogTurn {
 /// The Catalog's turn in a search, before any live Source, unless it is in `skip`. Reads only the Catalog, so it runs with no list lock, off the async thread.
 pub fn search_catalog(settings: &Settings, catalogs: &Catalogs, t: MediaType, text: &str, skip: &[String]) -> CatalogTurn {
     let Some(def) = plan_catalog(settings, catalogs, t).filter(|def| !skip.contains(&catalog_name(def))) else {
-        return CatalogTurn::Live(vec![], Ok(SearchReply { source: None, catalog: false, found: vec![], asked: vec![] }));
+        return CatalogTurn::Live(vec![], Ok(SearchReply { source: None, catalog: false, found: vec![], in_list: vec![], asked: vec![] }));
     };
     let asked = vec![catalog_name(def)];
     match find::search(catalogs, def, t, text, settings.show_adult) {
         Ok(hits) if !hits.is_empty() => CatalogTurn::Found(def, hits),
         // It was searched: say it found nothing, not that no Source is ready.
-        Ok(_) => CatalogTurn::Live(asked.clone(), Ok(SearchReply { source: Some(def.id), catalog: true, found: vec![], asked })),
+        Ok(_) => CatalogTurn::Live(asked.clone(), Ok(SearchReply { source: Some(def.id), catalog: true, found: vec![], in_list: vec![], asked })),
         // Its own sentence says how to get it back. It was asked: a live answer leaves it out of the next search, as it stays out of this one.
         Err(e) => CatalogTurn::Live(asked, Err(e.into())),
     }
 }
 
 /// A live Source's answer: `before` (the Catalog, when it was searched), then the Source.
-pub fn live_reply(mut before: Vec<String>, asked: &Asked, found: Vec<Found>) -> SearchReply {
+pub fn live_reply(mut before: Vec<String>, asked: &Asked, found: Vec<Found>, in_list: Vec<i64>) -> SearchReply {
     before.push(asked.source().to_owned());
-    SearchReply { source: Some(asked.source()), catalog: false, found, asked: before }
+    SearchReply { source: Some(asked.source()), catalog: false, found, in_list, asked: before }
 }
 
-/// The Catalog's answer: drops what is already in the list, by the result's own code or by any other code the Catalog knows for it.
+/// The Catalog's answer. A result is already in the list by its own code or by any other code the Catalog knows for it.
 pub fn finish_catalog_search(conn: &Connection, def: &'static CatalogDef, hits: Vec<Hit>) -> Result<SearchReply, SourceError> {
     let have = works::codes_in_list(conn)?;
+    let mut in_list = vec![];
     let found = hits
         .into_iter()
-        .filter(|h| !std::iter::once((h.found.source.clone(), h.found.code.clone())).chain(h.codes.iter().cloned()).any(|c| have.contains(&c)))
+        .filter(|h| {
+            let before = in_list.len();
+            in_list.extend(std::iter::once((h.found.source.clone(), h.found.code.clone())).chain(h.codes.iter().cloned()).filter_map(|c| have.get(&c)));
+            in_list.len() == before
+        })
         .map(|h| h.found)
         .collect();
-    Ok(SearchReply { source: Some(def.id), catalog: true, found, asked: vec![catalog_name(def)] })
+    Ok(SearchReply { source: Some(def.id), catalog: true, found, in_list: each_once(in_list), asked: vec![catalog_name(def)] })
 }
 
 /// What an add asks. A work already listed under the result's own code is answered without a call.
@@ -501,6 +525,7 @@ mod tests {
     const TVMAZE_COVER: &str = "https://static.tvmaze.com/uploads/images/original_untouched/501/1253519.jpg";
     const TMDB_SEARCH_TV: &str = "https://api.themoviedb.org/3/search/tv?query=breaking%20bad&include_adult=false&language=en-US&page=1&api_key=";
     const TMDB_SEARCH_MOVIE: &str = "https://api.themoviedb.org/3/search/movie?query=matrix&include_adult=false&language=en-US&page=1&api_key=";
+    const TMDB_SEARCH_OBSESSAO: &str = "https://api.themoviedb.org/3/search/movie?query=Obsess%C3%A3o&include_adult=false&language=en-US&page=1&api_key=";
     const TMDB_FIND: &str = "https://api.themoviedb.org/3/find/tt0903747?external_source=imdb_id&api_key=";
     const TMDB_FIND_BARE: &str = "https://api.themoviedb.org/3/find/tt0000170?external_source=imdb_id&api_key=";
     const TMDB_TV: &str = "https://api.themoviedb.org/3/tv/1396?append_to_response=external_ids,translations,credits,videos,watch/providers&language=en-US&api_key=";
@@ -559,8 +584,8 @@ mod tests {
         };
         let Some(asked) = plan_search(conn, vault, &s, t, today(), &skip)? else { return none_ready };
         let result = run_search(f, &asked, t, text, s.show_adult);
-        let found = finish_search(conn, &asked, result, hides_anime(conn, vault, &s)?, now())?;
-        Ok(live_reply(before, &asked, found))
+        let (found, in_list) = finish_search(conn, &asked, result, hides_anime(conn, vault, &s)?, now())?;
+        Ok(live_reply(before, &asked, found, in_list))
     }
 
     /// A first search: nothing skipped.
@@ -1222,6 +1247,62 @@ mod tests {
         assert_eq!(search_in(&conn, &vault, &cat, &none, Anime, "one piece").unwrap(), (Some("manami"), true, vec![]));
     }
 
+    /// A search with no Catalog downloaded: what was found, by its codes, and the works of the list.
+    fn found_and_listed(conn: &Connection, vault: &MemoryVault, f: &dyn Fetch, t: MediaType, text: &str) -> (Vec<String>, Vec<i64>) {
+        let d = tempfile::tempdir().unwrap();
+        let r = search_skipping(conn, vault, &Catalogs::new(d.path().join("catalogs")), f, t, text, &[]).unwrap();
+        (r.found.into_iter().map(|f| f.code).collect(), r.in_list)
+    }
+
+    #[test]
+    fn a_hit_already_in_the_list_comes_back_as_that_work() {
+        let (_d, mut conn, vault) = setup();
+        vault.set("tmdb", TMDB_KEY).unwrap();
+        let rec = Recorded::new(&[(TMDB_SEARCH_OBSESSAO, 200, Some("tmdb-search-obsessao-hand.json"))]);
+        assert_eq!(found_and_listed(&conn, &vault, &rec, Movie, "Obsessão"), (names(&["movie/1339713", "movie/900001"]), vec![]));
+        let id = listed(&mut conn, Movie, "tmdb", "movie/1339713");
+        assert_eq!(found_and_listed(&conn, &vault, &rec, Movie, "Obsessão"), (names(&["movie/900001"]), vec![id]));
+    }
+
+    #[test]
+    fn a_listed_work_comes_back_even_when_the_anime_rule_leaves_its_hit_out() {
+        let (_d, mut conn, vault) = setup();
+        let rec = Recorded::new(&[("https://api.tvmaze.com/search/shows?q=cowboy", 200, Some("tvmaze-search-anime.json"))]);
+        assert!(anime_on(&settings(&conn)));
+        let (found, none) = found_and_listed(&conn, &vault, &rec, Series, "cowboy");
+        assert_eq!((found.len(), none), (1, vec![])); // the Japanese animation stays out
+        change(&conn, |s| s.menu_types.iter_mut().filter(|x| x.key == "anime").for_each(|x| x.shown = false));
+        let all = found_and_listed(&conn, &vault, &rec, Series, "cowboy").0;
+        let animation = all.iter().find(|code| !found.contains(code)).unwrap();
+        change(&conn, |s| s.menu_types.iter_mut().filter(|x| x.key == "anime").for_each(|x| x.shown = true));
+        let id = listed(&mut conn, Anime, "tvmaze", animation);
+        assert_eq!(found_and_listed(&conn, &vault, &rec, Series, "cowboy"), (found, vec![id]));
+    }
+
+    #[test]
+    fn a_catalog_hit_already_in_the_list_comes_back_as_that_work() {
+        let (_d, mut conn, vault) = setup();
+        let (_c, cat) = catalogs_with(&["imdb", "manami"]);
+        let none = Recorded::new(&[]); // panics on any call
+        let reply = |conn: &Connection, t, text| search_skipping(conn, &vault, &cat, &none, t, text, &[]).map(|r| (r.source, r.found.len(), r.in_list)).unwrap();
+        // By the code of the result itself.
+        let amelie = listed(&mut conn, Movie, "imdb", "tt0100001");
+        assert_eq!(reply(&conn, Movie, "amelie"), (Some("imdb"), 0, vec![amelie]));
+        // By another code the Catalog knows for it.
+        let one_piece = listed(&mut conn, Anime, "myanimelist", "anime/21");
+        assert_eq!(reply(&conn, Anime, "one piece"), (Some("manami"), 0, vec![one_piece]));
+        // Two results of one work.
+        let manami = catalog::def("manami").unwrap();
+        let hits = || find::search(&cat, manami, Anime, "one piece", false).unwrap();
+        let mut two: Vec<Hit> = hits().into_iter().chain(hits()).collect();
+        two[1].found.code = "another".into();
+        let both = finish_catalog_search(&conn, manami, two).unwrap();
+        assert_eq!((both.found.len(), both.in_list), (0, vec![one_piece]));
+        // One result that is two works of the list, each added from another Source.
+        let twin = listed(&mut conn, Anime, "kitsu", "anime/12");
+        assert_eq!(reply(&conn, Anime, "one piece"), (Some("manami"), 0, vec![twin, one_piece]));
+    }
+
     #[test]
     fn adding_an_imdb_series_takes_cover_and_synopsis_from_tvmaze() {
         let (d, mut conn, vault) = setup();
@@ -1368,7 +1449,7 @@ mod tests {
         for t in [Movie, Series, Anime, Manga, Book] {
             assert!(list.iter().filter(|k| k.r#type == t).count() >= 15, "{t:?}");
         }
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = HashSet::new();
         for k in &list {
             assert!(seen.insert(format!("{:?} {}", k.r#type, k.title.to_lowercase())), "{} is listed twice", k.title);
         }

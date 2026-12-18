@@ -463,8 +463,8 @@ pub async fn search_sources(state: State<'_, AppState>, media_type: MediaType, t
     })
     .await
     .map_err(|_| "The search could not be finished.".to_owned())?;
-    let found = with(&state, |c| order::finish_search(c, &asked, result, anime_on, now()).map_err(self::text))?;
-    Ok(order::live_reply(before, &asked, found))
+    let (found, in_list) = with(&state, |c| order::finish_search(c, &asked, result, anime_on, now()).map_err(self::text))?;
+    Ok(order::live_reply(before, &asked, found, in_list))
 }
 
 #[tauri::command]

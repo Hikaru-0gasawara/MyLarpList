@@ -45,6 +45,7 @@ The fixtures below follow the official documentation of each keyed Source (TMDB:
 | File | Kind | Date |
 | --- | --- | --- |
 | `tmdb-search-movie.json`, `tmdb-search-tv.json`, `tmdb-movie-details.json`, `tmdb-tv-details.json`, `tmdb-find-tv.json` | Written by hand from the TMDB documentation (search, details with `append_to_response`, find by external id) | 2026-12-07 |
+| `tmdb-search-obsessao-hand.json` | Written by hand from the TMDB documentation: a search by a Brazilian title, which finds a movie under its English title and an invented one | 2026-12-18 |
 | `myanimelist-search-anime.json`, `myanimelist-search-manga.json`, `myanimelist-anime.json`, `myanimelist-manga.json` | Written by hand from the MyAnimeList API v2 documentation | 2026-12-07 |
 | `mdblist-imdb-movie.json` | Written by hand from the MDBList documentation (ratings by IMDb code) | 2026-12-07 |
 | `tmdb-tv-details-pt.json` | Written by hand from the TMDB documentation: a series with a Brazilian Portuguese overview, a title that differs from TVmaze's and votes, for the order tests | 2026-12-07 |
