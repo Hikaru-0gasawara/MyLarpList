@@ -117,7 +117,7 @@ Substitui a tabela de fontes da versão 1. Limites, termos e passo a passo de ca
 | Vídeo | oEmbed do YouTube: título, canal, miniatura | YouTube Data API: duração e data | nenhum | não se aplica | nenhuma |
 
 - **Sem chave nenhuma** já funcionam série (sem logo), anime, mangá, livro, música, jogo da Steam, visual novel, podcast, audiolivro e vídeo. Filme funciona com o esqueleto do IMDb, sem imagem. Tabuleiro só por cadastro manual.
-- Cada tipo tem uma **ordem de fontes** que a pessoa pode mudar arrastando. A primeira que estiver pronta responde à busca; as seguintes só completam o que faltar, como o logo do TMDB sobre os dados do TVmaze **(minha)**.
+- Cada tipo tem uma **ordem de fontes** que a pessoa pode mudar arrastando. A primeira que estiver pronta responde à busca, e a próxima pronta responde numa fileira própria **(decisão do dono, 2026-12-11)**; as outras só completam o que faltar, como o logo do TMDB sobre os dados do TVmaze **(minha)**.
 - Onde não existe lista de lançamentos (livros futuros, quadrinhos, audiolivros comerciais, tabuleiro), a pessoa digita a data de lançamento na obra, e a data vai para o calendário.
 - Audiolivro ainda não tem busca por título sem chave: o Audnexus só acha pelo código da Audible, e os termos da busca da Audible não foram lidos. Isso se resolve na etapa F.
 - O app não usa endereço não oficial que os termos proíbem: a busca escondida do IMDb, a raspagem do Rotten Tomatoes e do HowLongToBeat. A busca da Audible também fica de fora até os termos dela serem lidos.
@@ -129,7 +129,7 @@ Substitui a tabela de fontes da versão 1. Limites, termos e passo a passo de ca
 
 ### Catálogos baixados
 
-Um catálogo é a cópia de uma fonte guardada no computador. Com ele, a busca daquele tipo roda na máquina, e nada do que a pessoa digita sai dela.
+Um catálogo é a cópia de uma fonte guardada no computador. Com ele, a busca daquele tipo também roda na máquina; o texto ainda vai à próxima fonte pronta, numa fileira própria (ver abaixo).
 
 | Catálogo | Serve para | Tamanho baixado | A fonte renova |
 |---|---|---|---|
@@ -341,7 +341,7 @@ Estimativas iniciais. São suposições, editáveis nos ajustes **(minha, aceita
   - Um catálogo baixado preenche no computador as fileiras de mais bem avaliados, por gênero e por ano. Ele não tem imagens; a capa vem pelo código, de uma Source ligada, ou é desenhada.
 - Uma maquete é mostrada antes de construir.
 
-**A busca no mesmo estilo (você).** O resultado da barra de busca também vira fileiras de capas, com as mesmas três ações. "In your list" vem primeiro, e depois uma fileira por tipo. Capa vem antes do texto; o texto fica curto: título, ano e o tipo.
+**A busca no mesmo estilo (você).** O resultado da barra de busca também vira fileiras de capas, com as mesmas três ações. "In your list" vem primeiro, e depois até duas fileiras por tipo: a primeira fonte pronta (ou o catálogo) e a próxima. Capa vem antes do texto; o texto fica curto: título, ano e o tipo.
 
 ## Importar
 
@@ -428,7 +428,7 @@ Tudo vale na hora, sem botão de salvar, como na versão 1. Cada aba mostra só 
 ## Home, Journal e Statistics
 
 - **Home** continua como na versão 1, com uma fileira nova, "Up next", que mostra as obras da Progress que estão mais perto do fim **(minha)**.
-- A Home fica mais perto da maquete inicial (`docs/mockups/2026-12-04-prototype.html`) **(você)**. "In progress" vira uma fileira de cartões baixos, lado a lado, cada um com capa pequena, título e progresso; o "+1" entra na etapa C. Abaixo vêm "New for you" e "Suggested from your ratings" (etapa D) e "Recently finished" em capas. Uma maquete da Home nova é mostrada antes de construir.
+- A Home fica mais perto da maquete inicial (`docs/mockups/2026-12-04-prototype.html`) **(você)**. "In progress" vira uma grade de cartões baixos **(decisão do dono 6)**, cada um com capa pequena, título e progresso; o "+1" entra na etapa C. Abaixo vêm "New for you" e "Suggested from your ratings" (etapa D) e "Recently finished" em capas. Uma maquete da Home nova é mostrada antes de construir.
 - **Journal** continua como na versão 1.
 - **Statistics** ganha os blocos de tempo gasto: o total, por tipo e por tema, com o selo de estimativa, e quanto do total é medido e quanto é estimado. Os outros blocos da versão 1 continuam, aplicados aos tipos novos quando fizer sentido.
 - Na etapa A, essas três páginas funcionam com o que o app já guarda: situação, nota, passadas e eventos. Os blocos que dependem de partes ou de fontes aparecem quando elas chegam.
