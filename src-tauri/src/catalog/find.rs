@@ -76,6 +76,12 @@ fn id_for(def: &CatalogDef, code: &str) -> Option<i64> {
     }
 }
 
+/// The Work has a title equal to parameter `p`: its title, its original title or a line of `also`.
+// shortcut: with the cast option IMDb's `also` holds actors too, so a whole actor name counts as a title; split the column if that ever misranks.
+fn named(p: &str) -> String {
+    format!("(w.title = {p} COLLATE NOCASE OR ifnull(w.original_title = {p} COLLATE NOCASE, 0) OR instr(char(10) || lower(w.also) || char(10), char(10) || lower({p}) || char(10)) > 0)")
+}
+
 pub fn search(catalogs: &Catalogs, def: &CatalogDef, t: MediaType, text: &str, adult: bool) -> Result<Vec<Hit>, CatalogError> {
     let (words, year) = year_hint(text);
     let Some(expr) = expression(words) else { return Ok(vec![]) };
@@ -84,21 +90,26 @@ pub fn search(catalogs: &Catalogs, def: &CatalogDef, t: MediaType, text: &str, a
     let near = |y: Option<i32>| year.zip(y).is_some_and(|(a, b)| (a - b).abs() <= 1);
     read(catalogs, def, |conn| {
         // The whole text as a title still comes first: "Blade Runner 2049" is a title, not a year. The year acts here, before LIMIT, or a Work with few votes is lost.
-        let mut q = conn.prepare(
-            "SELECT w.id, w.title, w.year, w.creator, w.adult FROM work_text JOIN work w ON w.id = work_text.rowid
+        let mut q = conn.prepare(&format!(
+            "SELECT w.id, w.title, w.year, w.creator, w.adult, w.original_title, w.also FROM work_text JOIN work w ON w.id = work_text.rowid
              WHERE work_text MATCH ?1 AND w.media_type = ?2 AND (?3 OR w.adult = 0)
-             ORDER BY (w.title = ?4 COLLATE NOCASE) DESC, ifnull(abs(w.year - ?6) <= 1, 0) DESC, (w.title = ?7 COLLATE NOCASE) DESC, w.votes IS NULL, w.votes DESC, w.id LIMIT ?5",
-        )?;
-        let rows = q.query_map(params![expr, type_name(t), adult, text.trim(), CANDIDATES as i64, year, words], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?;
+             ORDER BY {} DESC, ifnull(abs(w.year - ?6) <= 1, 0) DESC, {} DESC, w.votes IS NULL, w.votes DESC, w.id LIMIT ?5",
+            named("?4"),
+            named("?7"),
+        ))?;
+        let rows = q.query_map(params![expr, type_name(t), adult, text.trim(), CANDIDATES as i64, year, words], |r| {
+            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get::<_, Option<String>>(5)?, r.get::<_, String>(6)?))
+        })?;
         let mut found = Vec::new();
         for row in rows {
-            let (id, title, year, creator, is_adult) = row?;
-            found.push((id, Found { source: def.id.to_string(), code: code_for(def, id), media_type: t, title, year, creator, thumb: None, adult: is_adult, anime_like: false }));
+            let (id, title, year, creator, is_adult, original, also) = row?;
+            let names: Vec<String> = [Some(title.as_str()), original.as_deref()].into_iter().flatten().chain(also.lines()).map(fold).collect();
+            found.push((id, Found { source: def.id.to_string(), code: code_for(def, id), media_type: t, title, year, creator, thumb: None, adult: is_adult, anime_like: false }, names));
         }
         // Stable, so what the query put first (by votes) stays first inside each group. Accents and punctuation do not count here. The same keys as the ORDER BY: change both together.
-        found.sort_by_key(|(_, f)| (fold(&f.title) != whole, !near(f.year), fold(&f.title) != wanted));
+        found.sort_by_key(|(_, f, names)| (!names.contains(&whole), !near(f.year), !names.contains(&wanted)));
         found.truncate(SHOWN);
-        found.into_iter().map(|(id, found)| Ok(Hit { codes: codes_of(conn, id)?, found })).collect()
+        found.into_iter().map(|(id, found, _)| Ok(Hit { codes: codes_of(conn, id)?, found })).collect()
     })
 }
 
@@ -230,6 +241,45 @@ mod tests {
         }
         conn.execute_batch("INSERT INTO work_text(work_text) VALUES('rebuild')").unwrap();
         (d, cat)
+    }
+
+    /// An IMDb Catalog with only these (title, original title, also, votes) movies.
+    fn titled(rows: &[(&str, Option<&str>, &str, Option<i64>)]) -> (tempfile::TempDir, Catalogs) {
+        let (d, c) = small(&rows.iter().map(|&(title, _, _, votes)| (title, votes)).collect::<Vec<_>>());
+        let conn = Connection::open(c.path("imdb")).unwrap();
+        for (i, (_, original, also, _)) in rows.iter().enumerate() {
+            conn.execute("UPDATE work SET original_title = ?1, also = ?2 WHERE id = ?3", params![original, also, i as i64 + 1]).unwrap();
+        }
+        conn.execute_batch("INSERT INTO work_text(work_text) VALUES('rebuild')").unwrap();
+        (d, c)
+    }
+
+    #[test]
+    fn an_original_title_that_is_the_text_comes_first_by_votes() {
+        let (_d, c) = titled(&[("City of God", Some("Cidade de Deus"), "", Some(800_000)), ("Cidade de Deus", None, "", Some(50))]);
+        assert_eq!(titles(&find(&c, "imdb", Movie, "Cidade de Deus", false)), ["City of God", "Cidade de Deus"]);
+    }
+
+    #[test]
+    fn an_other_title_that_is_the_text_comes_first_by_votes() {
+        let (_d, c) = titled(&[("Obsession", None, "Obsessão", Some(40_000)), ("Obsessão", None, "", Some(12)), ("Obsessão Maldita", None, "", Some(90_000))]);
+        for text in ["Obsessão", "obsessao", "OBSESSÃO"] {
+            assert_eq!(titles(&find(&c, "imdb", Movie, text, false)), ["Obsession", "Obsessão", "Obsessão Maldita"], "{text}");
+        }
+    }
+
+    #[test]
+    fn an_other_title_reaches_past_the_candidate_limit() {
+        let mut rows: Vec<(&str, Option<&str>, &str, Option<i64>)> = (0..CANDIDATES as i64 + 50).map(|i| ("Obsessão Fatal", None, "", Some(10_001 + i))).collect();
+        rows.push(("Obsession", None, "Amor\nObsessão", Some(1)));
+        let (_d, c) = titled(&rows);
+        assert_eq!(find(&c, "imdb", Movie, "Obsessão", false)[0].found.title, "Obsession");
+    }
+
+    #[test]
+    fn part_of_an_other_title_is_not_an_exact_title() {
+        let (_d, c) = titled(&[("Alpha", None, "Obsessão Fatal", Some(10)), ("Obsessão", None, "", Some(1))]);
+        assert_eq!(titles(&find(&c, "imdb", Movie, "Obsessão", false)), ["Obsessão", "Alpha"]);
     }
 
     #[test]
