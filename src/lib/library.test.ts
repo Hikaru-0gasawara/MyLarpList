@@ -10,6 +10,12 @@ const titles = (list: WorkCard[]) => list.map((w) => w.title);
 const search = (text: string, type: Filters["type"] = "all", list = works) => titles(searchWorks(list, text, type));
 const filter = (f: Partial<Filters>, list = works) => titles(filterWorks(list, { ...noFilters(), ...f }, DEFAULTS));
 
+test("search also matches the original title", () => {
+  const found = [work("City of God", { original_title: "Cidade de Deus" }), work("Dune")];
+  for (const text of ["cidade de deus", "Cidade", "CIDADE DE DEUS"]) expect(searchWorks(found, text, "all").map((w) => w.title)).toEqual(["City of God"]);
+  expect(searchWorks([work("Amélie", { original_title: "Le Fabuleux Destin" })], "amelie le", "all")).toEqual([]); // never across two fields
+});
+
 test("search looks at title, creator and topics, and ignores case and accents", () => {
   expect(search("pokemon")).toEqual(["Pokémon"]);
   expect(search("POKÉMON")).toEqual(["Pokémon"]);

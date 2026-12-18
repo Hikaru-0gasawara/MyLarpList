@@ -138,6 +138,8 @@ export interface WorkCard {
   title: string;
   year: number | null;
   creator: string;
+  /** Only searched, never drawn on the card. */
+  original_title: string | null;
   cover: string | null;
   status: Status;
   score: number | null;

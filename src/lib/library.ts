@@ -53,7 +53,7 @@ function foldedOf(w: WorkCard) {
   let f = folded.get(w);
   if (!f) {
     // The line break keeps a search from matching across two fields.
-    f = { title: fold(w.title), all: fold([w.title, w.creator, ...w.topics].join("\n")) };
+    f = { title: fold(w.title), all: fold([w.title, w.original_title ?? "", w.creator, ...w.topics].join("\n")) };
     folded.set(w, f);
   }
   return f;

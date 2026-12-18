@@ -161,6 +161,8 @@ pub struct WorkCard {
     pub title: String,
     pub year: Option<i32>,
     pub creator: String,
+    /// Only searched, never drawn on the card.
+    pub original_title: Option<String>,
     pub cover: Option<String>,
     pub status: Status,
     pub score: Option<u8>,
@@ -476,7 +478,7 @@ pub fn list(conn: &Connection) -> Result<Vec<WorkCard>, Error> {
     }
     tags.values_mut().for_each(|v| v.sort_by_cached_key(|t| t.to_lowercase()));
     let cards = conn
-        .prepare("SELECT w.id, w.media_type, w.title, w.year, w.creator, w.cover, w.status, w.score, w.changed_at, g.finished_on, coalesce(p.done, 0), w.total, w.release, w.latest
+        .prepare("SELECT w.id, w.media_type, w.title, w.year, w.creator, w.cover, w.status, w.score, w.changed_at, g.finished_on, coalesce(p.done, 0), w.total, w.release, w.latest, w.original_title
              FROM work w
              LEFT JOIN (SELECT work_id, max(finished_on) AS finished_on, max(id) AS newest FROM pass GROUP BY work_id) g ON g.work_id = w.id
              LEFT JOIN pass p ON p.id = g.newest
@@ -489,6 +491,7 @@ pub fn list(conn: &Connection) -> Result<Vec<WorkCard>, Error> {
                 title: r.get(2)?,
                 year: r.get(3)?,
                 creator: r.get(4)?,
+                original_title: r.get(14)?,
                 cover: r.get(5)?,
                 status: from_text(r.get(6)?)?,
                 score: r.get(7)?,
@@ -1608,6 +1611,18 @@ mod tests {
         film.codes = vec![];
         let Created::New(id) = create_from_source(&mut c, &film, now()).unwrap() else { panic!() };
         assert_eq!(get(&c, id).unwrap().total, None);
+    }
+
+    #[test]
+    fn the_list_card_carries_the_original_title_for_search() {
+        let (_d, mut c) = setup();
+        let mut d = details("City of God");
+        d.original_title = Some("Cidade de Deus".into());
+        create_from_source(&mut c, &d, now()).unwrap();
+        create(&mut c, &new_work("Mine"), now()).unwrap();
+        let cards = list(&c).unwrap();
+        let of = |t: &str| cards.iter().find(|w| w.title == t).unwrap().original_title.clone();
+        assert_eq!((of("City of God"), of("Mine")), (Some("Cidade de Deus".to_owned()), None));
     }
 
     #[test]
