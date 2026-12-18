@@ -145,10 +145,10 @@
       fail(error);
     }
     await refreshWorks();
+    await refocus(work.id); // what changed last comes first in the list: its cover may have moved, and the focus in it was lost
   }
 
-  /** Deletes the work just added. Its Undo button went with the notice, so the focus goes to the Bookmark of its cover;
-   * to its Change status when the work is still there; to the search field when the cover is gone. */
+  /** Deletes the work just added. Its Undo button went with the notice, so the focus goes to the Bookmark of its cover, or to its Change status when the work is still there. */
   async function undo(key: string, id: number) {
     try {
       await inOrder(() => api.deleteWork(id));
@@ -159,6 +159,11 @@
     } catch (error) {
       fail(error);
     }
+    await refocus(id, key);
+  }
+
+  /** Puts a focus that was lost on the Bookmark or the Change status of the cover of this work, or of this result (its key); in the search field when the cover is gone. */
+  async function refocus(id: number, key = "") {
     await tick();
     if (app.route.screen !== "search") return; // the person went elsewhere meanwhile, and the focus went with them
     if (document.activeElement && !document.activeElement.matches("body, main")) return; // or put it somewhere meanwhile: it stays there

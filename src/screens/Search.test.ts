@@ -876,11 +876,11 @@ test("a_listed_work_of_another_type_stays_out", async () => {
 test("a_row_that_found_only_listed_works_says_so", async () => {
   const obsession = card("Obsession");
   await obsessao([obsession], () => knows(here("imdb"), obsession.id), () => knows(reply("tmdb"), obsession.id));
-  const box = await screen.findByText("Everything found on TMDB is already in your list.");
+  const box = await screen.findByText("Everything found on TMDB was already in your list.");
   expect(box.closest("[role=status]")).toBeTruthy();
   expect(box.classList.contains("nothing")).toBe(true);
   expect(box.querySelector("path")?.getAttribute("d")).toBe(PATHS.live);
-  const local = screen.getByText("Everything found on IMDb, on this computer, is already in your list.");
+  const local = screen.getByText("Everything found on IMDb, on this computer, was already in your list.");
   expect(local.querySelector("path")?.getAttribute("d")).toBe(PATHS.here);
   expect(screen.queryByText(t.found.nothing("TMDB"))).toBeNull();
   expect(screen.queryByText(t.found.nothing("IMDb", true))).toBeNull();
@@ -939,6 +939,35 @@ test("the works that the Sources found are always in the row, so one that joins 
   await fireEvent.click(screen.getByRole("button", { name: "Show all 22" }));
   const all = [...document.querySelectorAll(".posters [data-work] b")].map((b) => b.textContent);
   expect([all.length, all[0], all[21]]).toEqual([22, "Obsessão 0", "Obsession"]); // the same order as the row
+});
+
+test("a status change that moves its cover to the start of your list keeps the focus on its button", async () => {
+  const [a, b, c] = [card("Compulsion"), card("Obsession"), card("Possession", { status: "planned" })];
+  await obsessao([a, b, c], () => knows(reply("tmdb"), a.id, b.id, c.id));
+  await vi.waitFor(() => expect(names(inList())).toEqual(["Compulsion", "Obsession", "Possession"]));
+  const { change } = actions("Possession");
+  vi.mocked(api.setStatus).mockResolvedValue({} as Work);
+  vi.mocked(api.listWorks).mockResolvedValue([{ ...c, status: "finished" }, a, b]); // Rust puts first what changed last
+  await pick(change(), "Watched");
+  await vi.waitFor(() => expect(names(inList())).toEqual(["Possession", "Compulsion", "Obsession"]));
+  await vi.waitFor(() => expect(document.activeElement).toBe(change()));
+  expect(app.toast?.text).toBe("Possession: Watched.");
+});
+
+test("a status change that ends on another screen leaves the focus there alone", async () => {
+  const obsession = card("Obsession", { status: "planned" });
+  await obsessao([obsession], () => knows(reply("tmdb"), obsession.id));
+  await vi.waitFor(() => expect(names(inList())).toEqual(["Obsession"]));
+  let saved!: (w: Work) => void;
+  vi.mocked(api.setStatus).mockReturnValue(new Promise((r) => (saved = r)));
+  await pick(actions("Obsession").change(), "Watched");
+  await vi.waitFor(() => expect(api.setStatus).toHaveBeenCalled());
+  app.route = { screen: "home" };
+  (document.activeElement as HTMLElement).blur();
+  saved({} as Work);
+  await vi.waitFor(() => expect(api.listWorks).toHaveBeenCalledTimes(3)); // the two starts, then after the change
+  await new Promise((r) => setTimeout(r, 10));
+  expect(document.activeElement).toBe(document.body);
 });
 
 test("a work that joins late does not close the form the person is in", async () => {

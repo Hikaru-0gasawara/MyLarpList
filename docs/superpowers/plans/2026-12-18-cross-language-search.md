@@ -162,12 +162,12 @@ tt0100005	1	Piloto	BR	\N	\N	\N	0
   - `source_matches_come_after_text_matches_and_leave_with_a_new_text`: os achados pelo texto vêm antes, uma obra achada dos dois jeitos aparece uma vez, e mudar o texto tira os da Source.
   - `a_work_added_here_is_not_repeated_in_your_list`: a obra adicionada pela primeira fileira volta em `in_list` da segunda e continua só na fileira dela.
   - `a_listed_work_of_another_type_stays_out`: com o tipo Movies escolhido, um id de anime em `in_list` não aparece.
-  - `a_row_that_found_only_listed_works_says_so`: com `found` vazio e `in_list` cheio, a fileira diz "Everything found on TMDB is already in your list.", e não "Nothing found on TMDB.".
+  - `a_row_that_found_only_listed_works_says_so`: com `found` vazio e `in_list` cheio, a fileira diz "Everything found on TMDB was already in your list.", e não "Nothing found on TMDB.".
 - [ ] **Step 3: Run them and see them fail**
 - [ ] **Step 4: Implement**
   - Rust: `in_list` tem todo resultado cujo código está na lista, também um que a regra de anime deixaria de fora das séries.
   - `Search.svelte`: cada `Row` guarda o `in_list` da resposta dela, zerado com `found` quando a fileira pergunta de novo. Assim uma busca nova, uma repetição ou uma resposta atrasada já limpam ou descartam tudo pelo caminho de hoje. "In your list" é `searchWorks(...)` seguido das obras de `shownWorks()` que estão no `in_list` de alguma fileira e são do tipo pedido, na ordem da lista, sem repetir. Só enquanto `current`. As obras de `added` continuam de fora.
-  - `strings.ts`: `onlyListed` dá `Everything found on ${source}${here ? ", on this computer," : ""} is already in your list.`
+  - `strings.ts`: `onlyListed` dá `Everything found on ${source}${here ? ", on this computer," : ""} was already in your list.`
   - Spec, em português: um resultado que já está na lista aparece em "Na sua lista", mesmo quando só a Source reconheceu o título digitado.
 - [ ] **Step 5: Run everything:** Rust, Vitest, `npm run check`, `npx tauri build --no-bundle` e `node scripts/smoke.mjs --shots <pasta da task>`. Expected: tudo passa, e os nomes dos prints não mudam.
 - [ ] **Step 6: Commit** `feat: what a Source found that is already in your list shows in your list`

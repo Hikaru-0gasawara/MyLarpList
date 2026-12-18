@@ -507,6 +507,8 @@ function synced(dir) {
 // A tiny invented Open Library Catalog, as a download leaves it (the schema of src-tauri/src/catalog/build.rs, version 1), so that offline a search shows rows of covers.
 // Written just before its shot and removed right after: the other shots stay as they were, and the end of the smoke still finds no Catalog.
 const INVENTED_BOOKS = [["The Glass Orchard Letters", 2019, "Ada Wren"], ["A House of Green Glass", 2008, "Tomas Feld"], ["Glassmakers of Low Tide", 2022, "Ines Marrow"], ["The Glass Cartographer", 1996, "Ola Brandt"], ["Sea Glass Weather", 2024, "Priya Lakeworth"]];
+// One more, under a Portuguese title that the list does not have: by its code it is the seeded "Orbit of Ash". The search for "glass" does not find it.
+const LISTED_BOOK = { id: 900000099, title: "Cinza em Órbita", year: 2012, creator: "Noa Velasquez" };
 function plantCatalog(dir) {
   mkdirSync(join(dir, "catalogs"), { recursive: true });
   const at = join(dir, "catalogs", "openlibrary.db");
@@ -519,6 +521,7 @@ function plantCatalog(dir) {
     CREATE VIRTUAL TABLE work_text USING fts5(title, original_title, creator, also, content='work', content_rowid='id', tokenize='unicode61 remove_diacritics 2');`);
   const work = db.prepare("INSERT INTO work (id, media_type, title, year, creator, votes) VALUES (?, 'book', ?, ?, ?, ?)");
   INVENTED_BOOKS.forEach(([title, year, creator], i) => work.run(900000001 + i, title, year, creator, 100 - i));
+  work.run(LISTED_BOOK.id, LISTED_BOOK.title, LISTED_BOOK.year, LISTED_BOOK.creator, 1);
   db.exec("INSERT INTO work_text (work_text) VALUES ('rebuild')");
   // Built now, so that the refresh at open does not find it due.
   for (const [key, value] of [["schema", "1"], ["built_at", new Date().toLocaleString("sv")], ["cast", "0"]]) db.prepare("INSERT INTO meta VALUES (?, ?)").run(key, value);
@@ -643,9 +646,29 @@ async function shots(evaluate, send, out, dir) {
       if (!(await until(evaluate, `!document.querySelector(".found [aria-busy=true]") && document.querySelector(".found [role=status]")?.textContent.includes(${JSON.stringify(done)})`))) throw new Error(`${name} did not show`);
       await snap(name, label);
     }
-    // The results as rows of covers: what is in the list with its status, then the Catalog's books. The next ready Source is the live Open Library: offline, it says it could not search.
     const planted = plantCatalog(dir);
     await evaluate(`(() => { const s = document.querySelector("header select"); s.value = "book"; s.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+    // A book of the list that only the Catalog knows by the typed word: it shows in "In your list" with its status. The list has its code only during this search, so that the other shots stay as they were.
+    const list = (sql) => {
+      const db = new DatabaseSync(join(dir, "mylarplist.db"));
+      db.exec("PRAGMA busy_timeout = 5000"); // the program has the same file open
+      const { changes } = db.prepare(sql).run(`OL${LISTED_BOOK.id}W`);
+      db.close();
+      if (changes !== 1) throw new Error(`${changes} rows changed: ${sql}`);
+    };
+    list("INSERT INTO work_code (work_id, source, code) SELECT id, 'openlibrary', ? FROM work WHERE title = 'Orbit of Ash'");
+    await press(send, "k", 75, CTRL);
+    await type(send, "cinza");
+    await enter(send);
+    if (!(await until(evaluate, `(() => {
+      const mine = [...document.querySelectorAll('[aria-label="In your list"] [data-work]')];
+      return mine.length === 1 && mine[0].querySelector("b").textContent === "Orbit of Ash" && mine[0].querySelector(".badge").textContent === "Read"
+        && document.querySelector(".found [role=status]").textContent.trim() === "Everything found on Open Library, on this computer, was already in your list."
+        && !document.querySelector(".found [aria-busy=true], .found [data-i]") && document.querySelector(".found").textContent.includes("could not be searched");
+    })()`))) throw new Error("search-listed did not show");
+    await snap("search-listed", label);
+    list("DELETE FROM work_code WHERE source = 'openlibrary' AND code = ?");
+    // The results as rows of covers: what is in the list with its status, then the Catalog's books. The next ready Source is the live Open Library: offline, it says it could not search.
     await press(send, "k", 75, CTRL);
     await type(send, "glass");
     await enter(send);
