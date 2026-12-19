@@ -110,13 +110,14 @@
   .nums>div{display:grid;gap:3px;align-content:start;padding:13px 18px 14px;min-width:0}
   .nums>div+div{border-left:1px solid var(--line)}
   .lab{font-size:.9em;color:var(--dim)}
-  .val{display:flex;align-items:center;padding:8px 0}
+  .val{container-type:inline-size;display:flex;align-items:center;padding:8px 0}
   .listed .val{min-height:72px;padding:0} /* as high as the plate */
-  /* A number is never broken: "2,000,000" stays whole, and a smaller size makes it fit. */
-  strong{font:600 2.29em/1 var(--num);font-variant-numeric:tabular-nums}
+  /* A number is never broken: "2,000,000" stays whole, and a smaller size makes it fit its card. */
+  strong{font:600 min(2.29em,19cqi)/1 var(--num);font-variant-numeric:tabular-nums}
   .of{color:var(--dim);font:500 .5em/1 var(--num);margin-left:3px}
   .sub{display:grid;font-size:.86em;color:var(--dim)}
   .via{color:var(--dim);white-space:nowrap}
+  .sub .via{white-space:normal}
 
   .versus{margin-top:14px;max-width:66ch;display:grid;gap:8px}
   .versus>p:first-child{font-weight:600;font-size:1.05em}
@@ -135,11 +136,6 @@
   @media (max-width:720px){
     .nums{display:grid;grid-auto-columns:minmax(0,1fr);width:100%}
     .nums>div{padding:11px 12px}
-    strong{font-size:1.86em}
     .line{gap:4px 14px}
-  }
-  /* Down to the least window, a 7-digit count still fits its card, also at a larger text size. */
-  @media (max-width:560px){
-    strong{font-size:min(1.57em,25px)}
   }
 </style>

@@ -106,7 +106,7 @@
           <tr>
             <th scope="col"><span class="sr">{columns.cover}</span></th>
             <th scope="col">{columns.title}</th>
-            <th scope="col">{columns.type}</th>
+            <th scope="col" class="type">{columns.type}</th>
             <th scope="col" class="year">{columns.year}</th>
             <th scope="col" class="topics">{columns.topics}</th>
             <th scope="col">{columns.status}</th>
@@ -118,7 +118,7 @@
             <tr>
               <td><span class="thumb"><Cover work={w} thumb /></span></td>
               <th scope="row"><button data-work={w.id} onclick={() => go({ screen: "work", id: w.id })}>{w.title}</button></th>
-              <td>{t.types[w.media_type].one}</td>
+              <td class="type">{t.types[w.media_type].one}</td>
               <td class="year">{w.year}</td>
               <td class="topics">{workTopics(w)}</td>
               <td>{statusName(w.status, w.media_type)}</td>
@@ -156,6 +156,7 @@
   tr:hover th button{text-decoration:underline}
   .year{font-variant-numeric:tabular-nums}
   td.topics{color:var(--dim)}
-  @container (max-width:760px){.topics{display:none}}
-  @container (max-width:560px){.year{display:none}}
+  @container (max-width:54em){.topics{display:none}}
+  @container (max-width:40em){.year{display:none}}
+  @container (max-width:30em){.type{display:none}}
 </style>

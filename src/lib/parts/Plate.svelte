@@ -5,6 +5,7 @@
 
   let { score, settings, size = "s" }: { score: number | null; settings: Settings; size?: "s" | "l" } = $props();
   const tier = $derived(tierOf(score, settings));
+  const text = $derived(formatScore(score, settings.score_format));
 </script>
 
 <span
@@ -12,4 +13,4 @@
   class:none={score === null}
   class:t-cinema={glows(tier)}
   style:--t={tier?.color}
-  style:--tk={tier && inkOn(tier.color)}>{formatScore(score, settings.score_format)}</span>
+  style:--tk={tier && inkOn(tier.color)}>{#if size === "l" && text.length > 4}<small>{text}</small>{:else}{text}{/if}</span>

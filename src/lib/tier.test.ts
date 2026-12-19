@@ -23,6 +23,7 @@ test("tierRange runs from lowest to highest in the chosen format", () => {
   expect(tierRange("six_seven", DEFAULTS)).toBe("6.7");
   expect(tierRange("cinema", moved("cinema", { min: 98 }))).toBe("9.8 to 10");
   expect(tierRange("great", { ...DEFAULTS, score_format: "letters" })).toBe("B- to B+");
+  expect(tierRange("awesome", { ...DEFAULTS, score_format: "stars" })).toBe("4.5★ to 4.75★");
   expect(tierRange("garbage", { ...DEFAULTS, score_format: "hundred" })).toBe("1 to 39");
 });
 

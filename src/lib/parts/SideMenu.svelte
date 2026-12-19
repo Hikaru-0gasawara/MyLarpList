@@ -39,18 +39,18 @@
 </nav>
 
 <style>
-  nav{display:flex;flex-direction:column;gap:2px;padding:0 12px 14px;background:var(--side);border-right:1px solid var(--line);overflow-y:auto}
+  nav{display:flex;flex-direction:column;gap:2px;padding:0 12px 14px;background:var(--side);border-right:1px solid var(--line);overflow-y:auto;scroll-padding-bottom:4.5em}
   .brand{font:600 20px/1 var(--num);letter-spacing:-.01em;height:var(--top);display:flex;align-items:center;gap:9px;padding:0 10px;flex:none}
   .brand :global(.ic){width:26px;height:26px;flex:none}
   hr{width:100%;border:0;border-top:1px solid var(--line);margin:8px 0}
   :global(.app[data-side=right]) nav{order:1;border-right:0;border-left:1px solid var(--line)}
   button{display:flex;gap:11px;align-items:center;border:0;background:transparent;text-align:left;padding:calc(8px*var(--space)) 10px;border-radius:calc(var(--r)*.7);color:var(--dim);transition:background .12s,color .12s}
+  .end{margin-top:auto;position:sticky;bottom:14px;background:var(--side);box-shadow:0 14px 0 var(--side)} /* in sight also when a low window makes the menu scroll */
   button:hover{color:var(--ink);background:var(--panel)}
   [aria-current=page]{background:var(--raise);color:var(--ink);font-weight:600}
   [aria-current=page] :global(.ic){color:var(--accent)}
   i{font:400 .9em/1 var(--num);color:var(--dim);margin-left:auto;font-variant-numeric:tabular-nums}
-  .end{margin-top:auto}
-  @media (max-width:720px){
+  @media (max-width:900px){
     nav{width:56px;padding:8px 8px 14px}
     .brand,i{display:none}
     button{justify-content:center;padding:10px 0}

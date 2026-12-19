@@ -1,12 +1,17 @@
 import { expect, test } from "vitest";
-import { formatScore, letterOf, LETTERS, parseTyped } from "./score";
+import { formatScore, letterOf, LETTERS, parseTyped, starsOf } from "./score";
 
 test("formatScore writes a score in each format", () => {
   expect([100, 94, 90, 0, null].map((v) => formatScore(v, "ten"))).toEqual(["10", "9.4", "9.0", "0", "–"]);
   expect(formatScore(94, "hundred")).toBe("94");
   expect(formatScore(94, "percent")).toBe("94%");
   expect([100, 98, 94, 67, 0].map((v) => formatScore(v, "letters"))).toEqual(["S", "A+", "A", "D+", "F-"]);
-  expect([100, 94, 5, 0].map((v) => formatScore(v, "stars"))).toEqual(["5★", "4.5★", "0.5★", "0★"]);
+  expect([100, 95, 45, 5, 0].map((v) => formatScore(v, "stars"))).toEqual(["5★", "4.75★", "2.25★", "0.25★", "0★"]);
+});
+
+test("stars go in quarters, each of five scores, and half stars read as they did", () => {
+  expect([0, 4, 5, 89, 90, 94, 95, 99, 100].map(starsOf)).toEqual([0, 0, 0.25, 4.25, 4.5, 4.5, 4.75, 4.75, 5]);
+  for (let v = 0; v <= 100; v += 10) expect(starsOf(v)).toBe(v / 20);
 });
 
 test("parseTyped accepts what the format allows and nothing else", () => {

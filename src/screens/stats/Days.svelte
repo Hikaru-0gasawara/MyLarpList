@@ -34,7 +34,7 @@
         {#if n}
           <button class="day l{levelOf(n)}" style:grid-row={place} tabindex={stop(i)} data-i={i} aria-label={text} onclick={() => go({ screen: "journal", day })} {...tipOf(text)}></button>
         {:else}
-          <span class="day" style:grid-row={place}><Mark label={text} tab={stop(i)} {i} class="empty" /></span>
+          <span class="day" style:grid-row={place}><Mark label={text} tab={stop(i)} {i} class="zero" /></span>
         {/if}
       {/each}
     </div>
@@ -45,7 +45,7 @@
   .scroll{overflow-x:auto;padding:3px 3px 6px}
   .grid{display:grid;grid-template-rows:repeat(7,13px);grid-auto-flow:column;grid-auto-columns:13px;gap:3px;width:max-content}
   .day{display:block;width:13px;height:13px;border-radius:3px;padding:0;border:0;background:var(--raise)}
-  .day :global(.empty){display:block;width:100%;height:100%;border-radius:3px}
+  .day :global(.zero){display:block;width:100%;height:100%;border-radius:3px}
   .l1{background:var(--ramp-1)}
   .l2{background:var(--ramp-2)}
   .l3{background:var(--ramp-3)}

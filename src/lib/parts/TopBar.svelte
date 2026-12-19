@@ -60,7 +60,7 @@
   select{border:0;background:transparent;color:var(--dim);padding:6px 4px 6px 10px;border-left:1px solid var(--line);border-radius:0}
   select:hover{color:var(--ink)}
   option{background:var(--panel);color:var(--ink)}
-  @media (max-width:720px){
+  @media (max-width:900px){
     header{padding:0 14px}
     kbd{display:none}
   }

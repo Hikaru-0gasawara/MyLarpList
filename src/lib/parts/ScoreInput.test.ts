@@ -108,12 +108,36 @@ test("letters save the value of the letter", async () => {
   expect(screen.getByRole("button", { name: "A-" }).getAttribute("aria-pressed")).toBe("false");
 });
 
-test("stars save in half stars, and the chosen one is pressed", async () => {
-  const { onsave } = setup(90, "stars", vi.fn(never));
-  expect(screen.getByRole("button", { name: "4.5 stars" }).getAttribute("aria-pressed")).toBe("true");
+const filled = () => [...document.querySelectorAll<HTMLElement>(".stars i")].map((i) => i.style.getPropertyValue("--f"));
+
+test("stars are given in quarters: shown while the bar moves, and saved when it is let go", async () => {
+  const { onsave, onlive } = setup(90, "stars", vi.fn(never));
+  expect(filled()).toEqual(["100%", "100%", "100%", "100%", "50%"]);
+  await fireEvent.input(bar(), { target: { value: "9" } });
+  expect(onlive).toHaveBeenLastCalledWith(45);
+  expect(filled()).toEqual(["100%", "100%", "25%", "0%", "0%"]);
+  expect(bar().getAttribute("aria-valuetext")).toBe("2.25 stars, Bad");
+  expect(onsave).not.toHaveBeenCalled();
+  await fireEvent.change(bar(), { target: { value: "9" } });
   await fireEvent.click(screen.getByRole("button", { name: "0 stars" }));
-  await fireEvent.click(screen.getByRole("button", { name: "4.5 stars" }));
-  expect(onsave.mock.calls).toEqual([[0], [90]]);
+  expect(onsave.mock.calls).toEqual([[45], [0]]);
+  expect(screen.getByRole("button", { name: "0 stars" }).getAttribute("aria-pressed")).toBe("true");
+});
+
+test("a score given in another format reads as its quarter, and to look at it saves nothing", async () => {
+  const { onsave } = setup(98, "stars");
+  expect(bar().value).toBe("19");
+  expect(screen.getByText("4.75★").tagName).toBe("SMALL"); // five characters in the room of four
+  await fireEvent.focus(bar());
+  await fireEvent.blur(bar());
+  expect(onsave).not.toHaveBeenCalled();
+});
+
+test("without a score the stars are empty and say so", () => {
+  setup(null, "stars");
+  expect(filled()).toEqual(Array(5).fill("0%"));
+  expect([bar().value, bar().getAttribute("aria-valuetext")]).toEqual(["0", t.score.none]);
+  expect(screen.getByRole("button", { name: "0 stars" }).getAttribute("aria-pressed")).toBe("false");
 });
 
 test("a percentage field shows the sign and accepts whole numbers", async () => {

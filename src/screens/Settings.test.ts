@@ -230,7 +230,7 @@ test("with stars the cut is typed from 0 to 10, and the range is in stars", asyn
   open();
   const cut = field("Great", t.settings.from);
   expect(cut.value).toBe("8.0");
-  expect(row("Great").getByText("4★ to 4.5★")).toBeTruthy();
+  expect(row("Great").getByText("4★ to 4.25★")).toBeTruthy();
   await type(cut, "8,5");
   await fireEvent.blur(cut);
   await vi.waitFor(() => expect(stored.tiers[3].min).toBe(85));

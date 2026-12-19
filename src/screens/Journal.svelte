@@ -147,7 +147,7 @@
   .when:hover{background:var(--raise);color:var(--ink)}
   ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
   li{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;padding:4px 0}
-  li.ticket{grid-template-columns:minmax(0,1fr) 112px auto;padding:0;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);overflow:hidden}
+  li.ticket{grid-template-columns:minmax(0,1fr) 112px auto;padding:0;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);overflow:clip}
   .main{display:grid;grid-template-columns:48px minmax(0,1fr);gap:12px;align-items:start;padding:8px}
   li.ticket .main{padding:10px}
   .art{aspect-ratio:2/3;border-radius:calc(var(--r)*.5);overflow:hidden;background:var(--raise)}

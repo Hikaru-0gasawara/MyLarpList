@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { formatScore, LETTERS, letterOf, parseTyped } from "../score";
+  import { formatScore, LETTERS, letterOf, parseTyped, starsOf } from "../score";
   import { t } from "../strings";
   import { inkOn, tierOf } from "../tier";
   import type { Settings } from "../types";
@@ -33,6 +33,7 @@
   const tier = $derived(tierOf(shown, settings));
   const textOf = (v: number | null) => (v === null ? "" : format === "ten" ? formatScore(v, "ten") : `${v}`);
   const bar = $derived(shown === null ? (format === "ten" ? 5 : 50) : format === "ten" ? shown / 10 : shown);
+  const stars = $derived(shown === null ? 0 : starsOf(shown));
   const message = $derived(format === "ten" ? t.score.invalidTen : t.score.invalidHundred);
   const typedValue = (text: string) => parseTyped(text, format as "ten" | "hundred" | "percent");
 
@@ -118,7 +119,7 @@
     }
   }
 
-  const onBar = (e: Event & { currentTarget: HTMLInputElement }) => Math.round(parseFloat(e.currentTarget.value) * (format === "ten" ? 10 : 1));
+  const onBar = (e: Event & { currentTarget: HTMLInputElement }) => Math.round(parseFloat(e.currentTarget.value) * { ten: 10, stars: 5, hundred: 1, percent: 1, letters: 1 }[format]);
 </script>
 
 <div class="si" class:solo>
@@ -169,16 +170,21 @@
     </div>
   {:else}
     <div class="starbox">
-      <button type="button" class="btn" aria-label={t.score.stars(0)} aria-pressed={shown !== null && Math.round(shown / 10) === 0} onclick={() => save(0)}>0</button>
+      <button type="button" class="btn" aria-label={t.score.stars(0)} aria-pressed={shown !== null && stars === 0} onclick={() => save(0)}>0</button>
       <div class="stars">
-        {#each { length: 10 } as _, i}
-          <button
-            type="button"
-            class:on={shown !== null && Math.round(shown / 10) > i}
-            aria-label={t.score.stars((i + 1) / 2)}
-            aria-pressed={shown !== null && Math.round(shown / 10) === i + 1}
-            onclick={() => save((i + 1) * 10)}>{t.score.star}</button>
-        {/each}
+        {#each { length: 5 } as _, i}<i style:--f="{Math.min(1, Math.max(0, stars - i)) * 100}%"></i>{/each}
+        <!-- Over the stars and not seen: the mouse and the keyboard move it by quarters. -->
+        <input
+          type="range"
+          min="0"
+          max="20"
+          value={stars * 4}
+          aria-label={t.score.label}
+          aria-valuetext={shown === null ? t.score.none : `${t.score.stars(stars)}, ${tier?.name}`}
+          oninput={(e) => trying(onBar(e))}
+          onchange={(e) => save(onBar(e))}
+          onblur={back}
+          onkeydown={onKey} />
       </div>
     </div>
   {/if}
@@ -193,18 +199,20 @@
   .si.solo{grid-template-columns:minmax(0,1fr)}
   .tn{grid-column:1/-1;font-weight:600}
   .num{display:flex;gap:12px;align-items:center}
-  .bar{accent-color:var(--ink);width:100%}
-  .num .field{width:78px;text-align:center;font:600 17px/1.2 var(--num)}
+  .bar{accent-color:var(--ink);width:100%;min-width:0}
+  .num .field{flex:none;width:4.6em;text-align:center;font:600 1.21em/1.2 var(--num)}
   .err{min-height:1.4em}
-  .letters{display:grid;grid-template-columns:repeat(6,minmax(40px,56px));gap:4px}
-  .letters button{border:1px solid var(--line);background:var(--panel);border-radius:5px;padding:6px 0;font:600 15px/1 var(--num)}
+  .letters{display:grid;grid-template-columns:repeat(6,minmax(0,4em));gap:4px}
+  .letters button{border:1px solid var(--line);background:var(--panel);border-radius:5px;padding:.4em 0;font:600 1.07em/1 var(--num)}
   .letters button:hover{background:var(--raise)}
   .letters button[aria-pressed=true]{background:var(--t);color:var(--tk);border-color:transparent}
   .starbox{display:flex;align-items:center;gap:12px}
-  .stars{display:flex}
-  .stars button{border:0;background:none;width:19px;overflow:hidden;font-size:38px;line-height:1;padding:0;color:color-mix(in srgb,var(--dim) 70%,var(--panel));text-align:left}
-  .stars button:nth-child(even){direction:rtl}
-  .stars button.on{color:var(--ink)}
+  /* As wide as its five stars, and not more: the range takes the pointer over that width. */
+  .stars{position:relative;flex:0 1 13.5em;min-width:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border-radius:3px}
+  .stars:has(:focus-visible){outline:2px solid var(--accent);outline-offset:3px}
+  .stars i{aspect-ratio:1;clip-path:polygon(50% 2.5%,61.2% 37%,97.6% 37%,68.2% 58.4%,79.4% 93%,50% 71.6%,20.6% 93%,31.8% 58.4%,2.4% 37%,38.8% 37%);background:linear-gradient(90deg,var(--ink) var(--f),color-mix(in srgb,var(--dim) 70%,var(--panel)) 0)}
+  .stars input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;appearance:none;cursor:pointer}
+  .stars input::-webkit-slider-thumb{appearance:none;width:1px;height:100%} /* a wider one puts the pointer almost a quarter off */
   .remove{justify-self:start;border:0;background:transparent;padding:0;font-size:.88em;color:var(--dim)}
   .remove:hover{text-decoration:underline}
 </style>

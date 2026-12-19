@@ -516,10 +516,10 @@
   .quiet:hover{color:var(--ink);text-decoration:underline}
 
   /* The ticket: your part, with the score on its stub at the right edge. */
-  .mine{align-self:start;margin-top:22px;display:grid;grid-template-columns:minmax(0,1fr) 9.14em;border-radius:var(--r);overflow:hidden;background:var(--panel);box-shadow:var(--shade)}
+  .mine{container-type:inline-size;align-self:start;margin-top:22px;display:grid;grid-template-columns:minmax(0,1fr) 9.14em;border-radius:var(--r);overflow:clip;background:var(--panel);box-shadow:var(--shade)}
   .mine :global(.stub strong){font-size:3.57em}
   .mine :global(.stub span){font-size:.93em}
-  .in{display:grid;grid-template-columns:minmax(150px,.8fr) minmax(200px,1.1fr) minmax(220px,1.1fr);gap:14px 22px;padding:16px 18px;min-width:0}
+  .in{display:grid;grid-template-columns:minmax(0,1fr);gap:14px 22px;padding:16px 18px;min-width:0}
   .state,.score{display:grid;gap:5px;align-content:start;min-width:0}
   .state>label,.lab,.count b{font-size:.86em;font-weight:400;color:var(--dim)}
   .again{justify-self:start;margin-top:4px}
@@ -546,20 +546,27 @@
   .note{min-height:1.3em;margin-top:4px;font-size:.86em;color:var(--dim)}
   .mycollections{display:grid;gap:10px;padding:16px}
   .mycollections ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}
-  .mycollections li{display:flex;align-items:center;gap:8px}
+  .mycollections li{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px}
   .mycollections form{display:flex;gap:8px;flex-wrap:wrap}
   .mycollections .err{margin:0}
   .stack{display:grid;gap:26px;align-content:start;min-width:0}
-  .passes{display:grid;gap:14px;padding:16px;max-width:640px}
-  .pass{display:grid;grid-template-columns:repeat(2,minmax(0,190px));gap:6px 12px}
+  .passes{display:grid;gap:14px;padding:16px;max-width:424px}
+  .pass{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9.5em),1fr));gap:6px 12px}
   .pass+.pass{border-top:1px solid var(--line);padding-top:14px}
   .pass b{grid-column:1/-1}
 
   .remove{margin:30px 0 0 -8px}
   .remove:hover{color:#e5604f}
 
-  /* Without progress, the score takes its place. */
-  @media (min-width:861px){
+  /* By the width of the ticket, not of the window: the menu and the cover take their part of it, and the text has its size.
+     In two columns the score is under the progress; without progress, it takes its place. */
+  @container (min-width:40em){
+    .in{grid-template-columns:minmax(0,.8fr) minmax(0,1.1fr)}
+    .state,.score.wide{grid-row:span 2}
+  }
+  @container (min-width:62em){
+    .in{grid-template-columns:minmax(0,.8fr) minmax(0,1.1fr) minmax(0,1.1fr)}
+    .state,.score.wide{grid-row:auto}
     .score.wide{grid-column:span 2}
   }
   @media (max-width:1100px){
@@ -567,16 +574,11 @@
   }
   @media (max-width:860px){
     .cols{grid-template-columns:minmax(0,1fr)}
-    .in{grid-template-columns:repeat(2,minmax(0,1fr))}
-    .score{grid-column:1/-1}
   }
   @media (max-width:720px){
     .mine{grid-template-columns:minmax(0,1fr) 6.86em}
     .in{gap:12px 14px;padding:14px}
     .sync{margin:2px -14px -14px;padding:12px 14px}
     .mine :global(.stub strong){font-size:2.57em}
-  }
-  @media (max-width:560px){
-    .in{grid-template-columns:minmax(0,1fr)}
   }
 </style>

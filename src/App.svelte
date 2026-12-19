@@ -255,7 +255,7 @@
   [role=status] .toast:not(:has(.btn)){padding-right:16px}
   [role=alert] .toast{border-color:#d8412f}
   [role=alert] .toast>:global(.ic){color:#e5604f}
-  @media (max-width:720px){
+  @media (max-width:900px){
     .app{grid-template-columns:auto minmax(0,1fr)}
     .app[data-side=right]{grid-template-columns:minmax(0,1fr) auto}
     main{padding:16px 14px 50px}

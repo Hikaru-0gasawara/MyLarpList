@@ -104,7 +104,7 @@ Cada nível tem a sua nota, dada pela pessoa: obra, temporada, episódio, volume
 | 0 a 100 | 94 | barra deslizante ou número inteiro |
 | Porcentagem | 94% | barra deslizante ou número inteiro |
 | Letras | A | clique na letra |
-| Estrelas **(minha)** | 4.5★ | clique, em meias estrelas, mais um botão 0 |
+| Estrelas **(você)** | 2.25★ | clique ou setas, em quartos de estrela, mais um botão 0. A leitura arredonda para baixo: 5★ é só 100 |
 
 Número fora do formato é recusado na hora, com uma frase que explica o que vale, e a nota anterior continua **(você)**.
 

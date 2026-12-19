@@ -737,7 +737,7 @@ async function shots(evaluate, send, out, dir) {
       await snap(`settings-${tab.split(" ")[0].toLowerCase()}`, label);
     }
 
-    // Below 720 px the menu is an icon rail.
+    // Up to 900 px the menu is an icon rail.
     await frame(700, 900);
     await reopen({});
     await snap("home", label, "-narrow");
@@ -791,8 +791,44 @@ async function shots(evaluate, send, out, dir) {
       await frame(1280, 800);
     }
   }
+  await controlFits(evaluate, send, { frame, reopen, snap, open });
   await send("Emulation.clearDeviceMetricsOverride");
   return true;
+}
+
+// The ticket cut the score control in a window that was not maximized. Only a real window has widths, so it is looked at here: every format, at the widths where the columns change.
+// Last of the tour, as it changes a score.
+async function controlFits(evaluate, send, { frame, reopen, snap, open }) {
+  const score = () => evaluate(`document.querySelector(".score [type=range]")?.getAttribute("aria-valuetext")`);
+  for (const text_size of [14, 18]) {
+    for (const score_format of ["ten", "percent", "letters", "stars"]) {
+      await frame(1280, 800);
+      await reopen({ theme: "dark", menu_side: "left", score_format, text_size });
+      await open("Everything");
+      await click(evaluate, send, "[data-work]", "Static River");
+      if (!(await until(evaluate, heading("Static River")))) throw new Error("the work page did not open");
+      for (const width of [1920, 1280, 1101, 901, 861, 721, 480]) {
+        await frame(width, 900);
+        await sleep(100);
+        const cut = await evaluate(`(() => {
+          const plate = document.querySelector(".stub").getBoundingClientRect(), main = document.querySelector("main");
+          const out = [...document.querySelectorAll(".mine .in :is(button,input,select,p)")].filter((e) => e.getBoundingClientRect().right > plate.left + 0.5).map((e) => e.textContent || e.type);
+          const text = document.querySelector(".stub strong").scrollWidth > plate.width;
+          return [...out, text && "the score on the plate", main.scrollWidth > main.clientWidth && "the page, sideways"].filter(Boolean).join(", ");
+        })()`);
+        if (cut) throw new Error(`cut at ${width} px, ${score_format}, text ${text_size}: ${cut}`);
+        if (text_size === 14 && [1280, 1101, 901, 480].includes(width) && ["letters", "stars"].includes(score_format)) await snap(`work-score-${score_format}`, "dark", `-${width}`);
+      }
+    }
+  }
+  // The pointer lands on the quarter under it, and an arrow moves by one.
+  await frame(1280, 800);
+  const [x, y] = await evaluate(`(() => { const e = document.querySelector(".stars"); e.scrollIntoView({ block: "center" }); const r = e.getBoundingClientRect(); return [r.x + r.width * 2.25 / 5, r.y + r.height / 2]; })()`);
+  for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x, y, button: type === "mouseMoved" ? "none" : "left", clickCount: 1 });
+  if (!(await until(evaluate, `document.querySelector(".score [type=range]").getAttribute("aria-valuetext").startsWith("2.25 stars")`))) throw new Error(`a click at 2.25 stars gave ${await score()}`);
+  await press(send, "ArrowRight", 39);
+  if (!(await until(evaluate, `document.querySelector(".score [type=range]").getAttribute("aria-valuetext").startsWith("2.5 stars")`))) throw new Error(`the arrow gave ${await score()}`);
+  await snap("work-score-given", "dark");
 }
 
 async function waitForTarget(child, failed) {

@@ -73,7 +73,7 @@
   .tools{display:flex;gap:16px;flex-wrap:wrap;margin-bottom:12px}
   label{display:grid;gap:3px;font-size:.86em}
   ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
-  li{display:grid;grid-template-columns:minmax(90px,170px) minmax(0,1fr) 5ch;gap:12px;align-items:center}
+  li{display:grid;grid-template-columns:minmax(90px,170px) minmax(0,1fr) 6ch;gap:12px;align-items:center}
   .name{overflow-wrap:anywhere}
   .axis{position:relative;height:16px;border-bottom:1px solid var(--line)}
   .axis :global(.dot){position:absolute;top:3px;width:10px;height:10px;margin-left:-5px;border-radius:50%;background:var(--c,var(--dim));box-shadow:0 0 0 2px var(--panel)}

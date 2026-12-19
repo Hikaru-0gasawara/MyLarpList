@@ -24,6 +24,9 @@ export const LETTERS: { label: string; from: number; value: number }[] = [
 
 export const letterOf = (v: number) => LETTERS.find((l) => v >= l.from)!.label;
 
+/** Stars in quarters, rounded down, so that each reading is one block of five scores: 4.5 is 90 to 94, and only 100 is 5. */
+export const starsOf = (v: number) => Math.floor(v / 5) / 4;
+
 export function formatScore(v: number | null, f: ScoreFormat): string {
   if (v === null) return "–";
   switch (f) {
@@ -31,7 +34,7 @@ export function formatScore(v: number | null, f: ScoreFormat): string {
     case "hundred": return `${v}`;
     case "percent": return `${v}%`;
     case "letters": return letterOf(v);
-    case "stars": return `${Math.round(v / 10) / 2}★`;
+    case "stars": return `${starsOf(v)}★`;
   }
 }
 
