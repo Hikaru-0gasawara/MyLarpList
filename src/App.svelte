@@ -6,7 +6,7 @@
   import SideMenu from "./lib/parts/SideMenu.svelte";
   import TopBar from "./lib/parts/TopBar.svelte";
   import { derive, resolve } from "./lib/themes";
-  import { app, back, drafts, fail, keyOf, PAGE, refreshWorks, saveAll, start, type Route } from "./lib/state.svelte";
+  import { app, back, drafts, fail, forward, keyOf, PAGE, refreshWorks, saveAll, start, type Route } from "./lib/state.svelte";
   import { t } from "./lib/strings";
   import Collection from "./screens/Collection.svelte";
   import Collections from "./screens/Collections.svelte";
@@ -146,14 +146,18 @@
     if (near) app.more?.();
   }
 
-  function onKey(e: KeyboardEvent) {
-    if (!e.altKey || e.ctrlKey || e.shiftKey || e.key !== "ArrowLeft") return;
+  /** Back and Forward by Alt and an arrow, by the side buttons of a mouse, or by the keys that some mice send for them. */
+  function walk(e: Event, move?: () => void) {
+    if (!move) return;
     e.preventDefault(); // WebView2 has a history of its own
-    back();
+    move();
   }
+  const onKey = (e: KeyboardEvent) => walk(e, { BrowserBack: back, BrowserForward: forward, ...(e.altKey && !e.ctrlKey && !e.shiftKey && { ArrowLeft: back, ArrowRight: forward }) }[e.key]);
+  // On the release, as a browser does: the press takes the focus out of a field, which saves what was typed in it.
+  const onMouse = (e: MouseEvent) => walk(e, { 3: back, 4: forward }[e.button]);
 </script>
 
-<svelte:window onkeydown={onKey} />
+<svelte:window onkeydown={onKey} onmouseup={onMouse} />
 
 {#snippet dismiss(action: () => void)}
   <button class="x" aria-label={t.dismiss} title={t.dismiss} onclick={action}><Icon name="close" /></button>

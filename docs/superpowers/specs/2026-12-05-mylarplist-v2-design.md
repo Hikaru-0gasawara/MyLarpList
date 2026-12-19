@@ -64,6 +64,7 @@ O menu lateral tem **duas ilhas** e um pé fixo **(você)**.
 - **Desligar um tipo** tira esse tipo de todo lugar: menu, busca, Everything, Home, Discover, Progress, Journal, calendário, estatísticas, tags e coleções. Nada é apagado: as obras continuam nas coleções, só escondidas, e ligar de novo traz tudo de volta. Esta regra vem do Floppy.
 - A ordem e a visibilidade se mudam nos ajustes, com uma lista de arrastar. Arrastar no próprio menu é desejável, mas não obrigatório **(minha)**.
 - Cada item mostra ícone e nome, como hoje. A contagem de obras aparece só nos tipos.
+- Voltar e avançar funcionam como num navegador **(você)**: Alt+Esquerda e Alt+Direita, ou os botões laterais do mouse. Só andam por lugares, e as abas dos ajustes também são lugares. Filtro, ordem e o que a pessoa fez nunca são desfeitos por eles.
 - A barra de cima tem só a busca, e é baixa **(você)**. O botão Add fica na página de cada tipo e abre o formulário já nesse tipo **(você)**; a página Everything também tem um **(minha)**.
 
 ## Os doze tipos
@@ -429,7 +430,7 @@ Tudo vale na hora, sem botão de salvar, como na versão 1. Cada aba mostra só 
 ## Home, Journal e Statistics
 
 - **Home** continua como na versão 1, com uma fileira nova, "Up next", que mostra as obras da Progress que estão mais perto do fim **(minha)**.
-- A Home fica mais perto da maquete inicial (`docs/mockups/2026-12-04-prototype.html`) **(você)**. "In progress" vira uma grade de cartões baixos **(decisão do dono 6)**, cada um com capa pequena, título e progresso; o "+1" entra na etapa C. Abaixo vêm "New for you" e "Suggested from your ratings" (etapa D) e "Recently finished" em capas. Uma maquete da Home nova é mostrada antes de construir.
+- A Home fica mais perto da maquete inicial (`docs/mockups/2026-12-04-prototype.html`) **(você)**. "In progress" vira uma grade de cartões baixos **(decisão do dono 6)**, cada um com capa pequena, título e progresso; o "+1" entra na etapa C. Abaixo vêm "New for you" e "Suggested from your ratings" (etapa D) e "Recently finished" em capas. Uma maquete da Home nova é mostrada antes de construir. O "See all" de "In progress" e de "Up next" abre Everything sem filtro **(você)**.
 - **Journal** continua como na versão 1.
 - **Statistics** ganha os blocos de tempo gasto: o total, por tipo e por tema, com o selo de estimativa, e quanto do total é medido e quanto é estimado. Os outros blocos da versão 1 continuam, aplicados aos tipos novos quando fizer sentido.
 - Na etapa A, essas três páginas funcionam com o que o app já guarda: situação, nota, passadas e eventos. Os blocos que dependem de partes ou de fontes aparecem quando elas chegam.

@@ -55,14 +55,14 @@ Cada uma tem a recomendação. Uma tarefa que depende de escolha aberta espera p
 
 **Interfaces — Produces:** `starsOf(v: number): number` em `score.ts`, `Math.floor(v / 5) / 4`. Toda leitura de estrela usa esta função: 4.5★ é 90 a 94, 5★ é só 100.
 
-- [ ] O bilhete da página da obra segue a própria largura (container query), com 1, 2 ou 3 colunas: estudo 2, `small-windows` item 1.
-- [ ] Letras: sempre 6 colunas que encolhem. `.num` sem px.
-- [ ] Estrelas: 5 formas com `clip-path` e um `<input type="range" min=0 max=20>` por cima (estudo 1, estrelas, itens 1 e 2), com `starsOf`. O botão 0 fica. `.long` para "2.25★" no canhoto e na placa.
-- [ ] O menu só mostra os nomes acima de 900 px (`App`, `SideMenu`, `TopBar`), e o comentário do smoke acompanha.
-- [ ] `.seg button` quebra um nome comprido; os números de "Score and ratings" cabem no cartão (3 e 2 cartões); `Days.svelte` troca a classe `empty` por `zero`; a tabela esconde colunas em `em`; datas e coleções não são espremidas.
-- [ ] Testes: `starsOf` nas bordas (0, 4, 5, 89, 90, 94, 95, 99, 100); uma seta muda um quarto; Home é 0 e End é 5; "4★ to 4.25★" para Great; o leitor de tela ouve "2.25 stars, Bad".
-- [ ] Smoke: em letras e em estrelas, a 1280, 1101, 901, 861 e 480 px, nada do controle passa da borda da placa. Fotos a 901 e 1101 px.
-- [ ] Varredura com dados inventados em todas as telas, com a página de um resultado incluída, e também em janela baixa (720 px de altura).
+- [x] O bilhete da página da obra segue a própria largura (container query), com 1, 2 ou 3 colunas: estudo 2, `small-windows` item 1.
+- [x] Letras: sempre 6 colunas que encolhem. `.num` sem px.
+- [x] Estrelas: 5 formas com `clip-path` e um `<input type="range" min=0 max=20>` por cima (estudo 1, estrelas, itens 1 e 2), com `starsOf`. O botão 0 fica. `.long` para "2.25★" no canhoto e na placa.
+- [x] O menu só mostra os nomes acima de 900 px (`App`, `SideMenu`, `TopBar`), e o comentário do smoke acompanha.
+- [x] `.seg button` quebra um nome comprido; os números de "Score and ratings" cabem no cartão (3 e 2 cartões); `Days.svelte` troca a classe `empty` por `zero`; a tabela esconde colunas em `em`; datas e coleções não são espremidas.
+- [x] Testes: `starsOf` nas bordas (0, 4, 5, 89, 90, 94, 95, 99, 100); uma seta muda um quarto; Home é 0 e End é 5; "4★ to 4.25★" para Great; o leitor de tela ouve "2.25 stars, Bad".
+- [x] Smoke: em letras e em estrelas, a 1280, 1101, 901, 861 e 480 px, nada do controle passa da borda da placa. Fotos a 901 e 1101 px.
+- [x] Varredura com dados inventados em todas as telas, com a página de um resultado incluída, e também em janela baixa (720 px de altura).
 
 ### Task 2: Voltar e avançar com os botões do mouse, e "See all" em Everything
 
@@ -70,10 +70,10 @@ Cada uma tem a recomendação. Uma tarefa que depende de escolha aberta espera p
 
 **Interfaces — Produces:** `back()` e `forward()`; uma pilha `future` ao lado de `past`. Um lugar novo esvazia `future`. Só lugares: nenhuma ação é desfeita.
 
-- [ ] Estudo 1, navegação, item 1, inteiro: as abas de Settings são lugares, `drop()` limpa as duas pilhas, `onKey` de Settings ignora Alt, Ctrl e Meta.
-- [ ] `mouseup` com botão 3 volta, com botão 4 avança; Alt+Direita avança.
-- [ ] "See all" de In progress e de Up next abre Everything sem filtro.
-- [ ] Testes do estudo. A página de um resultado também é um lugar: Forward a reabre, e some das pilhas quando o resultado vira obra.
+- [x] Estudo 1, navegação, item 1, inteiro: as abas de Settings são lugares, `drop()` limpa as duas pilhas, `onKey` de Settings ignora Alt, Ctrl e Meta.
+- [x] `mouseup` com botão 3 volta, com botão 4 avança; Alt+Direita avança.
+- [x] "See all" de In progress e de Up next abre Everything sem filtro.
+- [x] Testes do estudo. A página de um resultado também é um lugar: Forward a reabre, e some das pilhas quando o resultado vira obra.
 
 ### Task 3: Settings com cinco abas, e o filtro das Sources em uso
 

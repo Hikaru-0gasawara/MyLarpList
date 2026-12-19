@@ -1,10 +1,10 @@
 import { beforeEach, expect, test, vi } from "vitest";
 import * as api from "./api";
 import { filterWorks, noFilters, searchWorks } from "./library";
-import { app, back, blankAdd, changeSettings, dropWork, fail, go, inOrder, notify, openAdd, openAdded, openTag, openTier, openTopic, openType, PAGE, refreshWorks, setSearch, settled, shownWorks, start } from "./state.svelte";
+import { addResult, app, back, blankAdd, changeSettings, dropCollection, dropWork, fail, forward, go, inOrder, notify, openAdd, openAdded, openTag, openTier, openTopic, openType, PAGE, refreshWorks, setSearch, setTab, settled, shownWorks, start } from "./state.svelte";
 import { DEFAULTS, LIBRARY } from "./test-settings";
 import { DUNE, HEREDITARY, POKEMON, SHINING, WORKS } from "./test-works";
-import type { Settings } from "./types";
+import type { Found, Settings } from "./types";
 
 vi.mock("./api");
 
@@ -267,6 +267,117 @@ test("Back skips the page of a work whose type was turned off", async () => {
   await changeSettings(turn("anime", false));
   back();
   expect(app.route.screen).toBe("library");
+});
+
+// Forward. A place is told by its route here, and the library by its type.
+const place = () => (app.route.screen === "library" ? app.filters.type : app.route.screen === "settings" ? app.route.tab : app.route.screen);
+const hit: Found = { source: "tmdb", code: "1", media_type: "movie", title: "Alpha", year: 2020, creator: "", thumb: null, adult: false, anime_like: false };
+/** An answer of the Sources in the open search, that knew these works of the list. */
+const answered = (...in_list: number[]) => (app.search.answers = { ran: { text: app.search.text, type: "all" }, sections: [{ type: "movie", rows: [{ id: 1, state: "found", source: "tmdb", catalog: false, found: [hit], in_list, error: "", skip: [] }] }], showAll: false });
+
+test("Forward returns to the place that Back left, with its filters, scroll and number of works", () => {
+  openType("movie");
+  Object.assign(app.filters, { status: "planned", topics: ["Horror"] });
+  Object.assign(app, { scroll: 340, limit: 2 * PAGE });
+  back();
+  expect([place(), app.scroll, app.limit]).toEqual(["all", 0, PAGE]);
+  forward();
+  expect(app.filters).toMatchObject({ type: "movie", status: "planned", topics: ["Horror"] });
+  expect([app.scroll, app.limit]).toEqual([340, 2 * PAGE]);
+});
+
+test("Back and Forward walk the same places both ways, and stop at each end", () => {
+  openType("movie");
+  go(work(DUNE.id));
+  go({ screen: "progress" });
+  const walk = (move: () => void) => [1, 2, 3, 4, 5].map(() => (move(), place()));
+  for (let i = 0; i < 2; i++) {
+    expect(walk(back)).toEqual(["work", "movie", "all", "all", "all"]);
+    expect(walk(forward)).toEqual(["movie", "work", "progress", "progress", "progress"]);
+  }
+});
+
+test("a new place leaves nothing to go forward to, and neither does a work just added or a new start", async () => {
+  for (const move of [() => go({ screen: "journal", day: null }), () => openAdded(77), start]) {
+    go({ screen: "progress" });
+    back();
+    await move();
+    const { route } = app;
+    forward();
+    expect(app.route).toEqual(route);
+  }
+});
+
+test("the tabs of the settings are places, and the one that is open is not another", () => {
+  go({ screen: "settings", tab: "data" });
+  setTab("about");
+  setTab("about");
+  back();
+  expect(app.route).toEqual({ screen: "settings", tab: "data" });
+  forward();
+  expect(app.route).toEqual({ screen: "settings", tab: "about" });
+  // From the open card of a Source, its tab leads to the cards, and Back to the card.
+  go({ screen: "settings", tab: "sources", source: "tmdb" });
+  setTab("sources");
+  expect(app.route).toEqual({ screen: "settings", tab: "sources" });
+  back();
+  expect(app.route).toEqual({ screen: "settings", tab: "sources", source: "tmdb" });
+});
+
+test("a search that was erased comes back with Forward, with what it found", () => {
+  setSearch("dune");
+  answered(DUNE.id);
+  setSearch("");
+  expect([app.route.screen, app.search.text]).toEqual(["library", ""]);
+  forward();
+  expect([app.route.screen, app.search.text]).toEqual(["search", "dune"]);
+  expect(app.search.answers.sections[0].rows[0].in_list).toEqual([DUNE.id]);
+});
+
+test("a work that is gone is not ahead either, nor in what a search ahead had found", () => {
+  setSearch("dune");
+  answered(DUNE.id, SHINING.id);
+  go(work(DUNE.id));
+  back();
+  back();
+  dropWork(DUNE.id);
+  forward();
+  expect(app.search.answers.sections[0].rows[0].in_list).toEqual([0, SHINING.id]);
+  forward();
+  expect(app.route.screen).toBe("search");
+});
+
+test("what is deleted from its own page is not ahead after the page goes back", () => {
+  for (const [route, remove] of [[work(DUNE.id), () => dropWork(DUNE.id)], [{ screen: "collection", id: 3 }, () => dropCollection(3)]] as const) {
+    go(route);
+    remove();
+    expect(app.route.screen).toBe("library");
+    forward();
+    expect(app.route.screen).toBe("library");
+  }
+});
+
+test("Forward skips the page of a work whose type was turned off, and of a result that is in the list by now", async () => {
+  vi.mocked(api.saveSettings).mockImplementation(async (s) => s);
+  vi.mocked(api.addFromSource).mockResolvedValue({ id: 77, existing: false, missed: [] });
+  go(work(POKEMON.id));
+  go({ screen: "found", found: hit });
+  go({ screen: "progress" });
+  for (let i = 0; i < 3; i++) back();
+  await changeSettings(turn("anime", false));
+  await addResult(hit, "planned");
+  forward();
+  expect(app.route.screen).toBe("progress");
+});
+
+test("what a search ahead had found is forgotten in the settings, where the Sources may change", () => {
+  go({ screen: "settings", tab: "sources" });
+  setSearch("dune");
+  answered(DUNE.id);
+  back();
+  forward();
+  expect(app.search.text).toBe("dune");
+  expect(app.search.answers.sections).toEqual([]);
 });
 
 // An Undo deletes the work just added: once the person has moved on, they may have opened it and changed it.

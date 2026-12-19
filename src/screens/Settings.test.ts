@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/svelte"
 import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import * as api from "../lib/api";
 import App from "../App.svelte";
-import { app, drafts, go, start, type Route } from "../lib/state.svelte";
+import { app, back, drafts, go, start, type Route } from "../lib/state.svelte";
 import { t } from "../lib/strings";
 import { formatDay, today } from "../lib/dates";
 import { DEFAULTS, LIBRARY } from "../lib/test-settings";
@@ -494,6 +494,18 @@ test("the tab comes from the route, and a tab button changes it and moves with t
   await fireEvent.keyDown(tabButton("appearance"), { key: "ArrowLeft" }); // around to the last
   expect(app.route).toEqual({ screen: "settings", tab: "about" });
   expect(screen.getByText(t.settings.version("1.2.3"))).toBeTruthy();
+});
+
+test("Alt and an arrow on a tab is not a move between the tabs, and the focus follows the tab that Back opens", async () => {
+  open("data");
+  await press(t.settings.tabs.about);
+  tabButton("about").focus();
+  // Not taken here: App goes back with it.
+  for (const mod of ["altKey", "ctrlKey", "metaKey"]) expect(await fireEvent.keyDown(tabButton("about"), { key: "ArrowLeft", [mod]: true })).toBe(true);
+  expect(app.route).toEqual({ screen: "settings", tab: "about" });
+  await act(back);
+  expect(app.route).toEqual({ screen: "settings", tab: "data" });
+  expect(document.activeElement).toBe(tabButton("data"));
 });
 
 test("a text size is saved at once, and the screen applies it", async () => {

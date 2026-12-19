@@ -325,6 +325,17 @@ check(pages, "Settings › Sources shows every known source with its state, open
   return until(evaluate, `document.activeElement === ${card("tmdb")}`);
 });
 
+// How the real window hands over the side buttons can only be seen here: its own history must not move too.
+check(pages, "the side buttons of the mouse go back and forward between the tabs of Settings", async (evaluate, _dir, send) => {
+  if (!(await settings(evaluate, send, "Data")) || !(await settings(evaluate, send, "About"))) return false;
+  const opened = (tab) => until(evaluate, `document.querySelector("[role=tab][aria-selected=true]")?.textContent === ${JSON.stringify(tab)}`);
+  const side = async (button) => { for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x: 400, y: 300, button, clickCount: 1 }); };
+  await side("back");
+  if (!(await opened("Data"))) return false;
+  await side("forward");
+  return opened("About");
+});
+
 check(damaged, "the window shows the problem and nothing else", async (evaluate, dir) => {
   const text = await evaluate("document.body.innerText");
   return text.includes(join(dir, "mylarplist.db")) && text.includes("Your list was not changed.") && !(await evaluate("!!document.querySelector('nav, input')"));

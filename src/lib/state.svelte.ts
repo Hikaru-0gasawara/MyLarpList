@@ -78,8 +78,11 @@ function dropOffTypes() {
   if (app.search.type !== "all" && !on.includes(app.search.type)) app.search.type = "all";
 }
 
-// Every place the person left, oldest first. The order and the view of the library are preferences, not places.
-let past: { route: Route; filters: Pick<Filters, "type" | "status" | "topics" | "tags" | "tier">; search: Search; scroll: number; limit: number }[] = [];
+// The places the person left, as in a browser: `past` for Back and `future` for Forward, the nearest last in both.
+// The order and the view of the library are preferences, not places. What the person did is never undone by them.
+type Place = { route: Route; filters: Pick<Filters, "type" | "status" | "topics" | "tags" | "tier">; search: Search; scroll: number; limit: number };
+let past: Place[] = [];
+let future: Place[] = [];
 
 /** Reviews typed and not stored yet, by work: one that could not be saved is still there when the person comes back. */
 export const drafts = new Map<number, string>();
@@ -113,6 +116,7 @@ export async function start() {
     app.problem = sentence(error);
   }
   past = [];
+  future = [];
   drafts.clear();
   app.route = app.problem ? { screen: "library" } : firstPage(app.settings);
   app.filters = noFilters();
@@ -141,9 +145,13 @@ export async function refreshTags() {
   }
 }
 
-export function go(route: Route) {
+function here(): Place {
   const { type, status, topics, tags, tier } = $state.snapshot(app.filters);
-  past.push({ route: app.route, filters: { type, status, topics, tags, tier }, search: $state.snapshot(app.search), scroll: app.scroll, limit: app.limit });
+  return { route: app.route, filters: { type, status, topics, tags, tier }, search: $state.snapshot(app.search), scroll: app.scroll, limit: app.limit };
+}
+
+export function go(route: Route) {
+  past.push(here());
   open(route);
 }
 
@@ -152,27 +160,39 @@ const dropUndo = () => {
   if (app.toast?.undo) app.toast = null;
 };
 
-function open(route: Route) {
+function show(route: Route) {
   dropUndo();
   app.route = route;
+  // The Sources and the types may change there, and a kept answer would then be wrong.
+  if (route.screen === "settings") for (const place of [...past, ...future]) place.search.answers = blankAnswers();
+}
+
+/** A new place: there is nothing to go forward to any more. */
+function open(route: Route) {
+  future = [];
+  show(route);
   app.search.text = "";
   app.search.adding = false;
   app.search.form = blankAdd();
   app.search.answers = blankAnswers();
-  // The Sources and the types may change there, and a kept answer would then be wrong.
-  if (route.screen === "settings") for (const place of past) place.search.answers = blankAnswers();
   app.scroll = 0;
   app.limit = PAGE;
 }
 
-export function back() {
-  // A work of a type that is off is hidden everywhere, so Back does not land on its page, nor on the page of a result.
+/** A work of a type that is off is hidden everywhere, so nothing lands on its page, nor on the page of such a result or of one that is in the list by now. */
+function isGone({ route }: Place) {
   const on: string[] = onTypes(app.settings);
-  past = past.filter(({ route }) => (route.screen === "found" ? on.includes(route.found.media_type) : route.screen !== "work" || !app.works.some((w) => w.id === route.id && !on.includes(w.media_type))));
-  const place = past.pop();
+  if (route.screen === "found") return !on.includes(route.found.media_type) || app.added[keyOf(route.found)] !== undefined;
+  return route.screen === "work" && app.works.some((w) => w.id === route.id && !on.includes(w.media_type));
+}
+
+/** Goes to the nearest place of one pile, and leaves this one on the other. */
+function step(from: Place[], to: Place[]) {
+  let place = from.pop();
+  while (place && isGone(place)) place = from.pop();
   if (!place) return;
-  dropUndo();
-  app.route = place.route;
+  to.push(here());
+  show(place.route);
   app.filters = { ...app.filters, ...place.filters };
   app.search.text = place.search.text;
   app.search.adding = place.search.adding;
@@ -185,10 +205,13 @@ export function back() {
   dropOffTypes();
 }
 
-/** Changes the tab of the settings in place: the tabs of one screen are not places to go back to. */
+export const back = () => step(past, future);
+export const forward = () => step(future, past);
+
+/** Opens a tab of the settings, which is a place like any other. From the open card of a Source, the Sources tab leads to the cards. */
 export function setTab(tab: SettingsTab) {
-  app.settingsTab = tab;
-  app.route = { screen: "settings", tab };
+  const { route } = app;
+  if (route.screen !== "settings" || route.tab !== tab || route.source) go({ screen: "settings", tab });
 }
 
 /** Opens the library on a type, without status or topics. Order and view stay as they are. */
@@ -199,9 +222,8 @@ export function openType(type: Filters["type"]) {
   app.filters = { ...filters, type, status: "all", topics: [], tags: [], tier: null };
 }
 
-/** Opens the page for a row of the Home: Progress for what is in progress or next, otherwise the library on its status for every type, or, for the highest, sorted by score. */
+/** Opens the library for a row of the Home, for every type: on its status, or sorted by score for the highest. What is in progress or next opens everything. */
 export function openRow(key: string) {
-  if (key === "up_next" || key === "in_progress") return go({ screen: "progress" });
   const status = ({ recently_finished: "finished", planned: "planned" } as Record<string, Status>)[key] ?? "all";
   go({ screen: "library" });
   app.filters = { ...app.filters, type: "all", status, topics: [], tags: [], tier: null, sort: key === "highest" ? "score" : app.filters.sort };
@@ -254,14 +276,16 @@ export async function addResult(f: Found, status: Status) {
 export function joinListed(f: Found, id: number) {
   if (app.added[keyOf(f)] === id) return; // added from its own row, which shows it as that work
   const isIt = (x: Found) => keyOf(x) === keyOf(f);
-  for (const { search } of [...past, app])
+  for (const { search } of [...past, ...future, app])
     for (const { rows } of search.answers.sections)
       for (const row of rows) if (row.found.some(isIt)) Object.assign(row, { found: row.found.filter((x) => !isIt(x)), in_list: [...row.in_list, id] });
 }
 
 function drop(isIt: (route: Route) => boolean) {
-  past = past.filter((place) => !isIt(place.route));
+  const others = (place: Place) => !isIt(place.route);
+  past = past.filter(others);
   if (isIt(app.route)) back();
+  future = future.filter(others); // after: Back left its page there
 }
 
 /** Takes a work that no longer exists out of the history and of what the searches found, and leaves its page when it is open. */
@@ -269,7 +293,7 @@ export function dropWork(id: number) {
   // SQLite gives its id to the next work, which must not show in its place.
   for (const key of Object.keys(app.added)) if (app.added[key] === id) delete app.added[key];
   // 0 is no work: its row can still say that all it found was in the list.
-  for (const { search } of [...past, app]) for (const { rows } of search.answers.sections) for (const row of rows) row.in_list = row.in_list.map((w) => (w === id ? 0 : w));
+  for (const { search } of [...past, ...future, app]) for (const { rows } of search.answers.sections) for (const row of rows) row.in_list = row.in_list.map((w) => (w === id ? 0 : w));
   drop((route) => route.screen === "work" && route.id === id);
 }
 

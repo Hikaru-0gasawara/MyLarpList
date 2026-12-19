@@ -180,6 +180,33 @@ test("Back and Alt+Left return to the same filters, scroll and card", async () =
   expect(await fireEvent.keyDown(document.body, { key: "ArrowLeft" })).toBe(true);
 });
 
+test("the side buttons of the mouse and Alt with the arrows go back and forward, and the other buttons do not", async () => {
+  await open();
+  await press(/^Movies/);
+  main().scrollTop = 120;
+  await fireEvent.scroll(main());
+  await press(/^Books/);
+  const title = () => screen.getByRole("heading", { level: 1 }).textContent;
+  const release = (button: number) => fireEvent.mouseUp(main(), { button });
+  for (const b of [0, 1, 2]) expect(await release(b)).toBe(true);
+  expect(title()).toBe("Books");
+  // Left alone, the program would also walk the history of the page.
+  expect(await release(3)).toBe(false);
+  expect(title()).toBe("Movies");
+  expect(main().scrollTop).toBe(120);
+  expect(await release(4)).toBe(false);
+  expect(title()).toBe("Books");
+  await release(3);
+  expect(await fireEvent.keyDown(document.body, { key: "ArrowRight", altKey: true })).toBe(false);
+  expect(title()).toBe("Books");
+  // Some mice send these keys in place of their buttons.
+  expect(await fireEvent.keyDown(document.body, { key: "BrowserBack" })).toBe(false);
+  expect(title()).toBe("Movies");
+  await fireEvent.keyDown(document.body, { key: "BrowserForward" });
+  expect(title()).toBe("Books");
+  expect(await fireEvent.keyDown(document.body, { key: "ArrowRight" })).toBe(true);
+});
+
 const many = (n: number) => Array.from({ length: n }, (_, i) => card(`Work ${i}`, { id: 1000 + i, topics: ["Horror"] }));
 /** jsdom lays nothing out: the screen is 600 px high and the list 10000 px long. */
 const scrollTo = (top: number) => {

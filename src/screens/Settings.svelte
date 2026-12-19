@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { tick } from "svelte";
   import { app, SETTINGS_TABS, setTab, type SettingsTab } from "../lib/state.svelte";
   import { t } from "../lib/strings";
   import AboutTab from "./settings/AboutTab.svelte";
@@ -22,17 +21,21 @@
     if (app.route.screen === "settings") app.settingsTab = app.route.tab;
   });
 
+  // With the focus on a tab, it follows the open one, also when Back or Forward opened it.
+  $effect(() => {
+    const open = document.getElementById(`${uid}-${tab}`);
+    if (document.activeElement?.getAttribute("role") === "tab") open?.focus();
+  });
+
   /** Arrows, Home and End move between the tabs and open the one they land on. */
-  async function onKey(e: KeyboardEvent) {
+  function onKey(e: KeyboardEvent) {
+    if (e.altKey || e.ctrlKey || e.metaKey) return; // Alt and an arrow go back and forward
     const last = SETTINGS_TABS.length - 1;
     const at = SETTINGS_TABS.indexOf(tab);
     const to = ({ ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: last } as Record<string, number>)[e.key];
     if (to === undefined) return;
     e.preventDefault();
-    const next = SETTINGS_TABS[(to + last + 1) % (last + 1)];
-    setTab(next);
-    await tick();
-    document.getElementById(`${uid}-${next}`)?.focus();
+    setTab(SETTINGS_TABS[(to + last + 1) % (last + 1)]);
   }
 </script>
 

@@ -40,7 +40,7 @@
     <section>
       <div class="head">
         <h2>{name} <span class="n">{row.total.toLocaleString("en-US")}</span></h2>
-        {#if row.works.length}<button class="btn" aria-label={t.home.seeAll(name)} onclick={() => openRow(row.key)}>{t.home.seeAllShort}</button>{/if}
+        {#if row.works.length}<button class="btn" aria-label={row.key === "in_progress" || row.key === "up_next" ? t.home.seeEverything : t.home.seeAll(name)} onclick={() => openRow(row.key)}>{t.home.seeAllShort}</button>{/if}
       </div>
       {#if row.key === "in_progress" && row.works.length}
         <ul class="cards" aria-label={name}>

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
 import { beforeEach, expect, test, vi } from "vitest";
 import * as api from "../lib/api";
 import source from "../lib/parts/NowCard.svelte?raw";
@@ -6,7 +6,7 @@ import { app, start } from "../lib/state.svelte";
 import { t } from "../lib/strings";
 import { DEFAULTS } from "../lib/test-settings";
 import { card } from "../lib/test-works";
-import type { WorkCard } from "../lib/types";
+import type { Settings, WorkCard } from "../lib/types";
 import Home from "./Home.svelte";
 
 vi.mock("../lib/api");
@@ -18,8 +18,9 @@ beforeEach(() => {
   vi.mocked(api.listTags).mockResolvedValue([]);
 });
 
-async function open(works: WorkCard[]) {
+async function open(works: WorkCard[], settings: Partial<Settings> = {}) {
   vi.mocked(api.listWorks).mockResolvedValue(works);
+  vi.mocked(api.getSettings).mockResolvedValue({ ...DEFAULTS, ...settings });
   await start();
   return render(Home);
 }
@@ -160,8 +161,22 @@ test("alt_and_ctrl_arrows_on_a_cover_leave_the_focus_where_it_is", async () => {
   }
 });
 
-test("see_all_on_in_progress_opens_progress", async () => {
-  await open([card("Now", { media_type: "series", status: "in_progress", done: 1, total: 2 })]);
-  await fireEvent.click(screen.getByRole("button", { name: t.home.seeAll(t.home.rows.in_progress) }));
-  expect(app.route).toEqual({ screen: "progress" });
+test("see_all_on_in_progress_and_up_next_opens_everything_with_no_filter", async () => {
+  for (const key of ["in_progress", "up_next"]) {
+    await open([card("Now", { media_type: "series", status: "in_progress", done: 1, total: 2 })], { home_rows: [{ key, shown: true }] });
+    app.filters = { ...app.filters, type: "movie", status: "planned", topics: ["Horror"], tags: ["DVD"], tier: "great" };
+    await fireEvent.click(screen.getByRole("button", { name: t.home.seeEverything }));
+    expect(app.route).toEqual({ screen: "library" });
+    expect(app.filters).toMatchObject({ type: "all", status: "all", topics: [], tags: [], tier: null });
+    cleanup();
+  }
+});
+
+test("see_all_on_the_other_rows_opens_their_works", async () => {
+  for (const [key, filters] of [["recently_finished", { status: "finished" }], ["planned", { status: "planned" }], ["highest", { status: "all", sort: "score" }]] as const) {
+    await open([card("One", { status: key === "planned" ? "planned" : "finished", score: key === "planned" ? null : 90, finished_on: key === "planned" ? null : "2026-12-01" })], { home_rows: [{ key, shown: true }] });
+    await fireEvent.click(screen.getByRole("button", { name: t.home.seeAll(t.home.rows[key]) }));
+    expect(app.filters).toMatchObject({ type: "all", ...filters });
+    cleanup();
+  }
 });

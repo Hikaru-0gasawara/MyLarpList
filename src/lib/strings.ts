@@ -50,6 +50,7 @@ export const t = {
   home: {
     seeAll: (row: string) => `See all: ${row}`,
     seeAllShort: "See all",
+    seeEverything: "See all your works",
     pick: "Pick one for me",
     nothingInProgress: "Nothing in progress.",
     allDone: "All done",
