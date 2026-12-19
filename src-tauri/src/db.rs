@@ -7,7 +7,7 @@ use crate::topics::STARTER;
 
 pub const FILE: &str = "mylarplist.db";
 
-pub(crate) const MIGRATIONS: &[&str] = &[include_str!("../migrations/001.sql"), include_str!("../migrations/002.sql"), include_str!("../migrations/003.sql"), include_str!("../migrations/004.sql"), include_str!("../migrations/005.sql"), include_str!("../migrations/006.sql")];
+pub(crate) const MIGRATIONS: &[&str] = &[include_str!("../migrations/001.sql"), include_str!("../migrations/002.sql"), include_str!("../migrations/003.sql"), include_str!("../migrations/004.sql"), include_str!("../migrations/005.sql"), include_str!("../migrations/006.sql"), include_str!("../migrations/007.sql")];
 pub const LATEST: usize = MIGRATIONS.len();
 
 #[derive(Debug, thiserror::Error)]
@@ -276,6 +276,32 @@ mod tests {
         assert_eq!(checked, [None, Some("2026-01-04 10:00:00".to_string())]);
         // `links` is allowed already, so stage D needs no rebuild of the table.
         conn.execute("INSERT INTO work_extra (work_id, kind, source, json, fetched_on) VALUES (1, 'links', 'myanimelist', '[]', '2026-01-05')", []).unwrap();
+    }
+
+    #[test]
+    fn migration_007_keeps_every_section_accepts_a_crew_and_asks_again_only_for_movies_and_series() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.pragma_update(None, "foreign_keys", true).unwrap();
+        migrate(&mut conn, 6).unwrap();
+        conn.execute_batch(
+            "INSERT INTO work (id, media_type, title, status, added_on, changed_at, source, checked_at) VALUES
+               (1, 'movie', 'A movie', 'planned', '2026-01-01', '2026-01-02 10:00:00', 'tmdb', '2026-01-04 10:00:00'),
+               (2, 'manga', 'A manga', 'planned', '2026-01-01', '2026-01-02 10:00:00', 'mangadex', '2026-01-04 10:00:00'),
+               (3, 'movie', 'By hand', 'planned', '2026-01-01', '2026-01-02 10:00:00', NULL, '2026-01-04 10:00:00');
+             INSERT INTO work_extra (work_id, kind, source, json, fetched_on) VALUES (1, 'cast', 'tmdb', '[]', '2026-01-03'), (2, 'facts', 'mangadex', '[]', '2026-01-03');",
+        )
+        .unwrap();
+        migrate(&mut conn, 7).unwrap();
+        conn.execute("INSERT INTO work_extra (work_id, kind, source, json, fetched_on) VALUES (1, 'crew', 'tmdb', '[]', '2026-01-05')", []).unwrap();
+        let rows: Vec<(i64, String, String, String)> =
+            conn.prepare("SELECT work_id, kind, source, fetched_on FROM work_extra ORDER BY 1, 2").unwrap().query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).unwrap().map(Result::unwrap).collect();
+        let row = |id: i64, kind: &str, source: &str, on: &str| (id, kind.to_string(), source.to_string(), on.to_string());
+        assert_eq!(rows, [row(1, "cast", "tmdb", "2026-01-03"), row(1, "crew", "tmdb", "2026-01-05"), row(2, "facts", "mangadex", "2026-01-03")]);
+        let checked: Vec<bool> = conn.prepare("SELECT checked_at IS NOT NULL FROM work ORDER BY id").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+        assert_eq!(checked, [false, true, true]);
+        // The sections still go with their work.
+        conn.execute("DELETE FROM work WHERE id = 1", []).unwrap();
+        assert_eq!(conn.query_row("SELECT count(*) FROM work_extra", [], |r| r.get::<_, i64>(0)).unwrap(), 1);
     }
 
     #[test]

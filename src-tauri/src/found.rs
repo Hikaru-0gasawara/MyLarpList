@@ -67,7 +67,7 @@ pub struct Details {
     pub extras: Vec<(String, Extra)>,
 }
 
-/// One of the cast: `role` is the character, or the job.
+/// One of the cast or of the crew: `role` is the character, or the jobs.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Person {
     pub name: String,
@@ -123,6 +123,7 @@ pub struct Popularity {
 #[serde(tag = "kind", content = "data", rename_all = "snake_case")]
 pub enum Extra {
     Cast(Vec<Person>),
+    Crew(Vec<Person>),
     Watch(Vec<Watch>),
     Trailer(Trailer),
     Facts(Vec<Fact>),
@@ -134,6 +135,7 @@ impl Extra {
     pub fn kind(&self) -> &'static str {
         match self {
             Extra::Cast(_) => "cast",
+            Extra::Crew(_) => "crew",
             Extra::Watch(_) => "watch",
             Extra::Trailer(_) => "trailer",
             Extra::Facts(_) => "facts",
@@ -145,7 +147,7 @@ impl Extra {
     /// `None` when there is nothing to show: an empty list, no offers in `country`, or a popularity with no number.
     pub fn row(&self, country: &str) -> Option<String> {
         match self {
-            Extra::Cast(people) if !people.is_empty() => serde_json::to_string(people),
+            Extra::Cast(people) | Extra::Crew(people) if !people.is_empty() => serde_json::to_string(people),
             Extra::Watch(all) => serde_json::to_string(all.iter().find(|w| w.country == country && !w.offers.is_empty())?),
             Extra::Trailer(t) => serde_json::to_string(t),
             Extra::Facts(facts) if !facts.is_empty() => serde_json::to_string(facts),
@@ -156,8 +158,8 @@ impl Extra {
     }
 }
 
-/// The most of the cast a Source gives.
-pub const CAST_MAX: usize = 12;
+/// The most of the cast, and of the crew, a Source gives.
+pub const PEOPLE_MAX: usize = 20;
 /// The keys of the facts a Source may give.
 pub const FACT_KEYS: [&str; 11] = ["format", "network", "studio", "schedule", "runtime", "language", "start", "end", "based_on", "age_rating", "also_known_as"];
 

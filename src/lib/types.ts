@@ -72,6 +72,7 @@ export interface Work {
   /** The day of the last fetch from its Sources. */
   fetched_on: string | null;
   cast: Shown<Person[]> | null;
+  crew: Shown<Person[]> | null;
   watch: Shown<Watch> | null;
   trailer: Shown<Trailer> | null;
   facts: Shown<Fact[]> | null;
@@ -85,7 +86,7 @@ export interface Shown<T> {
   data: T;
 }
 
-/** One of the cast: `role` is the character, or the job. `photo` is an address only Rust downloads (see `searchThumb`). */
+/** One of the cast or of the crew: `role` is the character, or the jobs. `photo` is an address only Rust downloads (see `searchThumb`). */
 export interface Person {
   name: string;
   role: string;

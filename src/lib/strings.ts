@@ -357,6 +357,7 @@ export const t = {
       kinds: { stream: "Stream", free: "Free", rent: "Rent", buy: "Buy" },
     },
     cast: "Cast",
+    crew: "Crew",
     as: (role: string) => `as ${role}`,
     trailer: "Trailer",
     inBrowser: "Opens in your browser",

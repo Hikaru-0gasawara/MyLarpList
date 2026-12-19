@@ -11,7 +11,7 @@ use super::{count_call, kitsu, mangadex, mangaupdates, mdblist, myanimelist, ope
 use crate::catalog::find::{self, Hit};
 use crate::catalog::{self, CatalogDef, Catalogs};
 use crate::covers;
-use crate::found::{Details, Found};
+use crate::found::{Details, Extra, Found};
 use crate::net::{fetch_image, Fetch, NetError};
 use crate::settings::Settings;
 use crate::vault::Vault;
@@ -502,6 +502,7 @@ pub fn save(conn: &mut Connection, data_dir: &Path, g: Gathered, now: NaiveDateT
 /// Fills only what `base` lacks, but a Portuguese synopsis replaces one that is not.
 /// Adds the codes of Sources `base` has no code for, the ratings of new origins and the sections of new kinds. `base` keeps its own Source and code.
 /// A section that would write no row for `country` (see `Extra::row`) counts as not sent, so one of its kind is still taken.
+/// Of two crews the longer one stays, since TVmaze often names only the creator of a series.
 pub fn merge(mut base: Details, more: Details, country: &str) -> Details {
     if base.title.is_empty() {
         base.title = more.title;
@@ -536,6 +537,9 @@ pub fn merge(mut base: Details, more: Details, country: &str) -> Details {
         }
     }
     for (source, extra) in more.extras {
+        if let Extra::Crew(crew) = &extra {
+            base.extras.retain(|(_, b)| !matches!(b, Extra::Crew(c) if c.len() < crew.len()));
+        }
         if !base.extras.iter().any(|(_, b)| b.kind() == extra.kind() && b.row(country).is_some()) {
             base.extras.push((source, extra));
         }
@@ -683,6 +687,16 @@ mod tests {
         assert_eq!((m.release, m.latest.as_deref(), m.latest_from.as_deref()), (Some(Release::Running), Some("S02E03"), Some("tvmaze")));
         let m = merge(with("tvmaze", None, Some("S01E01")), with("tmdb", Some(Release::Ended), Some("S09E09")), "BR");
         assert_eq!((m.release, m.latest.as_deref(), m.latest_from.as_deref()), (Some(Release::Ended), Some("S01E01"), Some("tvmaze")));
+    }
+
+    #[test]
+    fn merge_keeps_the_longer_of_two_crews() {
+        let crew = |names: &[&str]| Extra::Crew(names.iter().map(|n| Person { name: n.to_string(), role: "Writer".into(), photo: None }).collect());
+        let (short, long) = (crew(&["Ana"]), crew(&["Ana", "Bruno"]));
+        let with = |source: &str, extra: &Extra| Details { extras: vec![(source.into(), extra.clone())], ..empty(source, "1", Series) };
+        assert_eq!(merge(with("tvmaze", &short), with("tmdb", &long), "BR").extras, [("tmdb".to_string(), long.clone())]);
+        assert_eq!(merge(with("tvmaze", &long), with("tmdb", &short), "BR").extras, [("tvmaze".to_string(), long)]);
+        assert_eq!(merge(with("tvmaze", &short), with("tmdb", &short), "BR").extras, [("tvmaze".to_string(), short)]);
     }
 
     #[test]

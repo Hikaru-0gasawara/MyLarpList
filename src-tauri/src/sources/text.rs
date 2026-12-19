@@ -1,7 +1,7 @@
 //! Small helpers every Source module shares.
 use serde_json::Value;
 
-use crate::found::{Extra, Fact, Rating};
+use crate::found::{Extra, Fact, Person, Rating, PEOPLE_MAX};
 use crate::net::{Fetch, NetError};
 
 /// Cuts every `<name ...>...</name>` block, or everything after an unclosed one.
@@ -178,6 +178,37 @@ pub fn minutes(n: Option<u64>) -> Option<String> {
 pub fn facts(pairs: impl IntoIterator<Item = (&'static str, Option<String>)>) -> Option<Extra> {
     let facts: Vec<Fact> = pairs.into_iter().filter_map(|(key, value)| Some(Fact { key: key.to_string(), value: value? })).collect();
     (!facts.is_empty()).then_some(Extra::Facts(facts))
+}
+
+/// The jobs shown of the crew, in this order, each with the names that Sources give it. Producers are left out: they are many.
+const JOBS: [(&str, &[&str]); 7] = [
+    ("Creator", &["Creator"]),
+    ("Director", &["Director"]),
+    ("Writer", &["Writer", "Screenplay", "Teleplay", "Story"]),
+    ("Composer", &["Original Music Composer", "Composer", "Music"]),
+    ("Cinematographer", &["Director of Photography", "Cinematography", "Cinematographer"]),
+    ("Production designer", &["Production Design", "Production Designer"]),
+    ("Art director", &["Art Direction", "Art Director"]),
+];
+
+/// The crew section from `(job, name, photo)`, by the order of `JOBS`. Someone with two jobs comes once, with both. No one, no section.
+pub fn crew(all: &[(&str, &str, Option<String>)]) -> Option<Extra> {
+    let mut out: Vec<Person> = vec![];
+    for (role, jobs) in JOBS {
+        for (_, name, photo) in all.iter().filter(|(job, name, _)| jobs.contains(job) && !name.trim().is_empty()) {
+            match out.iter_mut().find(|p| p.name == *name) {
+                Some(p) => {
+                    if !p.role.split(", ").any(|r| r == role) {
+                        p.role = format!("{}, {role}", p.role);
+                    }
+                    p.photo = p.photo.take().or_else(|| photo.clone());
+                }
+                None => out.push(Person { name: name.to_string(), role: role.to_string(), photo: photo.clone() }),
+            }
+        }
+    }
+    out.truncate(PEOPLE_MAX);
+    (!out.is_empty()).then_some(Extra::Crew(out))
 }
 
 /// One GET, read as JSON. Anything that is not JSON is `Unreadable`.

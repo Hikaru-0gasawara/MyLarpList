@@ -3,8 +3,8 @@ use std::collections::HashSet;
 
 use serde_json::Value;
 
-use super::text::{encode, facts, get_json, minutes, plain, rating, schedule, year_of};
-use crate::found::{Details, Extra, Found, Person, Release, CAST_MAX};
+use super::text::{crew, encode, facts, get_json, minutes, plain, rating, schedule, year_of};
+use crate::found::{Details, Extra, Found, Person, Release, PEOPLE_MAX};
 use crate::net::{Fetch, NetError};
 use crate::works::MediaType;
 
@@ -47,7 +47,7 @@ pub(crate) fn show_path(code: &str) -> String {
     format!("/shows/{code}?embed%5B%5D=episodes&embed%5B%5D=crew&embed%5B%5D=previousepisode&embed%5B%5D=cast")
 }
 
-/// The sections of the work's page: the cast and the facts. One with nothing in it is left out.
+/// The sections of the work's page: the cast, the crew and the facts. One with nothing in it is left out.
 fn extras(show: &Value) -> Vec<(String, Extra)> {
     let cast: Vec<Person> = show["_embedded"]["cast"]
         .as_array()
@@ -57,7 +57,13 @@ fn extras(show: &Value) -> Vec<(String, Extra)> {
             let name = str_at(c, &["person", "name"]).filter(|n| !n.trim().is_empty())?;
             Some(Person { name: name.to_string(), role: str_at(c, &["character", "name"]).unwrap_or_default().to_string(), photo: str_at(c, &["person", "image", "medium"]).map(str::to_string) })
         })
-        .take(CAST_MAX)
+        .take(PEOPLE_MAX)
+        .collect();
+    let made: Vec<_> = show["_embedded"]["crew"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|c| Some((str_at(c, &["type"])?, str_at(c, &["person", "name"])?, str_at(c, &["person", "image", "medium"]).map(str::to_string))))
         .collect();
     let text = |path: &[&str]| str_at(show, path).filter(|s| !s.is_empty()).map(str::to_string);
     let days: Vec<&str> = show["schedule"]["days"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
@@ -70,7 +76,7 @@ fn extras(show: &Value) -> Vec<(String, Extra)> {
         ("start", text(&["premiered"])),
         ("end", text(&["ended"]).filter(|_| str_at(show, &["status"]) == Some("Ended"))),
     ]);
-    [(!cast.is_empty()).then_some(Extra::Cast(cast)), facts].into_iter().flatten().map(|e| ("tvmaze".to_string(), e)).collect()
+    [(!cast.is_empty()).then_some(Extra::Cast(cast)), crew(&made), facts].into_iter().flatten().map(|e| ("tvmaze".to_string(), e)).collect()
 }
 
 pub fn details(f: &dyn Fetch, _key: Option<&str>, t: MediaType, code: &str) -> Result<Details, NetError> {
@@ -225,7 +231,7 @@ mod tests {
     }
 
     #[test]
-    fn tvmaze_reads_the_cast_and_the_facts_of_a_show() {
+    fn tvmaze_reads_the_cast_the_crew_and_the_facts_of_a_show() {
         let rec = Recorded::new(&[(&format!("{SHOW}169{EMBED}"), 200, Some("tvmaze-show-breaking-bad.json"))]);
         let d = details(&rec, None, Series, "169").unwrap();
         assert!(d.extras.iter().all(|(s, _)| s == "tvmaze"));
@@ -239,6 +245,8 @@ mod tests {
                 ("Dana Fixture", "The Lawyer", Some("https://static.tvmaze.com/uploads/images/medium_portrait/0/1002.jpg")),
             ]
         );
+        let creator = Person { name: "Vince Gilligan".into(), role: "Creator".into(), photo: None };
+        assert!(d.extras.contains(&("tvmaze".to_string(), Extra::Crew(vec![creator]))));
         // `averageRuntime` before `runtime`.
         assert_eq!(facts_of(&d.extras), ["format: Scripted", "network: Example Network", "schedule: Sundays at 22:00", "runtime: 47 min", "language: English", "start: 2008-01-20", "end: 2013-09-29"]);
         // Only on the web, an `averageRuntime` of 0 that falls through to `runtime`, and not ended though it says when.
@@ -247,10 +255,10 @@ mod tests {
     }
 
     #[test]
-    fn tvmaze_keeps_the_first_twelve_of_a_longer_cast_after_the_nameless_are_left_out() {
-        let people: Vec<Value> = std::iter::once(json!({ "person": { "name": "" } })).chain((1..=13).map(|i| json!({ "person": { "name": format!("Person {i}") } }))).collect();
+    fn tvmaze_keeps_the_first_twenty_of_a_longer_cast_after_the_nameless_are_left_out() {
+        let people: Vec<Value> = std::iter::once(json!({ "person": { "name": "" } })).chain((1..=21).map(|i| json!({ "person": { "name": format!("Person {i}") } }))).collect();
         let Some((_, Extra::Cast(cast))) = extras(&json!({ "_embedded": { "cast": people } })).into_iter().next() else { panic!("no cast") };
-        assert_eq!((cast.len(), cast[0].name.as_str(), cast[11].name.as_str()), (CAST_MAX, "Person 1", "Person 12"));
+        assert_eq!((cast.len(), cast[0].name.as_str(), cast[19].name.as_str()), (PEOPLE_MAX, "Person 1", "Person 20"));
     }
 
     #[test]

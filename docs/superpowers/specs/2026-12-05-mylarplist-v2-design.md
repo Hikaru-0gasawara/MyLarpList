@@ -227,7 +227,7 @@ Substitui a página da versão 1, que lembrava demais o Floppy **(você)**. Mist
 7. O bloco do tipo: grade de episódios, quadrados de capítulos, faixas do álbum, partidas do jogo de tabuleiro. Na série, o bloco tem duas partes **(você)**:
    - **Episódios vistos:** uma grade por temporada, um quadrado por episódio, que mostra de longe o que já foi visto e o que falta.
    - **Notas dos episódios**, como no SeriesGraph: um mapa de calor com as temporadas em colunas e os episódios em linhas. Cada célula traz a nota do público e a cor da faixa de nota. As notas vêm do catálogo do IMDb, que já baixa `title.episode` e `title.ratings`, então o mapa não manda nada para fora. Sem o catálogo, vêm do TMDB, se houver chave.
-8. Pessoas, trailer (abre no navegador) e histórico de passadas.
+8. Pessoas, trailer (abre no navegador) e histórico de passadas. O elenco e a equipe são duas fileiras de retratos altos, do tamanho das capas, com o nome em negrito e o papel embaixo, sem rosto redondo **(você)**. Da equipe entram criação, direção, roteiro, música, fotografia e arte; produtores não, porque são muitos.
 9. **Related** e **Recommendations**, em blocos separados.
 10. Suas tags e coleções.
 

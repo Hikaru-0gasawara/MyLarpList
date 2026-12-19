@@ -53,7 +53,7 @@ const HAS: Record<SectionKey, (w: Work, s: Settings) => boolean> = {
   facts: (w, s) => factRows(w, s).length > 0,
   watch: (w) => !!w.watch?.data.offers.length,
   parts: () => false,
-  people: (w) => !!w.cast?.data.length || !!w.trailer || w.passes.length > 1,
+  people: (w) => !!w.cast?.data.length || !!w.crew?.data.length || !!w.trailer || w.passes.length > 1,
   links: () => false,
   mine: () => true,
 };

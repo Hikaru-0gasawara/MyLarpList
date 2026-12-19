@@ -97,9 +97,9 @@ Cada uma tem a recomendação. Uma tarefa que depende de escolha aberta espera p
 
 **Files:** `src-tauri/migrations/007.sql`, `src-tauri/src/{db,works,backup}.rs`, `src-tauri/src/sources/{tmdb,tvmaze,order}.rs`, `src/screens/work/Cast.svelte`, `src/screens/WorkPage.svelte`, `src/lib/{types,strings}.ts`.
 
-- [ ] O elenco vira uma fileira de retratos altos (`PosterRow`, do tamanho das capas), com o nome em negrito e o papel embaixo. Sem rosto redondo. De 12 para 20 pessoas. Vale também na página de um resultado.
-- [ ] "Crew", na mesma forma: direção, roteiro, música, fotografia e arte (e Creator em séries). Sem produtores. `Extra::Crew` e a migração 007.
-- [ ] O cartão da Kitsu deixa de prometer elenco até ser verdade.
+- [x] O elenco vira uma fileira de retratos altos (`PosterRow`, do tamanho das capas), com o nome em negrito e o papel embaixo. Sem rosto redondo. De 12 para 20 pessoas. Vale também na página de um resultado.
+- [x] "Crew", na mesma forma: direção, roteiro, música, fotografia e arte (e Creator em séries). Sem produtores. `Extra::Crew` e a migração 007.
+- [x] O cartão da Kitsu deixa de prometer elenco até ser verdade.
 
 ### Task 6: Banner da obra
 

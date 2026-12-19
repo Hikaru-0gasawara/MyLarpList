@@ -520,8 +520,10 @@ function synced(dir) {
   section(movie, "facts", "tmdb", facts(["runtime", "112 min"], ["language", "en"], ["studio", "Invented Pictures, Sample Light"], ["start", "2019-10-04"]));
   const offer = (kind, name) => ({ kind, name, logo: invented(`logos/${name.toLowerCase().replace(/\W+/g, "-")}.png`) });
   section(movie, "watch", "tmdb", { country: "BR", offers: [offer("stream", "Harbor Plus"), offer("stream", "Vesper"), offer("free", "Lantern TV"), offer("rent", "Quayside Store"), offer("buy", "Quayside Store")] });
-  const people = [["Ines Calloway", "Mara Venn"], ["Tobias Rehn", "Aldo Venn"], ["Priya Lakeworth", "Detective Noor Haddad"], ["Grant Oyelaran", "Fitz Morrow"], ["Linnea Sorvik", ""], ["Marcus Tolle", "Harbourmaster Croft"]];
+  const people = [["Ines Calloway", "Mara Venn"], ["Tobias Rehn", "Aldo Venn"], ["Priya Lakeworth", "Detective Noor Haddad"], ["Grant Oyelaran", "Fitz Morrow"], ["Linnea Sorvik", ""], ["Marcus Tolle", "Harbourmaster Croft"], ["Yusra Adeyemi", "The Widow"], ["Bastian Falk", "Young Aldo"], ["Corin Maddox", "Ferryman"], ["Helga Straus", "Sister Benedikta"]];
+  const makers = [["Invented Director", "Director, Writer"], ["Wren Aldous", "Composer"], ["Sefa Korkmaz", "Cinematographer"], ["Odile Marchetti", "Production designer"]];
   section(movie, "cast", "tmdb", people.map(([name, role], i) => ({ name, role, photo: invented(`cast/${i}.jpg`) })));
+  section(movie, "crew", "tmdb", makers.map(([name, role], i) => ({ name, role, photo: invented(`crew/${i}.jpg`) })));
   section(movie, "trailer", "tmdb", { url: invented("trailer/the-lantern-keeper"), name: "Official Trailer" });
   const anime = add("anime", SYNCED[1], 2025, "Invented Studio", 94, "myanimelist", "900000002");
   rating.run(anime, "myanimelist", 7.48, 10, "7.5/10", 98_412, null, today);

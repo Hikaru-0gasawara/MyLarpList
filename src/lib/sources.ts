@@ -96,11 +96,11 @@ export const SOURCE_CATALOG: SourceInfo[] = [
     ],
     credit: { text: "Anime and manga data from MyAnimeList.", link: "https://myanimelist.net" },
   }),
-  data("kitsu", "Kitsu", "Anime and manga with synopses, ratings, characters and voice actors.", ["anime", "manga"], "none", {
+  data("kitsu", "Kitsu", "Anime and manga with synopses, covers and ratings.", ["anime", "manga"], "none", {
     roles: ["data", "import"],
     arrives: "B",
     gives: {
-      anime: [g("search"), g("details"), g("cover"), g("cast"), g("score"), g("releases")],
+      anime: [g("search"), g("details"), g("cover"), g("score"), g("releases")],
       manga: [g("search"), g("details"), g("cover"), g("score")],
     },
     credit: { text: "Anime and manga data from Kitsu.", link: "https://kitsu.app" },

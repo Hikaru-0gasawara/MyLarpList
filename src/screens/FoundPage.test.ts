@@ -15,6 +15,7 @@ const FULL: Partial<Work> = {
   id: 0, title: "Hereditary", year: 2018, creator: "Ari Aster", synopsis: "A family.\nA house.", topics: ["Horror", "Grief"],
   ratings: [{ origin: "imdb", value: 7.3, out_of: 10, shown: "7.3/10", votes: 400000, via: null, fetched_on: "2026-12-19" }, { origin: "metacritic", value: 87, out_of: 100, shown: "87", votes: null, via: null, fetched_on: "2026-12-19" }],
   cast: { source: "tmdb", fetched_on: "2026-12-19", data: [{ name: "Toni Collette", role: "Annie", photo: null }] },
+  crew: { source: "tmdb", fetched_on: "2026-12-19", data: [{ name: "Colin Stetson", role: "Composer", photo: null }] },
 };
 const seen = (over: Partial<Preview> = {}): Preview => ({ work: work(FULL), listed: null, cover: "found/big.jpg", missed: [], ...over });
 const deferred = <T>() => {
@@ -65,6 +66,7 @@ test("the details are shown, with nothing that belongs to a work of the list, an
   await screen.findByText("Movie · 2018 · Ari Aster");
   expect(document.querySelector(".syn")!.textContent).toBe("A family.\nA house.");
   expect(screen.getByText("Toni Collette")).toBeTruthy();
+  expect(screen.getByRole("group", { name: "Colin Stetson, Composer" })).toBeTruthy();
   expect(screen.getByText(t.work.sections.scores)).toBeTruthy();
   expect(screen.queryByText(t.work.scores.yours)).toBeNull();
   expect(document.querySelector(".versus")).toBeNull(); // no invite to give a score either

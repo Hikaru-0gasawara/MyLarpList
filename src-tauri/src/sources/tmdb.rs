@@ -4,8 +4,8 @@ use std::collections::HashSet;
 use chrono::NaiveDate;
 use serde_json::Value;
 
-use super::text::{encode, facts, get_json_with, minutes, rating, year_of, youtube};
-use crate::found::{Details, Extra, Found, Offer, OfferKind, Person, Release, Trailer, Watch, CAST_MAX};
+use super::text::{crew, encode, facts, get_json_with, minutes, rating, year_of, youtube};
+use crate::found::{Details, Extra, Found, Offer, OfferKind, Person, Release, Trailer, Watch, PEOPLE_MAX};
 use crate::net::{Fetch, NetError};
 use crate::works::MediaType;
 
@@ -102,15 +102,19 @@ fn offers(country: &Value) -> Vec<Offer> {
     out
 }
 
-/// The sections of the work's page: the cast, where to watch in each country, the trailer and the facts. One with nothing in it is left out.
+/// The sections of the work's page: the cast, the crew, where to watch in each country, the trailer and the facts. One with nothing in it is left out.
 fn extras(d: &Value, movie: bool) -> Vec<(String, Extra)> {
     let mut people: Vec<&Value> = list(&d["credits"]["cast"]).iter().collect();
     people.sort_by_key(|p| p["order"].as_u64().unwrap_or(u64::MAX));
     let cast: Vec<Person> = people
         .into_iter()
         .filter_map(|p| Some(Person { name: str_at(p, "name")?.to_string(), role: p["character"].as_str().unwrap_or_default().to_string(), photo: image(p, "profile_path", "w185") }))
-        .take(CAST_MAX)
+        .take(PEOPLE_MAX)
         .collect();
+    // The creators of a series stand apart from its crew in the reply.
+    let creators = list(&d["created_by"]).iter().map(|p| ("Creator", p));
+    let jobs = list(&d["credits"]["crew"]).iter().map(|p| (p["job"].as_str().unwrap_or_default(), p));
+    let made: Vec<_> = creators.chain(jobs).filter_map(|(job, p)| Some((job, str_at(p, "name")?, image(p, "profile_path", "w185")))).collect();
     let watch: Vec<Watch> = d["watch/providers"]["results"]
         .as_object()
         .into_iter()
@@ -137,7 +141,7 @@ fn extras(d: &Value, movie: bool) -> Vec<(String, Extra)> {
             ("end", text("last_air_date").filter(|_| ended)),
         ]
     };
-    [(!cast.is_empty()).then_some(Extra::Cast(cast)), (!watch.is_empty()).then_some(Extra::Watch(watch)), trailer.map(Extra::Trailer), facts(pairs)]
+    [(!cast.is_empty()).then_some(Extra::Cast(cast)), crew(&made), (!watch.is_empty()).then_some(Extra::Watch(watch)), trailer.map(Extra::Trailer), facts(pairs)]
         .into_iter()
         .flatten()
         .map(|e| ("tmdb".to_string(), e))
@@ -227,6 +231,7 @@ mod tests {
     use crate::found::{facts_of, Fact};
     use crate::net::{Recorded, Reply};
     use crate::works::MediaType::{Movie, Series};
+    use serde_json::json;
     use std::sync::Mutex;
 
     const V3: &str = "0123456789abcdef0123456789abcdef";
@@ -388,17 +393,20 @@ mod tests {
     }
 
     #[test]
-    fn tmdb_movie_reads_cast_watch_trailer_and_facts() {
+    fn tmdb_movie_reads_cast_crew_watch_trailer_and_facts() {
         let rec = Recorded::new(&[(&format!("{API}/movie/603?append_to_response=external_ids,translations,credits,videos,watch/providers&language=en-US&api_key="), 200, Some("tmdb-movie-details.json"))]);
         let m = details(&rec, Some(V3), Movie, "movie/603").unwrap();
         assert!(m.extras.iter().all(|(s, _)| s == "tmdb"));
         let section = |kind: &str| m.extras.iter().find(|(_, e)| e.kind() == kind).map(|(_, e)| e.clone());
-        // 14 in the reply, out of `order`: the first 12 by `order`.
+        // Out of `order` in the reply.
         let Some(Extra::Cast(cast)) = section("cast") else { panic!("no cast") };
-        assert_eq!(cast.len(), 12);
+        assert_eq!(cast.len(), 14);
         assert_eq!((cast[0].name.as_str(), cast[0].role.as_str(), cast[0].photo.as_deref()), ("Bruno Sample", "The Hacker", Some("https://image.tmdb.org/t/p/w185/bruno.jpg")));
         assert_eq!(cast[11].name, "Leo Mock");
         assert_eq!(cast.iter().find(|p| p.name == "Elisa Nophoto").unwrap().photo, None);
+        // The two directors, and not the producer between them.
+        let person = |name: &str, role: &str| Person { name: name.into(), role: role.into(), photo: None };
+        assert_eq!(section("crew"), Some(Extra::Crew(vec![person("Lana Wachowski", "Director"), person("Lilly Wachowski", "Director")])));
         // By kind, then by `display_priority`; the same name in `free` and `ads` is one offer.
         let Some(Extra::Watch(watch)) = section("watch") else { panic!("no watch") };
         let br = watch.iter().find(|w| w.country == "BR").unwrap();
@@ -410,6 +418,43 @@ mod tests {
         // Not the Vimeo one, the teaser or the unofficial one listed before it.
         assert_eq!(section("trailer"), Some(Extra::Trailer(Trailer { url: youtube("OfficialT_1").unwrap(), name: "Official Trailer".into() })));
         assert_eq!(facts_of(&m.extras), ["runtime: 117 min", "language: en", "studio: Example Pictures, Sample Studios", "start: 1999-03-30"]);
+    }
+
+    #[test]
+    fn tmdb_crew_comes_by_job_with_each_person_once_and_the_creators_of_a_series_first() {
+        let reply = json!({
+            "created_by": [{ "name": "Ana Creator", "profile_path": "/ana.jpg" }],
+            "credits": { "crew": [
+                { "job": "Production Design", "name": "Davi Sets" },
+                { "job": "Executive Producer", "name": "Ana Creator" },
+                { "job": "Story", "name": "Bruno Both" },
+                { "job": "Original Music Composer", "name": "Carla Score", "profile_path": "/carla.jpg" },
+                { "job": "Screenplay", "name": "Bruno Both", "profile_path": "/bruno.jpg" },
+                { "job": "Director of Photography", "name": "Elisa Light" },
+                { "job": "Director", "name": "Bruno Both" },
+                { "job": "Director", "name": "" }
+            ] }
+        });
+        let Some((source, Extra::Crew(crew))) = extras(&reply, false).into_iter().next() else { panic!("no crew") };
+        assert_eq!(source, "tmdb");
+        let photo = |file: &str| format!("https://image.tmdb.org/t/p/w185/{file}");
+        assert_eq!(
+            crew.iter().map(|p| (p.name.as_str(), p.role.as_str(), p.photo.clone())).collect::<Vec<_>>(),
+            [
+                ("Ana Creator", "Creator", Some(photo("ana.jpg"))),
+                ("Bruno Both", "Director, Writer", Some(photo("bruno.jpg"))),
+                ("Carla Score", "Composer", Some(photo("carla.jpg"))),
+                ("Elisa Light", "Cinematographer", None),
+                ("Davi Sets", "Production designer", None),
+            ]
+        );
+    }
+
+    #[test]
+    fn tmdb_keeps_the_first_twenty_of_a_longer_cast_by_their_order() {
+        let cast: Vec<Value> = (0..25).rev().map(|i| json!({ "name": format!("Person {i}"), "order": i })).collect();
+        let Some((_, Extra::Cast(cast))) = extras(&json!({ "credits": { "cast": cast } }), true).into_iter().next() else { panic!("no cast") };
+        assert_eq!((cast.len(), cast[0].name.as_str(), cast[19].name.as_str()), (PEOPLE_MAX, "Person 0", "Person 19"));
     }
 
     #[test]
@@ -431,7 +476,8 @@ mod tests {
     fn a_reply_without_the_new_parts_gives_no_sections() {
         let rec = Recorded::new(&[(&format!("{API}/tv/9201?append_to_response=external_ids,translations,credits,videos,watch/providers&language=en-US&api_key="), 200, Some("tmdb-tv-returning.json"))]);
         let d = details(&rec, Some(V3), Series, "tv/9201").unwrap();
-        // No cast, no where to watch, no trailer: only the fact its first air date gives.
-        assert_eq!(d.extras, [("tmdb".to_string(), Extra::Facts(vec![Fact { key: "start".into(), value: "2008-01-20".into() }]))]);
+        // No cast, no where to watch, no trailer: only its creator and the fact its first air date gives.
+        let creator = Person { name: "Vince Gilligan".into(), role: "Creator".into(), photo: None };
+        assert_eq!(d.extras, [("tmdb".to_string(), Extra::Crew(vec![creator])), ("tmdb".to_string(), Extra::Facts(vec![Fact { key: "start".into(), value: "2008-01-20".into() }]))]);
     }
 }

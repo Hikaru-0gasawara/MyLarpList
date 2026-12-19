@@ -128,6 +128,7 @@ pub struct Work {
     /// The day of the last fetch from its Sources.
     pub fetched_on: Option<NaiveDate>,
     pub cast: Option<Shown<Vec<Person>>>,
+    pub crew: Option<Shown<Vec<Person>>>,
     pub watch: Option<Shown<Watch>>,
     pub trailer: Option<Shown<Trailer>>,
     pub facts: Option<Shown<Vec<Fact>>>,
@@ -433,6 +434,7 @@ pub fn get(conn: &Connection, id: i64) -> Result<Work, Error> {
                     // Display only: a day that does not read is left out, like a section.
                     fetched_on: r.get::<_, Option<String>>(16)?.and_then(|s| s.parse().ok()),
                     cast: None,
+                    crew: None,
                     watch: None,
                     trailer: None,
                     facts: None,
@@ -464,6 +466,7 @@ pub fn get(conn: &Connection, id: i64) -> Result<Work, Error> {
     let extras: Vec<(String, String, String, String)> =
         conn.prepare("SELECT kind, source, json, fetched_on FROM work_extra WHERE work_id = ?1")?.query_map([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect::<rusqlite::Result<_>>()?;
     work.cast = shown(&extras, "cast");
+    work.crew = shown(&extras, "crew");
     work.watch = shown(&extras, "watch");
     work.trailer = shown(&extras, "trailer");
     work.facts = shown(&extras, "facts");

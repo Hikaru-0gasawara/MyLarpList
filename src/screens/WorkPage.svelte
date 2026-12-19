@@ -17,7 +17,7 @@
   import { t } from "../lib/strings";
   import type { CollectionCard, NewWork, Pass, Status, Work } from "../lib/types";
   import { sectionsOf, type SectionKey } from "../lib/work";
-  import Cast from "./work/Cast.svelte";
+  import People from "./work/People.svelte";
   import Facts from "./work/Facts.svelte";
   import Frame from "./work/Frame.svelte";
   import Scores from "./work/Scores.svelte";
@@ -355,10 +355,11 @@
 {/snippet}
 
 {#snippet peopleSection(w: Work)}
-  <div class="cols">
-    {#if w.cast?.data.length}<Cast cast={w.cast} />{/if}
+  <div class="stack">
+    {#if w.cast?.data.length}<People title={t.work.cast} people={w.cast} said={t.work.as} />{/if}
+    {#if w.crew?.data.length}<People title={t.work.crew} people={w.crew} />{/if}
     {#if w.trailer || earlier.length}
-      <div class="stack">
+      <div class="cols">
         {#if w.trailer}
           <Trailer trailer={w.trailer} />
         {/if}
@@ -549,7 +550,7 @@
   .mycollections li{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px}
   .mycollections form{display:flex;gap:8px;flex-wrap:wrap}
   .mycollections .err{margin:0}
-  .stack{display:grid;gap:26px;align-content:start;min-width:0}
+  .stack{display:grid;grid-template-columns:minmax(0,1fr);gap:26px;align-content:start;min-width:0}
   .passes{display:grid;gap:14px;padding:16px;max-width:424px}
   .pass{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9.5em),1fr));gap:6px 12px}
   .pass+.pass{border-top:1px solid var(--line);padding-top:14px}

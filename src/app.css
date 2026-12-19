@@ -39,7 +39,7 @@ button.poster{border:0;background:transparent;padding:0;text-align:left;display:
 .poster{scroll-margin-inline:6px} /* a cover brought into view in its row shows its focus ring whole */
 .poster:disabled{opacity:.6}
 .poster .art{position:relative;display:block;aspect-ratio:2/3;border-radius:var(--r);overflow:hidden;background:var(--raise);box-shadow:var(--shade);transition:transform .16s ease-out}
-.poster:not(:disabled):hover .art{transform:translateY(-3px)}
+button.poster:not(:disabled):hover .art{transform:translateY(-3px)}
 .poster .art::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1px #ffffff1f;pointer-events:none}
 .poster b,.poster b~span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:3;overflow:hidden;overflow-wrap:anywhere;flex:none}
 .poster b{margin-top:9px;line-height:1.25}

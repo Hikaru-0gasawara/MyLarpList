@@ -1225,7 +1225,34 @@ test("after_a_sync_a_cast_row_never_keeps_the_photo_of_the_person_before", async
   // The photo still on its way for the person before lands after the Sync: it is dropped.
   await act(() => late.resolve("alex.jpg"));
   await settle();
-  expect(document.querySelectorAll(".face img")).toHaveLength(0);
+  expect(screen.getByRole("region", { name: t.work.sections.people }).querySelectorAll("img")).toHaveLength(0);
+});
+
+test("cast_and_crew_are_rows_apart_each_with_its_source_and_one_tab_stop", async () => {
+  const person = (name: string, role: string) => ({ name, role, photo: null });
+  put({ source: "tvmaze", cast: extra("tvmaze", [person("Toni Collette", "Annie Graham"), person("Milly Shapiro", "")]), crew: extra("tmdb", [person("Ari Aster", "Director, Writer"), person("Colin Stetson", "Composer")]) });
+  await open();
+  expect(people().getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Cast", "Crew"]);
+  expect(people().getAllByText(/^via /).map((v) => v.textContent)).toEqual(["via TVmaze", "via TMDB"]);
+  // A character is "as …", a job is itself, and someone without a role has only a name.
+  const names = (list: string) => within(people().getByRole("list", { name: list })).getAllByRole("group").map((p) => p.getAttribute("aria-label"));
+  expect(names("Cast")).toEqual(["Toni Collette, as Annie Graham", "Milly Shapiro"]);
+  expect(names("Crew")).toEqual(["Ari Aster, Director, Writer", "Colin Stetson, Composer"]);
+  expect(flat(people().getByRole("group", { name: /^Colin/ }))).toBe("CS Colin Stetson Composer");
+  // No one opens anything, so no one is a button; the arrow keys walk the row from its one tab stop.
+  expect(people().queryByRole("button")).toBeNull();
+  const [first, second] = within(people().getByRole("list", { name: "Cast" })).getAllByRole("group");
+  expect([first.tabIndex, second.tabIndex]).toEqual([0, -1]);
+  first.focus();
+  await fireEvent.keyDown(first, { key: "ArrowRight" });
+  expect(document.activeElement).toBe(second);
+  expect([first.tabIndex, second.tabIndex]).toEqual([-1, 0]);
+});
+
+test("a_crew_alone_still_shows_the_people_section", async () => {
+  put({ source: "tmdb", crew: extra("tmdb", [{ name: "Ari Aster", role: "Director", photo: null }]) });
+  await open();
+  expect(people().getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Crew"]);
 });
 
 test("the score numbers and the ticket stub follow the text size, and look as before at the default one", () => {

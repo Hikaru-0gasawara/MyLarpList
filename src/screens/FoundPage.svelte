@@ -7,7 +7,7 @@
   import { t } from "../lib/strings";
   import type { Found, Preview, Status, Work } from "../lib/types";
   import { sectionsOf, type SectionKey } from "../lib/work";
-  import Cast from "./work/Cast.svelte";
+  import People from "./work/People.svelte";
   import Facts from "./work/Facts.svelte";
   import Frame from "./work/Frame.svelte";
   import Scores from "./work/Scores.svelte";
@@ -98,7 +98,8 @@
 {#snippet watch(w: Work)}<Watch watch={w.watch!} />{/snippet}
 {#snippet people(w: Work)}
   <div class="people">
-    {#if w.cast?.data.length}<Cast cast={w.cast} />{/if}
+    {#if w.cast?.data.length}<People title={t.work.cast} people={w.cast} said={t.work.as} />{/if}
+    {#if w.crew?.data.length}<People title={t.work.crew} people={w.crew} />{/if}
     {#if w.trailer}<Trailer trailer={w.trailer} />{/if}
   </div>
 {/snippet}
@@ -140,7 +141,7 @@
   .state+.btn{margin-top:10px}
   .sec{border-top:1px solid var(--line);padding-top:20px;margin-top:28px}
   .syn{max-width:68ch;white-space:pre-line;overflow-wrap:anywhere}
-  .people{display:grid;gap:26px}
+  .people{display:grid;grid-template-columns:minmax(0,1fr);gap:26px}
   @media (max-width:1100px){
     .add{grid-column:1/-1}
   }
