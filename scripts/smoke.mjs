@@ -177,7 +177,7 @@ const stub = "[...document.querySelectorAll('.stub > *')].map((e) => e.textConte
 const review = "document.querySelector('.story textarea')?.value";
 
 check(adding, "Hereditary is added by hand with the keyboard, and its page opens", async (evaluate, _dir, send) => {
-  await click(evaluate, send, "header button", "Add");
+  await click(evaluate, send, ".empty button", "Add");
   if (!(await until(evaluate, "document.activeElement.name === 'title'"))) return false;
   await type(send, "Hereditary");
   await press(send, "Tab", 9);

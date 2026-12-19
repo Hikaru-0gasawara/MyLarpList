@@ -40,7 +40,7 @@
 
 <style>
   nav{display:flex;flex-direction:column;gap:2px;padding:0 12px 14px;background:var(--side);border-right:1px solid var(--line);overflow-y:auto}
-  .brand{font:600 20px/1 var(--num);letter-spacing:-.01em;height:64px;display:flex;align-items:center;gap:9px;padding:0 10px;flex:none}
+  .brand{font:600 20px/1 var(--num);letter-spacing:-.01em;height:var(--top);display:flex;align-items:center;gap:9px;padding:0 10px;flex:none}
   .brand :global(.ic){width:26px;height:26px;flex:none}
   hr{width:100%;border:0;border-top:1px solid var(--line);margin:8px 0}
   :global(.app[data-side=right]) nav{order:1;border-right:0;border-left:1px solid var(--line)}

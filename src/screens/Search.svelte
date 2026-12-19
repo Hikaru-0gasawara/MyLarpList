@@ -280,7 +280,7 @@
 {:else}
   <div class="byhand">
     {#if current}<p class="dim">{t.found.notIt}</p>{/if}
-    <button class="btn" onclick={openAdd}>{t.add.byHand}</button>
+    <button class="btn" onclick={() => openAdd()}>{t.add.byHand}</button>
   </div>
 {/if}
 

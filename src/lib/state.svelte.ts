@@ -225,9 +225,10 @@ export function openTier(key: string) {
   app.filters = { ...app.filters, type: "all", status: "all", topics: [], tags: [], tier: key };
 }
 
-/** Opens the search with the form to add a work. From a result, the text stays and becomes the title. */
-export async function openAdd() {
+/** Opens the search with the form to add a work, on the type of the page it is asked from. From a result, the text stays and becomes the title. */
+export async function openAdd(type: Filters["type"] = "all") {
   if (app.route.screen !== "search") go({ screen: "search" });
+  if (type !== "all") app.search.form.type = type; // not the type of the search field, which would stay on it for the next searches
   app.search.adding = true;
   await tick();
   document.querySelector<HTMLElement>("form [name=title]")?.focus();

@@ -153,6 +153,16 @@ test("Add opens the empty search with the form, and erasing there does not close
   expect(app.search.adding).toBe(false);
 });
 
+test("Add from the page of a type opens the form on it, and the search still looks in every type", () => {
+  openType("book");
+  openAdd("book");
+  expect(app.search).toMatchObject({ type: "all", adding: true, form: { type: "book" } });
+  back();
+  expect(app.filters.type).toBe("book");
+  openAdd(); // from a page of no type, the form follows the search field
+  expect(app.search.form.type).toBeUndefined();
+});
+
 test("Add from a result keeps the text, and adds nothing to the history", () => {
   setSearch("dune");
   openAdd();

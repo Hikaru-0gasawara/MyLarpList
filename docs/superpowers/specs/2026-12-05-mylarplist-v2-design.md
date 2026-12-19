@@ -64,6 +64,7 @@ O menu lateral tem **duas ilhas** e um pé fixo **(você)**.
 - **Desligar um tipo** tira esse tipo de todo lugar: menu, busca, Everything, Home, Discover, Progress, Journal, calendário, estatísticas, tags e coleções. Nada é apagado: as obras continuam nas coleções, só escondidas, e ligar de novo traz tudo de volta. Esta regra vem do Floppy.
 - A ordem e a visibilidade se mudam nos ajustes, com uma lista de arrastar. Arrastar no próprio menu é desejável, mas não obrigatório **(minha)**.
 - Cada item mostra ícone e nome, como hoje. A contagem de obras aparece só nos tipos.
+- A barra de cima tem só a busca, e é baixa **(você)**. O botão Add fica na página de cada tipo e abre o formulário já nesse tipo **(você)**; a página Everything também tem um **(minha)**.
 
 ## Os doze tipos
 

@@ -309,6 +309,7 @@ test("an empty list offers the first step, which is the form", async () => {
   await open();
   expect(screen.getByText(t.library.empty)).toBeTruthy();
   expect(screen.queryByLabelText(t.library.sort)).toBeNull();
+  expect(screen.queryByRole("button", { name: t.add.button })).toBeNull(); // one button for the same thing
   button(t.library.addFirst).focus();
   await press(t.library.addFirst);
   await heading(t.add.title);
@@ -323,12 +324,29 @@ test("Add opens the form, with the focus in the title", async () => {
   expect(field().value).toBe("");
   expect(title()!.value).toBe("");
   expect(document.activeElement).toBe(title());
-  // Again, from inside the form: nothing is lost.
-  await fireEvent.input(title()!, { target: { value: "Dune 2" } });
-  button(t.add.button).focus();
-  await press(t.add.button);
-  expect(title()!.value).toBe("Dune 2");
-  expect(document.activeElement).toBe(title());
+});
+
+test("the page of each type has its own Add, on that type, and the bar at the top has only the search", async () => {
+  await open();
+  expect(document.querySelector("header button")).toBeNull();
+  for (const [name, type] of [[/^Books/, "book"], [/^Anime/, "anime"]] as const) {
+    await press(name);
+    await press(t.add.button);
+    await heading(t.add.title);
+    expect((document.querySelector("form select") as HTMLSelectElement).value).toBe(type);
+    expect((screen.getByLabelText(t.search.type) as HTMLSelectElement).value).toBe("all");
+  }
+  await press(t.settings.title);
+  expect(screen.queryByRole("button", { name: t.add.button })).toBeNull();
+});
+
+test("the first one of an empty type is added on that type", async () => {
+  vi.mocked(api.listWorks).mockResolvedValue([]);
+  await open();
+  await press(/^Manga/);
+  await press(t.library.addFirst);
+  await heading(t.add.title);
+  expect((document.querySelector("form select") as HTMLSelectElement).value).toBe("manga");
 });
 
 test("with no result the form is already open, follows the search, and never takes the focus from it", async () => {

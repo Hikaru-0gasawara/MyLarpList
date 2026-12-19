@@ -3,7 +3,7 @@
   --accent:#a7adff;--on-accent:#131428;--shade:0 1px 2px #0006,0 10px 28px -14px #000c;
   --font:'Segoe UI Variable Text','Segoe UI',system-ui,sans-serif;
   --num:Bahnschrift,'Segoe UI Variable Display','Segoe UI',sans-serif;
-  --fs:14px;--cover:148px;--r:12px;color-scheme:dark;
+  --fs:14px;--cover:148px;--r:12px;--top:calc(var(--fs)*2.6 + 17px);color-scheme:dark;
   /* How much room panels, covers, table rows and menu items get: 1, or less in the compact density. */
   --space:1;
   /* The text color in four steps over the panel, for quantity: a quantity is not read first, so never the accent. */

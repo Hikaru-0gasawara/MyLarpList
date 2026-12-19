@@ -32,7 +32,10 @@
   const toggleTag = (tag: string) => filter({ tags: f.tags.includes(tag) ? f.tags.filter((x) => x !== tag) : [...f.tags, tag] });
 </script>
 
-<h1>{t.types[f.type].many}</h1>
+<div class="head">
+  <h1>{t.types[f.type].many}</h1>
+  {#if anyOfType}<button class="btn main" onclick={() => openAdd(f.type)}><Icon name="plus" />{t.add.button}</button>{/if}
+</div>
 
 {#if !anyOfType}
   <div class="empty">
@@ -42,7 +45,7 @@
       <button class="btn" onclick={() => go({ screen: "settings", tab: "menu" })}>{t.library.turnOn}</button>
     {:else}
       <p>{f.type === "all" ? t.library.empty : t.library.emptyType(t.types[f.type].many)}</p>
-      <button class="btn" onclick={openAdd}>{t.library.addFirst}</button>
+      <button class="btn" onclick={() => openAdd(f.type)}>{t.library.addFirst}</button>
     {/if}
   </div>
 {:else}
@@ -133,7 +136,7 @@
 {/if}
 
 <style>
-  h1{margin-bottom:16px}
+  .head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px;margin-bottom:16px}
   .tools,.right{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px}
   .tools{margin-bottom:16px}
   .right{margin-left:auto}
