@@ -329,6 +329,85 @@ test("the lowest tier can go too: the one above takes its scores, and gets its s
   expect(mins()).toEqual(before);
 });
 
+test("the second click of a double click does not remove the tier that took the place", async () => {
+  open();
+  const x = (name: string) => row(name).getByRole("button", { name: t.settings.removeTier(name) });
+  await fireEvent.click(x("Great"), { detail: 1 });
+  await vi.waitFor(() => expect(tiers()).not.toContain("Great"));
+  await fireEvent.click(x("Good"), { detail: 2 });
+  await settle();
+  expect(tiers()).toContain("Good");
+  // Two clicks apart are two removals.
+  await fireEvent.click(x("Good"), { detail: 1 });
+  await vi.waitFor(() => expect(tiers()).not.toContain("Good"));
+});
+
+test("Undo gives back the place of a tier even when the ones next to it moved past it", async () => {
+  const before = mins();
+  open();
+  for (const [name, start] of [["Good", "8"], ["Good", "8.5"], ["Awesome", "8"], ["Awesome", "7.5"]]) {
+    await press(t.settings.removeTier("Great"));
+    await vi.waitFor(() => expect(tiers()).not.toContain("Great"));
+    const undo = app.toast!.undo!;
+    await type(field(name, t.settings.from), start);
+    await enter(field(name, t.settings.from));
+    await vi.waitFor(() => expect(mins()).not.toEqual(before.filter(([key]) => key !== "great")));
+    await undo();
+    await settle();
+    expect([name, start, mins()]).toEqual([name, start, before]);
+    // What needs attention next is the tier that came back.
+    expect(document.activeElement).toBe(field("Great", t.settings.name));
+  }
+  expect(app.toast?.kind).not.toBe("error");
+});
+
+test("a value refused by the press on Undo leaves the Undo there", async () => {
+  open();
+  await press(t.settings.removeTier("Great"));
+  await vi.waitFor(() => expect(tiers()).not.toContain("Great"));
+  await vi.waitFor(() => expect(document.activeElement).toBe(field("Good", t.settings.name)));
+  const cut = field("Good", t.settings.from);
+  await type(cut, "8,x");
+  await fireEvent.blur(cut);
+  await settle();
+  expect(app.toast?.undo).toBeTruthy();
+  expect(app.said).toBe(t.score.invalidTen);
+  expect(cut.value).toBe("7.0");
+});
+
+test("a sentence under a field waits for the release of what is being pressed below it", async () => {
+  open();
+  const cut = field("Great", t.settings.from);
+  await type(cut, "eight");
+  await enter(cut);
+  expect(said(cut)).toBe(t.score.invalidTen);
+  // jsdom presses nothing.
+  const find = vi.spyOn(document, "querySelector").mockImplementation((q) => (q === ":active" ? document.body : Document.prototype.querySelector.call(document, q)));
+  onTestFinished(() => void find.mockRestore());
+  await fireEvent.blur(cut);
+  await settle();
+  expect(said(cut)).toBe(t.score.invalidTen);
+  await fireEvent(window, new Event("pointerup"));
+  await settle();
+  expect(said(cut)).toBe("");
+  expect(cut.value).toBe("8.0");
+});
+
+test("the sentence of a refused new tier goes when a change of the settings can make it untrue", async () => {
+  open();
+  await type(newStart() as HTMLInputElement, "8");
+  await press(t.settings.add);
+  expect(said(newStart())).toBe(t.settings.taken("Great"));
+  await press(t.settings.removeTier("Great"));
+  await vi.waitFor(() => expect(tiers()).not.toContain("Great"));
+  expect(said(newStart())).toBe("");
+  await type(newStart() as HTMLInputElement, "85");
+  await press(t.settings.add);
+  expect(said(newStart())).toBe(t.score.invalidTen);
+  await press(t.settings.formats.hundred);
+  await vi.waitFor(() => expect(said(newStart())).toBe(""));
+});
+
 test("the last tier stays, and Reset does not let Undo bring a tier twice", async () => {
   use({ tiers: DEFAULTS.tiers.filter((x) => ["great", "six_seven", "juice"].includes(x.key)) });
   open();
@@ -350,6 +429,15 @@ test("one sentence says that the joke tier keeps its score, only while it is on"
   await fireEvent.click(joke());
   await vi.waitFor(() => expect(screen.queryByText(new RegExp(t.settings.jokeOnly("6.7", "Six Seven")))).toBeNull());
   expect(screen.getByText(t.settings.start)).toBeTruthy();
+});
+
+test("with letters and with stars the joke is said by its own score, since D+ covers others too", async () => {
+  for (const score_format of ["letters", "stars"] as const) {
+    use({ score_format });
+    const { unmount } = open();
+    expect(screen.getByText(new RegExp(t.settings.jokeOnly("67", "Six Seven")))).toBeTruthy();
+    unmount();
+  }
 });
 
 test("a start that is not a score, or that has no room, is refused at once", async () => {

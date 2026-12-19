@@ -25,6 +25,20 @@ test("credits_list_only_sources_in_use_and_on", async () => {
   expect(api.openLink).toHaveBeenCalledWith("https://www.themoviedb.org");
 });
 
+test("there is room for the scroll until Rust answers, and also goes when it fails", async () => {
+  const room = () => document.querySelector("div[style*=height]");
+  vi.mocked(api.sourcesState).mockResolvedValueOnce([row("imdb", true)]).mockRejectedValueOnce("No.");
+  const { unmount } = render(AboutTab);
+  expect(room()).toBeTruthy();
+  await screen.findByRole("button", { name: t.settings.openSite("IMDb") });
+  expect(room()).toBeNull();
+  unmount();
+  render(AboutTab);
+  expect(room()).toBeTruthy();
+  await screen.findByText(t.settings.creditsFailed);
+  expect(room()).toBeNull();
+});
+
 test("TMDB's credit shows its logo, and no other credit has one", async () => {
   vi.mocked(api.sourcesState).mockResolvedValue([row("tmdb", true), row("imdb", true)]);
   render(AboutTab);

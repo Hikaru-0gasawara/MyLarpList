@@ -1,3 +1,11 @@
+<script module lang="ts">
+  // The filters stay while the program is open, so Back to this tab finds them as they were.
+  let text = $state("");
+  let type = $state<MediaType | "all">("all");
+  let role = $state<"data" | "import" | "all">("all");
+  let used = $state(false);
+</script>
+
 <script lang="ts">
   import { tick } from "svelte";
   import * as api from "../../lib/api";
@@ -22,10 +30,6 @@
 
   // What Rust says about each Source the app uses; nothing is drawn until it answered, so no card shows a state it does not have.
   let live = $state.raw<SourceState[] | null>(null);
-  let text = $state("");
-  let type = $state<MediaType | "all">("all");
-  let role = $state<"data" | "import" | "all">("all");
-  let used = $state(false);
   let find = $state<HTMLInputElement>();
   // By Source: the key typed and not saved yet, whether its test call is running, and what the last Save or Remove said.
   let typed = $state<Record<string, string>>({});
@@ -128,7 +132,8 @@
 {/snippet}
 
 {#if !live}
-  <!-- Nothing yet: a card would show "Not yet supported" for a Source the app uses. -->
+  <!-- No card yet: it would show "Not yet supported" for a Source the app uses. Only room for the place that Back returns to. -->
+  <div style:height="{app.scroll + innerHeight}px"></div>
 {:else if opened}
   {@const info = opened}
   {@const one = liveOf(info.id)}

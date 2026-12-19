@@ -3,7 +3,7 @@
   import Confirm from "../../lib/parts/Confirm.svelte";
   import Icon from "../../lib/parts/Icon.svelte";
   import { formatScore, parseTyped, stepsOf } from "../../lib/score";
-  import { app, changeSettings, fail, notify, resetTiers, sentence } from "../../lib/state.svelte";
+  import { app, changeSettings, fail, notify, resetTiers, say, sentence } from "../../lib/state.svelte";
   import { t } from "../../lib/strings";
   import { arrange, glows, inkOn, ladder, room, tierRange } from "../../lib/tier";
   import type { ScoreFormat, Tier } from "../../lib/types";
@@ -24,7 +24,7 @@
   // By `key.part`: what is typed in a field until it is stored or left, and why it was refused.
   let edits = $state<Record<string, string>>({});
   let errors = $state<Record<string, string>>({});
-  let addError = $state("");
+  let addError = $derived((void s, "")); // it goes with any change of the settings, which can make it untrue
   let resetSure = $state<Confirm>();
 
   const setTiers = (change: (tiers: Tier[]) => Tier[]) => changeSettings((s) => ({ ...s, tiers: arrange(change(s.tiers)) }));
@@ -72,9 +72,12 @@
     const text = edits[id];
     const seen = errors[id]; // a text already refused is not sent again
     if (!seen) await commit(key, part);
+    // The sentence going away moves what is below it, so what is being pressed there waits for its release.
+    if (seen && document.querySelector(":active")) await new Promise((r) => addEventListener("pointerup", r, { once: true }));
     if (edits[id] !== text) return; // the person typed again meanwhile
     // The stored value comes back, and the sentence goes with the text it was about.
-    if (errors[id] && !seen) fail(errors[id]); // refused just now: the field no longer shows why
+    // Refused just now: the field no longer shows why. An Undo on screen stays, since this can come from the press on it.
+    if (errors[id] && !seen) (app.toast?.undo ? say : fail)(errors[id]);
     delete edits[id];
     delete errors[id];
   }
@@ -133,13 +136,19 @@
     const i = shared.findIndex((x) => x.key === tier.key);
     const below = shared[i + 1];
     const heir = below ?? shared[i - 1];
+    const was = new Map(shared.map((x) => [x.key, x.min]));
     try {
       await setTiers((all) => all.filter((x) => x.key !== tier.key));
     } catch (e) {
       return fail(e);
     }
-    // Only this is undone: what was changed in the other tiers meanwhile stays. The one above the lowest gets its start back.
-    notify(t.settings.removedTier(tier.name, heir.name), () => setTiers((all) => [...all.map((x) => (!below && x.key === heir.key ? { ...x, min: heir.min } : x)), tier]).catch(fail));
+    // What was changed in the other tiers meanwhile stays, except a start that went past the one of this tier: that one comes back.
+    const side = (min: number) => Math.sign(min - tier.min);
+    const back = (x: Tier) => {
+      const min = was.get(x.key) ?? x.min;
+      return side(x.min) === side(min) ? x : { ...x, min };
+    };
+    notify(t.settings.removedTier(tier.name, heir.name), () => setTiers((all) => [...all.map(back), tier]).then(async () => (await nameField(tier.key))?.focus(), fail));
     (await nameField(heir.key))?.focus();
   }
 
@@ -179,7 +188,7 @@
     </div>
     <span class="top">{t.settings.tiers}</span>
     <div class="list" class:steps>
-      <p class="hint">{t.settings.start}{#if s.joke_tier}{` ${t.settings.jokeOnly(start(joke.min), joke.name)}`}{/if}</p>
+      <p class="hint">{t.settings.start}{#if s.joke_tier}{` ${t.settings.jokeOnly(steps ? `${joke.min}` : start(joke.min), joke.name)}`}{/if}</p>
       <div class="tiers">
         <div class="head" aria-hidden="true"><span></span><span>{t.settings.name}</span><span>{t.settings.from}</span><span>{t.settings.range}</span>{#if steps}<span>{t.settings.formats.hundred}</span>{/if}</div>
         {#each tiers as tier (tier.key)}
@@ -195,7 +204,8 @@
             {:else}{@render field(tier, "min")}{/if}
             <span class="plate s" class:t-cinema={glows(tier)} style:--t={tier.color} style:--tk={inkOn(tier.color)}>{tierRange(tier.key, s)}</span>
             {#if steps}<span class="exact">{tierRange(tier.key, { ...s, score_format: "hundred" })}</span>{/if}
-            {#if tier !== joke && shared.length > 1}<button class="x" aria-label={t.settings.removeTier(tier.name)} title={t.settings.removeTier(tier.name)} onclick={() => remove(tier)}><Icon name="close" /></button>{/if}
+            <!-- The second click of a double click would remove the tier that took this place. -->
+            {#if tier !== joke && shared.length > 1}<button class="x" aria-label={t.settings.removeTier(tier.name)} title={t.settings.removeTier(tier.name)} onclick={(e) => e.detail < 2 && remove(tier)}><Icon name="close" /></button>{/if}
             {#each ["name", "min"] as const as part (part)}
               <p class="err" role="alert" id="{uid}-{tier.key}-{part}">{errors[`${tier.key}.${part}`] ?? ""}</p>
             {/each}

@@ -50,8 +50,9 @@ beforeEach(async () => {
 
 const open = async (source?: string) => {
   go(source ? { screen: "settings", tab: "sources", source } : { screen: "settings", tab: "sources" });
-  render(SourcesTab);
+  const view = render(SourcesTab);
   await (source ? screen.findByRole("heading", { level: 2, name: SOURCE_CATALOG.find((x) => x.id === source)!.name }) : screen.findByRole("list", { name: t.sources.all }));
+  return view;
 };
 const shown = () => [...document.querySelectorAll<HTMLElement>("[data-source]")].map((e) => e.dataset.source);
 const card = (id: string) => document.querySelector<HTMLElement>(`[data-source="${id}"]`)!;
@@ -106,6 +107,26 @@ test("filters_by_type_and_role_and_searches_names", async () => {
   await fireEvent.click(button(t.library.clear));
   expect(shown()).toHaveLength(SOURCE_CATALOG.length);
   expect(document.activeElement).toBe(screen.getByLabelText(t.sources.search)); // the button went away
+});
+
+test("the filters are as they were when the tab is opened again, and there is room for the scroll before Rust answers", async () => {
+  const { unmount } = await open();
+  expect(document.querySelector("div[style*=height]")).toBeNull();
+  await fireEvent.click(screen.getByRole("checkbox", { name: t.sources.inUse }));
+  await choose(t.sources.type, "book");
+  expect(shown()).toEqual(["openlibrary"]);
+  unmount();
+  app.scroll = 900;
+  render(SourcesTab);
+  expect(parseInt(document.querySelector<HTMLElement>("div[style*=height]")!.style.height)).toBe(900 + innerHeight);
+  await screen.findByRole("list", { name: t.sources.all });
+  expect(document.querySelector("div[style*=height]")).toBeNull();
+  expect(shown()).toEqual(["openlibrary"]);
+  const box = screen.getByRole<HTMLInputElement>("checkbox", { name: t.sources.inUse });
+  expect(box.checked).toBe(true);
+  // The next test starts without filters.
+  await fireEvent.click(box);
+  await choose(t.sources.type, "all");
 });
 
 test("in_use_now_shows_the_sources_that_work_and_goes_with_the_other_filters", async () => {

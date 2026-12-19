@@ -5,13 +5,13 @@
   import { t } from "../../lib/strings";
 
   // Only a Source that is in use and on is credited; until Rust answers, none is.
-  let on = $state.raw<string[]>([]);
+  let on = $state.raw<string[] | null>(null);
   let failed = $state(false);
   api.sourcesState().then((x) => void (on = x.filter((s) => s.on).map((s) => s.id)), () => void (failed = true));
 
   // A Source credited through another follows right after that one.
   const credited = $derived(
-    SOURCE_CATALOG.filter((x) => x.credit && !x.creditVia && on.includes(x.id)).flatMap((x) => [x, ...SOURCE_CATALOG.filter((y) => y.credit && y.creditVia === x.id)]),
+    SOURCE_CATALOG.filter((x) => x.credit && !x.creditVia && on?.includes(x.id)).flatMap((x) => [x, ...SOURCE_CATALOG.filter((y) => y.credit && y.creditVia === x.id)]),
   );
 </script>
 
@@ -29,11 +29,13 @@
       {/if}
     </p>
   {/each}
-  {#if failed}<p class="dim" role="status">{t.settings.creditsFailed}</p>{/if}
+  <!-- Until Rust answers, room for the place that Back returns to. -->
+  {#if failed}<p class="dim" role="status">{t.settings.creditsFailed}</p>
+  {:else if !on}<div style:height="{app.scroll + innerHeight}px"></div>{/if}
 </section>
 
 <style>
-  h3{font:600 1.2em/1.2 var(--num);margin:20px 0 8px}
+  h3{font:600 1.05em/1.2 var(--num);margin:20px 0 8px}
   p{max-width:60ch}
   .logo{display:block;height:16px;width:auto;margin-bottom:6px}
   .link{border:0;background:none;padding:0;color:var(--ink);text-decoration:underline;text-underline-offset:3px}
