@@ -10,11 +10,10 @@
   import PosterRow from "../lib/parts/PosterRow.svelte";
   import WorkForm from "../lib/parts/WorkForm.svelte";
   import Icon from "../lib/parts/Icon.svelte";
-  import { app, blankAnswers, dropWork, fail, go, inOrder, notify, openAdd, openAdded, refreshWorks, say, sentence, shownWorks, type AnswerRow, type Answers } from "../lib/state.svelte";
+  import { addResult, app, blankAnswers, dropWork, fail, go, inOrder, keyOf, notify, openAdd, openAdded, refreshWorks, say, sentence, shownWorks, type AnswerRow, type Answers } from "../lib/state.svelte";
   import { t } from "../lib/strings";
   import type { Found, MediaType, NewWork, Status, WorkCard } from "../lib/types";
 
-  const keyOf = (f: Found) => `${f.source}/${f.code}`;
   const text = $derived(app.search.text.trim());
   // Kept in `app`, so that Back finds them.
   const { sections, ran, showAll } = $derived(app.search.answers);
@@ -119,11 +118,8 @@
   async function addFound(f: Found, status: Status, said: string) {
     const mine = app.search.answers;
     try {
-      const { id, existing, missed } = await api.addFromSource(f.media_type, f.source, f.code); // not queued: it only creates a work, and Rust serialises it
+      const { id, existing, missed } = await addResult(f, status);
       if (existing) return notify(t.found.already(f.title));
-      // Before the status: one that cannot be saved still leaves the work, which the cover then shows as it is.
-      app.added[keyOf(f)] = id;
-      if (status !== "planned") await inOrder(() => api.setStatus(id, status));
       // Once the person left, even if they came back, or searched again, no Undo.
       notify(missed.length ? t.found.missed(missed.map(sourceName).join(", ")) : said, mine === app.search.answers ? () => undo(keyOf(f), id) : undefined);
     } catch (error) {

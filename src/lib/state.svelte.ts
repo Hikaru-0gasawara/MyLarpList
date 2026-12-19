@@ -7,7 +7,7 @@ import type { Found, MediaType, Settings, Status, Tag, WorkCard } from "./types"
 
 export type SettingsTab = "appearance" | "menu" | "work" | "home" | "dates" | "scores" | "sources" | "data" | "about";
 export const SETTINGS_TABS: SettingsTab[] = ["appearance", "menu", "work", "home", "dates", "scores", "sources", "data", "about"];
-export type Route = { screen: "home" } | { screen: "library" } | { screen: "work"; id: number } | { screen: "search" } | { screen: "settings"; tab: SettingsTab; source?: string } | { screen: "progress" } | { screen: "statistics" } | { screen: "collections" } | { screen: "journal"; day: string | null } | { screen: "collection"; id: number };
+export type Route = { screen: "home" } | { screen: "library" } | { screen: "work"; id: number } | { screen: "found"; found: Found } | { screen: "search" } | { screen: "settings"; tab: SettingsTab; source?: string } | { screen: "progress" } | { screen: "statistics" } | { screen: "collections" } | { screen: "journal"; day: string | null } | { screen: "collection"; id: number };
 /** What the person wrote in the form to add a work. Without `title` or `type` the form follows the search. */
 export type AddFields = { title?: string; type?: MediaType; year: string; creator: string; synopsis: string; topics: string[]; status: Status; when: "unknown" | "today" | "another"; date: string };
 export const blankAdd = (): AddFields => ({ year: "", creator: "", synopsis: "", topics: [], status: "planned", when: "unknown", date: "" });
@@ -166,9 +166,9 @@ function open(route: Route) {
 }
 
 export function back() {
-  // A work of a type that is off is hidden everywhere, so Back does not land on its page.
+  // A work of a type that is off is hidden everywhere, so Back does not land on its page, nor on the page of a result.
   const on: string[] = onTypes(app.settings);
-  past = past.filter((p) => p.route.screen !== "work" || !app.works.some((w) => w.id === (p.route as { id: number }).id && !on.includes(w.media_type)));
+  past = past.filter(({ route }) => (route.screen === "found" ? on.includes(route.found.media_type) : route.screen !== "work" || !app.works.some((w) => w.id === route.id && !on.includes(w.media_type))));
   const place = past.pop();
   if (!place) return;
   dropUndo();
@@ -234,8 +234,30 @@ export async function openAdd(type: Filters["type"] = "all") {
   document.querySelector<HTMLElement>("form [name=title]")?.focus();
 }
 
-/** Opens a work that was just added. The form it came from is not a place to go back to. */
+/** Opens a work in place of where it came from, the form or the page of a result, which is not a place to go back to. */
 export const openAdded = (id: number) => open({ screen: "work", id });
+
+/** Names a result of a Source, as in `app.added`. */
+export const keyOf = (f: Found) => `${f.source}/${f.code}`;
+
+/** Adds a result to the list with this status. One that was already there keeps its own. */
+export async function addResult(f: Found, status: Status) {
+  const added = await api.addFromSource(f.media_type, f.source, f.code); // not queued: it only creates a work, and Rust serialises it
+  if (added.existing) return added;
+  // Before the status: one that cannot be saved still leaves the work, which the cover then shows as it is.
+  app.added[keyOf(f)] = added.id;
+  if (status !== "planned") await inOrder(() => api.setStatus(added.id, status));
+  return added;
+}
+
+/** A result that was in the list under another code: for Back, it joins the works of the list that its Source knew. */
+export function joinListed(f: Found, id: number) {
+  if (app.added[keyOf(f)] === id) return; // added from its own row, which shows it as that work
+  const isIt = (x: Found) => keyOf(x) === keyOf(f);
+  for (const { search } of [...past, app])
+    for (const { rows } of search.answers.sections)
+      for (const row of rows) if (row.found.some(isIt)) Object.assign(row, { found: row.found.filter((x) => !isIt(x)), in_list: [...row.in_list, id] });
+}
 
 function drop(isIt: (route: Route) => boolean) {
   past = past.filter((place) => !isIt(place.route));

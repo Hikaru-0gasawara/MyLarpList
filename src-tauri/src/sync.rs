@@ -259,7 +259,8 @@ mod tests {
         let s = crate::settings::load(conn).unwrap();
         let plan = order::plan_add(conn, vault, &s, order::plan_catalog(&s, cat, t), t, source, code, today()).unwrap();
         let fetched = order::run_add(rec, cat, &plan);
-        order::finish_add(conn, dir, &plan, fetched, now()).unwrap().id
+        let gathered = order::gather(conn, &plan, fetched, now()).unwrap();
+        order::save(conn, dir, gathered, now()).unwrap().id
     }
 
     fn breaking_bad(conn: &mut Connection, dir: &Path, vault: &MemoryVault, cat: &Catalogs) -> i64 {

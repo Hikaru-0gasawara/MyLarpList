@@ -216,11 +216,16 @@ export const t = {
     sentTo: (types: string, sources: string) => `For ${types}, the text was sent to ${sources}.`,
     // The line over a row: "IMDb, on this computer · 24 results".
     origin: (source: string, here: boolean, n: number) => `${source}${here ? ", on this computer" : ""}${n ? ` · ${n.toLocaleString("en-US")} ${n === 1 ? "result" : "results"}` : ""}`,
-    openLabel: (title: string, meta: string) => `${title}, ${meta}. Adds it as Planned and opens it.`,
+    openLabel: (title: string, meta: string) => `${title}, ${meta}. Opens its page, without adding it.`,
     listed: (status: string) => `In your list: ${status}.`,
     notIt: "Not what you were looking for?",
     already: (title: string) => `${title} is already in your list.`,
     missed: (sources: string) => `Added. ${sources} did not answer, so some details are missing.`,
+    // The page of a result that is not in the list.
+    asTitle: "Add to your list as",
+    asHint: "It is not in your list. Nothing is saved until you choose.",
+    details: "Getting the details…",
+    lacking: (sources: string) => `${sources} did not answer, so some details are missing.`,
     // The round buttons over a cover, and the status menu they open.
     bookmark: (title: string) => `Bookmark ${title}: add it as Planned`,
     bookmarkTip: "Bookmark: add as Planned",

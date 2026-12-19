@@ -15,7 +15,7 @@ use crate::found::{Details, Found};
 use crate::net::{fetch_image, Fetch, NetError};
 use crate::settings::Settings;
 use crate::vault::Vault;
-use crate::works::{self, Created, MediaType};
+use crate::works::{self, Created, MediaType, Work};
 
 type Search = fn(&dyn Fetch, Option<&str>, MediaType, &str, bool) -> Result<Vec<Found>, NetError>;
 type Read = fn(&dyn Fetch, Option<&str>, MediaType, &str) -> Result<Details, NetError>;
@@ -99,6 +99,11 @@ fn owner(def: &CatalogDef) -> &'static SourceDef {
 }
 
 impl AddPlan {
+    /// The work already listed under the result's own code.
+    pub fn existing(&self) -> Option<i64> {
+        self.existing
+    }
+
     /// The code of the result at its Source.
     pub(crate) fn code(&self) -> &str {
         &self.code
@@ -418,12 +423,41 @@ pub(crate) fn run_fetch(f: &dyn Fetch, catalogs: &Catalogs, plan: &AddPlan, cove
     Fetched { details: Ok(d), failed, cover }
 }
 
-/// Marks refused keys, then saves the work with all that was gathered, and its cover as `src-…`.
-/// When the result's Source failed, or nobody gave the work a title, no work is saved.
-pub fn finish_add(conn: &mut Connection, data_dir: &Path, plan: &AddPlan, fetched: Fetched, now: NaiveDateTime) -> Result<Added, SourceError> {
-    if let Some(id) = plan.existing {
-        return Ok(Added { id, existing: true, missed: vec![] });
+/// What the calls gave, once the refused keys are marked: ready to be shown or saved. Holds no key.
+pub struct Gathered {
+    details: Details,
+    cover: Option<(Vec<u8>, &'static str)>,
+    missed: Vec<String>,
+}
+
+impl Gathered {
+    /// Every Source answered, and the cover came if there is one.
+    pub fn whole(&self) -> bool {
+        self.missed.is_empty() && (self.cover.is_some() || self.details.cover.is_none())
     }
+}
+
+/// A result as its page shows it, before the person decides.
+#[derive(Debug, Serialize)]
+pub struct Preview {
+    /// The work as it would be added. Its `id` is 0 and it has no `cover`, as it is not in the list.
+    pub work: Option<Work>,
+    /// The work of the list that the result already is; then there is no `work`.
+    pub listed: Option<i64>,
+    /// Its cover, a file of `<data>/search`.
+    pub cover: Option<String>,
+    /// The Sources that would have filled gaps but did not answer.
+    pub missed: Vec<String>,
+}
+
+impl Preview {
+    pub fn listed(id: i64) -> Preview {
+        Preview { work: None, listed: Some(id), cover: None, missed: vec![] }
+    }
+}
+
+/// Marks refused keys. When the result's Source failed, or nobody gave the work a title, there is nothing to show or save.
+pub fn gather(conn: &Connection, plan: &AddPlan, fetched: Fetched, now: NaiveDateTime) -> Result<Gathered, SourceError> {
     let mut missed: Vec<String> = vec![];
     for (def, e) in fetched.failed {
         // Only a refused key is written; the add goes on without this Source.
@@ -431,23 +465,38 @@ pub fn finish_add(conn: &mut Connection, data_dir: &Path, plan: &AddPlan, fetche
         missed.push(def.id.to_owned());
     }
     let source = plan.source();
-    let d = fetched.details.map_err(|e| failure(conn, source, e, now))?;
-    if d.title.trim().is_empty() {
+    let details = fetched.details.map_err(|e| failure(conn, source, e, now))?;
+    if details.title.trim().is_empty() {
         return Err(SourceError::Refused(format!("{} no longer has this work. Search again.", source.name)));
     }
-    let id = match works::create_from_source(conn, &d, now)? {
+    Ok(Gathered { details, cover: fetched.cover, missed })
+}
+
+/// Shows what was gathered and writes nothing in the list. A cover that cannot be saved is left out.
+pub fn preview(conn: &mut Connection, data_dir: &Path, g: &Gathered, now: NaiveDateTime) -> Result<Preview, SourceError> {
+    let work = match works::preview_from_source(conn, &g.details, now)? {
+        Ok(work) => work,
+        Err(id) => return Ok(Preview::listed(id)),
+    };
+    let cover = g.cover.as_ref().zip(g.details.cover.as_deref()).and_then(|((bytes, ext), url)| covers::save_thumb(data_dir, url, bytes, ext).ok());
+    Ok(Preview { work: Some(work), listed: None, cover, missed: g.missed.clone() })
+}
+
+/// Saves the work with all that was gathered, and its cover as `src-…`.
+pub fn save(conn: &mut Connection, data_dir: &Path, g: Gathered, now: NaiveDateTime) -> Result<Added, SourceError> {
+    let id = match works::create_from_source(conn, &g.details, now)? {
         Created::Existing(id) => return Ok(Added { id, existing: true, missed: vec![] }),
         Created::New(id) => id,
     };
     // A cover that cannot be saved leaves the work without one.
-    if let Some((bytes, ext)) = fetched.cover {
+    if let Some((bytes, ext)) = g.cover {
         if let Ok(name) = covers::save_source_cover(data_dir, id, &bytes, ext, now) {
             if works::set_cover(conn, id, Some(&name), now).is_err() {
                 covers::remove(data_dir, &name);
             }
         }
     }
-    Ok(Added { id, existing: false, missed })
+    Ok(Added { id, existing: false, missed: g.missed })
 }
 
 /// Fills only what `base` lacks, but a Portuguese synopsis replaces one that is not.
@@ -604,8 +653,12 @@ mod tests {
     fn add_in(conn: &mut Connection, dir: &Path, vault: &MemoryVault, cat: &Catalogs, f: &dyn Fetch, t: MediaType, source: &str, code: &str) -> Result<Added, SourceError> {
         let s = settings(conn);
         let plan = plan_add(conn, vault, &s, plan_catalog(&s, cat, t), t, source, code, today())?;
+        if let Some(id) = plan.existing() {
+            return Ok(Added { id, existing: true, missed: vec![] });
+        }
         let fetched = run_add(f, cat, &plan);
-        finish_add(conn, dir, &plan, fetched, now())
+        let gathered = gather(conn, &plan, fetched, now())?;
+        save(conn, dir, gathered, now())
     }
 
     /// An add with no Catalog downloaded.

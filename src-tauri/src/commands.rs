@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::fmt::Display;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use chrono::NaiveDate;
@@ -22,7 +22,7 @@ use tauri_plugin_opener::OpenerExt;
 
 use crate::catalog::{self, CatalogError, CatalogState, Catalogs, CATALOGS};
 use crate::net::Fetch;
-use crate::sources::order::{self, Added, CatalogTurn, SearchReply};
+use crate::sources::order::{self, Added, CatalogTurn, Gathered, Preview, SearchReply};
 use crate::sources::{self, Saved, SourceState};
 use crate::sync::SyncError;
 use crate::vault::Vault;
@@ -38,6 +38,7 @@ pub struct AppState {
     pub catalogs: Arc<Catalogs>,
     /// When each work was last synced by the person, for the 10-second rule.
     pub synced: Mutex<HashMap<i64, Instant>>,
+    pub seen: Mutex<Option<Seen>>,
 }
 
 #[derive(Serialize)]
@@ -135,6 +136,7 @@ pub fn restore_from(state: &AppState, zip: &Path) -> Result<PathBuf, String> {
         let _ = works::purge_tmdb_extras(c, now().date());
         Ok((copy, settings::load(c)))
     })?;
+    forget_seen(state);
     if let Ok(s) = s {
         cancel_for_off_sources(&state.catalogs, &s);
     }
@@ -427,7 +429,9 @@ pub async fn save_key(state: State<'_, AppState>, source: String, key: String) -
     // The call can wait 30 s: it runs on a thread of its own, so no command thread is held.
     let (fetch, sent) = (state.fetch.clone(), key.clone());
     let result = tauri::async_runtime::spawn_blocking(move || sources::run_key_test(fetch.as_ref(), id, &sent)).await.map_err(|_| "The key could not be tested.".to_owned())?;
-    with(&state, |c| sources::finish_key_test(c, state.vault.as_ref(), id, &key, now(), result).map_err(text))
+    let saved = with(&state, |c| sources::finish_key_test(c, state.vault.as_ref(), id, &key, now(), result).map_err(text));
+    forget_seen(&state);
+    saved
 }
 
 // As with the key, the list is locked only to plan and to write, never while the Catalog is read or a Source is called.
@@ -467,9 +471,22 @@ pub async fn search_sources(state: State<'_, AppState>, media_type: MediaType, t
     Ok(order::live_reply(before, &asked, found, in_list))
 }
 
-#[tauri::command]
-pub async fn add_from_source(state: State<'_, AppState>, media_type: MediaType, source: String, code: String) -> Result<Added, String> {
-    let s = with(&state, |c| settings::load(c).map_err(text))?;
+/// What the Sources said of the result whose page was opened last, so that adding it asks nobody again.
+/// Forgotten when the Sources that would answer may have changed: their keys, the settings or the whole list.
+pub struct Seen {
+    result: (MediaType, String, String),
+    /// A work added on another day asks again: its ratings say the day they were fetched.
+    on: NaiveDate,
+    gathered: Gathered,
+}
+
+fn forget_seen(state: &AppState) {
+    *state.seen.lock().unwrap_or_else(PoisonError::into_inner) = None;
+}
+
+/// The first steps of an add: what the Sources say of a result. `Err` is the work of the list that it already is.
+async fn gather(state: &AppState, media_type: MediaType, source: &str, code: &str, failed: &str) -> Result<Result<Gathered, i64>, String> {
+    let s = with(state, |c| settings::load(c).map_err(text))?;
     // Reads the Catalog's own file: not with the list locked, nor on the async thread.
     let catalogs = state.catalogs.clone();
     let (s, catalog) = tauri::async_runtime::spawn_blocking(move || {
@@ -477,16 +494,55 @@ pub async fn add_from_source(state: State<'_, AppState>, media_type: MediaType, 
         (s, catalog)
     })
     .await
-    .map_err(|_| "The work could not be added.".to_owned())?;
-    let plan = with(&state, |c| order::plan_add(c, state.vault.as_ref(), &s, catalog, media_type, &source, &code, now().date()).map_err(text))?;
+    .map_err(|_| failed.to_owned())?;
+    let plan = with(state, |c| order::plan_add(c, state.vault.as_ref(), &s, catalog, media_type, source, code, now().date()).map_err(text))?;
+    if let Some(id) = plan.existing() {
+        return Ok(Err(id));
+    }
     let (fetch, catalogs) = (state.fetch.clone(), state.catalogs.clone());
     let (plan, fetched) = tauri::async_runtime::spawn_blocking(move || {
         let fetched = order::run_add(fetch.as_ref(), &catalogs, &plan);
         (plan, fetched)
     })
     .await
-    .map_err(|_| "The work could not be added.".to_owned())?;
-    with(&state, |c| order::finish_add(c, &state.data_dir, &plan, fetched, now()).map_err(text))
+    .map_err(|_| failed.to_owned())?;
+    with(state, |c| order::gather(c, &plan, fetched, now()).map(Ok).map_err(text))
+}
+
+/// All that the page of a result shows, with nothing added to the list.
+#[tauri::command]
+pub async fn preview_from_source(state: State<'_, AppState>, media_type: MediaType, source: String, code: String) -> Result<Preview, String> {
+    preview_of(&state, media_type, source, code).await
+}
+
+async fn preview_of(state: &AppState, media_type: MediaType, source: String, code: String) -> Result<Preview, String> {
+    let gathered = match gather(state, media_type, &source, &code, "The work could not be opened.").await? {
+        Ok(gathered) => gathered,
+        Err(id) => return Ok(Preview::listed(id)),
+    };
+    let preview = with(state, |c| order::preview(c, &state.data_dir, &gathered, now()).map_err(text))?;
+    // With something missing, adding it asks again: it may come this time.
+    let seen = gathered.whole().then(|| Seen { result: (media_type, source, code), on: now().date(), gathered });
+    *state.seen.lock().unwrap_or_else(PoisonError::into_inner) = seen;
+    Ok(preview)
+}
+
+#[tauri::command]
+pub async fn add_from_source(state: State<'_, AppState>, media_type: MediaType, source: String, code: String) -> Result<Added, String> {
+    add_of(&state, media_type, source, code).await
+}
+
+async fn add_of(state: &AppState, media_type: MediaType, source: String, code: String) -> Result<Added, String> {
+    let result = (media_type, source, code);
+    let seen = state.seen.lock().unwrap_or_else(PoisonError::into_inner).take_if(|s| s.result == result && s.on == now().date());
+    let gathered = match seen {
+        Some(seen) => seen.gathered,
+        None => match gather(state, media_type, &result.1, &result.2, "The work could not be added.").await? {
+            Ok(gathered) => gathered,
+            Err(id) => return Ok(Added { id, existing: true, missed: vec![] }),
+        },
+    };
+    with(state, |c| order::save(c, &state.data_dir, gathered, now()).map_err(text))
 }
 
 /// A second Sync of the same work within this many seconds is ignored.
@@ -552,6 +608,7 @@ pub async fn thumb_for(state: &AppState, source: String, url: String) -> Result<
 
 #[tauri::command]
 pub async fn remove_key(state: State<'_, AppState>, source: String) -> Result<(), String> {
+    forget_seen(&state);
     with(&state, |c| sources::remove_key(c, state.vault.as_ref(), &source).map_err(text))
 }
 
@@ -568,7 +625,12 @@ pub async fn get_settings(state: State<'_, AppState>) -> Result<Settings, String
 
 #[tauri::command]
 pub async fn save_settings(state: State<'_, AppState>, settings: Settings) -> Result<Settings, String> {
-    let saved = with(&state, |c| save_keeping_folder(c, settings))?;
+    save_settings_of(&state, settings)
+}
+
+fn save_settings_of(state: &AppState, settings: Settings) -> Result<Settings, String> {
+    let saved = with(state, |c| save_keeping_folder(c, settings))?;
+    forget_seen(state);
     cancel_for_off_sources(&state.catalogs, &saved);
     Ok(saved)
 }
@@ -939,6 +1001,7 @@ mod tests {
             vault: Arc::new(crate::vault::MemoryVault::default()),
             catalogs: Arc::new(Catalogs::new(d.path().join("catalogs"))),
             synced: Default::default(),
+            seen: Default::default(),
         };
         let _ = std::thread::scope(|s| s.spawn(|| with(&state, |_| -> Result<(), String> { panic!("boom") })).join());
         assert!(state.conn.is_poisoned());
@@ -956,6 +1019,7 @@ mod tests {
             vault: Arc::new(crate::vault::MemoryVault::default()),
             catalogs: Arc::new(Catalogs::new(d.path().join("catalogs"))),
             synced: Default::default(),
+            seen: Default::default(),
         };
         assert_eq!(with(&state, |c| works::list(c).map_err(text)).unwrap_err(), "Nope.");
     }
@@ -1018,6 +1082,7 @@ mod tests {
             vault: Arc::new(crate::vault::MemoryVault::default()),
             catalogs: Arc::new(Catalogs::new(d.path().join("catalogs"))),
             synced: Default::default(),
+            seen: Default::default(),
         };
         let g = manami_downloading(&state.catalogs);
         restore_from(&state, &zip).unwrap();
@@ -1046,6 +1111,7 @@ mod tests {
             vault: Arc::new(crate::vault::MemoryVault::default()),
             catalogs: Arc::new(Catalogs::new(d.path().join("catalogs"))),
             synced: Default::default(),
+            seen: Default::default(),
         };
         restore_from(&state, &zip).unwrap();
         let kinds = with(&state, |c| Ok(c.prepare("SELECT kind FROM work_extra").unwrap().query_map([], |r| r.get::<_, String>(0)).unwrap().map(Result::unwrap).collect::<Vec<_>>())).unwrap();
@@ -1064,10 +1130,129 @@ mod tests {
             vault: Arc::new(crate::vault::MemoryVault::default()),
             catalogs: Arc::new(Catalogs::new(d.path().join("catalogs"))),
             synced: Default::default(),
+            seen: Default::default(),
         };
         let url = "https://static.tvmaze.com/uploads/images/medium_portrait/501/1253519.jpg";
         assert_eq!(tauri::async_runtime::block_on(thumb_for(&state, "tvmaze".into(), url.into())), Err("That Source is off.".to_owned()));
         assert!(!d.path().join("search").exists());
+    }
+
+    const TVMAZE_SHOW: &str = "https://api.tvmaze.com/shows/169?embed%5B%5D=episodes&embed%5B%5D=crew&embed%5B%5D=previousepisode&embed%5B%5D=cast";
+    const TVMAZE_COVER: &str = "https://static.tvmaze.com/uploads/images/original_untouched/501/1253519.jpg";
+
+    /// The state with a list in `d`, and TVmaze answering with Breaking Bad.
+    fn state_with_tvmaze(d: &tempfile::TempDir, conn: Connection) -> AppState {
+        AppState {
+            data_dir: d.path().to_path_buf(),
+            conn: Mutex::new(Ok(conn)),
+            backup_problem: None,
+            fetch: Arc::new(crate::net::Recorded::new(&[(TVMAZE_SHOW, 200, Some("tvmaze-show-breaking-bad.json")), (TVMAZE_COVER, 200, Some("image-example.png"))])),
+            vault: Arc::new(crate::vault::MemoryVault::default()),
+            catalogs: Arc::new(Catalogs::new(d.path().join("catalogs"))),
+            synced: Default::default(),
+            seen: Default::default(),
+        }
+    }
+
+    fn preview(state: &AppState) -> Result<Preview, String> {
+        tauri::async_runtime::block_on(preview_of(state, MediaType::Series, "tvmaze".into(), "169".into()))
+    }
+
+    fn add(state: &AppState) -> Result<Added, String> {
+        tauri::async_runtime::block_on(add_of(state, MediaType::Series, "tvmaze".into(), "169".into()))
+    }
+
+    /// Every row of every table the add writes.
+    fn rows(state: &AppState) -> Vec<i64> {
+        let tables = ["work", "pass", "event", "work_code", "external_rating", "work_extra", "topic", "work_topic"];
+        with(state, |c| Ok(tables.iter().map(|t| c.query_row(&format!("SELECT count(*) FROM {t}"), [], |r| r.get(0)).unwrap()).collect())).unwrap()
+    }
+
+    #[test]
+    fn opening_a_result_shows_the_work_and_writes_nothing_in_the_list() {
+        let (d, conn) = setup();
+        let state = state_with_tvmaze(&d, conn);
+        let before = rows(&state);
+        let p = preview(&state).unwrap();
+        assert_eq!(rows(&state), before);
+        assert!(!d.path().join("covers").exists());
+        assert_eq!((p.listed, p.missed.len()), (None, 0));
+        let w = p.work.unwrap();
+        assert_eq!((w.id, w.title.as_str(), w.total, w.cover), (0, "Breaking Bad", Some(62), None));
+        assert!(!w.ratings.is_empty() && !w.topics.is_empty() && w.cast.is_some());
+        assert!(d.path().join("search").join(p.cover.unwrap()).is_file());
+    }
+
+    #[test]
+    fn adding_the_result_that_is_open_asks_no_source_again() {
+        let (d, conn) = setup();
+        let mut state = state_with_tvmaze(&d, conn);
+        let shown = preview(&state).unwrap().work.unwrap();
+        state.fetch = Arc::new(crate::net::Recorded::new(&[])); // panics on any call
+        let added = add(&state).unwrap();
+        assert!(!added.existing);
+        let w = with(&state, |c| works::get(c, added.id).map_err(text)).unwrap();
+        assert!(d.path().join("covers").join(w.cover.clone().unwrap()).is_file());
+        let json = |w: Work| serde_json::to_value(Work { id: 0, cover: None, passes: vec![], ..w }).unwrap();
+        assert_eq!(json(w), json(shown), "what is added is what was shown");
+        // It is in the list now: its page opens that work, and adding it again does not make another.
+        assert_eq!(preview(&state).unwrap().listed, Some(added.id));
+        assert_eq!(add(&state).unwrap(), Added { id: added.id, existing: true, missed: vec![] });
+    }
+
+    #[test]
+    fn what_was_fetched_is_used_once_the_same_day_and_for_that_result_only() {
+        let (d, conn) = setup();
+        let state = state_with_tvmaze(&d, conn);
+        let seen = |state: &AppState| state.seen.lock().unwrap().is_some();
+        preview(&state).unwrap();
+        assert!(tauri::async_runtime::block_on(add_of(&state, MediaType::Series, "nope".into(), "169".into())).is_err());
+        assert!(seen(&state));
+        state.seen.lock().unwrap().as_mut().unwrap().on = now().date() - chrono::Days::new(1);
+        add(&state).unwrap(); // asks again
+        assert!(seen(&state));
+    }
+
+    #[test]
+    fn what_was_fetched_is_forgotten_when_the_settings_change() {
+        let (d, conn) = setup();
+        let state = state_with_tvmaze(&d, conn);
+        let before = rows(&state);
+        preview(&state).unwrap();
+        save_settings_of(&state, Settings { sources_off: vec!["tvmaze".into()], ..Settings::default() }).unwrap();
+        assert!(add(&state).unwrap_err().contains("is not ready any more"), "a Source that is off adds nothing, not even from its earlier answer");
+        assert_eq!(rows(&state), before);
+    }
+
+    #[test]
+    fn a_cover_that_did_not_come_while_looking_is_asked_for_again_by_the_add() {
+        let (d, conn) = setup();
+        let mut state = state_with_tvmaze(&d, conn);
+        let whole = std::mem::replace(&mut state.fetch, Arc::new(crate::net::Recorded::new(&[(TVMAZE_SHOW, 200, Some("tvmaze-show-breaking-bad.json")), (TVMAZE_COVER, 500, Some("not-json-example.html"))])));
+        let p = preview(&state).unwrap();
+        assert_eq!((p.work.is_some(), p.cover), (true, None));
+        state.fetch = whole;
+        let id = add(&state).unwrap().id;
+        assert!(with(&state, |c| works::get(c, id).map_err(text)).unwrap().cover.is_some());
+    }
+
+    #[test]
+    fn a_result_listed_under_another_code_opens_that_work() {
+        let (d, conn) = setup();
+        conn.execute("INSERT INTO work (id, media_type, title, status, added_on, changed_at) VALUES (7, 'series', 'Mine', 'finished', '2026-01-01', '2026-01-01 00:00:00')", []).unwrap();
+        conn.execute("INSERT INTO work_code (work_id, source, code) VALUES (7, 'imdb', 'tt0903747')", []).unwrap();
+        let state = state_with_tvmaze(&d, conn);
+        let p = preview(&state).unwrap();
+        assert_eq!((p.listed, p.work.is_none()), (Some(7), true));
+    }
+
+    #[test]
+    fn a_result_whose_source_does_not_answer_says_so() {
+        let (d, conn) = setup();
+        let mut state = state_with_tvmaze(&d, conn);
+        state.fetch = Arc::new(crate::net::Recorded::new(&[(TVMAZE_SHOW, 500, Some("not-json-example.html"))]));
+        assert_eq!(preview(&state).unwrap_err(), "The site answered with an error (status 500). Try again later.");
+        assert!(state.seen.lock().unwrap().is_none());
     }
 
     #[test]

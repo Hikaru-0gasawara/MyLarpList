@@ -5,23 +5,23 @@
   import { formatDay } from "../lib/dates";
   import { KINDS, STATUSES, statusName } from "../lib/library";
   import Confirm from "../lib/parts/Confirm.svelte";
-  import Cover, { hueOf } from "../lib/parts/Cover.svelte";
   import Icon from "../lib/parts/Icon.svelte";
   import PassDates from "../lib/parts/PassDates.svelte";
   import ScoreInput from "../lib/parts/ScoreInput.svelte";
-  import SectionHead from "../lib/parts/SectionHead.svelte";
   import Stub from "../lib/parts/Stub.svelte";
   import TopicPicker from "../lib/parts/TopicPicker.svelte";
   import WorkForm from "../lib/parts/WorkForm.svelte";
   import { numbersOf } from "../lib/progress";
   import { sourceName } from "../lib/sources";
-  import { app, back, drafts, dropWork, fail, go, inOrder, notify, openTag, openTopic, refreshTags, refreshWorks, sentence, unsaved } from "../lib/state.svelte";
+  import { app, drafts, dropWork, fail, go, inOrder, notify, openTag, openTopic, refreshTags, refreshWorks, sentence, unsaved } from "../lib/state.svelte";
   import { t } from "../lib/strings";
   import type { CollectionCard, NewWork, Pass, Status, Work } from "../lib/types";
   import { sectionsOf, type SectionKey } from "../lib/work";
   import Cast from "./work/Cast.svelte";
   import Facts from "./work/Facts.svelte";
+  import Frame from "./work/Frame.svelte";
   import Scores from "./work/Scores.svelte";
+  import Trailer from "./work/Trailer.svelte";
   import Watch from "./work/Watch.svelte";
 
   // One page is one work: App.svelte makes another for another work, so what is being saved here never changes owner.
@@ -50,8 +50,6 @@
   const shownScore = $derived(live === undefined ? (work?.score ?? null) : live);
   const current = $derived(work?.passes.at(-1));
   const earlier = $derived(work?.passes.slice(0, -1).reverse() ?? []);
-  // As large as the title allows: a long one must not push everything else out of the window.
-  const size = $derived(Math.max(24, Math.min(42, 42 * Math.sqrt(44 / (work?.title.length || 1)))));
 
   inOrder(() => api.getWork(id)).then(
     (found) => {
@@ -362,14 +360,7 @@
     {#if w.trailer || earlier.length}
       <div class="stack">
         {#if w.trailer}
-          {@const trailer = w.trailer}
-          <div>
-            <SectionHead title={t.work.trailer} via={t.work.via(sourceName(trailer.source))} />
-            <button class="trailer" onclick={() => api.openLink(trailer.data.url).catch(fail)}>
-              <span class="play" aria-hidden="true"><Icon name="play" /></span>
-              <span><b>{trailer.data.name || t.work.trailer}</b> <span class="dim">{t.work.inBrowser}</span></span>
-            </button>
-          </div>
+          <Trailer trailer={w.trailer} />
         {/if}
         {#if earlier.length}
           <section aria-labelledby="{uid}-earlier">
@@ -431,95 +422,82 @@
   </div>
 {/snippet}
 
-{#if work}
-  {@const { media_type, status } = work}
-  {@const unit = KINDS[media_type].unit}
-  <div class="blurback" style:--h={hueOf(work.title)} style:--img={work.cover && `url(${JSON.stringify(api.coverUrl(work.cover))})`}></div>
-  <div class="wrap">
-    <button class="btn ghost" onclick={back}><Icon name="back" />{t.back}</button>
-    <div class="top">
-      <div class="side">
-        <div class="art"><Cover {work} /></div>
-        <button class="btn" disabled={picking} bind:this={chooseButton} onclick={chooseCover}>{t.work.chooseCover}</button>
-        {#if work.cover}<button class="quiet" onclick={removeCover}>{t.work.removeCover}</button>{/if}
-        <button class="btn" bind:this={editButton} onclick={edit}><Icon name="edit" />{t.work.edit}</button>
-      </div>
+{#snippet side()}
+  <button class="btn" disabled={picking} bind:this={chooseButton} onclick={chooseCover}>{t.work.chooseCover}</button>
+  {#if work?.cover}<button class="quiet" onclick={removeCover}>{t.work.removeCover}</button>{/if}
+  <button class="btn" bind:this={editButton} onclick={edit}><Icon name="edit" />{t.work.edit}</button>
+{/snippet}
 
-      <div class="about">
-        {#if editing}
-          <section class="panel" aria-label={t.work.edit}>
-            <h1 class="sr">{work.title}</h1>
-            <WorkForm {work} onsave={saveEdit} oncancel={endEdit} />
-          </section>
-        {:else}
-          <h1 style:--size="{size}px">{work.title}</h1>
-          <p class="dim meta">{[t.types[media_type].one, work.year, work.creator].filter(Boolean).join(" · ")}</p>
-          {#if work.topics.length}
-            <!-- The first three, as on the card: all of them are in Details. -->
-            <div class="chips">
-              {#each work.topics.slice(0, 3) as topic (topic)}<button class="chip" onclick={() => openTopic(topic)}>{topic}</button>{/each}
-            </div>
-          {/if}
+{#snippet form()}
+  <section class="panel" aria-label={t.work.edit}>
+    <h1 class="sr">{work!.title}</h1>
+    <WorkForm work={work!} onsave={saveEdit} oncancel={endEdit} />
+  </section>
+{/snippet}
+
+{#snippet ticket()}
+  {@const w = work!}
+  {@const { media_type, status } = w}
+  {@const unit = KINDS[media_type].unit}
+  <div class="mine">
+    <div class="in">
+      <div class="state">
+        <label for="{uid}-status">{[t.work.status, w.passes.length > 1 && t.work.nth(w.passes.length)].filter(Boolean).join(" · ")}</label>
+        <select id="{uid}-status" bind:this={statusField} bind:value={() => wanted ?? status, setStatus} onkeydown={onStatusKey}>
+          {#each STATUSES as s (s)}<option value={s}>{statusName(s, media_type)}</option>{/each}
+        </select>
+        {#if current}
+          {#key current.id}
+            <PassDates
+              pass={current}
+              started={status !== "planned" || current.started_on !== null}
+              finished={status === "finished" || current.finished_on !== null}
+              onsave={(dates) => setDates(current.id, dates)} />
+          {/key}
+        {/if}
+        {#if status === "finished"}
+          <button class="btn again" onclick={again}>{t.verbs[KINDS[media_type].verb].again}</button>
+          {#if earlier.length}<p class="dim times">{t.verbs[KINDS[media_type].verb].times(earlier.length + 1)}</p>{/if}
         {/if}
       </div>
-
-      <div class="mine">
-        <div class="in">
-          <div class="state">
-            <label for="{uid}-status">{[t.work.status, work.passes.length > 1 && t.work.nth(work.passes.length)].filter(Boolean).join(" · ")}</label>
-            <select id="{uid}-status" bind:this={statusField} bind:value={() => wanted ?? status, setStatus} onkeydown={onStatusKey}>
-              {#each STATUSES as s (s)}<option value={s}>{statusName(s, media_type)}</option>{/each}
-            </select>
-            {#if current}
-              {#key current.id}
-                <PassDates
-                  pass={current}
-                  started={status !== "planned" || current.started_on !== null}
-                  finished={status === "finished" || current.finished_on !== null}
-                  onsave={(dates) => setDates(current.id, dates)} />
-              {/key}
-            {/if}
-            {#if status === "finished"}
-              <button class="btn again" onclick={again}>{t.verbs[KINDS[media_type].verb].again}</button>
-              {#if earlier.length}<p class="dim times">{t.verbs[KINDS[media_type].verb].times(earlier.length + 1)}</p>{/if}
-            {/if}
-          </div>
-          {#if unit && current}
-            {@const n = numbersOf({ ...work, done: current.done })}
-            {@const amount = t.units[unit]}
-            <div class="count" role="group" aria-labelledby="{uid}-progress">
-              <b id="{uid}-progress">{t.work.progress}</b>
-              <label>{t.work.done}<input class="field" type="number" min="0" max="1000000" step="1" value={current.done} bind:this={doneField} onchange={(e) => saveNumber(e.currentTarget, false)} /></label>
-              <label>{t.work.total}<input class="field" type="number" min="1" max="1000000" step="1" placeholder={t.work.noTotal} value={work.total ?? ""} bind:this={totalField} onchange={(e) => saveNumber(e.currentTarget, true)} /></label>
-              <!-- The +1 of stage C goes here. -->
-              {#if n.percent !== null}<div class="bar" aria-hidden="true"><i style:width="{n.percent}%"></i></div>{/if}
-              {#if n.total}<p class="dim">{n.soFar ? t.progress.ofSoFar(n.done, n.total) : t.work.progressOf(n.done, amount(n.total))}</p>{/if}
-              <p class="err" role="alert">{progressError}</p>
-              <p>{n.left ? t.progress.left(amount(n.left)) : n.left === 0 ? t.work.all(amount(n.total!)) : t.work.noTotalYet(amount(n.done))}</p>
-            </div>
-          {/if}
-          <div class="score" class:wide={!(unit && current)}>
-            <span class="lab">{t.score.label}</span>
-            <ScoreInput
-              solo
-              score={work.score}
-              settings={app.settings}
-              onlive={(v) => (live = v === work?.score ? undefined : v)}
-              onsave={(v) => tell(() => api.setScore(id, v))} />
-          </div>
-          {#if work.source}
-            <div class="sync">
-              <button class="btn" disabled={syncing} bind:this={syncButton} onclick={sync}>{syncing ? t.work.syncing : t.work.sync}</button>
-              <p class="dim">{#if work.fetched_on}{t.work.lastSynced(formatDay(work.fetched_on, app.settings), sourceName(work.source))}{" "}{/if}{t.work.syncHint}</p>
-              <!-- Empty, it stays for the screen reader without showing its box. -->
-              <p class="said" class:sr={!syncSaid} role="status"><Icon name="info" /><span>{syncSaid}</span></p>
-            </div>
-          {/if}
+      {#if unit && current}
+        {@const n = numbersOf({ ...w, done: current.done })}
+        {@const amount = t.units[unit]}
+        <div class="count" role="group" aria-labelledby="{uid}-progress">
+          <b id="{uid}-progress">{t.work.progress}</b>
+          <label>{t.work.done}<input class="field" type="number" min="0" max="1000000" step="1" value={current.done} bind:this={doneField} onchange={(e) => saveNumber(e.currentTarget, false)} /></label>
+          <label>{t.work.total}<input class="field" type="number" min="1" max="1000000" step="1" placeholder={t.work.noTotal} value={w.total ?? ""} bind:this={totalField} onchange={(e) => saveNumber(e.currentTarget, true)} /></label>
+          <!-- The +1 of stage C goes here. -->
+          {#if n.percent !== null}<div class="bar" aria-hidden="true"><i style:width="{n.percent}%"></i></div>{/if}
+          {#if n.total}<p class="dim">{n.soFar ? t.progress.ofSoFar(n.done, n.total) : t.work.progressOf(n.done, amount(n.total))}</p>{/if}
+          <p class="err" role="alert">{progressError}</p>
+          <p>{n.left ? t.progress.left(amount(n.left)) : n.left === 0 ? t.work.all(amount(n.total!)) : t.work.noTotalYet(amount(n.done))}</p>
         </div>
-        <Stub score={shownScore} settings={app.settings} />
+      {/if}
+      <div class="score" class:wide={!(unit && current)}>
+        <span class="lab">{t.score.label}</span>
+        <ScoreInput
+          solo
+          score={w.score}
+          settings={app.settings}
+          onlive={(v) => (live = v === work?.score ? undefined : v)}
+          onsave={(v) => tell(() => api.setScore(id, v))} />
       </div>
+      {#if w.source}
+        <div class="sync">
+          <button class="btn" disabled={syncing} bind:this={syncButton} onclick={sync}>{syncing ? t.work.syncing : t.work.sync}</button>
+          <p class="dim">{#if w.fetched_on}{t.work.lastSynced(formatDay(w.fetched_on, app.settings), sourceName(w.source))}{" "}{/if}{t.work.syncHint}</p>
+          <!-- Empty, it stays for the screen reader without showing its box. -->
+          <p class="said" class:sr={!syncSaid} role="status"><Icon name="info" /><span>{syncSaid}</span></p>
+        </div>
+      {/if}
     </div>
+    <Stub score={shownScore} settings={app.settings} />
+  </div>
+{/snippet}
 
+{#if work}
+  <Frame {work} cover={work.cover && api.coverUrl(work.cover)} ontopic={openTopic} {side} {ticket} form={editing ? form : undefined}>
     {#each sectionsOf(work, app.settings) as key (key)}
       {@const draw = DRAWN[key]}
       {#if draw}<section class="sec" aria-label={t.work.sections[key]}>{@render draw(work)}</section>{/if}
@@ -527,35 +505,15 @@
 
     <button class="quiet remove" onclick={() => sure?.show()}>{t.work.remove}</button>
     <Confirm bind:this={sure} title={t.work.removeTitle(work.title)} text={t.work.removeText} yes={t.work.removeYes} onyes={remove} />
-  </div>
+  </Frame>
 {:else}
   <!-- Keeps the height, so that Back can return to where this page was scrolled. -->
   <div style:height="{app.scroll + innerHeight}px"></div>
 {/if}
 
 <style>
-  /* The blurred cover of app.css, faded out toward the bottom. */
-  .blurback{position:absolute;inset:0 0 auto;height:460px;overflow:hidden;pointer-events:none;mask:linear-gradient(#000 20%,transparent)}
-  .about .dim,.about .chip,.side .quiet{color:color-mix(in srgb,var(--ink) 55%,var(--dim))}
-  .about .chip{border-color:color-mix(in srgb,var(--ink) 22%,transparent)}
-  .about .chip:hover,.side .quiet:hover{color:var(--ink)}
-  .about .chip:hover{border-color:var(--dim)}
-
-  .ghost{margin:-8px 0 14px -10px;padding:5px 10px;border-color:transparent;background:none}
-  .ghost:hover{background:color-mix(in srgb,var(--raise) 70%,transparent)}
   .quiet{border:0;background:none;padding:4px 8px;border-radius:calc(var(--r)*.5);font-size:.9em;color:var(--dim)}
   .quiet:hover{color:var(--ink);text-decoration:underline}
-
-  /* The top: the cover and its buttons on the left; the title, and below it the ticket, on the right. */
-  .top{display:grid;grid-template-columns:200px minmax(0,1fr);grid-template-rows:auto 1fr;gap:0 30px}
-  .side{grid-row:1/3;display:grid;gap:8px;align-content:start}
-  .side .btn{white-space:normal}
-  .art{position:relative;aspect-ratio:2/3;border-radius:var(--r);overflow:hidden;background:var(--raise);box-shadow:var(--shade);margin-bottom:4px}
-  .about{padding-top:6px;min-width:0}
-  .about>.panel{container-type:inline-size}
-  h1{font-size:var(--size);margin:4px 0 6px;overflow-wrap:anywhere;text-wrap:balance}
-  .about p{overflow-wrap:anywhere}
-  .meta{margin-bottom:14px}
 
   /* The ticket: your part, with the score on its stub at the right edge. */
   .mine{align-self:start;margin-top:22px;display:grid;grid-template-columns:minmax(0,1fr) 9.14em;border-radius:var(--r);overflow:hidden;background:var(--panel);box-shadow:var(--shade)}
@@ -592,12 +550,6 @@
   .mycollections form{display:flex;gap:8px;flex-wrap:wrap}
   .mycollections .err{margin:0}
   .stack{display:grid;gap:26px;align-content:start;min-width:0}
-  .trailer{display:flex;align-items:center;gap:12px;width:100%;max-width:360px;padding:12px 14px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);text-align:left}
-  .trailer:hover{border-color:var(--dim)}
-  .trailer b{display:block;overflow-wrap:anywhere}
-  .trailer .dim{font-size:.86em}
-  .play{flex:none;display:grid;place-items:center;width:2.6em;height:2.6em;border-radius:50%;background:var(--raise)}
-  .play :global(.ic){fill:currentColor;stroke:none;margin-left:2px}
   .passes{display:grid;gap:14px;padding:16px;max-width:640px}
   .pass{display:grid;grid-template-columns:repeat(2,minmax(0,190px));gap:6px 12px}
   .pass+.pass{border-top:1px solid var(--line);padding-top:14px}
@@ -611,8 +563,6 @@
     .score.wide{grid-column:span 2}
   }
   @media (max-width:1100px){
-    .top{grid-template-columns:170px minmax(0,1fr)}
-    .side{grid-row:auto}
     .mine{grid-column:1/-1}
   }
   @media (max-width:860px){
@@ -621,12 +571,10 @@
     .score{grid-column:1/-1}
   }
   @media (max-width:720px){
-    .top{grid-template-columns:116px minmax(0,1fr);gap:0 16px}
     .mine{grid-template-columns:minmax(0,1fr) 6.86em}
     .in{gap:12px 14px;padding:14px}
     .sync{margin:2px -14px -14px;padding:12px 14px}
     .mine :global(.stub strong){font-size:2.57em}
-    h1{font-size:min(var(--size),30px)}
   }
   @media (max-width:560px){
     .in{grid-template-columns:minmax(0,1fr)}

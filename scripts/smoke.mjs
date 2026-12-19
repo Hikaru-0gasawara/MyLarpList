@@ -687,6 +687,22 @@ async function shots(evaluate, send, out, dir) {
       await snap("search-results", label, "-480");
       await frame(1280, 800);
     }
+    // The page of a result: to look adds nothing, and Back finds the results.
+    const books = () => {
+      const db = new DatabaseSync(join(dir, "mylarplist.db"), { readOnly: true });
+      const { n } = db.prepare("SELECT COUNT(*) AS n FROM work").get();
+      db.close();
+      return n;
+    };
+    const before = books();
+    await evaluate(`document.querySelector(".found [data-found]").focus()`);
+    const looked = await evaluate(`document.activeElement.querySelector("b").textContent`);
+    await enter(send);
+    if (!(await until(evaluate, `${heading(looked)} && [...document.querySelectorAll(".add .btn")].map((b) => b.textContent).join() === "Planned,Reading,Read,Dropped" && !document.querySelector("main").textContent.includes("Getting the details") && !document.querySelector(".state + .btn")`))) throw new Error("the page of the result did not open");
+    await snap("search-look", label);
+    if (books() !== before) throw new Error("looking at a result changed the list");
+    await press(send, "ArrowLeft", 37, ALT);
+    if (!(await until(evaluate, `document.activeElement?.matches(".found [data-found]") && document.activeElement.querySelector("b").textContent === ${JSON.stringify(looked)}`))) throw new Error("Back from a result lost the focus");
     // The round buttons over the first book, from the keyboard, then its status menu. A Catalog hit is added offline too; Undo takes it out again, so the shots after these are as before.
     await evaluate(`document.querySelector(".found [data-i]").focus()`);
     await press(send, "Tab", 9);

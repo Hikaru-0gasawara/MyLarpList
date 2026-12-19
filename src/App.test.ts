@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/svelte";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import App from "./App.svelte";
 import * as api from "./lib/api";
@@ -452,7 +452,9 @@ const OBSESSION = card("Obsession", { media_type: "movie", status: "planned" });
 const hit = (title: string): Found => ({ source: "imdb", code: title, media_type: "movie", title, year: 2025, creator: "", thumb: null, adult: false, anime_like: false });
 const imdb = (found: Found[], ...in_list: number[]): SearchReply => ({ source: "imdb", catalog: true, found, in_list, asked: ["catalog:imdb"] });
 const NONE: SearchReply = { source: null, catalog: false, found: [], in_list: [], asked: [] };
-const found = (title: string) => screen.findByRole("button", { name: new RegExp(`^${title}, Movie, 2025. Adds it`) });
+const found = (title: string) => screen.findByRole("button", { name: new RegExp(`^${title}, Movie, 2025. Opens its page, without`) });
+/** Opens the page of a result, and there adds it as Planned. */
+const take = async (title: string) => (await click(await found(title)), press(/^Planned$/));
 const badge = (id: number) => document.querySelector(`.found [data-work="${id}"] .badge`)?.textContent;
 /** A click as a mouse does it: the focus goes to what was clicked. */
 const click = (e: HTMLElement) => (e.focus(), fireEvent.click(e));
@@ -462,6 +464,7 @@ async function obsessao(first: () => SearchReply | Promise<SearchReply>, works =
   vi.mocked(api.listWorks).mockResolvedValue(works);
   vi.mocked(api.getWork).mockImplementation(async (id) => work(app.works.find((w) => w.id === id) as Partial<Work>));
   vi.mocked(api.searchSources).mockReset().mockImplementation(async (_type, _text, skip = []) => (skip.length ? NONE : first()));
+  vi.mocked(api.previewFromSource).mockReset().mockImplementation(async (_type, _source, title) => ({ work: work({ id: 0, title, year: 2025 }), listed: null, cover: null, missed: [] }));
   await open();
   app.search.type = "movie";
   await search("Obsessão");
@@ -490,10 +493,27 @@ test("Back from a work finds the search as it was, and asks no Source again", as
   expect(asks()).toBe(2);
 });
 
-test("a result that was opened is a work of the list on Back, with the focus, and one more Back leaves the search", async () => {
+test("a result that was only looked at is the same result on Back, with the focus, and nothing was added", async () => {
+  await obsessao(() => imdb([hit("Obsessed"), hit("Obsession 2")]), []);
+  vi.mocked(api.addFromSource).mockReset();
+  const lists = vi.mocked(api.listWorks).mock.calls.length;
+  await click(await found("Obsession 2"));
+  await heading("Obsession 2");
+  expect(api.previewFromSource).toHaveBeenCalledExactlyOnceWith("movie", "imdb", "Obsession 2");
+  await press(t.back);
+  await heading(t.found.results("Obsessão"));
+  expect(document.activeElement).toBe(await found("Obsession 2"));
+  expect(await found("Obsessed")).toBeTruthy();
+  expect(asks()).toBe(2); // what was found was kept
+  expect(api.addFromSource).not.toHaveBeenCalled();
+  expect(vi.mocked(api.listWorks).mock.calls.length).toBe(lists);
+});
+
+test("a result added on its page is a work of the list on Back, with the focus, and one more Back leaves the search", async () => {
   await obsessao(() => imdb([hit("Obsessed"), hit("Obsession 2")]), []);
   adds("Obsessed", 900);
-  await click(await found("Obsessed"));
+  await take("Obsessed");
+  await vi.waitFor(() => expect(app.route).toEqual({ screen: "work", id: 900 }));
   await heading("Obsessed");
   await press(t.back);
   await heading(t.found.results("Obsessão"));
@@ -562,7 +582,7 @@ test("opening Settings forgets the answers, as the Sources may change there", as
 test("a work deleted from its page is a result again, and the next work with its id does not take its cover", async () => {
   await obsessao(() => imdb([hit("Obsessed"), hit("Obsession 2")], OBSESSION.id));
   // SQLite gives the id of the last work, once deleted, to the next one: here to both that this test deletes.
-  for (const open of [() => click(button(/^Obsession, Movie/)), async () => (adds("Obsessed", OBSESSION.id), click(await found("Obsessed")))]) {
+  for (const open of [() => click(button(/^Obsession, Movie/)), async () => (adds("Obsessed", OBSESSION.id), take("Obsessed"))]) {
     await found("Obsession 2");
     await open();
     await vi.waitFor(() => expect(app.route.screen).toBe("work"));
@@ -594,10 +614,29 @@ test("a listed work deleted from its page leaves the row, which still says what 
   expect(screen.getByText(only)).toBeTruthy();
 });
 
+test("an add from the page of a result that ends after Back leaves the focus on its cover, which is now the work's", async () => {
+  for (const existing of [false, true]) {
+    await obsessao(() => imdb([hit("Obsessed"), hit("Obsession 2")]), []);
+    let end!: () => void;
+    vi.mocked(api.addFromSource).mockReset().mockReturnValue(new Promise((r) => (end = () => r({ id: 900, existing, missed: [] }))));
+    await take("Obsessed");
+    await press(t.back);
+    await heading(t.found.results("Obsessão"));
+    expect(document.activeElement).toBe(await found("Obsessed"));
+    vi.mocked(api.listWorks).mockResolvedValue([card("Obsessed", { id: 900, media_type: "movie", year: 2025, status: "planned" })]);
+    end();
+    await vi.waitFor(() => expect(document.activeElement?.getAttribute("data-work")).toBe("900"));
+    cleanup();
+    app.ready = false;
+  }
+});
+
 test("a result that was already in the list under another code opens it, and on Back is in your list", async () => {
   await obsessao(() => imdb([hit("Obsessed"), hit("Obsession")]));
-  vi.mocked(api.addFromSource).mockReset().mockResolvedValue({ id: OBSESSION.id, existing: true, missed: [] });
+  vi.mocked(api.previewFromSource).mockReset().mockResolvedValue({ work: null, listed: OBSESSION.id, cover: null, missed: [] });
   await click(await found("Obsession"));
+  await vi.waitFor(() => expect(app.route).toEqual({ screen: "work", id: OBSESSION.id }));
+  expect(app.toast?.text).toBe(t.found.already("Obsession"));
   await heading("Obsession");
   await press(t.back);
   await heading(t.found.results("Obsessão"));
@@ -605,7 +644,7 @@ test("a result that was already in the list under another code opens it, and on 
   expect(badge(OBSESSION.id)).toBeUndefined(); // not in the row of the Source, which keeps the others
   expect(document.activeElement?.getAttribute("data-work")).toBe(String(OBSESSION.id));
   expect(await found("Obsessed")).toBeTruthy();
-  expect(screen.queryByRole("button", { name: /^Obsession, Movie, 2025. Adds it/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Obsession, Movie, 2025. Opens its page/ })).toBeNull();
 });
 
 test("a Source still asked for a text that changed is not asked again on Back, nor when the text is typed back", async () => {

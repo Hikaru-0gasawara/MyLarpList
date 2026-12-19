@@ -25,7 +25,7 @@ A private, local tracker for 12 kinds of media: movies, series, anime, manga, bo
 Stage B1 adds the Sources tab in Settings: the list of every known Source, which types each one serves, and the order they are tried in for each type. Stage B2 adds searching and adding Works from a Source. Stage B3 adds Catalogs. Stage B4 adds Sync and the check at open.
 
 - The search text is sent only when you press Enter, never while you type.
-- When you add a Work, the Work's codes (such as its TMDB or IMDb id) and the address of its cover are sent to the other ready Sources, to fill in what is missing. External ratings and the Source are shown on the Work's page.
+- When you open a search result or add a Work, the Work's codes (such as its TMDB or IMDb id) and the address of its cover are sent to the other ready Sources, to fill in what is missing. External ratings and the Source are shown on the Work's page.
 - Adult works are hidden in search by default. The switch is in Settings, Sources, "Show adult works in search".
 - A list of 100 well-known Works (20 for each of movies, series, anime, manga and books) can be checked against the real Sources. It uses the internet, so it never runs with the normal tests. Run it on purpose, from the repository folder:
 

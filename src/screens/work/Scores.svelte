@@ -8,8 +8,10 @@
   import { tierOf } from "../../lib/tier";
   import type { Work } from "../../lib/types";
 
-  /** `score`: the live score of the page, the one being tried while the bar is held. */
-  const { work, score }: { work: Work; score: number | null } = $props();
+  /** `score`: the live score of the page, the one being tried while the bar is held. Without it the work is not in the list, and nothing here speaks of the person's score. */
+  const { work, score: given }: { work: Work; score?: number | null } = $props();
+  const listed = $derived(given !== undefined);
+  const score = $derived(given ?? null);
   const s = t.work.scores;
   const name = (origin: string) => t.work.origins[origin] ?? origin;
   const via = (id: string) => t.work.via(sourceName(id));
@@ -34,34 +36,38 @@
 </script>
 
 <h2>{t.work.sections.scores}</h2>
-<div class="nums">
-  <div>
-    <span class="lab">{s.yours}</span>
-    <span class="val"><Plate {score} settings={app.settings} size="l" /></span>
-    <span class="sub">{tier?.name ?? t.score.none}</span>
+{#if listed || pub || popular}
+  <div class="nums" class:listed>
+    {#if listed}
+      <div>
+        <span class="lab">{s.yours}</span>
+        <span class="val"><Plate {score} settings={app.settings} size="l" /></span>
+        <span class="sub">{tier?.name ?? t.score.none}</span>
+      </div>
+    {/if}
+    {#if pub}
+      {@const [value, of] = pub.shown.split("/")}
+      <div>
+        <span class="lab">{s.rating(name(pub.origin))}</span>
+        <span class="val"><strong>{value}{#if of}<span class="of">/{of}</span>{/if}</strong></span>
+        <span class="sub">
+          {#if pub.votes !== null && pub !== imdbVotes}<span>{s.count(pub.votes, s.votes)}</span>{/if}
+          {#if pub.via}<span class="via">{via(pub.via)}</span>{/if}
+        </span>
+      </div>
+    {/if}
+    {#if popular}
+      <div>
+        <span class="lab">{s.popularity}</span>
+        <span class="val"><strong>{popular.big}</strong></span>
+        <span class="sub">
+          {#if popular.small}<span>{popular.small}</span>{/if}
+          <span class="via">{via(popular.from)}</span>
+        </span>
+      </div>
+    {/if}
   </div>
-  {#if pub}
-    {@const [value, of] = pub.shown.split("/")}
-    <div>
-      <span class="lab">{s.rating(name(pub.origin))}</span>
-      <span class="val"><strong>{value}{#if of}<span class="of">/{of}</span>{/if}</strong></span>
-      <span class="sub">
-        {#if pub.votes !== null && pub !== imdbVotes}<span>{s.count(pub.votes, s.votes)}</span>{/if}
-        {#if pub.via}<span class="via">{via(pub.via)}</span>{/if}
-      </span>
-    </div>
-  {/if}
-  {#if popular}
-    <div>
-      <span class="lab">{s.popularity}</span>
-      <span class="val"><strong>{popular.big}</strong></span>
-      <span class="sub">
-        {#if popular.small}<span>{popular.small}</span>{/if}
-        <span class="via">{via(popular.from)}</span>
-      </span>
-    </div>
-  {/if}
-</div>
+{/if}
 
 {#if pub && score !== null && versus}
   {@const p = toHundred(pub)}
@@ -77,7 +83,7 @@
       <span>{s.them(name(pub.origin), pub.shown, versus.gap)}</span>
     </p>
   </div>
-{:else if pub && compared && score === null}
+{:else if pub && compared && given === null}
   <p class="versus dim">{s.invite(s.who[pub.origin] ?? s.raters(name(pub.origin)))}</p>
 {/if}
 
@@ -87,7 +93,7 @@
     {#each critics as r (r.origin)}<span>{name(r.origin)} <b>{r.shown}</b></span>{" "}{/each}
     {#each [...new Set(critics.flatMap((r) => r.via ?? []))] as v (v)}<span class="via">{via(v)}</span>{" "}{/each}
     {#if rt}<span>{criticsSentence(score, toHundred(rt))}</span>{/if}
-    {#if compared}<span class="dim">{s.apart}</span>{/if}
+    {#if listed && compared}<span class="dim">{s.apart}</span>{/if}
   </p>
 {/if}
 
@@ -104,7 +110,8 @@
   .nums>div{display:grid;gap:3px;align-content:start;padding:13px 18px 14px;min-width:0}
   .nums>div+div{border-left:1px solid var(--line)}
   .lab{font-size:.9em;color:var(--dim)}
-  .val{display:flex;align-items:center;min-height:72px}
+  .val{display:flex;align-items:center;padding:8px 0}
+  .listed .val{min-height:72px;padding:0} /* as high as the plate */
   /* A number is never broken: "2,000,000" stays whole, and a smaller size makes it fit. */
   strong{font:600 2.29em/1 var(--num);font-variant-numeric:tabular-nums}
   .of{color:var(--dim);font:500 .5em/1 var(--num);margin-left:3px}

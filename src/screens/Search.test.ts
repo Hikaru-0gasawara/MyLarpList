@@ -84,7 +84,7 @@ test("each_type_is_a_row_of_covers_with_its_source_and_count", async () => {
   expect(within(movies).getByRole("heading", { level: 2 }).id).toBe("found-movie");
   expect(within(movies).getByText("TMDB · 2 results")).toBeTruthy();
   const row = within(movies).getByRole("list", { name: t.found.section(t.types.movie.many, "TMDB") });
-  expect(covers(row).map((b) => b.getAttribute("aria-label"))).toEqual(["Hereditary, Movie, 2018. Adds it as Planned and opens it.", "Midsommar, Movie, 2019. Adds it as Planned and opens it."]);
+  expect(covers(row).map((b) => b.getAttribute("aria-label"))).toEqual(["Hereditary, Movie, 2018. Opens its page, without adding it.", "Midsommar, Movie, 2019. Opens its page, without adding it."]);
   expect(within(await region("series")).getByText("TVmaze · 1 result")).toBeTruthy();
   // Each next Source found none left: no row of its own, and nothing says no Source is ready.
   await vi.waitFor(() => expect(api.searchSources).toHaveBeenCalledTimes(6));
@@ -162,42 +162,27 @@ test("answers_for_an_older_search_are_ignored", async () => {
 
 const open = (title: string, meta = "Movie, 2018") => screen.findByRole("button", { name: t.found.openLabel(title, meta) });
 
-async function addHereditary(added: { id: number; existing: boolean; missed: string[] }) {
-  answer(() => reply("tmdb", found("movie", "tmdb", "Hereditary")));
-  vi.mocked(api.addFromSource).mockResolvedValue(added);
-  app.search.type = "movie";
-  await typeText("hereditary");
-  await enter();
-  await fireEvent.click(await open("Hereditary"));
-  await vi.waitFor(() => expect(api.addFromSource).toHaveBeenCalledWith("movie", "tmdb", "tmdb-Hereditary"));
-}
-
 test("a pending add does not hold the write queue", async () => {
   vi.mocked(api.addFromSource).mockReturnValue(new Promise(() => {}));
   answer(() => reply("tmdb", found("movie", "tmdb", "Hereditary")));
   app.search.type = "movie";
   await typeText("hereditary");
   await enter();
-  await fireEvent.click(await open("Hereditary"));
+  await fireEvent.click(await screen.findByRole("button", { name: t.found.bookmark("Hereditary") }));
   await vi.waitFor(() => expect(api.addFromSource).toHaveBeenCalled());
   await expect(Promise.race([settled().then(() => "settled"), new Promise((r) => setTimeout(() => r("held"), 50))])).resolves.toBe("settled");
 });
 
-test("clicking_a_source_cover_adds_it_as_planned_and_opens_it", async () => {
-  await addHereditary({ id: 7, existing: false, missed: [] });
-  await vi.waitFor(() => expect(app.route).toEqual({ screen: "work", id: 7 }));
-  expect(api.listWorks).toHaveBeenCalledTimes(2); // start() and the refresh
-});
-
-test("an_existing_work_opens_with_a_notice", async () => {
-  await addHereditary({ id: 3, existing: true, missed: [] });
-  await vi.waitFor(() => expect(app.route).toEqual({ screen: "work", id: 3 }));
-  expect(app.toast).toEqual({ kind: "notice", text: t.found.already("Hereditary") });
-});
-
-test("missed_sources_are_named_in_the_notice", async () => {
-  await addHereditary({ id: 7, existing: false, missed: ["tvmaze", "mdblist"] });
-  await vi.waitFor(() => expect(app.toast?.text).toBe(t.found.missed("TVmaze, MDBList")));
+test("a_click_on_a_source_cover_opens_its_page_and_adds_nothing", async () => {
+  const f = found("movie", "tmdb", "Hereditary");
+  answer(() => reply("tmdb", f));
+  app.search.type = "movie";
+  await typeText("hereditary");
+  await enter();
+  await fireEvent.click(await open("Hereditary"));
+  expect(app.route).toEqual({ screen: "found", found: f });
+  expect(api.addFromSource).not.toHaveBeenCalled();
+  expect(api.listWorks).toHaveBeenCalledTimes(1); // start()
 });
 
 test("each section tells how many results came, politely", async () => {
@@ -252,18 +237,6 @@ test("the error and the no-source sentences are in a live region that was there 
   await enter();
   expect((await screen.findByText("TMDB could not be searched online. The site did not answer.")).closest("[role=status]")).toBeTruthy();
   expect(screen.getAllByText(t.found.noSource("books"))[0].closest("[role=status]")).toBeTruthy();
-});
-
-test("a failed add puts the focus back on its button", async () => {
-  answer(() => reply("tmdb", found("movie", "tmdb", "Hereditary")));
-  vi.mocked(api.addFromSource).mockRejectedValue(new Error("TMDB did not answer."));
-  app.search.type = "movie";
-  await typeText("h");
-  await enter();
-  const add = await open("Hereditary");
-  await fireEvent.click(add);
-  await vi.waitFor(() => expect(document.activeElement).toBe(add));
-  expect((add as HTMLButtonElement).disabled).toBe(false);
 });
 
 test("in All, the old results go away at once and nothing serving a type says so", async () => {

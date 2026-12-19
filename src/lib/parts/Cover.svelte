@@ -9,8 +9,9 @@
   import type { WorkCard } from "../types";
   import Icon from "./Icon.svelte";
 
-  // Fills its parent. `thumb` is for places too small for a title: the first letter stands for it.
-  let { work, thumb = false }: { work: Pick<WorkCard, "title" | "cover" | "media_type">; thumb?: boolean } = $props();
+  // Fills its parent. `thumb` is for places too small for a title: the first letter stands for it. `src`: the address of the picture, for one that is not the work's own file.
+  let { work, thumb = false, src }: { work: Pick<WorkCard, "title" | "media_type"> & { cover?: string | null }; thumb?: boolean; src?: string | null } = $props();
+  const picture = $derived(src === undefined ? work.cover && coverUrl(work.cover) : src);
 
   let failed = $state<string | null>(null);
 
@@ -23,8 +24,8 @@
   });
 </script>
 
-{#if work.cover && work.cover !== failed}
-  <img src={coverUrl(work.cover)} alt="" loading="lazy" decoding="async" onerror={() => (failed = work.cover)} />
+{#if picture && picture !== failed}
+  <img src={picture} alt="" loading="lazy" decoding="async" onerror={() => (failed = picture)} />
 {:else}
   <span class="drawn" class:thumb aria-hidden="true" style:--h={hueOf(work.title)} style:--size="{size}cqi">
     {#if thumb}

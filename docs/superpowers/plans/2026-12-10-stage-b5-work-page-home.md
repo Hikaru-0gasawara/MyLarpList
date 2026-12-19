@@ -168,7 +168,7 @@ Cabem a quem constrói. Cada uma diz o que custa se estiver errada.
   - O título de seção dentro de `.panel` ou de `<dialog>` fica na cor do texto. Custo: Statistics e Settings ficam sem título no destaque. Motivo: o destaque sobre painel fica abaixo de 4,5:1 no Latte (4,45) e no Gruvbox (4,31).
   - `derive()` não muda, porque já calcula as 5 cores só das bases e do texto. Um teste fixa isso.
 - **Busca:**
-  - Clicar na capa de um resultado de Source adiciona como Planned e abre a página, como o B2 já faz. Não existe página de prévia. Custo: olhar a capa adiciona; o Delete da página tira.
+  - Clicar na capa de um resultado de Source adiciona como Planned e abre a página, como o B2 já faz. Não existe página de prévia. Custo: olhar a capa adiciona; o Delete da página tira. **Trocado em 2026-12-18 (você):** o clique só abre a página do resultado, e a situação escolhida ali é que adiciona.
   - Bookmark e "Add as" têm Undo, que apaga a obra recém-adicionada. Uma obra que já estava na lista não ganha Undo nem troca de situação.
   - "Change status" não tem Undo, porque voltar a situação não desfaz as datas que ela mexeu. O mesmo menu muda de novo.
   - Um aviso com Undo some ao mudar de tela, para o Undo nunca apagar uma obra que a pessoa já abriu e mudou.

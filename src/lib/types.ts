@@ -364,6 +364,17 @@ export interface SearchReply {
   asked: string[];
 }
 
+/** A result as its page shows it, before the person decides. Nothing of it is in the list. */
+export interface Preview {
+  /** As it would be added, with `id` 0 and no `cover`. Null when `listed`. */
+  work: Work | null;
+  /** The work of the list that the result already is. */
+  listed: number | null;
+  /** Its cover, for `thumbUrl`. */
+  cover: string | null;
+  missed: string[];
+}
+
 export interface Added {
   id: number;
   /** The work was already in the list: nothing was added. */

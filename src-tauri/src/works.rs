@@ -263,6 +263,22 @@ pub enum Created {
 /// Adds a Planned work from a Source's record, with its codes, topics and External Ratings.
 /// When any of its codes is already in the list, answers that work and writes nothing.
 pub fn create_from_source(conn: &mut Connection, d: &Details, now: NaiveDateTime) -> Result<Created, Error> {
+    let tx = conn.transaction()?;
+    let created = insert_from_source(&tx, d, now)?;
+    tx.commit()?;
+    Ok(created)
+}
+
+/// The work that `create_from_source` would add, read back the same way; `Err` is the work already in the list. Writes nothing.
+pub fn preview_from_source(conn: &mut Connection, d: &Details, now: NaiveDateTime) -> Result<Result<Work, i64>, Error> {
+    let tx = conn.transaction()?; // never committed: dropping it undoes the insert
+    Ok(match insert_from_source(&tx, d, now)? {
+        Created::Existing(id) => Err(id),
+        Created::New(id) => Ok(Work { id: 0, ..get(&tx, id)? }), // the id is free again, so nothing may use it
+    })
+}
+
+fn insert_from_source(tx: &Transaction, d: &Details, now: NaiveDateTime) -> Result<Created, Error> {
     let title = check(&d.title, None)?;
     // One bad field from a Source is dropped; the rest is saved.
     let year = d.year.filter(|y| (1..=9999).contains(y));
@@ -271,7 +287,6 @@ pub fn create_from_source(conn: &mut Connection, d: &Details, now: NaiveDateTime
         .map(|(s, c)| (s, c.trim().to_owned()))
         .filter(|(_, c)| !c.is_empty())
         .collect();
-    let tx = conn.transaction()?;
     for (source, code) in &known {
         let id = tx.query_row("SELECT work_id FROM work_code WHERE source = ?1 AND code = ?2", [source, code], |r| r.get(0)).optional()?;
         if let Some(id) = id {
@@ -296,8 +311,8 @@ pub fn create_from_source(conn: &mut Connection, d: &Details, now: NaiveDateTime
     let id = tx.last_insert_rowid();
     tx.execute("INSERT INTO pass (work_id) VALUES (?1)", [id])?;
     tx.execute("INSERT INTO event (work_id, kind, on_date, at_time) VALUES (?1, 'planned', ?2, ?3)", params![id, today, now.format(TIME).to_string()])?;
-    let names = topics::from_genres(&tx, &d.genres)?;
-    topics::set_for_work(&tx, id, &names)?;
+    let names = topics::from_genres(tx, &d.genres)?;
+    topics::set_for_work(tx, id, &names)?;
     for (source, code) in &codes {
         tx.execute("INSERT INTO work_code (work_id, source, code) VALUES (?1, ?2, ?3)", params![id, source, code])?;
     }
@@ -307,8 +322,7 @@ pub fn create_from_source(conn: &mut Connection, d: &Details, now: NaiveDateTime
             params![id, r.origin, r.value, r.out_of, r.shown, r.votes, r.via, today],
         )?;
     }
-    write_extras(&tx, id, &d.extras, &[], now.date())?;
-    tx.commit()?;
+    write_extras(tx, id, &d.extras, &[], now.date())?;
     Ok(Created::New(id))
 }
 

@@ -6,10 +6,11 @@
   import SideMenu from "./lib/parts/SideMenu.svelte";
   import TopBar from "./lib/parts/TopBar.svelte";
   import { derive, resolve } from "./lib/themes";
-  import { app, back, drafts, fail, PAGE, refreshWorks, saveAll, start, type Route } from "./lib/state.svelte";
+  import { app, back, drafts, fail, keyOf, PAGE, refreshWorks, saveAll, start, type Route } from "./lib/state.svelte";
   import { t } from "./lib/strings";
   import Collection from "./screens/Collection.svelte";
   import Collections from "./screens/Collections.svelte";
+  import FoundPage from "./screens/FoundPage.svelte";
   import Home from "./screens/Home.svelte";
   import Journal from "./screens/Journal.svelte";
   import Statistics from "./screens/Statistics.svelte";
@@ -79,7 +80,8 @@
     if (!main) return;
     main.scrollTop = app.scroll;
     if (route === last) return;
-    const opened = last.screen === "work" ? main.querySelector<HTMLElement>(`[data-work="${last.id}"]`) : last.screen === "settings" && last.source ? main.querySelector<HTMLElement>(`[data-source="${last.source}"]`) : null;
+    const from = last.screen === "work" ? `[data-work="${last.id}"]` : last.screen === "found" ? `[data-found=${JSON.stringify(keyOf(last.found))}]` : last.screen === "settings" && last.source ? `[data-source="${last.source}"]` : "";
+    const opened = from ? main.querySelector<HTMLElement>(from) : null;
     last = route;
     // When the control that was used went away with its screen, the keyboard would start over from the top.
     if (document.activeElement !== document.body && document.activeElement !== main) return;
@@ -178,6 +180,8 @@
       <main tabindex="-1" bind:this={main} onscroll={(e) => onScroll(e.currentTarget)} onfocusin={(e) => onScroll(e.currentTarget)}>
         {#if app.route.screen === "work"}
           {#key app.route.id}<WorkPage id={app.route.id} />{/key}
+        {:else if app.route.screen === "found"}
+          {#key app.route.found}<FoundPage found={app.route.found} />{/key}
         {:else if app.route.screen === "collection"}
           <div class="wrap">{#key app.route.id}<Collection id={app.route.id} />{/key}</div>
         {:else}

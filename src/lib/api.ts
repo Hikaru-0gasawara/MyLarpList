@@ -1,7 +1,7 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import type { Added, Boot, CatalogState, CollectionCard, JournalDay, MediaType, NewWork, Period, Saved, SearchReply, Settings, SourceState, Stats, Status, Tag, Work, WorkCard, WorkEdit } from "./types";
+import type { Added, Boot, CatalogState, CollectionCard, JournalDay, MediaType, NewWork, Period, Preview, Saved, SearchReply, Settings, SourceState, Stats, Status, Tag, Work, WorkCard, WorkEdit } from "./types";
 
 let coversDir = "";
 
@@ -93,7 +93,9 @@ export const openLink = (url: string) => invoke<void>("open_link", { url });
 
 /** Asks the Catalog, then the first ready Source of the type, passing over those in `skip` (an earlier answer's `asked`). Blank text is refused; `source` is null when no Source of the type is ready. */
 export const searchSources = (mediaType: MediaType, text: string, skip: string[] = []) => invoke<SearchReply>("search_sources", { mediaType, text, skip });
-/** Adds a result as a Planned work; every other ready Source of the type fills the gaps. A work already in the list answers with `existing`. */
+/** All that the page of a result shows: it asks the same Sources as adding it, and writes nothing in the list. */
+export const previewFromSource = (mediaType: MediaType, source: string, code: string) => invoke<Preview>("preview_from_source", { mediaType, source, code });
+/** Adds a result as a Planned work; every other ready Source of the type fills the gaps, but none is asked again for the result whose page is open. A work already in the list answers with `existing`. */
 export const addFromSource = (mediaType: MediaType, source: string, code: string) => invoke<Added>("add_from_source", { mediaType, source, code });
 /** Brings a work up to date from its Source and answers what changed; `null` when it was synced a moment ago. */
 export const syncWork = (id: number) => invoke<string | null>("sync_work", { id });
