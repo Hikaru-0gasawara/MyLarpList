@@ -361,6 +361,8 @@ export interface SearchReply {
   found: Found[];
   /** The works of the list that the answer found, each once. They are not in `found`. */
   in_list: number[];
+  /** The live Source has another page, for `searchMore`. */
+  more: boolean;
   /** Every Source this answer asked, in order: a Catalog as `catalog:<id>`, a live Source as `<id>`. The next ask skips them. */
   asked: string[];
 }

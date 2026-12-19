@@ -1,7 +1,7 @@
 //! Open Library: books, no key.
 use serde_json::Value;
 
-use super::text::{encode, facts, get_json, rating, year_of};
+use super::text::{encode, facts, get_json, rating, year_of, PAGE};
 use crate::found::{Details, Found};
 use crate::net::{Fetch, NetError};
 use crate::works::MediaType;
@@ -17,11 +17,12 @@ fn cover(id: i64, size: char) -> String {
     format!("https://covers.openlibrary.org/b/id/{id}-{size}.jpg")
 }
 
-pub fn search(f: &dyn Fetch, _key: Option<&str>, t: MediaType, text: &str, _adult: bool) -> Result<Vec<Found>, NetError> {
-    let url = format!("{SITE}/search.json?q={}&limit=20&fields=key%2Ctitle%2Cauthor_name%2Cfirst_publish_year%2Ccover_i", encode(text));
+pub fn search(f: &dyn Fetch, _key: Option<&str>, t: MediaType, text: &str, page: u32, _adult: bool) -> Result<(Vec<Found>, bool), NetError> {
+    let url = format!("{SITE}/search.json?q={}&limit={PAGE}&page={page}&fields=key%2Ctitle%2Cauthor_name%2Cfirst_publish_year%2Ccover_i", encode(text));
     let reply = get_json(f, &url)?;
     let docs = reply["docs"].as_array().ok_or(NetError::Unreadable)?;
-    Ok(docs
+    let more = reply["numFound"].as_u64().is_some_and(|n| u64::from(page) * (PAGE as u64) < n);
+    let found = docs
         .iter()
         .filter_map(|doc| {
             Some(Found {
@@ -36,8 +37,9 @@ pub fn search(f: &dyn Fetch, _key: Option<&str>, t: MediaType, text: &str, _adul
                 anime_like: false,
             })
         })
-        .take(20)
-        .collect())
+        .take(PAGE)
+        .collect();
+    Ok((found, more))
 }
 
 pub fn details(f: &dyn Fetch, _key: Option<&str>, t: MediaType, code: &str) -> Result<Details, NetError> {
@@ -96,9 +98,14 @@ mod tests {
         format!("https://openlibrary.org/search.json?q=key%3A%2Fworks%2F{code}&fields={EXTRA}")
     }
 
+    /// The works of the first page.
+    fn search(f: &dyn Fetch, key: Option<&str>, t: MediaType, text: &str, adult: bool) -> Result<Vec<Found>, NetError> {
+        super::search(f, key, t, text, 1, adult).map(|(found, _)| found)
+    }
+
     #[test]
     fn openlibrary_search_reads_works_and_authors() {
-        let rec = Recorded::new(&[(&format!("https://openlibrary.org/search.json?q=dune&limit=20&fields={FIELDS}"), 200, Some("openlibrary-search-dune.json"))]);
+        let rec = Recorded::new(&[(&format!("https://openlibrary.org/search.json?q=dune&limit=50&page=1&fields={FIELDS}"), 200, Some("openlibrary-search-dune.json"))]);
         let found = search(&rec, None, Book, "dune", false).unwrap();
         assert_eq!(found.len(), 3);
         let f = &found[0];
@@ -139,7 +146,7 @@ mod tests {
 
     #[test]
     fn a_reply_that_is_not_json_is_unreadable() {
-        let rec = Recorded::new(&[(&format!("https://openlibrary.org/search.json?q=x&limit=20&fields={FIELDS}"), 200, Some("not-json-example.html"))]);
+        let rec = Recorded::new(&[(&format!("https://openlibrary.org/search.json?q=x&limit=50&page=1&fields={FIELDS}"), 200, Some("not-json-example.html"))]);
         assert_eq!(search(&rec, None, Book, "x", false).unwrap_err(), NetError::Unreadable);
     }
 }

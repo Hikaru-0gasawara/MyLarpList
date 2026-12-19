@@ -53,11 +53,12 @@ pub(crate) fn details_path(kind: &str, id: &str) -> String {
     format!("{kind}/{id}?append_to_response=external_ids,translations,credits,videos,watch/providers&language=en-US")
 }
 
-pub fn search(f: &dyn Fetch, key: Option<&str>, t: MediaType, text: &str, adult: bool) -> Result<Vec<Found>, NetError> {
+pub fn search(f: &dyn Fetch, key: Option<&str>, t: MediaType, text: &str, page: u32, adult: bool) -> Result<(Vec<Found>, bool), NetError> {
     let k = kind(t);
-    let reply = get(f, key, &format!("search/{k}?query={}&include_adult={adult}&language=en-US&page=1", encode(text)))?;
+    let reply = get(f, key, &format!("search/{k}?query={}&include_adult={adult}&language=en-US&page={page}", encode(text)))?;
     let hits = reply["results"].as_array().ok_or(NetError::Unreadable)?;
-    Ok(hits
+    let more = reply["total_pages"].as_u64().is_some_and(|n| n > page.into());
+    let found = hits
         .iter()
         .filter_map(|h| {
             let (title, date) = if k == "movie" { ("title", "release_date") } else { ("name", "first_air_date") };
@@ -76,7 +77,8 @@ pub fn search(f: &dyn Fetch, key: Option<&str>, t: MediaType, text: &str, adult:
             })
         })
         .take(20)
-        .collect())
+        .collect();
+    Ok((found, more))
 }
 
 /// Episodes of the seasons before the last aired one, plus its episode number. Season 0 (specials) never counts.
@@ -251,6 +253,11 @@ mod tests {
         fn post_json(&self, url: &str, headers: &[(&str, &str)], body: &str) -> Result<Reply, NetError> {
             self.0.post_json(url, headers, body)
         }
+    }
+
+    /// The works of the first page.
+    fn search(f: &dyn Fetch, key: Option<&str>, t: MediaType, text: &str, adult: bool) -> Result<Vec<Found>, NetError> {
+        super::search(f, key, t, text, 1, adult).map(|(found, _)| found)
     }
 
     #[test]

@@ -1,7 +1,7 @@
 //! MangaUpdates: manga, no key.
 use serde_json::Value;
 
-use super::text::{encode, facts, get_json, plain, post_json, rating, year_of};
+use super::text::{encode, facts, get_json, plain, post_json, rating, year_of, PAGE};
 use crate::found::{Details, Found, Release};
 use crate::net::{Fetch, NetError};
 use crate::works::MediaType;
@@ -12,11 +12,12 @@ fn genres(record: &Value) -> Vec<String> {
     record["genres"].as_array().map(|g| g.iter().filter_map(|x| x["genre"].as_str().map(str::to_string)).collect()).unwrap_or_default()
 }
 
-pub fn search(f: &dyn Fetch, _key: Option<&str>, t: MediaType, text: &str, adult: bool) -> Result<Vec<Found>, NetError> {
-    let body = format!("{{\"search\":{},\"perpage\":20}}", Value::from(text));
+pub fn search(f: &dyn Fetch, _key: Option<&str>, t: MediaType, text: &str, page: u32, adult: bool) -> Result<(Vec<Found>, bool), NetError> {
+    let body = format!("{{\"search\":{},\"page\":{page},\"perpage\":{PAGE}}}", Value::from(text));
     let reply = post_json(f, &format!("{API}/series/search"), &body)?;
     let hits = reply["results"].as_array().ok_or(NetError::Unreadable)?;
-    Ok(hits
+    let more = reply["total_hits"].as_u64().is_some_and(|n| u64::from(page) * reply["per_page"].as_u64().unwrap_or(PAGE as u64) < n);
+    let found = hits
         .iter()
         .filter_map(|hit| {
             let record = &hit["record"];
@@ -37,8 +38,9 @@ pub fn search(f: &dyn Fetch, _key: Option<&str>, t: MediaType, text: &str, adult
                 anime_like: false,
             })
         })
-        .take(20)
-        .collect())
+        .take(PAGE)
+        .collect();
+    Ok((found, more))
 }
 
 /// The release from the status in the country of origin, such as "1131 Chapters (Ongoing)": the word in brackets, in any case.
@@ -92,7 +94,12 @@ mod tests {
     const API: &str = "https://api.mangaupdates.com/v1";
 
     fn post(text: &str) -> String {
-        format!("POST {API}/series/search {{\"search\":\"{text}\",\"perpage\":20}}")
+        format!("POST {API}/series/search {{\"search\":\"{text}\",\"page\":1,\"perpage\":50}}")
+    }
+
+    /// The works of the first page.
+    fn search(f: &dyn Fetch, key: Option<&str>, t: MediaType, text: &str, adult: bool) -> Result<Vec<Found>, NetError> {
+        super::search(f, key, t, text, 1, adult).map(|(found, _)| found)
     }
 
     #[test]

@@ -211,6 +211,12 @@ export const t = {
     openSources: "Open Sources",
     noneServed: "No Source is ready for the types you have turned on.",
     showAll: (n: number) => `Show all ${n.toLocaleString("en-US")}`,
+    // The next page of what a Source found, under its row.
+    more: "Show more",
+    moreOf: (type: string, source: string) => `Show more: ${type} on ${source}`,
+    adding: "Getting more…",
+    noNew: (source: string) => `Nothing new came this time. ${source} has more.`,
+    noMore: (source: string) => `${source} has no more results.`,
     results: (text: string) => `Results for “${text}”`,
     // Where the text went: each half only when a row answered from there.
     searchedHere: (types: string) => `${types[0].toUpperCase()}${types.slice(1)} were searched on this computer.`,

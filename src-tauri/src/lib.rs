@@ -129,6 +129,7 @@ pub fn run() {
             commands::sources_state,
             commands::save_key,
             commands::search_sources,
+            commands::search_more,
             commands::preview_from_source,
             commands::add_from_source,
             commands::sync_work,

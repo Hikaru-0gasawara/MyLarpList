@@ -4,6 +4,14 @@ use serde_json::Value;
 use crate::found::{Extra, Fact, Person, Rating, PEOPLE_MAX};
 use crate::net::{Fetch, NetError};
 
+/// How many results a page of a search asks for, where the Source allows as many.
+pub const PAGE: usize = 50;
+
+/// How many results come before this page. Pages are counted from 1.
+pub fn offset(page: u32, size: usize) -> usize {
+    (page as usize).saturating_sub(1) * size
+}
+
 /// Cuts every `<name ...>...</name>` block, or everything after an unclosed one.
 fn cut_blocks(html: &str, name: &str) -> String {
     let lower = html.to_ascii_lowercase(); // same byte offsets as `html`

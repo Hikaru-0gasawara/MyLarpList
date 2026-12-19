@@ -111,8 +111,8 @@ Cada uma tem a recomendação. Uma tarefa que depende de escolha aberta espera p
 
 **Files:** `src-tauri/src/sources/*.rs`, `src-tauri/src/catalog/find.rs`, `src-tauri/src/{commands,lib}.rs`, `src/screens/Search.svelte`, `src/lib/{api,types,state.svelte,strings}.ts`, README e spec se E1.
 
-- [ ] A primeira resposta cresce sem pedir mais: 50 nas Sources que deixam, 100 no Catalog.
-- [ ] "Show more" por fileira, com a página seguinte (`search_more`). Quando ela não traz nada novo, o botão continua e uma frase diz por quê.
+- [x] A primeira resposta cresce sem pedir mais: 50 nas Sources que deixam, 100 no Catalog.
+- [x] "Show more" por fileira, com a página seguinte (`search_more`). Quando ela não traz nada novo, o botão continua e uma frase diz por quê.
 - [ ] Se E1: uma fileira por Source pronta, com as duas frases de privacidade da tela corrigidas junto.
 
 ### Task 8: Capas para toda obra que tiver uma

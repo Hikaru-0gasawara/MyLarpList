@@ -1,7 +1,7 @@
 //! MangaDex: manga, no key.
 use serde_json::Value;
 
-use super::text::{encode, facts, get_json, rating};
+use super::text::{encode, facts, get_json, offset, rating, PAGE};
 use crate::found::{Details, Extra, Found, Popularity, Release};
 use crate::net::{Fetch, NetError};
 use crate::works::MediaType;
@@ -66,15 +66,18 @@ fn extras(attrs: &Value, follows: Option<u64>) -> Vec<(String, Extra)> {
     [popularity, facts].into_iter().flatten().map(|e| ("mangadex".to_string(), e)).collect()
 }
 
-pub fn search(f: &dyn Fetch, _key: Option<&str>, t: MediaType, text: &str, adult: bool) -> Result<Vec<Found>, NetError> {
+pub fn search(f: &dyn Fetch, _key: Option<&str>, t: MediaType, text: &str, page: u32, adult: bool) -> Result<(Vec<Found>, bool), NetError> {
     let extra = if adult { "&contentRating%5B%5D=erotica&contentRating%5B%5D=pornographic" } else { "" };
     let url = format!(
-        "{API}/manga?title={}&limit=20&order%5Brelevance%5D=desc&includes%5B%5D=cover_art&includes%5B%5D=author&contentRating%5B%5D=safe&contentRating%5B%5D=suggestive{extra}",
-        encode(text)
+        "{API}/manga?title={}&limit={PAGE}&offset={}&order%5Brelevance%5D=desc&includes%5B%5D=cover_art&includes%5B%5D=author&contentRating%5B%5D=safe&contentRating%5B%5D=suggestive{extra}",
+        encode(text),
+        offset(page, PAGE)
     );
     let reply = get_json(f, &url)?;
     let hits = reply["data"].as_array().ok_or(NetError::Unreadable)?;
-    Ok(hits
+    // MangaDex gives no more than the first 10,000.
+    let more = reply["total"].as_u64().is_some_and(|n| n.min(10_000) > (offset(page, PAGE) + PAGE) as u64);
+    let found = hits
         .iter()
         .filter_map(|hit| {
             let attrs = &hit["attributes"];
@@ -93,8 +96,9 @@ pub fn search(f: &dyn Fetch, _key: Option<&str>, t: MediaType, text: &str, adult
                 anime_like: false,
             })
         })
-        .take(20)
-        .collect())
+        .take(PAGE)
+        .collect();
+    Ok((found, more))
 }
 
 pub fn details(f: &dyn Fetch, _key: Option<&str>, t: MediaType, code: &str) -> Result<Details, NetError> {
@@ -159,7 +163,7 @@ mod tests {
     use serde_json::json;
 
     const API: &str = "https://api.mangadex.org";
-    const BASE: &str = "&limit=20&order%5Brelevance%5D=desc&includes%5B%5D=cover_art&includes%5B%5D=author&contentRating%5B%5D=safe&contentRating%5B%5D=suggestive";
+    const BASE: &str = "&limit=50&offset=0&order%5Brelevance%5D=desc&includes%5B%5D=cover_art&includes%5B%5D=author&contentRating%5B%5D=safe&contentRating%5B%5D=suggestive";
     const ADULT: &str = "&contentRating%5B%5D=erotica&contentRating%5B%5D=pornographic";
     const ONE_PIECE: &str = "a1c7c817-4e59-43b7-9365-09675a149a6f";
 
@@ -169,6 +173,11 @@ mod tests {
 
     fn manga_url(id: &str) -> String {
         format!("{API}/manga/{id}?includes%5B%5D=cover_art&includes%5B%5D=author")
+    }
+
+    /// The works of the first page.
+    fn search(f: &dyn Fetch, key: Option<&str>, t: MediaType, text: &str, adult: bool) -> Result<Vec<Found>, NetError> {
+        super::search(f, key, t, text, 1, adult).map(|(found, _)| found)
     }
 
     #[test]

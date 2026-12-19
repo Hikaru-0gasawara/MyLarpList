@@ -22,7 +22,7 @@ use tauri_plugin_opener::OpenerExt;
 
 use crate::catalog::{self, CatalogError, CatalogState, Catalogs, CATALOGS};
 use crate::net::Fetch;
-use crate::sources::order::{self, Added, CatalogTurn, Gathered, Preview, SearchReply};
+use crate::sources::order::{self, Added, Asked, CatalogTurn, Gathered, Preview, SearchReply};
 use crate::sources::{self, Saved, SourceState};
 use crate::sync::SyncError;
 use crate::vault::Vault;
@@ -455,20 +455,36 @@ pub async fn search_sources(state: State<'_, AppState>, media_type: MediaType, t
         CatalogTurn::Found(def, hits) => return with(&state, |c| order::finish_catalog_search(c, def, hits).map_err(self::text)),
         CatalogTurn::Live(before, none_ready) => (before, none_ready),
     };
-    let (asked, anime_on) = with(&state, |c| {
-        let asked = order::plan_search(c, state.vault.as_ref(), &s, media_type, now().date(), &skip).map_err(self::text)?;
-        Ok((asked, order::hides_anime(c, state.vault.as_ref(), &s).map_err(self::text)?))
+    match with(&state, |c| order::plan_search(c, state.vault.as_ref(), &s, media_type, now().date(), &skip).map_err(self::text))? {
+        Some(asked) => search_live(&state, &s, before, asked, media_type, query, 1).await,
+        None => none_ready.map_err(self::text),
+    }
+}
+
+/// One more page of what a live Source answered to the same text: only it is asked. `page` counts from 1.
+#[tauri::command]
+pub async fn search_more(state: State<'_, AppState>, media_type: MediaType, text: String, source: String, page: u32) -> Result<SearchReply, String> {
+    let (s, asked) = with(&state, |c| {
+        let s = settings::load(c).map_err(self::text)?;
+        let asked = order::plan_more(c, state.vault.as_ref(), &s, media_type, &source, now().date()).map_err(self::text)?;
+        Ok((s, asked))
     })?;
-    let Some(asked) = asked else { return none_ready.map_err(self::text) };
+    search_live(&state, &s, vec![], asked, media_type, text, page).await
+}
+
+/// Asks a ready Source for a page, with no lock, and then reads in the list which of its works are there. `before`: what the search asked until then.
+async fn search_live(state: &AppState, s: &Settings, before: Vec<String>, asked: Asked, t: MediaType, query: String, page: u32) -> Result<SearchReply, String> {
     let (fetch, adult) = (state.fetch.clone(), s.show_adult);
     let (asked, result) = tauri::async_runtime::spawn_blocking(move || {
-        let result = order::run_search(fetch.as_ref(), &asked, media_type, &query, adult);
+        let result = order::run_search(fetch.as_ref(), &asked, t, &query, page, adult);
         (asked, result)
     })
     .await
     .map_err(|_| "The search could not be finished.".to_owned())?;
-    let (found, in_list) = with(&state, |c| order::finish_search(c, &asked, result, anime_on, now()).map_err(self::text))?;
-    Ok(order::live_reply(before, &asked, found, in_list))
+    with(state, |c| {
+        let anime_on = order::hides_anime(c, state.vault.as_ref(), s).map_err(text)?;
+        order::finish_search(c, before, &asked, result, anime_on, now()).map_err(text)
+    })
 }
 
 /// What the Sources said of the result whose page was opened last, so that adding it asks nobody again.

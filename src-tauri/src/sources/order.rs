@@ -17,7 +17,8 @@ use crate::settings::Settings;
 use crate::vault::Vault;
 use crate::works::{self, Created, MediaType, Work};
 
-type Search = fn(&dyn Fetch, Option<&str>, MediaType, &str, bool) -> Result<Vec<Found>, NetError>;
+/// The text, the page (from 1) and whether adult works count. Answers the page, and whether there is another.
+type Search = fn(&dyn Fetch, Option<&str>, MediaType, &str, u32, bool) -> Result<(Vec<Found>, bool), NetError>;
 type Read = fn(&dyn Fetch, Option<&str>, MediaType, &str) -> Result<Details, NetError>;
 type Lookup = fn(&dyn Fetch, Option<&str>, MediaType, &[(String, String)]) -> Result<Option<Details>, NetError>;
 
@@ -183,6 +184,11 @@ pub(crate) fn ready(conn: &Connection, vault: &dyn Vault, settings: &Settings, d
     Ok(Some(Asked { def, key }))
 }
 
+/// The same, for a Source that was ready a moment ago: that it is not any more is said in a sentence.
+fn still_ready(conn: &Connection, vault: &dyn Vault, settings: &Settings, def: &'static SourceDef) -> Result<Asked, SourceError> {
+    ready(conn, vault, settings, def)?.ok_or_else(|| SourceError::Refused(format!("{} is not ready any more. Check it in Settings › Sources.", def.name)))
+}
+
 /// What a failed call says. A Source whose saved key is refused (401 or 403) is also marked as needing attention.
 pub(crate) fn failure(conn: &Connection, def: &SourceDef, e: NetError, now: NaiveDateTime) -> SourceError {
     match e {
@@ -205,10 +211,18 @@ pub fn plan_search(conn: &Connection, vault: &dyn Vault, settings: &Settings, t:
     Ok(None)
 }
 
-/// The search call. Needs no lock.
-pub fn run_search(f: &dyn Fetch, asked: &Asked, t: MediaType, text: &str, adult: bool) -> Result<Vec<Found>, NetError> {
+/// The Source that gives one more page of what it answered, with its call counted.
+pub fn plan_more(conn: &Connection, vault: &dyn Vault, settings: &Settings, t: MediaType, source: &str, today: NaiveDate) -> Result<Asked, SourceError> {
+    let def = in_order(settings, t).into_iter().find(|d| d.id == source).ok_or(SourceError::Said("That Source does not serve this type of work."))?;
+    let asked = still_ready(conn, vault, settings, def)?;
+    count_call(conn, def.id, today)?;
+    Ok(asked)
+}
+
+/// The search call, for one page. Needs no lock.
+pub fn run_search(f: &dyn Fetch, asked: &Asked, t: MediaType, text: &str, page: u32, adult: bool) -> Result<(Vec<Found>, bool), NetError> {
     let (search, _) = answering(asked.def.id).ok_or(NetError::Refused)?;
-    search(f, asked.key.as_deref(), t, text, adult)
+    search(f, asked.key.as_deref(), t, text, page, adult)
 }
 
 /// The ids, each once, in their order.
@@ -218,9 +232,9 @@ fn each_once(mut ids: Vec<i64>) -> Vec<i64> {
     ids
 }
 
-/// What was found and is not in the list, then the works of the list that were found too. Japanese animation is dropped from the first while the anime type is on. A failure names the Source.
-pub fn finish_search(conn: &Connection, asked: &Asked, result: Result<Vec<Found>, NetError>, anime_on: bool, now: NaiveDateTime) -> Result<(Vec<Found>, Vec<i64>), SourceError> {
-    let found = result.map_err(|e| match failure(conn, asked.def, e, now) {
+/// A live Source's answer. `before`: what the search asked until then (the Catalog, when it was searched). Japanese animation is left out while the anime type is on. A failure names the Source.
+pub fn finish_search(conn: &Connection, mut before: Vec<String>, asked: &Asked, result: Result<(Vec<Found>, bool), NetError>, anime_on: bool, now: NaiveDateTime) -> Result<SearchReply, SourceError> {
+    let (found, more) = result.map_err(|e| match failure(conn, asked.def, e, now) {
         SourceError::Net(NetError::Said(s)) => SourceError::Said(s),
         SourceError::Net(e) => SourceError::Search(asked.def.name, e),
         other => other,
@@ -235,7 +249,8 @@ pub fn finish_search(conn: &Connection, asked: &Asked, result: Result<Vec<Found>
             work.is_none() && !(anime_on && f.anime_like)
         })
         .collect();
-    Ok((found, each_once(in_list)))
+    before.push(asked.source().to_owned());
+    Ok(SearchReply { source: Some(asked.source()), catalog: false, found, in_list: each_once(in_list), more, asked: before })
 }
 
 /// The Catalog of the type, when its Source is on and it is downloaded. Reads the Catalog's own file: never with the list locked, never on the async thread.
@@ -252,6 +267,8 @@ pub struct SearchReply {
     pub found: Vec<Found>,
     /// The works of the list that the answer found, in its order, each once: they are not in `found`.
     pub in_list: Vec<i64>,
+    /// The live Source has another page. A Catalog answers all at once.
+    pub more: bool,
     pub asked: Vec<String>,
 }
 
@@ -271,22 +288,16 @@ pub enum CatalogTurn {
 /// The Catalog's turn in a search, before any live Source, unless it is in `skip`. Reads only the Catalog, so it runs with no list lock, off the async thread.
 pub fn search_catalog(settings: &Settings, catalogs: &Catalogs, t: MediaType, text: &str, skip: &[String]) -> CatalogTurn {
     let Some(def) = plan_catalog(settings, catalogs, t).filter(|def| !skip.contains(&catalog_name(def))) else {
-        return CatalogTurn::Live(vec![], Ok(SearchReply { source: None, catalog: false, found: vec![], in_list: vec![], asked: vec![] }));
+        return CatalogTurn::Live(vec![], Ok(SearchReply { source: None, catalog: false, found: vec![], in_list: vec![], more: false, asked: vec![] }));
     };
     let asked = vec![catalog_name(def)];
     match find::search(catalogs, def, t, text, settings.show_adult) {
         Ok(hits) if !hits.is_empty() => CatalogTurn::Found(def, hits),
         // It was searched: say it found nothing, not that no Source is ready.
-        Ok(_) => CatalogTurn::Live(asked.clone(), Ok(SearchReply { source: Some(def.id), catalog: true, found: vec![], in_list: vec![], asked })),
+        Ok(_) => CatalogTurn::Live(asked.clone(), Ok(SearchReply { source: Some(def.id), catalog: true, found: vec![], in_list: vec![], more: false, asked })),
         // Its own sentence says how to get it back. It was asked: a live answer leaves it out of the next search, as it stays out of this one.
         Err(e) => CatalogTurn::Live(asked, Err(e.into())),
     }
-}
-
-/// A live Source's answer: `before` (the Catalog, when it was searched), then the Source.
-pub fn live_reply(mut before: Vec<String>, asked: &Asked, found: Vec<Found>, in_list: Vec<i64>) -> SearchReply {
-    before.push(asked.source().to_owned());
-    SearchReply { source: Some(asked.source()), catalog: false, found, in_list, asked: before }
 }
 
 /// The Catalog's answer. A result is already in the list by its own code or by any other code the Catalog knows for it.
@@ -302,7 +313,7 @@ pub fn finish_catalog_search(conn: &Connection, def: &'static CatalogDef, hits: 
         })
         .map(|h| h.found)
         .collect();
-    Ok(SearchReply { source: Some(def.id), catalog: true, found, in_list: each_once(in_list), asked: vec![catalog_name(def)] })
+    Ok(SearchReply { source: Some(def.id), catalog: true, found, in_list: each_once(in_list), more: false, asked: vec![catalog_name(def)] })
 }
 
 /// What an add asks. A work already listed under the result's own code is answered without a call.
@@ -318,7 +329,7 @@ pub(crate) fn plan_fetch(conn: &Connection, vault: &dyn Vault, settings: &Settin
     let order = in_order(settings, t);
     let at = order.iter().position(|d| d.id == source).ok_or(SourceError::Said("That Source does not serve this type of work."))?;
     let def = order[at];
-    let asked = ready(conn, vault, settings, def)?.ok_or_else(|| SourceError::Refused(format!("{} is not ready any more. Check it in Settings › Sources.", def.name)))?;
+    let asked = still_ready(conn, vault, settings, def)?;
     let read = answering(source).map(|(_, read)| read);
     // The Catalog is the base when it is downloaded, or when its Source reads nothing live (IMDb, manami).
     let base = match (catalog.filter(|c| c.id == source).or_else(|| catalog::def(source).filter(|_| read.is_none())), read) {
@@ -593,7 +604,7 @@ mod tests {
     const OL_WORK: &str = "https://openlibrary.org/works/OL893414W.json";
     const OL_EXTRA: &str = "https://openlibrary.org/search.json?q=key%3A%2Fworks%2FOL893414W&fields=author_name%2Cfirst_publish_year%2Cnumber_of_pages_median%2Cratings_average%2Cratings_count";
     const OL_COVER: &str = "https://covers.openlibrary.org/b/id/11481354-L.jpg";
-    const OL_SEARCH: &str = "https://openlibrary.org/search.json?q=dune&limit=20&fields=key%2Ctitle%2Cauthor_name%2Cfirst_publish_year%2Ccover_i";
+    const OL_SEARCH: &str = "https://openlibrary.org/search.json?q=dune&limit=50&page=1&fields=key%2Ctitle%2Cauthor_name%2Cfirst_publish_year%2Ccover_i";
     const KITSU_ONE_PIECE: &str = "https://kitsu.app/api/edge/anime/12?include=categories,mappings";
 
     fn today() -> NaiveDate {
@@ -636,9 +647,8 @@ mod tests {
             CatalogTurn::Live(before, none_ready) => (before, none_ready),
         };
         let Some(asked) = plan_search(conn, vault, &s, t, today(), &skip)? else { return none_ready };
-        let result = run_search(f, &asked, t, text, s.show_adult);
-        let (found, in_list) = finish_search(conn, &asked, result, hides_anime(conn, vault, &s)?, now())?;
-        Ok(live_reply(before, &asked, found, in_list))
+        let result = run_search(f, &asked, t, text, 1, s.show_adult);
+        finish_search(conn, before, &asked, result, hides_anime(conn, vault, &s)?, now())
     }
 
     /// A first search: nothing skipped.
@@ -783,6 +793,47 @@ mod tests {
         assert_eq!(asked_by(&conn, &vault, Movie), Some("tmdb"));
         conn.execute("UPDATE source_status SET auth_failed = 1 WHERE source = 'tmdb'", []).unwrap();
         assert_eq!(asked_by(&conn, &vault, Movie), None);
+    }
+
+    #[test]
+    fn each_source_asks_the_page_wanted_and_says_whether_there_is_another() {
+        // 120 works or 3 pages, written the way of each Source.
+        const MORE: &str = "search-more-hand.json";
+        let ask = |source: &str, t, page, url: &str, file| {
+            let asked = Asked { def: SOURCES.iter().find(|d| d.id == source).unwrap(), key: Some("k".into()) };
+            run_search(&Recorded::new(&[(url, 200, Some(file))]), &asked, t, "one piece", page, false).unwrap().1
+        };
+        let tmdb = |page: u32| ask("tmdb", Movie, page, &format!("https://api.themoviedb.org/3/search/movie?query=one%20piece&include_adult=false&language=en-US&page={page}"), MORE);
+        let dex = |page: u32, offset: u32| {
+            let url = format!("https://api.mangadex.org/manga?title=one%20piece&limit=50&offset={offset}&order%5Brelevance%5D=desc&includes%5B%5D=cover_art&includes%5B%5D=author&contentRating%5B%5D=safe&contentRating%5B%5D=suggestive");
+            ask("mangadex", Manga, page, &url, MORE)
+        };
+        let updates = |page: u32| ask("mangaupdates", Manga, page, &format!("POST https://api.mangaupdates.com/v1/series/search {{\"search\":\"one piece\",\"page\":{page},\"perpage\":50}}"), MORE);
+        let books = |page: u32| ask("openlibrary", Book, page, &format!("https://openlibrary.org/search.json?q=one%20piece&limit=50&page={page}&fields=key%2Ctitle%2Cauthor_name%2Cfirst_publish_year%2Ccover_i"), MORE);
+        assert_eq!([tmdb(1), tmdb(2), tmdb(3)], [true, true, false]);
+        assert_eq!([dex(1, 0), dex(2, 50), dex(3, 100)], [true, true, false]);
+        assert_eq!([updates(1), updates(2), updates(3)], [true, true, false]);
+        assert_eq!([books(1), books(2), books(3)], [true, true, false]);
+        // These two give the address of the next page while there is one.
+        let kitsu = |offset: u32, page, file| ask("kitsu", Anime, page, &format!("https://kitsu.app/api/edge/anime?filter%5Btext%5D=one%20piece&page%5Blimit%5D=20&page%5Boffset%5D={offset}"), file);
+        assert_eq!([kitsu(0, 1, MORE), kitsu(20, 2, MORE), kitsu(40, 3, "kitsu-search-hand.json")], [true, true, false]);
+        let mal = |offset: u32, page, file| ask("myanimelist", Anime, page, &format!("https://api.myanimelist.net/v2/anime?q=one%20piece&limit=50&offset={offset}&nsfw=false&fields=id,title,main_picture,alternative_titles,start_date,media_type,nsfw"), file);
+        assert_eq!([mal(0, 1, MORE), mal(50, 2, MORE), mal(100, 3, "myanimelist-search-anime.json")], [true, true, false]);
+    }
+
+    #[test]
+    fn one_more_page_asks_only_the_source_that_answered_and_counts_its_call() {
+        let (_d, conn, vault) = setup();
+        let calls = |source: &str| -> i64 { conn.query_row("SELECT ifnull(sum(calls), 0) FROM source_status WHERE source = ?1", [source], |r| r.get(0)).unwrap() };
+        let more = |t, source: &str| plan_more(&conn, &vault, &settings(&conn), t, source, today()).map(|a| a.source()).map_err(|e| e.to_string());
+        assert_eq!(more(Manga, "mangaupdates"), Ok("mangaupdates"));
+        assert_eq!((calls("mangaupdates"), calls("mangadex")), (1, 0));
+        // Turned off meanwhile, without its key, or of another type: refused, and nothing is counted.
+        change(&conn, |s| s.sources_off = vec!["mangadex".into()]);
+        assert_eq!(more(Manga, "mangadex"), Err("MangaDex is not ready any more. Check it in Settings › Sources.".into()));
+        assert_eq!(more(Movie, "tmdb"), Err("TMDB is not ready any more. Check it in Settings › Sources.".into()));
+        assert_eq!(more(Movie, "mangadex"), Err("That Source does not serve this type of work.".into()));
+        assert_eq!(calls("mangadex") + calls("tmdb"), 0);
     }
 
     #[test]
@@ -1542,8 +1593,8 @@ mod tests {
             };
             checked += 1;
             // A miss says what came back, so the cause shows without another run.
-            let (found, got) = match source(&web, key, k.r#type, &k.title, false) {
-                Ok(list) => (
+            let (found, got) = match source(&web, key, k.r#type, &k.title, 1, false) {
+                Ok((list, _)) => (
                     list.iter().take(5).any(|f| crate::sources::text::fold(&f.title) == crate::sources::text::fold(&k.title) && f.year.is_some_and(|y| (y - k.year).abs() <= 1)),
                     list.iter().take(5).map(|f| format!("{} ({})", f.title, f.year.map_or("no year".into(), |y| y.to_string()))).collect::<Vec<_>>().join("; "),
                 ),

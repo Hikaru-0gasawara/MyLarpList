@@ -1,7 +1,7 @@
 //! MyAnimeList: anime and manga, with the person's client id.
 use serde_json::Value;
 
-use super::text::{encode, facts, get_json_with, minutes, pretty, rating, schedule, year_of};
+use super::text::{encode, facts, get_json_with, minutes, offset, pretty, rating, schedule, year_of, PAGE};
 use crate::found::{Details, Extra, Found, Popularity, Release};
 use crate::net::{Fetch, NetError};
 use crate::works::MediaType;
@@ -28,16 +28,17 @@ fn title_of(n: &Value) -> Option<String> {
     str_at(&n["alternative_titles"], "en").or_else(|| str_at(n, "title")).map(str::to_string)
 }
 
-pub fn search(f: &dyn Fetch, key: Option<&str>, t: MediaType, text: &str, adult: bool) -> Result<Vec<Found>, NetError> {
+pub fn search(f: &dyn Fetch, key: Option<&str>, t: MediaType, text: &str, page: u32, adult: bool) -> Result<(Vec<Found>, bool), NetError> {
     key.ok_or(NetError::Refused)?;
     // MyAnimeList answers 400 to a shorter `q`, so it is not asked.
     if text.trim().chars().count() < 3 {
         return Err(NetError::Said("MyAnimeList needs at least 3 letters to search."));
     }
     let k = kind(t);
-    let reply = get(f, key, &format!("{k}?q={}&limit=20&nsfw={adult}&fields=id,title,main_picture,alternative_titles,start_date,media_type,nsfw", encode(text.trim())))?;
+    let reply = get(f, key, &format!("{k}?q={}&limit={PAGE}&offset={}&nsfw={adult}&fields=id,title,main_picture,alternative_titles,start_date,media_type,nsfw", encode(text.trim()), offset(page, PAGE)))?;
     let hits = reply["data"].as_array().ok_or(NetError::Unreadable)?;
-    Ok(hits
+    let more = reply["paging"]["next"].is_string();
+    let found = hits
         .iter()
         .filter_map(|hit| {
             let n = &hit["node"];
@@ -58,8 +59,9 @@ pub fn search(f: &dyn Fetch, key: Option<&str>, t: MediaType, text: &str, adult:
                 anime_like: false,
             })
         })
-        .take(20)
-        .collect())
+        .take(PAGE)
+        .collect();
+    Ok((found, more))
 }
 
 /// The sections of the work's page: the popularity and the facts. One with nothing in it is left out.
@@ -149,7 +151,12 @@ mod tests {
     const KEY: &str = "mal-test-client-id";
 
     fn url(kind: &str, q: &str, adult: bool) -> String {
-        format!("{API}/{kind}?q={q}&limit=20&nsfw={adult}&{FIELDS}")
+        format!("{API}/{kind}?q={q}&limit=50&offset=0&nsfw={adult}&{FIELDS}")
+    }
+
+    /// The works of the first page.
+    fn search(f: &dyn Fetch, key: Option<&str>, t: MediaType, text: &str, adult: bool) -> Result<Vec<Found>, NetError> {
+        super::search(f, key, t, text, 1, adult).map(|(found, _)| found)
     }
 
     #[test]

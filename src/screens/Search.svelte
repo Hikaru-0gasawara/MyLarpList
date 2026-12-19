@@ -40,17 +40,18 @@
     return () => say("");
   });
 
-  const row = (skip: string[] = []): AnswerRow => ({ id: 0, state: "busy", source: null, catalog: false, found: [], in_list: [], error: "", skip });
+  const row = (skip: string[] = []): AnswerRow => ({ id: 0, state: "busy", source: null, catalog: false, found: [], in_list: [], error: "", skip, page: 1, more: false, adding: false });
   let ids = 0; // asks made for any row, so that a retry drops the answer it replaces
   let seen = app.asked;
 
   // The rows that answered, for the sentence on where the text went.
   const sent = $derived(sections.flatMap((s) => s.rows.filter((r) => r.state === "found").map((r) => ({ type: s.type, source: r.source!, catalog: r.catalog }))));
 
-  // Back brings the answers as they were when the person left: a row that still waited for its Source asks it again.
+  // Back brings the answers as they were when the person left: a row that still waited for its Source asks it again. One that waited for another page has its button again.
   $effect(() => {
     void app.route;
     untrack(() => {
+      for (const { rows } of sections) for (const r of rows) r.adding = false;
       const waiting = sections.flatMap(({ type, rows }) => rows.flatMap((r, at) => (r.state === "busy" ? [{ type, at }] : [])));
       if (waiting.length && !current) app.search.answers = blankAnswers(); // the text changed since: nobody would see what they bring
       else for (const { type, at } of waiting) void ask(type, app.search.answers, at);
@@ -84,11 +85,11 @@
     const one = section?.rows[at];
     if (!section || !one) return;
     const id = (one.id = ++ids);
-    Object.assign(one, { state: "busy", found: [], in_list: [], error: "" });
+    Object.assign(one, { state: "busy", found: [], in_list: [], error: "", more: false });
     try {
       const reply = await api.searchSources(type, mine.ran!.text, one.skip);
       if (mine !== app.search.answers || one.id !== id) return;
-      Object.assign(one, { source: reply.source, catalog: reply.catalog, found: reply.found, in_list: reply.in_list, state: reply.source === null ? "none" : "found" });
+      Object.assign(one, { source: reply.source, catalog: reply.catalog, found: reply.found, in_list: reply.in_list, more: reply.more, state: reply.source === null ? "none" : "found" });
       // A Source answered: the next ready one is asked too, once, in a row of its own, unless the text changed since.
       if (at === 0 && reply.source !== null && current) {
         section.rows[1] = row(reply.asked);
@@ -104,6 +105,33 @@
     void ask(type, app.search.answers, at); // the row is busy at once, and its button gone
     await tick();
     document.getElementById(`found-${type}`)?.focus(); // so the heading of the section takes the focus now, not once the Source answers
+  }
+
+  /** Puts the next page of what a Source found after what its row shows. */
+  async function more(type: MediaType, one: AnswerRow, button: HTMLElement) {
+    if (one.adding) return;
+    const mine = app.search.answers;
+    const row = button.closest(".row")!;
+    const name = sourceName(one.source!);
+    one.adding = true;
+    try {
+      const reply = await api.searchMore(type, mine.ran!.text, one.source!, one.page + 1);
+      if (mine !== app.search.answers) return;
+      // The lists of a Source move between two calls, so a page may repeat what came before.
+      const have = new Set(one.found.map(keyOf));
+      const fresh = reply.found.filter((f) => !have.has(keyOf(f)));
+      const first = one.found.length;
+      Object.assign(one, { page: one.page + 1, more: reply.more, found: [...one.found, ...fresh], in_list: [...new Set([...one.in_list, ...reply.in_list])], adding: false });
+      const waited = document.activeElement === button;
+      await tick();
+      if (!fresh.length) notify(one.more ? t.found.noNew(name) : t.found.noMore(name));
+      // The first new cover takes the focus, unless the person put it somewhere else meanwhile.
+      if (waited) (row.querySelector<HTMLElement>(`[data-i="${first}"]`) ?? (one.more ? button : document.getElementById(`found-${type}`)))?.focus();
+    } catch (error) {
+      if (mine === app.search.answers) fail(error);
+    } finally {
+      one.adding = false;
+    }
   }
 
   async function revealAll() {
@@ -249,6 +277,9 @@
                       <FoundPoster found={f} {i} {tab} {work} onbookmark={() => bookmark(f)} onstatus={(s) => (work ? changeStatus(work, s) : addAs(f, s))} />
                     {/snippet}
                   </PosterRow>
+                {/if}
+                {#if one.more}
+                  <button class="btn" aria-disabled={one.adding || undefined} aria-label={one.adding ? undefined : t.found.moreOf(kind, name)} onclick={(e) => more(section.type, one, e.currentTarget)}>{one.adding ? t.found.adding : t.found.more}</button>
                 {/if}
               </div>
             {/if}

@@ -19,10 +19,11 @@ fn anime_like(show: &Value) -> bool {
     str_at(show, &["language"]) == Some("Japanese") && (str_at(show, &["type"]) == Some("Animation") || anime_genre)
 }
 
-pub fn search(f: &dyn Fetch, _key: Option<&str>, t: MediaType, text: &str, _adult: bool) -> Result<Vec<Found>, NetError> {
+/// TVmaze answers only its best matches: there is no other page.
+pub fn search(f: &dyn Fetch, _key: Option<&str>, t: MediaType, text: &str, _page: u32, _adult: bool) -> Result<(Vec<Found>, bool), NetError> {
     let reply = get_json(f, &format!("{API}/search/shows?q={}", encode(text)))?;
     let hits = reply.as_array().ok_or(NetError::Unreadable)?;
-    Ok(hits
+    let found = hits
         .iter()
         .filter_map(|hit| {
             let show = &hit["show"];
@@ -39,7 +40,8 @@ pub fn search(f: &dyn Fetch, _key: Option<&str>, t: MediaType, text: &str, _adul
             })
         })
         .take(20)
-        .collect())
+        .collect();
+    Ok((found, false))
 }
 
 /// The path and query of a show's details, every part of the work's page included.
@@ -152,6 +154,11 @@ mod tests {
     const SEARCH: &str = "https://api.tvmaze.com/search/shows?q=";
     const SHOW: &str = "https://api.tvmaze.com/shows/";
     const EMBED: &str = "?embed%5B%5D=episodes&embed%5B%5D=crew&embed%5B%5D=previousepisode&embed%5B%5D=cast";
+
+    /// The works of the first page.
+    fn search(f: &dyn Fetch, key: Option<&str>, t: MediaType, text: &str, adult: bool) -> Result<Vec<Found>, NetError> {
+        super::search(f, key, t, text, 1, adult).map(|(found, _)| found)
+    }
 
     #[test]
     fn tvmaze_search_reads_titles_years_and_thumbs() {

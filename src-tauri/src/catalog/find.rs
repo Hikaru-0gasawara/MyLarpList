@@ -10,7 +10,7 @@ use crate::sources::text::{fold, rating};
 use crate::works::MediaType;
 
 /// How many Works the list shows, and how many are read to order them.
-const SHOWN: usize = 20;
+const SHOWN: usize = 100;
 const CANDIDATES: usize = 200;
 /// Words past these are not searched for.
 const WORDS: usize = 10;
@@ -383,6 +383,13 @@ mod tests {
         rows.push(("Obsession", 2025, Some(1)));
         let (_d, c) = dated(&rows);
         assert_eq!(find(&c, "imdb", Movie, "Obsession 2026", false)[0].found.year, Some(2025));
+    }
+
+    #[test]
+    fn a_word_in_many_titles_shows_a_hundred_of_them() {
+        let rows: Vec<(&str, i32, Option<i64>)> = (0..150).map(|i| ("Obsession", 1976, Some(i))).collect();
+        let (_d, c) = dated(&rows);
+        assert_eq!(find(&c, "imdb", Movie, "obsession", false).len(), 100);
     }
 
     #[test]

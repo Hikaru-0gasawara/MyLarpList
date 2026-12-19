@@ -5,7 +5,7 @@ import * as api from "../lib/api";
 import { PATHS } from "../lib/parts/Icon.svelte";
 import TopBar from "../lib/parts/TopBar.svelte";
 import { card } from "../lib/test-works";
-import { app, go, settled, start } from "../lib/state.svelte";
+import { app, back, go, settled, start } from "../lib/state.svelte";
 import { statusName } from "../lib/library";
 import { t } from "../lib/strings";
 import { LIBRARY } from "../lib/test-settings";
@@ -17,8 +17,8 @@ vi.mock("../lib/api");
 const live = (id: string, types: MediaType[]): SourceState => ({ id, types, needs_key: false, key_saved: false, on: true, checked_at: null, problem: null, auth_failed: false });
 const found = (media_type: MediaType, source: string, title: string, year: number | null = 2018, thumb: string | null = null): Found => ({ source, code: `${source}-${title}`, media_type, title, year, creator: "", thumb, adult: false, anime_like: false });
 // In `asked`, a live Source is its id and a Catalog is `catalog:<id>`.
-const reply = (source: string | null, ...list: Found[]): SearchReply => ({ source, catalog: false, found: list, in_list: [], asked: source ? [source] : [] });
-const here = (source: string, ...list: Found[]): SearchReply => ({ source, catalog: true, found: list, in_list: [], asked: [`catalog:${source}`] });
+const reply = (source: string | null, ...list: Found[]): SearchReply => ({ source, catalog: false, found: list, in_list: [], more: false, asked: source ? [source] : [] });
+const here = (source: string, ...list: Found[]): SearchReply => ({ source, catalog: true, found: list, in_list: [], more: false, asked: [`catalog:${source}`] });
 /** The same answer, which also found these works of the list. */
 const knows = (r: SearchReply, ...in_list: number[]): SearchReply => ({ ...r, in_list });
 const NONE = reply(null);
@@ -955,4 +955,105 @@ test("a work that joins late does not close the form the person is in", async ()
   await vi.waitFor(() => expect(names(inList())).toEqual(["Obsession"]));
   expect(title.isConnected).toBe(true);
   expect(document.activeElement).toBe(title);
+});
+
+// Show more: the next page of what a Source found.
+const more = (r: SearchReply): SearchReply => ({ ...r, more: true });
+const list = (...titles: string[]) => titles.map((x) => found("manga", "mangadex", x));
+const moreButton = () => screen.queryByRole("button", { name: t.found.moreOf(t.types.manga.many, "MangaDex") });
+/** Searches "one" in manga, where MangaDex answers these titles and has more. */
+const searchManga = async (...titles: string[]) => {
+  answer(() => more(reply("mangadex", ...list(...titles))));
+  app.search.type = "manga";
+  await typeText("one");
+  await enter();
+  await vi.waitFor(() => expect(moreButton()).toBeTruthy());
+};
+const titles = () => [...document.querySelectorAll(".found [data-i] b")].map((b) => b.textContent);
+
+test("show_more_adds_the_next_page_without_repeats_and_focuses_the_first_new_cover", async () => {
+  vi.mocked(api.listWorks).mockResolvedValue([card("Seventh", { id: 7, media_type: "manga" })]);
+  await start();
+  await searchManga("A", "B");
+  expect(moreButton()!.textContent).toBe(t.found.more);
+  let come!: (r: SearchReply) => void;
+  vi.mocked(api.searchMore).mockReturnValueOnce(new Promise((r) => (come = r)));
+  moreButton()!.focus();
+  await fireEvent.click(moreButton()!);
+  const busy = screen.getByRole("button", { name: t.found.adding });
+  expect(busy.getAttribute("aria-disabled")).toBe("true");
+  await fireEvent.click(busy); // a second press asks nothing
+  expect(vi.mocked(api.searchMore).mock.calls).toEqual([["manga", "one", "mangadex", 2]]);
+  come(more(knows(reply("mangadex", ...list("B", "C", "D")), 7)));
+  await vi.waitFor(() => expect(titles()).toEqual(["A", "B", "C", "D"]));
+  await vi.waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toMatch(/^C, /));
+  expect(screen.getByText("MangaDex · 4 results")).toBeTruthy();
+  expect(within(screen.getByRole("list", { name: t.search.inList })).getByText("Seventh", { selector: "b" })).toBeTruthy();
+  // The last page: the button goes.
+  vi.mocked(api.searchMore).mockResolvedValueOnce(reply("mangadex", ...list("E")));
+  await fireEvent.click(moreButton()!);
+  await vi.waitFor(() => expect(titles()).toHaveLength(5));
+  expect(api.searchMore).toHaveBeenLastCalledWith("manga", "one", "mangadex", 3);
+  expect(moreButton()).toBeNull();
+  expect(app.toast).toBeNull();
+});
+
+test("a_page_with_nothing_new_says_so_and_the_focus_stays_in_the_row", async () => {
+  await searchManga("A");
+  vi.mocked(api.searchMore).mockResolvedValueOnce(more(reply("mangadex", ...list("A"))));
+  moreButton()!.focus();
+  await fireEvent.click(moreButton()!);
+  await vi.waitFor(() => expect(app.toast?.text).toBe(t.found.noNew("MangaDex")));
+  expect(document.activeElement).toBe(moreButton());
+  vi.mocked(api.searchMore).mockResolvedValueOnce(reply("mangadex"));
+  await fireEvent.click(moreButton()!);
+  await vi.waitFor(() => expect(app.toast?.text).toBe(t.found.noMore("MangaDex")));
+  expect(moreButton()).toBeNull();
+  expect(document.activeElement?.id).toBe("found-manga");
+  expect(titles()).toEqual(["A"]);
+});
+
+test("a_page_that_fails_keeps_the_row_and_says_why", async () => {
+  await searchManga("A");
+  vi.mocked(api.searchMore).mockRejectedValueOnce("MangaDex did not answer in time.");
+  moreButton()!.focus();
+  await fireEvent.click(moreButton()!);
+  await vi.waitFor(() => expect(app.toast).toEqual({ kind: "error", text: "MangaDex did not answer in time." }));
+  expect(titles()).toEqual(["A"]);
+  expect(document.activeElement).toBe(moreButton());
+  // The same page is asked again.
+  vi.mocked(api.searchMore).mockResolvedValueOnce(reply("mangadex", ...list("B")));
+  await fireEvent.click(moreButton()!);
+  await vi.waitFor(() => expect(titles()).toEqual(["A", "B"]));
+  expect(vi.mocked(api.searchMore).mock.calls.map((c) => c[3])).toEqual([2, 2]);
+});
+
+test("a_page_that_comes_after_the_person_left_is_dropped_and_back_finds_a_working_button", async () => {
+  await searchManga("A");
+  let come!: (r: SearchReply) => void;
+  vi.mocked(api.searchMore).mockReturnValueOnce(new Promise((r) => (come = r)));
+  await fireEvent.click(moreButton()!);
+  go({ screen: "home" });
+  view.unmount();
+  come(more(reply("mangadex", ...list("B"))));
+  await settled();
+  back();
+  render(Search);
+  await vi.waitFor(() => expect(moreButton()).toBeTruthy());
+  expect(moreButton()!.getAttribute("aria-disabled")).toBeNull();
+  expect(titles()).toEqual(["A"]);
+  vi.mocked(api.searchMore).mockResolvedValueOnce(reply("mangadex", ...list("B")));
+  await fireEvent.click(moreButton()!);
+  await vi.waitFor(() => expect(titles()).toEqual(["A", "B"]));
+});
+
+test("a_first_page_that_was_all_in_the_list_still_offers_the_next", async () => {
+  answer(() => more(knows(reply("mangadex"), 3)));
+  app.search.type = "manga";
+  await typeText("one");
+  await enter();
+  expect(await screen.findByText(t.found.onlyListed("MangaDex"))).toBeTruthy();
+  vi.mocked(api.searchMore).mockResolvedValueOnce(reply("mangadex", ...list("B")));
+  await fireEvent.click(moreButton()!);
+  await vi.waitFor(() => expect(titles()).toEqual(["B"]));
 });

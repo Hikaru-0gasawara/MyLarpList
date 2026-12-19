@@ -1,7 +1,7 @@
 //! Kitsu: anime and manga, no key.
 use serde_json::Value;
 
-use super::text::{encode, facts, get_json_with, minutes, pretty, rating, without_year, year_of, youtube};
+use super::text::{encode, facts, get_json_with, minutes, offset, pretty, rating, without_year, year_of, youtube};
 use crate::found::{Details, Extra, Found, Release, Trailer};
 use crate::net::{Fetch, NetError};
 use crate::works::MediaType;
@@ -23,10 +23,11 @@ fn title_of(attrs: &Value) -> Option<String> {
     Some(without_year(title, str_at(attrs, "startDate").and_then(year_of)))
 }
 
-pub fn search(f: &dyn Fetch, _key: Option<&str>, t: MediaType, text: &str, adult: bool) -> Result<Vec<Found>, NetError> {
-    let reply = get_json_with(f, &format!("{API}/{}?filter%5Btext%5D={}&page%5Blimit%5D=20", kind(t), encode(text)), &ACCEPT)?;
+pub fn search(f: &dyn Fetch, _key: Option<&str>, t: MediaType, text: &str, page: u32, adult: bool) -> Result<(Vec<Found>, bool), NetError> {
+    let reply = get_json_with(f, &format!("{API}/{}?filter%5Btext%5D={}&page%5Blimit%5D=20&page%5Boffset%5D={}", kind(t), encode(text), offset(page, 20)), &ACCEPT)?;
     let hits = reply["data"].as_array().ok_or(NetError::Unreadable)?;
-    Ok(hits
+    let more = reply["links"]["next"].is_string();
+    let found = hits
         .iter()
         .filter_map(|hit| {
             let attrs = &hit["attributes"];
@@ -48,7 +49,8 @@ pub fn search(f: &dyn Fetch, _key: Option<&str>, t: MediaType, text: &str, adult
             })
         })
         .take(20)
-        .collect())
+        .collect();
+    Ok((found, more))
 }
 
 /// The sections of the work's page: the trailer and the facts. One with nothing in it is left out.
@@ -129,7 +131,12 @@ mod tests {
     const SEARCH: &str = "https://kitsu.app/api/edge";
 
     fn url(kind: &str, text: &str) -> String {
-        format!("{SEARCH}/{kind}?filter%5Btext%5D={text}&page%5Blimit%5D=20")
+        format!("{SEARCH}/{kind}?filter%5Btext%5D={text}&page%5Blimit%5D=20&page%5Boffset%5D=0")
+    }
+
+    /// The works of the first page.
+    fn search(f: &dyn Fetch, key: Option<&str>, t: MediaType, text: &str, adult: bool) -> Result<Vec<Found>, NetError> {
+        super::search(f, key, t, text, 1, adult).map(|(found, _)| found)
     }
 
     #[test]

@@ -461,10 +461,10 @@ mod tests {
     fn a_keyed_source_without_a_key_calls_nothing() {
         let none = Recorded::new(&[]); // panics on any call
         let codes = vec![("imdb".to_string(), "tt0133093".to_string()), ("myanimelist".to_string(), "anime/21".to_string())];
-        assert_eq!(tmdb::search(&none, None, Movie, "matrix", false).unwrap_err(), NetError::Refused);
+        assert_eq!(tmdb::search(&none, None, Movie, "matrix", 1, false).unwrap_err(), NetError::Refused);
         assert_eq!(tmdb::details(&none, None, Movie, "movie/603").unwrap_err(), NetError::Refused);
         assert_eq!(tmdb::lookup(&none, None, Movie, &codes).unwrap_err(), NetError::Refused);
-        assert_eq!(myanimelist::search(&none, None, Anime, "one piece", false).unwrap_err(), NetError::Refused);
+        assert_eq!(myanimelist::search(&none, None, Anime, "one piece", 1, false).unwrap_err(), NetError::Refused);
         assert_eq!(myanimelist::details(&none, None, Anime, "anime/21").unwrap_err(), NetError::Refused);
         assert_eq!(myanimelist::lookup(&none, None, Anime, &codes).unwrap_err(), NetError::Refused);
         assert_eq!(mdblist::lookup(&none, None, Movie, &codes).unwrap_err(), NetError::Refused);
@@ -477,16 +477,16 @@ mod tests {
             ("https://api.themoviedb.org/3/movie/603?append_to_response=external_ids,translations,credits,videos,watch/providers&language=en-US&api_key=", 200, Some("tmdb-movie-details.json")),
         ]);
         let mal = Recorded::new(&[
-            ("https://api.myanimelist.net/v2/anime?q=one%20piece&limit=20&nsfw=true&fields=id,title,main_picture,alternative_titles,start_date,media_type,nsfw", 200, Some("myanimelist-search-anime.json")),
+            ("https://api.myanimelist.net/v2/anime?q=one%20piece&limit=50&offset=0&nsfw=true&fields=id,title,main_picture,alternative_titles,start_date,media_type,nsfw", 200, Some("myanimelist-search-anime.json")),
             (&format!("https://api.myanimelist.net/v2/anime/21?fields={}", myanimelist::DETAILS_FIELDS), 200, Some("myanimelist-anime.json")),
         ]);
         let mdb = Recorded::new(&[("https://api.mdblist.com/imdb/movie/tt0133093?apikey=", 200, Some("mdblist-imdb-movie.json"))]);
         let codes: Vec<(String, String)> = IMDB.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
         let k = Some(SECRET);
         let all = serde_json::to_string(&(
-            tmdb::search(&tmdb_rec, k, Movie, "matrix", false).unwrap(),
+            tmdb::search(&tmdb_rec, k, Movie, "matrix", 1, false).unwrap(),
             tmdb::details(&tmdb_rec, k, Movie, "movie/603").unwrap(),
-            myanimelist::search(&mal, k, Anime, "one piece", true).unwrap(),
+            myanimelist::search(&mal, k, Anime, "one piece", 1, true).unwrap(),
             myanimelist::details(&mal, k, Anime, "anime/21").unwrap(),
             mdblist::lookup(&mdb, k, Movie, &codes).unwrap().unwrap(),
         ))
