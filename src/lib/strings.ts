@@ -193,6 +193,7 @@ export const t = {
     inList: "In your list",
     count: (n: number) => `${n.toLocaleString("en-US")} in your list.`,
     none: (text: string) => `Nothing in your list matches “${text}”.`,
+    below: "Added from the results below.",
   },
   found: {
     title: "Add to your list",

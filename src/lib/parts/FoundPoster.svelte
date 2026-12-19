@@ -25,6 +25,9 @@
       if (!existing) app.added[`${found.source}/${found.code}`] = id;
       await refreshWorks();
       const here = app.route.screen === "search";
+      // It was in the list under another code: for Back, it joins the works of the list that its Source knew.
+      const row = here && existing && app.search.answers.sections.flatMap((s) => s.rows).find((r) => r.found.includes(found));
+      if (row) Object.assign(row, { found: row.found.filter((f) => f !== found), in_list: [...row.in_list, id] });
       if (here) go({ screen: "work", id }); // Back finds the results again, with this one as the work it became
       if (missed.length) notify(t.found.missed(missed.map(sourceName).join(", ")));
       else if (existing) notify(t.found.already(found.title));

@@ -30,13 +30,14 @@
     return ofType(shownWorks(), app.search.type).filter((w) => ids.has(w.id) && !byText.includes(w) && !elsewhere(w));
   });
   const found = $derived([...byText, ...bySource]);
+  const listed = $derived(found.length + shownWorks().filter(elsewhere).length); // with those that show in the rows below
   const byId = $derived(new Map(app.works.map((w) => [w.id, w]))); // for the covers of the works added, read once per change of the list
   const ROW = 20; // with the results, what is in the list is a row: Show all turns it into the grid
   // All that the Sources found is in the row: cut too, a work that joins would push out the cover that has the focus.
   const inRow = $derived([...byText.slice(0, ROW), ...bySource]);
 
   $effect(() => {
-    say(text ? t.search.count(found.length) : "");
+    say(text ? t.search.count(listed) : "");
     return () => say("");
   });
 
@@ -51,7 +52,9 @@
   $effect(() => {
     void app.route;
     untrack(() => {
-      for (const { type, rows } of sections) rows.forEach((r, at) => r.state === "busy" && void ask(type, app.search.answers, at));
+      const waiting = sections.flatMap(({ type, rows }) => rows.flatMap((r, at) => (r.state === "busy" ? [{ type, at }] : [])));
+      if (waiting.length && !current) app.search.answers = blankAnswers(); // the text changed since: nobody would see what they bring
+      else for (const { type, at } of waiting) void ask(type, app.search.answers, at);
     });
   });
 
@@ -121,7 +124,7 @@
       // Before the status: one that cannot be saved still leaves the work, which the cover then shows as it is.
       app.added[keyOf(f)] = id;
       if (status !== "planned") await inOrder(() => api.setStatus(id, status));
-      // Once the person left, or searched again, no Undo: its cover is gone.
+      // Once the person left, even if they came back, or searched again, no Undo.
       notify(missed.length ? t.found.missed(missed.map(sourceName).join(", ")) : said, mine === app.search.answers ? () => undo(keyOf(f), id) : undefined);
     } catch (error) {
       fail(error);
@@ -179,9 +182,9 @@
     <h1>{t.found.results(text)}</h1>
     <p class="dim told">{whereSent(sent)}</p>
   {/if}
-  <h2 id="in-list" tabindex="-1">{t.search.inList} <span class="n">{found.length.toLocaleString("en-US")}</span></h2>
+  <h2 id="in-list" tabindex="-1">{t.search.inList} <span class="n">{listed.toLocaleString("en-US")}</span></h2>
   {#if !found.length}
-    <p class="dim">{t.search.none(text)}</p>
+    <p class="dim">{listed ? t.search.below : t.search.none(text)}</p>
   {:else if current && !showAll}
     <PosterRow label={t.search.inList} items={inRow} key={(work) => work.id}>
       {#snippet item(work, i, tab)}
@@ -267,7 +270,7 @@
   </section>
 {/if}
 
-{#if app.search.adding || !found.length}
+{#if app.search.adding || !listed}
   {#if current}<p class="dim byhand">{t.found.notIt}</p>{/if}
   <!-- Once the person is in the form, the search no longer closes it. -->
   <section class="panel" aria-label={t.add.byHand} onfocusin={() => (app.search.adding = true)}>

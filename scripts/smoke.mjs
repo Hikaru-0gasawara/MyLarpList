@@ -670,7 +670,9 @@ async function shots(evaluate, send, out, dir) {
     await snap("search-listed", label);
     list("DELETE FROM work_code WHERE source = 'openlibrary' AND code = ?");
     // Its page and Back: the same answers, with the focus on its cover. The list no longer has its code, so a new search would not find it.
-    await click(evaluate, send, '[aria-label="In your list"] [data-work]', "");
+    // From the keyboard: the pointer stays where it was, and the next shots as they were.
+    await evaluate(`document.querySelector('[aria-label="In your list"] [data-work]').focus()`);
+    await enter(send);
     if (!(await until(evaluate, heading("Orbit of Ash")))) throw new Error("the listed book did not open from the search");
     await press(send, "ArrowLeft", 37, ALT);
     if (!(await until(evaluate, `${listed} && document.activeElement?.matches('[aria-label="In your list"] [data-work]')`))) throw new Error("Back did not bring the answers of the search");

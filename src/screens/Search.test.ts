@@ -744,7 +744,7 @@ test("while the list is read again after an undo, the work does not show in your
   expect(app.said).toBe(said);
   read([]);
   await undone;
-  expect(app.said).toBe(said);
+  await vi.waitFor(() => expect(app.said).toBe(t.search.count(0)));
 });
 
 test("a status that could not be saved still shows the work that was added, as it is", async () => {
@@ -856,7 +856,8 @@ test("a_work_added_here_is_not_repeated_in_your_list", async () => {
   tmdb.come(knows(reply("tmdb"), 7)); // added before this Source answered
   await screen.findByText(t.found.onlyListed("TMDB"));
   expect(screen.queryByRole("list", { name: t.search.inList })).toBeNull();
-  expect(heading()).toBe("In your list 0");
+  expect(heading()).toBe("In your list 1"); // it is in the list, and shown below
+  expect(screen.getByText("Added from the results below.")).toBeTruthy();
   expect(document.querySelectorAll("[data-work]").length).toBe(1);
   expect(screen.getByRole("list", { name: t.found.here(t.types.movie.many, "IMDb") }).querySelector("[data-work='7']")).toBeTruthy();
 });

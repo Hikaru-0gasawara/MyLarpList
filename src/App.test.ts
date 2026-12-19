@@ -481,6 +481,12 @@ test("a result that was opened is a work of the list on Back, with the focus, an
   await heading(t.found.results("Obsessão"));
   expect(badge(900)).toBe("Planned");
   expect(cards()).toEqual(["Obsessed"]); // in its row, and not in your list as well
+  // It counts as in the list all the same: nothing on the screen says that it is not there, nor offers to add it by hand.
+  expect(document.getElementById("in-list")?.textContent).toBe("In your list 1");
+  expect(screen.getByText(t.search.below)).toBeTruthy();
+  expect(app.said).toBe("1 in your list.");
+  expect(screen.queryByText(t.search.none("Obsessão"))).toBeNull();
+  expect(title()).toBeNull();
   expect(document.activeElement?.getAttribute("data-work")).toBe("900");
   expect(await found("Obsession 2")).toBeTruthy();
   await fireEvent.keyDown(document.body, { key: "ArrowLeft", altKey: true });
@@ -553,6 +559,55 @@ test("a work deleted from its page is a result again, and the next work with its
   await vi.waitFor(() => expect(badge(OBSESSION.id)).toBe("Planned"));
   expect(cards()).toEqual(["Obsession 2"]);
   expect(await found("Obsessed")).toBeTruthy();
+});
+
+test("a listed work deleted from its page leaves the row, which still says what it found, and its id to the next work", async () => {
+  await obsessao(() => imdb([], OBSESSION.id));
+  const only = t.found.onlyListed("IMDb", true);
+  expect(await screen.findByText(only)).toBeTruthy();
+  await click(button(/^Obsession, Movie/));
+  await heading("Obsession");
+  // The next work gets its id: it is another one, that this search did not find.
+  vi.mocked(api.listWorks).mockResolvedValue([card("Dune", { id: OBSESSION.id, media_type: "movie" })]);
+  await refreshWorks();
+  dropWork(OBSESSION.id);
+  await heading(t.found.results("Obsessão"));
+  expect(cards()).toEqual([]);
+  expect(screen.getByText(only)).toBeTruthy();
+});
+
+test("a result that was already in the list under another code opens it, and on Back is in your list", async () => {
+  await obsessao(() => imdb([hit("Obsessed"), hit("Obsession")]));
+  vi.mocked(api.addFromSource).mockReset().mockResolvedValue({ id: OBSESSION.id, existing: true, missed: [] });
+  await click(await found("Obsession"));
+  await heading("Obsession");
+  await press(t.back);
+  await heading(t.found.results("Obsessão"));
+  expect(cards()).toEqual(["Obsession"]);
+  expect(badge(OBSESSION.id)).toBeUndefined(); // not in the row of the Source, which keeps the others
+  expect(document.activeElement?.getAttribute("data-work")).toBe(String(OBSESSION.id));
+  expect(await found("Obsessed")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /^Obsession, Movie, 2025. Adds it/ })).toBeNull();
+});
+
+test("a Source still asked for a text that changed is not asked again on Back, nor when the text is typed back", async () => {
+  await obsessao(() => new Promise(() => {}), [card("Obsessão Fatal", { media_type: "movie" })]);
+  await vi.waitFor(() => expect(asks()).toBe(1));
+  await search("Obsessão f"); // no Enter
+  await click(button(/^Obsessão Fatal, Movie/));
+  await heading("Obsessão Fatal");
+  await press(t.back);
+  await vi.waitFor(() => expect(field().value).toBe("Obsessão f"));
+  await search("Obsessão");
+  expect(button(t.found.button)).toBeTruthy(); // and no row that searches for ever
+  expect(asks()).toBe(1);
+});
+
+test("a restored backup starts with no work added from a result", async () => {
+  app.added = { "imdb/Obsessed": OBSESSION.id };
+  await obsessao(() => imdb([hit("Obsessed")]));
+  expect(await found("Obsessed")).toBeTruthy();
+  expect(app.added).toEqual({});
 });
 
 test("Show all is still open on Back", async () => {
