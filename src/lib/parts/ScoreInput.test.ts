@@ -133,6 +133,42 @@ test("a score given in another format reads as its quarter, and to look at it sa
   expect(onsave).not.toHaveBeenCalled();
 });
 
+test("a bar let go where it was pressed leaves nothing on screen that is not stored", async () => {
+  const let_go = async () => (await fireEvent.pointerUp(bar()), await new Promise((done) => setTimeout(done)));
+  // No score, dragged and let go at the left end: the browser sends no `change`, and 0 is what is on screen.
+  const none = setup(null, "stars");
+  await fireEvent.input(bar(), { target: { value: "8" } });
+  await fireEvent.input(bar(), { target: { value: "0" } });
+  await let_go();
+  expect(none.onsave.mock.calls).toEqual([[0]]);
+  none.view.unmount();
+  // Back on the quarter of a score given in another format: that score stays.
+  const { onsave, onlive } = setup(98, "stars");
+  await fireEvent.input(bar(), { target: { value: "12" } });
+  await fireEvent.input(bar(), { target: { value: "19" } });
+  expect(onlive).toHaveBeenLastCalledWith(95);
+  await let_go();
+  expect(onlive).toHaveBeenLastCalledWith(98);
+  expect(onsave).not.toHaveBeenCalled();
+  // A bar that did move saves once, by its `change`.
+  await fireEvent.input(bar(), { target: { value: "12" } });
+  await fireEvent.pointerUp(bar());
+  await fireEvent.change(bar(), { target: { value: "12" } });
+  await let_go();
+  expect(onsave.mock.calls).toEqual([[60]]);
+});
+
+test("the focus stays with the control when Remove score goes away", async () => {
+  for (const format of ["ten", "letters", "stars"] as const) {
+    const { onsave, view } = setup(90, format);
+    screen.getByRole("button", { name: t.score.remove }).focus();
+    await fireEvent.click(screen.getByRole("button", { name: t.score.remove }));
+    expect(onsave.mock.calls).toEqual([[null]]);
+    expect(document.activeElement).toBe(view.container.querySelector(".si"));
+    view.unmount();
+  }
+});
+
 test("without a score the stars are empty and say so", () => {
   setup(null, "stars");
   expect(filled()).toEqual(Array(5).fill("0%"));

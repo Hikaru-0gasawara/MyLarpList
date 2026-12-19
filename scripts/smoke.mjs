@@ -811,8 +811,10 @@ async function shots(evaluate, send, out, dir) {
 // Last of the tour, as it changes a score.
 async function controlFits(evaluate, send, { frame, reopen, snap, open }) {
   const score = () => evaluate(`document.querySelector(".score [type=range]")?.getAttribute("aria-valuetext")`);
+  const { id } = (await call(evaluate, "list_works")).ok.find((w) => w.title === "Static River");
   for (const text_size of [14, 18]) {
     for (const score_format of ["ten", "percent", "letters", "stars"]) {
+      await call(evaluate, "set_score", { id, score: score_format === "percent" ? 100 : 97 }); // the longest readings: 100% and 4.75★
       await frame(1280, 800);
       await reopen({ theme: "dark", menu_side: "left", score_format, text_size });
       await open("Everything");
@@ -834,9 +836,11 @@ async function controlFits(evaluate, send, { frame, reopen, snap, open }) {
   }
   // The pointer lands on the quarter under it, and an arrow moves by one.
   await frame(1280, 800);
-  const [x, y] = await evaluate(`(() => { const e = document.querySelector(".stars"); e.scrollIntoView({ block: "center" }); const r = e.getBoundingClientRect(); return [r.x + r.width * 2.25 / 5, r.y + r.height / 2]; })()`);
-  for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x, y, button: type === "mouseMoved" ? "none" : "left", clickCount: 1 });
-  if (!(await until(evaluate, `document.querySelector(".score [type=range]").getAttribute("aria-valuetext").startsWith("2.25 stars")`))) throw new Error(`a click at 2.25 stars gave ${await score()}`);
+  for (const [at, given] of [[4.95, "5 stars"], [4.8, "5 stars"], [4.7, "4.75 stars"], [0.1, "0.25 stars"], [2.05, "2.25 stars"], [2.2, "2.25 stars"]]) {
+    const [x, y] = await evaluate(`(() => { const e = document.querySelector(".stars"); e.scrollIntoView({ block: "center" }); const r = e.getBoundingClientRect(); return [r.x + r.width * ${at} / 5, r.y + r.height / 2]; })()`);
+    for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x, y, button: type === "mouseMoved" ? "none" : "left", clickCount: 1 });
+    if (!(await until(evaluate, `document.querySelector(".score [type=range]").getAttribute("aria-valuetext").startsWith("${given},")`))) throw new Error(`a click at ${at} of the five stars gave ${await score()}, not ${given}`);
+  }
   await press(send, "ArrowRight", 39);
   if (!(await until(evaluate, `document.querySelector(".score [type=range]").getAttribute("aria-valuetext").startsWith("2.5 stars")`))) throw new Error(`the arrow gave ${await score()}`);
   await snap("work-score-given", "dark");

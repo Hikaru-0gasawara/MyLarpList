@@ -114,6 +114,7 @@
   .listed .val{min-height:72px;padding:0} /* as high as the plate */
   /* A number is never broken: "2,000,000" stays whole, and a smaller size makes it fit its card. */
   strong{font:600 min(2.29em,19cqi)/1 var(--num);font-variant-numeric:tabular-nums}
+  strong:has(.of){font-size:min(2.29em,25cqi)} /* a rating is short */
   .of{color:var(--dim);font:500 .5em/1 var(--num);margin-left:3px}
   .sub{display:grid;font-size:.86em;color:var(--dim)}
   .via{color:var(--dim);white-space:nowrap}
