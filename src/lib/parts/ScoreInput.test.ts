@@ -106,6 +106,8 @@ test("letters save the value of the letter", async () => {
   expect(onsave.mock.calls).toEqual([[88]]);
   expect(screen.getByRole("button", { name: "B+" }).getAttribute("aria-pressed")).toBe("true");
   expect(screen.getByRole("button", { name: "A-" }).getAttribute("aria-pressed")).toBe("false");
+  // Each letter says the scores it covers.
+  expect(["S", "A+", "A", "F", "F-"].map((name) => screen.getByRole("button", { name }).title)).toEqual(["100", "97 to 99", "93 to 96", "1 to 39", "0"]);
 });
 
 const filled = () => [...document.querySelectorAll<HTMLElement>(".stars i")].map((i) => i.style.getPropertyValue("--f"));

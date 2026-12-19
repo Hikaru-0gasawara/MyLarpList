@@ -169,10 +169,11 @@
     </div>
   {:else if format === "letters"}
     <div class="letters">
-      {#each LETTERS as l (l.label)}
+      {#each LETTERS as l, i (l.label)}
         {@const lt = tierOf(l.value, settings)}
         <button
           type="button"
+          title={t.score.range(`${l.from}`, `${i ? LETTERS[i - 1].from - 1 : 100}`)}
           aria-pressed={shown !== null && letterOf(shown) === l.label}
           style:--t={lt?.color}
           style:--tk={lt && inkOn(lt.color)}

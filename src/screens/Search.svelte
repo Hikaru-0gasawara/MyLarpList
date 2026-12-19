@@ -271,7 +271,8 @@
   <!-- Once the person is in the form, the search no longer closes it. -->
   <section class="panel" aria-label={t.add.byHand} onfocusin={() => (app.search.adding = true)}>
     <h2>{t.add.byHand}</h2>
-    <WorkForm title={app.search.text} type={app.search.type} fields={app.search.form} onsave={add} />
+    <!-- Back and Forward may go from one search to another, each with its own form. -->
+    {#key app.search.form}<WorkForm title={app.search.text} type={app.search.type} fields={app.search.form} onsave={add} />{/key}
   </section>
 {:else}
   <div class="byhand">

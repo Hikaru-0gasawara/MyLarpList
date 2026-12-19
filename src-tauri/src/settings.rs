@@ -170,13 +170,13 @@ pub struct Settings {
 
 #[derive(Debug, thiserror::Error)]
 pub enum SettingsError {
-    #[error("The tier minimums must go down from the cinema cut, with Six Seven at 67 and Pure Dumpster Juice at 0.")]
+    #[error("Each tier must start above the one below it, the lowest at 0, and Six Seven at 67.")]
     TierOrder,
     #[error("A tier name must be 1 to 40 characters.")]
     TierName,
     #[error("A tier color must be # followed by six hex digits.")]
     TierColor,
-    #[error("The tiers must keep their keys and order.")]
+    #[error("The tiers could not be told apart. Reset them in Settings › Scores.")]
     TierKeys,
     #[error("{what} must be from {lo} to {hi}.")]
     OutOfRange { what: &'static str, lo: u16, hi: u16 },
@@ -362,7 +362,10 @@ fn check(s: &Settings) -> Result<(), SettingsError> {
 }
 
 fn check_tiers(tiers: &[Tier]) -> Result<(), SettingsError> {
-    if tiers.len() != DEFAULT_TIERS.len() || tiers.iter().zip(DEFAULT_TIERS).any(|(t, d)| t.key != d.0) {
+    // The person adds and removes tiers: what stays is that each has a key of its own, and that the joke is there.
+    let key_ok = |k: &str| (1..=40).contains(&k.len()) && k.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-');
+    let keys: std::collections::HashSet<&str> = tiers.iter().map(|t| t.key.as_str()).collect();
+    if keys.len() != tiers.len() || !keys.contains("six_seven") || !keys.iter().all(|k| key_ok(k)) {
         return Err(SettingsError::TierKeys);
     }
     for t in tiers {
@@ -375,10 +378,9 @@ fn check_tiers(tiers: &[Tier]) -> Result<(), SettingsError> {
             return Err(SettingsError::TierColor);
         }
     }
-    let min = |key: &str| tiers.iter().find(|t| t.key == key).unwrap().min;
-    // Six Seven sits outside the ladder; the rest must strictly go down, which also keeps garbage above 0.
-    let ladder: Vec<u8> = tiers.iter().filter(|t| t.key != "six_seven").map(|t| t.min).collect();
-    if min("six_seven") != 67 || min("juice") != 0 || ladder[0] > 100 || ladder.windows(2).any(|w| w[0] <= w[1]) {
+    // Six Seven sits outside the ladder. The rest strictly go down to 0, so every score is in exactly one tier.
+    let (joke, ladder): (Vec<&Tier>, Vec<&Tier>) = tiers.iter().partition(|t| t.key == "six_seven");
+    if joke[0].min != 67 || ladder.first().is_none_or(|t| t.min > 100) || ladder.last().is_none_or(|t| t.min != 0) || ladder.windows(2).any(|w| w[0].min <= w[1].min) {
         return Err(SettingsError::TierOrder);
     }
     Ok(())
@@ -757,16 +759,39 @@ mod tests {
     }
 
     #[test]
-    fn tier_keys_are_fixed() {
-        let mut s = Settings::default();
-        s.tiers.remove(2);
-        assert!(matches!(check_tiers(&s.tiers), Err(SettingsError::TierKeys)));
+    fn tiers_can_be_added_and_removed() {
+        let six_seven = || Settings::default().tiers.into_iter().find(|t| t.key == "six_seven").unwrap();
+        let made = |key: &str, min: u8| Tier { key: key.into(), name: "Mine".into(), min, color: "#8a8f98".into() };
+        // From one tier for every score to one tier for each score, and the choice is kept.
+        let one = vec![made("3f2b1c9e-0d4a-4e6b-9a51-7c8d2e1f0a3b", 0), six_seven()];
+        let all: Vec<Tier> = (0..=100).rev().map(|min| made(&format!("t{min}"), min)).chain([six_seven()]).collect();
+        let (_d, conn) = setup();
+        for tiers in [one, all] {
+            let s = Settings { tiers, ..Settings::default() };
+            save(&conn, &s).unwrap();
+            assert_eq!(load(&conn).unwrap(), s);
+        }
+        let without = |key: &str| Settings::default().tiers.into_iter().filter(|t| t.key != key).collect::<Vec<_>>();
+        assert!(check_tiers(&without("great")).is_ok());
+        assert!(matches!(check_tiers(&without("juice")), Err(SettingsError::TierOrder)), "the lowest one must start at 0");
+        assert!(matches!(check_tiers(&without("six_seven")), Err(SettingsError::TierKeys)));
+        assert!(matches!(check_tiers(&[]), Err(SettingsError::TierKeys)));
+        assert!(matches!(check_tiers(&[six_seven()]), Err(SettingsError::TierOrder)));
+    }
+
+    #[test]
+    fn each_tier_has_a_key_of_its_own() {
         let mut s = Settings::default();
         s.tiers[2] = s.tiers[3].clone();
         assert!(matches!(check_tiers(&s.tiers), Err(SettingsError::TierKeys)));
+        for key in ["", "a b", "Great", "<b>", &"x".repeat(41)] {
+            let mut s = Settings::default();
+            tier(&mut s, "great").key = key.into();
+            assert!(matches!(check_tiers(&s.tiers), Err(SettingsError::TierKeys)), "{key}");
+        }
         let mut s = Settings::default();
         s.tiers.swap(2, 3);
-        assert!(matches!(check_tiers(&s.tiers), Err(SettingsError::TierKeys)));
+        assert!(matches!(check_tiers(&s.tiers), Err(SettingsError::TierOrder)));
     }
 
     fn whole_sentence(e: &dyn std::error::Error) {

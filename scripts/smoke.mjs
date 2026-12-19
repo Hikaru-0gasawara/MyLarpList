@@ -251,6 +251,22 @@ check(closed, "Letters shows A- on the card of Hereditary, and 0 to 10 shows 9.2
   return ok[0].score === 92;
 });
 
+check(closed, "a tier is added in Settings and stored with its name, and removed again", async (evaluate, _dir, send) => {
+  if (!(await settings(evaluate, send, "Scores"))) return false;
+  const rows = `document.querySelectorAll(".tier").length`;
+  const before = await evaluate(rows);
+  await evaluate(`document.querySelector(".add input").focus()`);
+  await type(send, "5");
+  await enter(send);
+  if (!(await until(evaluate, `${rows} === ${before + 1} && document.activeElement?.value === "New tier"`))) return false;
+  await type(send, "Meh"); // over the name, which is selected
+  await enter(send);
+  const meh = async () => (await call(evaluate, "get_settings")).ok.tiers.some((x) => x.name === "Meh" && x.min === 50);
+  if (!(await until(evaluate, `!!document.querySelector("[aria-label='Remove Meh']")`)) || !(await meh())) return false;
+  await click(evaluate, send, "[aria-label='Remove Meh']");
+  return (await until(evaluate, `${rows} === ${before}`)) && !(await meh());
+});
+
 // The dialogs are the browser's own: only the real window shows where the focus goes. Nothing is deleted or restored: each one is left.
 check(closed, "each dialog opens on Cancel and gives the focus back to its button, with Enter and with Esc", async (evaluate, _dir, send) => {
   const focusOn = (text) => `document.activeElement?.textContent.trim() === ${JSON.stringify(text)}`;

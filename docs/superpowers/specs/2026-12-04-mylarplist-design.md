@@ -122,7 +122,7 @@ Letras **(minha, com exceção de A+ e B-, que são exemplos seus)**. A letra gu
 | C+ | 77–79 | 78 | | F | 1–39 | 20 |
 | C | 73–76 | 75 | | F- | 0 | 0 |
 
-**Faixas.** Dão nome e cor à nota em todo o app. Nome, cor e corte podem ser mudados nos ajustes; o app recusa cortes que se sobreponham.
+**Faixas.** Dão nome e cor à nota em todo o app. Nos ajustes a pessoa cria e remove faixas, e muda nome, cor e onde cada uma começa **(você, 2026-12-19)**. Uma faixa vai da sua nota mais baixa até logo abaixo da de cima, e a mais baixa começa sempre em 0, então não há buraco nem sobreposição. Em letras e estrelas, o começo é escolhido numa lista com os passos que cabem. Six Seven fica fora da escada. As faixas originais:
 
 | Faixa | Nota (0 a 10) | Cor | Origem |
 |---|---|---|---|
@@ -137,7 +137,7 @@ Letras **(minha, com exceção de A+ e B-, que são exemplos seus)**. A letra gu
 | Garbage | 0.1 a 3.9 | `#7a3d9e` | você |
 | Pure Dumpster Juice | só 0 | `#48450f` | ideia sua, nome em inglês meu |
 
-**Gostou** é Great para cima. **Não gostou** é Bad para baixo. Average, Six Seven e Good são neutros. Se os cortes mudarem, esses limites acompanham as faixas.
+**Gostou** é nota 80 para cima. **Não gostou** é 59 para baixo. O que fica no meio é neutro. São notas fixas, e não acompanham as faixas, porque uma faixa pode ser removida **(minha, 2026-12-19)**.
 
 **Grade de episódios.** Temporadas nas colunas, episódios nas linhas, como no Series Graph **(você)**. Três modos: suas notas, IMDb, lado a lado. Embaixo, a média de cada temporada e a nota que você deu à temporada. Clicar em uma célula abre o editor ao lado. Anime e mangá usam uma sequência simples de quadrados, sem colunas.
 

@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import App from "./App.svelte";
 import * as api from "./lib/api";
-import { app, dropWork, fail, inOrder, notify, PAGE, refreshWorks, start } from "./lib/state.svelte";
+import { app, back, dropWork, fail, forward, go, inOrder, notify, PAGE, refreshWorks, start } from "./lib/state.svelte";
 import { t } from "./lib/strings";
 import { DEFAULTS, LIBRARY } from "./lib/test-settings";
 import { card, HEREDITARY, work, WORKS } from "./lib/test-works";
@@ -205,6 +205,40 @@ test("the side buttons of the mouse and Alt with the arrows go back and forward,
   await fireEvent.keyDown(document.body, { key: "BrowserForward" });
   expect(title()).toBe("Books");
   expect(await fireEvent.keyDown(document.body, { key: "ArrowRight" })).toBe(true);
+});
+
+test("a tab of Settings with the focus gets its scroll back with Alt and the arrows", async () => {
+  await open();
+  await press(t.settings.title);
+  const tab = (name: string) => screen.getByRole("tab", { name });
+  await fireEvent.click(tab(t.settings.tabs.menu));
+  await fireEvent.click(tab(t.settings.tabs.appearance));
+  tab(t.settings.tabs.appearance).focus();
+  main().scrollTop = 300;
+  await fireEvent.scroll(main());
+  await fireEvent.keyDown(document.activeElement!, { key: "ArrowLeft", altKey: true });
+  await act();
+  expect(document.activeElement).toBe(tab(t.settings.tabs.menu));
+  expect(main().scrollTop).toBe(0);
+  await fireEvent.keyDown(document.activeElement!, { key: "ArrowRight", altKey: true });
+  await act();
+  expect(document.activeElement).toBe(tab(t.settings.tabs.appearance));
+  expect(main().scrollTop).toBe(300);
+});
+
+test("Back and Forward between two searches show each its own form", async () => {
+  await open();
+  const year = () => screen.getByLabelText<HTMLInputElement>(t.form.year);
+  const form = () => [title()?.value, year().value];
+  await search("zzz");
+  await fireEvent.input(year(), { target: { value: "1111" } });
+  await act(() => go({ screen: "search" })); // as when the place between them is gone
+  await search("yyy");
+  await fireEvent.input(year(), { target: { value: "2222" } });
+  await act(back);
+  expect(form()).toEqual(["zzz", "1111"]);
+  await act(forward);
+  expect(form()).toEqual(["yyy", "2222"]);
 });
 
 const many = (n: number) => Array.from({ length: n }, (_, i) => card(`Work ${i}`, { id: 1000 + i, topics: ["Horror"] }));

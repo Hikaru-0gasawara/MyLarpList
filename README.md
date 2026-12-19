@@ -7,7 +7,7 @@ A private, local tracker for 12 kinds of media: movies, series, anime, manga, bo
 - Add a Work by hand: its Media Type, title, year, creator, synopsis, Topics and Status. Its cover is chosen on its page.
 - Browse your list by Media Type as covers, a wall or a table; filter it by Status and Topic, sort it, and search it with Ctrl+K.
 - On a Work's page, set its Status and the dates of each Pass, give it a Score and write a Review. Everything saves as you type.
-- Show every Score in the Score Format you choose (0 to 10, 0 to 100, percentage, letters or stars), with its Tier. Tier names, colors and cuts can be changed.
+- Show every Score in the Score Format you choose (0 to 10, 0 to 100, percentage, letters or stars), with its Tier. Tiers can be added and removed, and you choose the name, the color and where each one starts.
 - Make a backup copy at the first start of each day, or whenever you ask, and restore one from Settings.
 - Light and dark themes, and every screen works from the keyboard.
 

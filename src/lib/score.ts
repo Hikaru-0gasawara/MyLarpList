@@ -24,6 +24,10 @@ export const LETTERS: { label: string; from: number; value: number }[] = [
 
 export const letterOf = (v: number) => LETTERS.find((l) => v >= l.from)!.label;
 
+/** Where each reading of a format that groups scores starts, the highest first. The other formats read every score on its own. */
+export const stepsOf = (f: ScoreFormat): number[] | null =>
+  f === "letters" ? LETTERS.map((l) => l.from) : f === "stars" ? Array.from({ length: 21 }, (_, i) => 100 - i * 5) : null;
+
 /** Stars in quarters, rounded down, so that each reading is one block of five scores: 4.5 is 90 to 94, and only 100 is 5. */
 export const starsOf = (v: number) => Math.floor(v / 5) / 4;
 

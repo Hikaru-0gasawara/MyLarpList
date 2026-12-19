@@ -86,12 +86,12 @@ Cada uma tem a recomendação. Uma tarefa que depende de escolha aberta espera p
 
 **Files:** `src-tauri/src/settings.rs`, `src/lib/{tier,score,strings,types}.ts`, `src/screens/settings/ScoresTab.svelte`, `GLOSSARY.md`, `README.md`, as duas specs. Testes: `settings.rs`, `backup.rs`, `tier.test.ts`, `Settings.test.ts`, `state.test.ts`.
 
-- [ ] Regra: uma faixa é a sua nota mais baixa e vai até logo abaixo da de cima; a mais baixa começa em 0. De 1 a 101 faixas. Six Seven fica fora da escada, em 67, com o interruptor. Sem migração.
-- [ ] O limite é escolhido no formato em uso: em estrelas e letras, numa lista só com os passos que cabem; nos outros, num campo. Ao lado, a faixa no formato e as notas exatas ("90 to 96").
-- [ ] Add, Remove com Undo, Reset (o `reset_tiers` que existe). Duas linhas por faixa quando a lista é estreita, por container query.
-- [ ] Uma frase diz que, com a faixa da piada ligada, 67 é dela.
-- [ ] Letras conforme E4: cada botão de letra diz o que cobre ("A, 93 to 96").
-- [ ] "Great and up" e "Bad and down" das sugestões futuras viram notas fixas (80 e 59), na spec.
+- [x] Regra: uma faixa é a sua nota mais baixa e vai até logo abaixo da de cima; a mais baixa começa em 0. De 1 a 101 faixas. Six Seven fica fora da escada, em 67, com o interruptor. Sem migração.
+- [x] O limite é escolhido no formato em uso: em estrelas e letras, numa lista só com os passos que cabem; nos outros, num campo. Ao lado, a faixa no formato e as notas exatas ("90 to 96").
+- [x] Add, Remove com Undo, Reset (o `reset_tiers` que existe). Duas linhas por faixa quando a lista é estreita, por container query.
+- [x] Uma frase diz que, com a faixa da piada ligada, 67 é dela.
+- [x] Letras conforme E4: cada botão de letra diz o que cobre ("A, 93 to 96").
+- [x] "Great and up" e "Bad and down" das sugestões futuras viram notas fixas (80 e 59), na spec.
 
 ### Task 5: Pessoas em destaque
 

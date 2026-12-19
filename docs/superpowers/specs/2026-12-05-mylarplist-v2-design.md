@@ -419,7 +419,7 @@ Continuam todos os da versão 1, menos "menu no topo". Entram estes, agrupados e
 | Menu and pages, "Work page" | ordem e visibilidade das seções |
 | Menu and pages, "Library" | título original, em inglês ou romaji; esconder nomes de episódios não vistos; esconder a sinopse de temporadas não vistas |
 | Menu and pages, "Discover" | sugestões ligadas ou não; mostrar as com aviso; prateleira de "Not interested" |
-| Scores | formato e faixas, como na versão 1 |
+| Scores | formato e faixas, que a pessoa cria, remove e muda |
 | Sources | a [página de provedores](#página-de-provedores), com as chaves, os catálogos e a ordem de fontes de cada tipo; checagem ao abrir o app ligada ou não; país para "onde assistir"; sinopse em português; conteúdo adulto |
 | Data | pasta da cópia de segurança; exportar e restaurar; importar; abrir a pasta de dados; limpar cache de capas; apagar os dados de um tipo, com confirmação escrita |
 | Data, "About" | versão e créditos **(minha)** |

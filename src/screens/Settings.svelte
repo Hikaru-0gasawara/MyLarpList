@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Component } from "svelte";
+  import { tick, type Component } from "svelte";
   import { app, SETTINGS_TABS, setTab, type SettingsTab } from "../lib/state.svelte";
   import { t } from "../lib/strings";
   import AboutTab from "./settings/AboutTab.svelte";
@@ -28,10 +28,10 @@
     if (app.route.screen === "settings") app.settingsTab = app.route.tab;
   });
 
-  // With the focus on a tab, it follows the open one, also when Back or Forward opened it.
+  // With the focus on a tab, it follows the open one, also when Back or Forward opened it. After App has put the scroll back: the focus would write over it.
   $effect(() => {
     const open = document.getElementById(`${uid}-${tab}`);
-    if (document.activeElement?.getAttribute("role") === "tab") open?.focus();
+    if (document.activeElement?.getAttribute("role") === "tab") void tick().then(() => open?.focus({ preventScroll: true }));
   });
 
   /** Arrows, Home and End move between the tabs and open the one they land on. */

@@ -83,7 +83,7 @@ The way you chose to give and see every Score: for example 0–10, 0–100, perc
 _Avoid_: Scale, rating system
 
 **Tier**:
-The named band a Score falls in, from Absolute Cinema (a perfect Score and nothing less) down to Pure Dumpster Juice (zero).
+The named band a Score falls in, from its own lowest Score up to where the next Tier starts. You choose how many there are, their names, colors and where each one starts; the original ones go from Absolute Cinema (a perfect Score and nothing less) down to Pure Dumpster Juice (zero).
 _Avoid_: Level, bucket, label
 
 **External Rating**:

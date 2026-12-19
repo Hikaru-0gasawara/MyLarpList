@@ -71,11 +71,12 @@ export function shownWorks(): WorkCard[] {
   return app.works.filter((w) => on.has(w.media_type));
 }
 
-/** A type that was turned off cannot stay chosen: the library and the search show everything instead. */
-function dropOffTypes() {
+/** A type that was turned off, or a tier that was removed, cannot stay chosen: the library and the search show everything instead. */
+function dropGone() {
   const on: string[] = onTypes(app.settings);
   if (app.filters.type !== "all" && !on.includes(app.filters.type)) app.filters.type = "all";
   if (app.search.type !== "all" && !on.includes(app.search.type)) app.search.type = "all";
+  if (app.filters.tier && !app.settings.tiers.some((x) => x.key === app.filters.tier)) app.filters.tier = null;
 }
 
 // The places the person left, as in a browser: `past` for Back and `future` for Forward, the nearest last in both.
@@ -202,7 +203,7 @@ function step(from: Place[], to: Place[]) {
   if (place.route.screen === "search") app.search.type = place.search.type;
   app.scroll = place.scroll;
   app.limit = place.limit; // the works above that scroll are drawn again, so it lands on the same place
-  dropOffTypes();
+  dropGone();
 }
 
 export const back = () => step(past, future);
@@ -342,12 +343,17 @@ export function inOrder<T>(send: () => Promise<T>): Promise<T> {
   return answer;
 }
 
-/** Saves a change to the settings. Rust gets them whole, so the change is made on the newest ones when its turn comes. */
-export const changeSettings = (change: (s: Settings) => Settings) =>
+const newSettings = (send: () => Promise<Settings>) =>
   inOrder(async () => {
-    app.settings = await api.saveSettings(change(app.settings));
-    dropOffTypes();
+    app.settings = await send();
+    dropGone();
   });
+
+/** Saves a change to the settings. Rust gets them whole, so the change is made on the newest ones when its turn comes. */
+export const changeSettings = (change: (s: Settings) => Settings) => newSettings(() => api.saveSettings(change(app.settings)));
+
+/** Gives the original tiers back. */
+export const resetTiers = () => newSettings(api.resetTiers);
 
 /** Saves a change that picks another theme. The one it replaces is kept for `undoTheme`. */
 export const switchTheme = (change: (s: Settings) => Settings) => {

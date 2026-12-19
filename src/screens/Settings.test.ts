@@ -13,7 +13,7 @@ import SettingsScreen from "./Settings.svelte";
 vi.mock("../lib/api");
 
 const NAME = "A tier name must be 1 to 40 characters.";
-const ORDER = "The tier minimums must go down from the cinema cut, with Six Seven at 67 and Pure Dumpster Juice at 0.";
+const ORDER = "Each tier must start above the one below it, the lowest at 0, and Six Seven at 67.";
 const SQL = "The list could not be read or saved. Details: x.";
 
 // A small Rust: it checks the tiers as settings.rs does, keeps the folder it has, and answers with a copy.
@@ -21,7 +21,7 @@ let stored: Settings;
 function save(s: Settings) {
   if (s.tiers.some((x) => x.name.trim().length < 1 || x.name.trim().length > 40)) throw NAME;
   const ladder = s.tiers.filter((x) => x.key !== "six_seven").map((x) => x.min);
-  if (ladder[0] > 100 || ladder.some((min, i) => i > 0 && min >= ladder[i - 1])) throw ORDER;
+  if (ladder[0] > 100 || ladder.at(-1) !== 0 || ladder.some((min, i) => i > 0 && min >= ladder[i - 1])) throw ORDER;
   return (stored = structuredClone({ ...s, backup_folder: stored.backup_folder }));
 }
 /** Settings that were stored before the screen opened. */
@@ -71,6 +71,13 @@ const type = async (input: HTMLInputElement, value: string) => {
   input.focus();
   await fireEvent.input(input, { target: { value } });
 };
+const options = (tier: string) => [...row(tier).getByLabelText<HTMLSelectElement>(t.settings.from).options].map((o) => o.textContent);
+const choose = (tier: string, text: string) => {
+  const select = row(tier).getByLabelText<HTMLSelectElement>(t.settings.from);
+  return fireEvent.change(select, { target: { value: [...select.options].find((o) => o.textContent === text)!.value } });
+};
+const newStart = () => screen.getByLabelText<HTMLInputElement | HTMLSelectElement>(t.settings.newFrom);
+const mins = () => stored.tiers.map((x) => [x.key, x.min]);
 const enter = (input: HTMLElement) => fireEvent.keyDown(input, { key: "Enter" });
 
 test("the screen shows what is stored", async () => {
@@ -110,10 +117,12 @@ test("Letters is saved at once, and the tiers show their ranges in letters", asy
   open();
   await press(t.settings.formats.letters);
   expect(sent()[0].score_format).toBe("letters");
-  await vi.waitFor(() => expect(row("Peak Fiction").getByText("A+")).toBeTruthy());
+  await vi.waitFor(() => expect(row("Peak Fiction").getByText("A+", { selector: ".plate" })).toBeTruthy());
   expect(button(t.settings.formats.letters).getAttribute("aria-pressed")).toBe("true");
-  // A letter covers several scores: the cut is still written from 0 to 10.
-  expect(field("Peak Fiction", t.settings.from).value).toBe("9.7");
+  // A letter covers several scores: the start is chosen from the letters that fit, and the exact scores are beside it.
+  expect(options("Peak Fiction")).toEqual(["A+", "A"]);
+  expect(options("Awesome")).toEqual(["A", "A-", "B+", "B"]);
+  expect(row("Awesome").getByText("90 to 96")).toBeTruthy();
 });
 
 test("the theme is saved at once, and a refused one leaves the stored one with the sentence", async () => {
@@ -225,18 +234,125 @@ test("a cut is typed in percent when the format is Percentage", async () => {
   await vi.waitFor(() => expect(stored.tiers[1].min).toBe(95));
 });
 
-test("with stars the cut is typed from 0 to 10, and the range is in stars", async () => {
+test("with stars the start is chosen from the quarters that fit, and the exact scores are beside it", async () => {
   use({ score_format: "stars" });
   open();
-  const cut = field("Great", t.settings.from);
-  expect(cut.value).toBe("8.0");
   expect(row("Great").getByText("4★ to 4.25★")).toBeTruthy();
-  await type(cut, "8,5");
-  await fireEvent.blur(cut);
+  expect(row("Great").getByText("80 to 89")).toBeTruthy();
+  expect(options("Great")).toEqual(["4.25★", "4★", "3.75★"]);
+  await choose("Great", "4.25★");
   await vi.waitFor(() => expect(stored.tiers[3].min).toBe(85));
+  expect(row("Great").getByText("85 to 89")).toBeTruthy();
+  expect(row("Good").getByText("70 to 84")).toBeTruthy();
+  // 97 is inside a quarter: it is said as it is, and nothing rounds it.
+  expect(options("Peak Fiction")).toEqual(["97", "4.75★"]);
+  expect(row("Peak Fiction").getByLabelText<HTMLSelectElement>(t.settings.from).value).toBe("97");
+  expect(row("Peak Fiction").getByText("97 to 99")).toBeTruthy();
+  await choose("Peak Fiction", "4.75★");
+  await vi.waitFor(() => expect(row("Peak Fiction").getByText("95 to 99")).toBeTruthy());
+  // The two that do not move say where they are.
+  expect(row("Six Seven").getByText("67", { selector: ".cut" })).toBeTruthy();
+  expect(row("Pure Dumpster Juice").getByText("0★", { selector: ".cut" })).toBeTruthy();
 });
 
-test("a cut that is not a score is refused at once, and one that overlaps is refused by Rust", async () => {
+test("a start that could not be saved goes back to the stored one, with the sentence", async () => {
+  use({ score_format: "stars" });
+  vi.mocked(api.saveSettings).mockRejectedValueOnce(SQL);
+  open();
+  await choose("Great", "4.25★");
+  await vi.waitFor(() => expect(app.toast?.text).toBe(SQL));
+  expect(row("Great").getByLabelText<HTMLSelectElement>(t.settings.from).value).toBe("80");
+});
+
+test("a tier is added where the person says, with its name ready to be written", async () => {
+  open();
+  await type(newStart() as HTMLInputElement, "nine");
+  await press(t.settings.add);
+  expect(said(newStart())).toBe(t.score.invalidTen);
+  await type(newStart() as HTMLInputElement, "9");
+  await press(t.settings.add);
+  expect(said(newStart())).toBe(t.settings.taken("Awesome"));
+  expect(sent()).toEqual([]);
+  await type(newStart() as HTMLInputElement, "8,5");
+  expect(said(newStart())).toBe("");
+  await press(t.settings.add);
+  await vi.waitFor(() => expect(tiers()).toContain(t.settings.newTier));
+  expect(tiers().slice(2, 5)).toEqual(["Awesome", t.settings.newTier, "Great"]);
+  expect(row(t.settings.newTier).getByText("8.5 to 8.9")).toBeTruthy();
+  expect(row("Great").getByText("8.0 to 8.4")).toBeTruthy();
+  const name = field(t.settings.newTier, t.settings.name);
+  await vi.waitFor(() => expect(document.activeElement).toBe(name));
+  expect(name.selectionEnd! - name.selectionStart!).toBe(t.settings.newTier.length);
+  expect(newStart().value).toBe("");
+});
+
+test("with letters a new tier starts from a letter that no other tier starts from", async () => {
+  use({ score_format: "letters" });
+  open();
+  const free = [...(newStart() as HTMLSelectElement).options].map((o) => o.textContent);
+  expect(free).toEqual(["A", "B+", "B", "C+", "C", "D+", "D", "E+", "E"]);
+  await fireEvent.change(newStart(), { target: { value: "83" } });
+  await press(t.settings.add);
+  await vi.waitFor(() => expect(mins()).toContainEqual([expect.any(String), 83]));
+  expect(tiers().slice(2, 5)).toEqual(["Awesome", t.settings.newTier, "Great"]);
+});
+
+test("a removed tier gives its scores to the one below, and Undo brings it back", async () => {
+  const before = mins();
+  open();
+  const gone = row("Bad").getByRole("button", { name: t.settings.removeTier("Bad") });
+  gone.focus();
+  await fireEvent.click(gone);
+  await vi.waitFor(() => expect(tiers()).not.toContain("Bad"));
+  expect(row("Garbage").getByText("0.1 to 5.9")).toBeTruthy();
+  expect(app.toast?.text).toBe("Bad removed. Garbage now has its scores.");
+  await vi.waitFor(() => expect(document.activeElement).toBe(field("Garbage", t.settings.name)));
+  // What was changed meanwhile stays.
+  await type(field("Good", t.settings.name), "Fine");
+  await enter(field("Good", t.settings.name));
+  await vi.waitFor(() => expect(tiers()).toContain("Fine"));
+  await app.toast!.undo!();
+  await settle();
+  expect(mins()).toEqual(before);
+  expect(tiers()).toContain("Fine");
+});
+
+test("the lowest tier can go too: the one above takes its scores, and gets its start back with Undo", async () => {
+  const before = mins();
+  open();
+  await press(t.settings.removeTier("Pure Dumpster Juice"));
+  await vi.waitFor(() => expect(row("Garbage").getByText("0 to 3.9")).toBeTruthy());
+  expect(app.toast?.text).toBe("Pure Dumpster Juice removed. Garbage now has its scores.");
+  expect(row("Garbage").getByText("0", { selector: ".cut" })).toBeTruthy();
+  await app.toast!.undo!();
+  await settle();
+  expect(mins()).toEqual(before);
+});
+
+test("the last tier stays, and Reset does not let Undo bring a tier twice", async () => {
+  use({ tiers: DEFAULTS.tiers.filter((x) => ["great", "six_seven", "juice"].includes(x.key)) });
+  open();
+  expect(row("Six Seven").queryByRole("button")).toBeNull();
+  await press(t.settings.removeTier("Great"));
+  await vi.waitFor(() => expect(tiers()).not.toContain("Great"));
+  expect(row("Pure Dumpster Juice").queryByRole("button")).toBeNull();
+  expect(row("Pure Dumpster Juice").getByText("0 to 10")).toBeTruthy();
+  expect(app.toast?.undo).toBeTruthy();
+  await press(t.settings.reset);
+  await fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: t.settings.reset }));
+  await vi.waitFor(() => expect(tiers()).toContain("Peak Fiction"));
+  expect(app.toast).toBeNull();
+});
+
+test("one sentence says that the joke tier keeps its score, only while it is on", async () => {
+  open();
+  expect(screen.getByText(new RegExp(t.settings.jokeOnly("6.7", "Six Seven")))).toBeTruthy();
+  await fireEvent.click(joke());
+  await vi.waitFor(() => expect(screen.queryByText(new RegExp(t.settings.jokeOnly("6.7", "Six Seven")))).toBeNull());
+  expect(screen.getByText(t.settings.start)).toBeTruthy();
+});
+
+test("a start that is not a score, or that has no room, is refused at once", async () => {
   open();
   const cut = field("Great", t.settings.from);
   await type(cut, "eight");
@@ -245,13 +361,13 @@ test("a cut that is not a score is refused at once, and one that overlaps is ref
   expect(sent()).toEqual([]);
   await type(cut, "9.5");
   await enter(cut);
-  await vi.waitFor(() => expect(said(cut)).toBe(ORDER));
+  expect(said(cut)).toBe("Between the tiers next to it, Great can start from 7.1 to 8.9.");
   await fireEvent.blur(cut);
   await settle();
   expect(cut.value).toBe("8.0");
   expect(said(cut)).toBe("");
   expect(cut.getAttribute("aria-invalid")).toBeNull();
-  expect(sent()).toHaveLength(1);
+  expect(sent()).toEqual([]);
 });
 
 test("a color is saved when the picker ends, not at each step of it", async () => {

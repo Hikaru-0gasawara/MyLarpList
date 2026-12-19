@@ -1,7 +1,7 @@
 import { beforeEach, expect, test, vi } from "vitest";
 import * as api from "./api";
 import { filterWorks, noFilters, searchWorks } from "./library";
-import { addResult, app, back, blankAdd, changeSettings, dropCollection, dropWork, fail, forward, go, inOrder, notify, openAdd, openAdded, openTag, openTier, openTopic, openType, PAGE, refreshWorks, setSearch, setTab, settled, shownWorks, start } from "./state.svelte";
+import { addResult, app, back, blankAdd, changeSettings, dropCollection, dropWork, fail, forward, go, inOrder, notify, openAdd, openAdded, openTag, openTier, openTopic, openType, PAGE, refreshWorks, resetTiers, setSearch, setTab, settled, shownWorks, start } from "./state.svelte";
 import { DEFAULTS, LIBRARY } from "./test-settings";
 import { DUNE, HEREDITARY, POKEMON, SHINING, WORKS } from "./test-works";
 import type { Found, Settings } from "./types";
@@ -137,6 +137,26 @@ test("a tier opens the library with only that tier, the others reset it, and Bac
   expect(app.filters.tier).toBe("great");
   openType("book");
   expect(app.filters.tier).toBeNull();
+});
+
+test("the library lets go of a tier that was removed, also when Back or Reset leads to it", async () => {
+  const { tiers } = app.settings;
+  const keep = (gone: string) => changeSettings((s) => ({ ...s, tiers: s.tiers.filter((x) => x.key !== gone) }));
+  vi.mocked(api.saveSettings).mockImplementation(async (s) => s);
+  openTier("great");
+  await keep("bad");
+  expect(app.filters.tier).toBe("great");
+  go({ screen: "settings", tab: "scores" });
+  await keep("great");
+  expect(app.filters.tier).toBeNull();
+  back();
+  expect(app.filters.tier).toBeNull();
+  app.settings = { ...app.settings, tiers: [{ ...tiers[0], key: "mine" }, ...tiers] };
+  openTier("mine");
+  vi.mocked(api.resetTiers).mockImplementation(async () => ({ ...app.settings, tiers }));
+  await resetTiers();
+  expect(app.filters.tier).toBeNull();
+  expect(app.settings.tiers).toEqual(tiers);
 });
 
 test("Add opens the empty search with the form, and erasing there does not close it", () => {
