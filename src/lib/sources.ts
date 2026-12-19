@@ -22,6 +22,8 @@ export type SourceInfo = {
   keySteps?: string[];
   /** logo: the Source's own approved file, shown unchanged, only where its terms ask for it. */
   credit?: { text: string; link?: string; logo?: string };
+  /** It answers only from its downloaded Catalog, as order.rs says. */
+  catalogOnly?: true;
   /** A Source the app cannot use itself, whose data arrives through this one: its credit shows while this one is on. */
   creditVia?: string;
 };
@@ -66,6 +68,7 @@ export const SOURCE_CATALOG: SourceInfo[] = [
   data("imdb", "IMDb", "Movie and series titles, episodes and ratings from the free data files.", SCREEN, "none", {
     roles: ["data", "import"],
     arrives: "B",
+    catalogOnly: true,
     gives: { movie: [g("search"), g("details"), g("score")], series: [g("search"), g("details"), g("score")] },
     credit: { text: "Information courtesy of IMDb (https://www.imdb.com). Used with permission.", link: "https://www.imdb.com" },
   }),
@@ -104,6 +107,7 @@ export const SOURCE_CATALOG: SourceInfo[] = [
   }),
   data("manami", "manami", "An offline list of anime titles, frozen in July 2026.", ["anime"], "none", {
     arrives: "B",
+    catalogOnly: true,
     gives: { anime: [g("search"), g("details")] },
     credit: { text: "Anime data from the manami anime database, licensed ODbL 1.0", link: "https://github.com/manami-project/anime-offline-database" },
   }),
@@ -243,6 +247,10 @@ export function cardState(info: SourceInfo, live: SourceState | undefined): Card
   if (!live.key_saved) return "needs_key";
   return live.auth_failed ? "attention" : "ready";
 }
+
+/** Whether a Source works for the person now: it is on, has the key it needs (also one that was refused) and one of its types is on, and one that is only a Catalog has it downloaded. */
+export const inUse = (info: SourceInfo, live: SourceState | undefined, typesOn: MediaType[], installed: string[]) =>
+  !!live?.on && (!live.needs_key || live.key_saved) && live.types.some((x) => typesOn.includes(x)) && (!info.catalogOnly || installed.includes(info.id));
 
 /** How one item of "What it gives" reads, given the card's state. A Source the app does not use reads from the catalog alone. */
 export function giveMark(give: Give | undefined, state: CardState): Mark {

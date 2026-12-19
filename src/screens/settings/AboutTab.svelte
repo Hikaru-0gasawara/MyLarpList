@@ -18,7 +18,7 @@
 <section class="panel">
   <p><b>{t.appName}</b></p>
   <p class="dim">{t.settings.version(app.version)}</p>
-  <h2>{t.settings.credits}</h2>
+  <h3>{t.settings.credits}</h3>
   <p>{t.settings.creditsText}</p>
   {#each credited as info (info.id)}
     <p data-credit={info.id}>
@@ -33,7 +33,7 @@
 </section>
 
 <style>
-  h2{font-size:17px;margin:20px 0 8px}
+  h3{font:600 1.2em/1.2 var(--num);margin:20px 0 8px}
   p{max-width:60ch}
   .logo{display:block;height:16px;width:auto;margin-bottom:6px}
   .link{border:0;background:none;padding:0;color:var(--ink);text-decoration:underline;text-underline-offset:3px}

@@ -327,13 +327,13 @@ check(pages, "Settings › Sources shows every known source with its state, open
 
 // How the real window hands over the side buttons can only be seen here: its own history must not move too.
 check(pages, "the side buttons of the mouse go back and forward between the tabs of Settings", async (evaluate, _dir, send) => {
-  if (!(await settings(evaluate, send, "Data")) || !(await settings(evaluate, send, "About"))) return false;
+  if (!(await settings(evaluate, send, "Data")) || !(await settings(evaluate, send, "Scores"))) return false;
   const opened = (tab) => until(evaluate, `document.querySelector("[role=tab][aria-selected=true]")?.textContent === ${JSON.stringify(tab)}`);
   const side = async (button) => { for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x: 400, y: 300, button, clickCount: 1 }); };
   await side("back");
   if (!(await opened("Data"))) return false;
   await side("forward");
-  return opened("About");
+  return opened("Scores");
 });
 
 check(damaged, "the window shows the problem and nothing else", async (evaluate, dir) => {
@@ -469,7 +469,7 @@ check(big, "Tab from the last work drawn goes on to the next one", async (evalua
 
 // --shots: a PNG of each new screen in three themes, from invented data in a temporary folder.
 const THEMES = [["dark", "dark"], ["light", "light"], ["catppuccin_latte", "latte"]];
-const SETTINGS_TABS = ["Appearance", "Menu", "Work page", "Home", "Dates and time", "Scores", "Data", "About"];
+const SETTINGS_TABS = ["Appearance", "Menu and pages", "Scores", "Data"];
 const isoDay = (d) => d.toLocaleDateString("sv");
 const daysAgo = (n) => isoDay(new Date(Date.now() - n * 86_400_000));
 const lastYear = (month, day) => `${new Date().getFullYear() - 1}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;

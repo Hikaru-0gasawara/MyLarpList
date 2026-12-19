@@ -65,7 +65,7 @@ What leaves your computer from stage B on:
 - No key is required. A key only unlocks a Source that asks for one.
 - A key you add is kept in the Windows Credential Manager. It is never written to the database, the settings, a backup or an export, and once saved it is never shown again.
 
-The credits of the Sources in use are in Settings, About.
+The credits of the Sources in use are in Settings, Data.
 
 ## Measurements
 

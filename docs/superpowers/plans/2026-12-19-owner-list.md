@@ -79,8 +79,8 @@ Cada uma tem a recomendação. Uma tarefa que depende de escolha aberta espera p
 
 **Files:** `src/lib/{state.svelte,strings,sources}.ts`, `src/screens/Settings.svelte`, `src/screens/settings/*.svelte`. Testes: `Settings.test.ts`, `sources.test.ts`, smoke.
 
-- [ ] Abas: Appearance (com Dates), Menu and pages (com Home e Work page), Scores, Sources, Data (com About, se E5). Estudo 2, `bands-settings` item 4, com as correções (a), (c) e (e).
-- [ ] `inUse(info, live, typesOn, installed)` em `sources.ts` e a caixa "In use now" ao lado dos filtros; Clear também a desmarca. Estudo 1, Sources, item 1.
+- [x] Abas: Appearance (com Dates), Menu and pages (com Home e Work page), Scores, Sources, Data (com About, se E5). Estudo 2, `bands-settings` item 4, com as correções (a), (c) e (e).
+- [x] `inUse(info, live, typesOn, installed)` em `sources.ts` e a caixa "In use now" ao lado dos filtros; Clear também a desmarca. Estudo 1, Sources, item 1.
 
 ### Task 4: Faixas de nota que a pessoa cria, remove, encolhe e aumenta
 

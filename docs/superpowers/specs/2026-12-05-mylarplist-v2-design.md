@@ -189,7 +189,7 @@ Fica em Settings, na aba Sources, e se inspira na do Floppy, que a pessoa testou
   - **Needs attention**: a chave falhou;
   - **Not available**: não dá para usar, com o motivo, por exemplo "os termos proíbem apps de lista", "o serviço acabou" ou "sem API pública";
   - **Not yet supported**: o app ainda não fala com ela; o cartão diz em que etapa chega, ou que não está previsto.
-- No topo há busca e dois filtros: tipo de mídia, e papel (dados ou importação).
+- No topo há busca e três filtros: tipo de mídia, papel (dados ou importação), e "In use now" **(você)**. Este mostra só as fontes que funcionam agora: ligadas, com a chave salva quando precisam de uma, com pelo menos um dos seus tipos ligado e, quando a fonte é só um catálogo (IMDb e manami), com ele baixado. Uma chave recusada continua na lista, com o aviso.
 - Ao abrir um cartão, aparece **o que a fonte dá para cada tipo**: busca, detalhes, capa, logo, fundo, elenco, nota, lançamentos. Cada item vem marcado como ativo ou como dependente da chave. A ideia vem do Floppy.
 - Ao abrir um cartão também aparece **a conexão**:
   - o campo da chave, mascarado;
@@ -408,22 +408,21 @@ Base16 e Base24 viram esse formato assim: `base00` vira background, `base01` pan
 
 ## Ajustes
 
-Continuam todos os da versão 1, menos "menu no topo". Entram estes, agrupados em abas **(minha)**:
+Continuam todos os da versão 1, menos "menu no topo". Entram estes, agrupados em cinco abas, com os parecidos juntos **(você)**:
 
 | Aba | Ajustes |
 |---|---|
 | Appearance | tema e cores; fonte; tamanho do texto; densidade; cantos; tamanho das capas; temas por cartão |
-| Menu | lado (esquerda ou direita); ordem e visibilidade das duas ilhas; nome e logo no topo (logo, nome, os dois ou nenhum) |
-| Library | tipos ligados; título original, em inglês ou romaji; esconder nomes de episódios não vistos; esconder a sinopse de temporadas não vistas |
-| Work page | ordem e visibilidade das seções |
-| Dates and time | formato de data; hora em 12 ou 24 h; primeiro dia da semana; formato de duração ("1h 30m" ou "90 min") |
-| Time spent | palavras por página; palavras por minuto; minutos por capítulo; minutos por edição |
-| Home | fileiras, como na versão 1 |
-| Discover | sugestões ligadas ou não; mostrar as com aviso; prateleira de "Not interested" |
+| Appearance, "Dates and time" | formato de data; hora em 12 ou 24 h; primeiro dia da semana; formato de duração ("1h 30m" ou "90 min"); e o tempo gasto: palavras por página, palavras por minuto, minutos por capítulo, minutos por edição |
+| Menu and pages, "Menu" | lado (esquerda ou direita); ordem e visibilidade das duas ilhas, que também liga e desliga os tipos; nome e logo no topo (logo, nome, os dois ou nenhum) |
+| Menu and pages, "Home" | fileiras, como na versão 1 |
+| Menu and pages, "Work page" | ordem e visibilidade das seções |
+| Menu and pages, "Library" | título original, em inglês ou romaji; esconder nomes de episódios não vistos; esconder a sinopse de temporadas não vistas |
+| Menu and pages, "Discover" | sugestões ligadas ou não; mostrar as com aviso; prateleira de "Not interested" |
 | Scores | formato e faixas, como na versão 1 |
 | Sources | a [página de provedores](#página-de-provedores), com as chaves, os catálogos e a ordem de fontes de cada tipo; checagem ao abrir o app ligada ou não; país para "onde assistir"; sinopse em português; conteúdo adulto |
 | Data | pasta da cópia de segurança; exportar e restaurar; importar; abrir a pasta de dados; limpar cache de capas; apagar os dados de um tipo, com confirmação escrita |
-| About | versão e créditos |
+| Data, "About" | versão e créditos **(minha)** |
 
 Tudo vale na hora, sem botão de salvar, como na versão 1. Cada aba mostra só os ajustes que já funcionam na etapa em que o app está; Settings fica sempre no pé do menu, mesmo com tudo o mais escondido **(minha)**.
 

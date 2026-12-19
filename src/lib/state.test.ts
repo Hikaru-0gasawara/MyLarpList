@@ -310,12 +310,12 @@ test("a new place leaves nothing to go forward to, and neither does a work just 
 
 test("the tabs of the settings are places, and the one that is open is not another", () => {
   go({ screen: "settings", tab: "data" });
-  setTab("about");
-  setTab("about");
+  setTab("scores");
+  setTab("scores");
   back();
   expect(app.route).toEqual({ screen: "settings", tab: "data" });
   forward();
-  expect(app.route).toEqual({ screen: "settings", tab: "about" });
+  expect(app.route).toEqual({ screen: "settings", tab: "scores" });
   // From the open card of a Source, its tab leads to the cards, and Back to the card.
   go({ screen: "settings", tab: "sources", source: "tmdb" });
   setTab("sources");

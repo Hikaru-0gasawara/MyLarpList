@@ -472,37 +472,54 @@ test("a copy and an export say where the file went; giving up the export says no
 // Tabs
 
 test("the tab comes from the route, and a tab button changes it and moves with the arrow keys", async () => {
-  open("dates");
-  expect(tabButton("dates").getAttribute("aria-selected")).toBe("true");
-  expect(tabButton("dates").getAttribute("tabindex")).toBe("0");
+  open("appearance");
+  expect(tabButton("appearance").getAttribute("aria-selected")).toBe("true");
+  expect(tabButton("appearance").getAttribute("tabindex")).toBe("0");
   expect(tabButton("scores").getAttribute("tabindex")).toBe("-1");
-  expect(screen.getByRole("tabpanel").getAttribute("aria-labelledby")).toBe(tabButton("dates").id);
+  expect(screen.getByRole("tabpanel").getAttribute("aria-labelledby")).toBe(tabButton("appearance").id);
   expect(button(t.settings.clocks.h24).getAttribute("aria-pressed")).toBe("true");
   await press(t.settings.tabs.menu);
   expect(app.route).toEqual({ screen: "settings", tab: "menu" });
   tabButton("menu").focus();
   await fireEvent.keyDown(tabButton("menu"), { key: "ArrowRight" });
-  expect(app.route).toEqual({ screen: "settings", tab: "work" });
-  await vi.waitFor(() => expect(document.activeElement).toBe(tabButton("work")));
-  await fireEvent.keyDown(tabButton("work"), { key: "ArrowRight" });
-  expect(app.route).toEqual({ screen: "settings", tab: "home" });
-  await fireEvent.keyDown(tabButton("home"), { key: "ArrowLeft" });
-  expect(app.route).toEqual({ screen: "settings", tab: "work" });
-  await fireEvent.keyDown(tabButton("work"), { key: "ArrowLeft" });
+  expect(app.route).toEqual({ screen: "settings", tab: "scores" });
+  await vi.waitFor(() => expect(document.activeElement).toBe(tabButton("scores")));
+  await fireEvent.keyDown(tabButton("scores"), { key: "ArrowLeft" });
+  expect(app.route).toEqual({ screen: "settings", tab: "menu" });
   await fireEvent.keyDown(tabButton("menu"), { key: "ArrowLeft" });
   expect(app.route).toEqual({ screen: "settings", tab: "appearance" });
   await fireEvent.keyDown(tabButton("appearance"), { key: "ArrowLeft" }); // around to the last
-  expect(app.route).toEqual({ screen: "settings", tab: "about" });
+  expect(app.route).toEqual({ screen: "settings", tab: "data" });
+});
+
+test("every option is still there in the five tabs, each group under its name", async () => {
+  open("appearance");
+  const titles = () => within(screen.getByRole("tabpanel")).getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+  expect(screen.getByLabelText(t.settings.textSize)).toBeTruthy();
+  expect(titles()).toEqual([t.settings.parts.dates]);
+  expect(screen.getByRole("group", { name: t.settings.dateFormat })).toBeTruthy();
+  await press(t.settings.tabs.menu);
+  expect(titles()).toEqual([t.settings.parts.menu, t.settings.parts.home, t.settings.parts.work]);
+  expect(screen.getByRole("group", { name: t.settings.side })).toBeTruthy();
+  expect(screen.getByRole("checkbox", { name: t.home.rows.planned })).toBeTruthy();
+  expect(screen.getByRole("checkbox", { name: t.work.sections.story })).toBeTruthy();
+  await press(t.settings.tabs.scores);
+  expect(button(t.settings.formats.letters)).toBeTruthy();
+  await press(t.settings.tabs.sources);
+  expect(await screen.findByRole("list", { name: t.sources.all })).toBeTruthy();
+  await press(t.settings.tabs.data);
+  expect(titles()).toEqual([t.settings.backup, t.settings.deleteType, t.settings.parts.about]);
   expect(screen.getByText(t.settings.version("1.2.3"))).toBeTruthy();
+  expect(screen.getByRole("heading", { level: 3, name: t.settings.credits })).toBeTruthy();
 });
 
 test("Alt and an arrow on a tab is not a move between the tabs, and the focus follows the tab that Back opens", async () => {
   open("data");
-  await press(t.settings.tabs.about);
-  tabButton("about").focus();
+  await press(t.settings.tabs.scores);
+  tabButton("scores").focus();
   // Not taken here: App goes back with it.
-  for (const mod of ["altKey", "ctrlKey", "metaKey"]) expect(await fireEvent.keyDown(tabButton("about"), { key: "ArrowLeft", [mod]: true })).toBe(true);
-  expect(app.route).toEqual({ screen: "settings", tab: "about" });
+  for (const mod of ["altKey", "ctrlKey", "metaKey"]) expect(await fireEvent.keyDown(tabButton("scores"), { key: "ArrowLeft", [mod]: true })).toBe(true);
+  expect(app.route).toEqual({ screen: "settings", tab: "scores" });
   await act(back);
   expect(app.route).toEqual({ screen: "settings", tab: "data" });
   expect(document.activeElement).toBe(tabButton("data"));
@@ -527,7 +544,7 @@ test("a text size is saved at once, and the screen applies it", async () => {
 });
 
 test("dates show today in every format, the clock and the first day of the week are saved", async () => {
-  open("dates");
+  open("appearance");
   expect(screen.getAllByRole("button", { name: new RegExp(`^${t.settings.dateFormats.iso}`) })).toHaveLength(1);
   expect(button(new RegExp(`^${t.settings.dateFormats.iso}`)).textContent).toContain(formatDay(today(), { ...DEFAULTS, date_format: "iso" }));
   await press(new RegExp(`^${t.settings.dateFormats.day_first}`));
@@ -550,7 +567,7 @@ test("the last page of the menu cannot be hidden, and a move is saved at once", 
 });
 
 test("the_work_page_tab_moves_and_hides_sections", async () => {
-  open("work");
+  open("menu");
   expect(screen.getByText(t.settings.workHint)).toBeTruthy();
   expect(screen.getAllByText(t.settings.nothingYet)).toHaveLength(2);
   for (const key of ["parts", "links"] as const) {

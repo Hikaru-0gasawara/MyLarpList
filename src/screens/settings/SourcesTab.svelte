@@ -2,13 +2,13 @@
   import { tick } from "svelte";
   import * as api from "../../lib/api";
   import { formatDay, formatTime } from "../../lib/dates";
-  import { fold, TYPES } from "../../lib/library";
+  import { fold, onTypes, TYPES } from "../../lib/library";
   import Confirm from "../../lib/parts/Confirm.svelte";
   import Icon, { type IconName } from "../../lib/parts/Icon.svelte";
   import SlotList from "../../lib/parts/SlotList.svelte";
   import CatalogSection from "./CatalogSection.svelte";
   import { set } from "./set";
-  import { cardState, countryName, giveMark, SOURCE_CATALOG, WATCH_COUNTRIES, type CardState, type Give, type Mark, type SourceInfo } from "../../lib/sources";
+  import { cardState, countryName, giveMark, inUse, SOURCE_CATALOG, WATCH_COUNTRIES, type CardState, type Give, type Mark, type SourceInfo } from "../../lib/sources";
   import { app, back, changeSettings, fail, go, sentence } from "../../lib/state.svelte";
   import { t } from "../../lib/strings";
   import type { CatalogState, MediaType, Slot, SourceState } from "../../lib/types";
@@ -25,6 +25,8 @@
   let text = $state("");
   let type = $state<MediaType | "all">("all");
   let role = $state<"data" | "import" | "all">("all");
+  let used = $state(false);
+  let find = $state<HTMLInputElement>();
   // By Source: the key typed and not saved yet, whether its test call is running, and what the last Save or Remove said.
   let typed = $state<Record<string, string>>({});
   let testing = $state<Record<string, boolean>>({});
@@ -57,7 +59,8 @@
     const route = app.route;
     return route.screen === "settings" && route.source ? SOURCE_CATALOG.find((x) => x.id === route.source) : undefined;
   });
-  const shown = $derived(BY_NAME.filter((x) => (type === "all" || x.types.includes(type)) && (role === "all" || x.roles.includes(role)) && fold(`${x.name} ${x.blurb}`).includes(fold(text.trim()))));
+  const installed = $derived(catalogs.filter((x) => x.installed).map((x) => x.id));
+  const shown = $derived(BY_NAME.filter((x) => (!used || inUse(x, liveOf(x.id), onTypes(app.settings), installed)) && (type === "all" || x.types.includes(type)) && (role === "all" || x.roles.includes(role)) && fold(`${x.name} ${x.blurb}`).includes(fold(text.trim()))));
   const ordered = $derived(TYPES.filter((x) => app.settings.source_order[x].length > 1));
 
   const liveOf = (id: string) => live?.find((x) => x.id === id);
@@ -70,6 +73,11 @@
   async function turn(id: string, on: boolean) {
     await changeSettings((s) => ({ ...s, sources_off: [...s.sources_off.filter((x) => x !== id), ...(on ? [] : [id])] })).catch(fail);
     await refresh();
+  }
+
+  function clear() {
+    [text, type, role, used] = ["", "all", "all", false];
+    find?.focus(); // the button goes away
   }
 
   const reorder = (kind: MediaType, slots: Slot[]) => changeSettings((s) => ({ ...s, source_order: { ...s.source_order, [kind]: slots.map((x) => x.key) } })).catch(fail);
@@ -262,7 +270,7 @@
   <search class="tools">
     <label class="find">
       <span>{t.sources.search}</span>
-      <input class="field" type="search" bind:value={text} placeholder={t.sources.searchHint} autocomplete="off" spellcheck="false" />
+      <input class="field" type="search" bind:this={find} bind:value={text} placeholder={t.sources.searchHint} autocomplete="off" spellcheck="false" />
     </label>
     <label>
       <span>{t.sources.type}</span>
@@ -278,6 +286,7 @@
         {#each ROLES as [key, name] (key)}<option value={key}>{name}</option>{/each}
       </select>
     </label>
+    <label class="used"><input type="checkbox" bind:checked={used} />{t.sources.inUse}</label>
     <p class="count" role="status">{t.sources.count(shown.length)}</p>
   </search>
 
@@ -298,7 +307,7 @@
   {:else}
     <div class="none">
       <p>{t.sources.none}</p>
-      <button class="btn" onclick={() => ((text = ""), (type = "all"), (role = "all"))}>{t.library.clear}</button>
+      <button class="btn" onclick={clear}>{t.library.clear}</button>
     </div>
   {/if}
 
@@ -329,6 +338,8 @@
   .tools{display:flex;flex-wrap:wrap;gap:12px 16px;align-items:end;margin-bottom:16px}
   .tools label{display:grid;gap:4px}
   .tools label span{font-size:.86em;color:var(--dim)}
+  .tools .used{display:flex;gap:8px;align-items:center;padding-bottom:7px}
+  .used input{accent-color:var(--ink);width:17px;height:17px;margin:0}
   .find{flex:1 1 220px;max-width:360px}
   .count{margin-left:auto;padding-bottom:7px;color:var(--dim);font-variant-numeric:tabular-nums}
   .none{display:grid;justify-items:start;gap:12px;padding:32px 0;color:var(--dim)}
@@ -388,6 +399,7 @@
     .open header{grid-template-columns:44px minmax(0,1fr)}
     .open .mono{width:44px;height:44px;font-size:17px}
     .open header>.state{grid-column:2}
+    .tools .used{padding-bottom:0}
     .count{margin-left:0;padding-bottom:0}
   }
 </style>

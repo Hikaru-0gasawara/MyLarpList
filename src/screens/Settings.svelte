@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Component } from "svelte";
   import { app, SETTINGS_TABS, setTab, type SettingsTab } from "../lib/state.svelte";
   import { t } from "../lib/strings";
   import AboutTab from "./settings/AboutTab.svelte";
@@ -12,11 +13,17 @@
   import WorkTab from "./settings/WorkTab.svelte";
 
   const uid = $props.id();
-  const TABS = { appearance: AppearanceTab, menu: MenuTab, work: WorkTab, home: HomeTab, dates: DatesTab, scores: ScoresTab, sources: SourcesTab, data: DataTab, about: AboutTab };
+  // What each tab shows, from top to bottom: a part without a title is what the tab is named for.
+  const TABS: Record<SettingsTab, [part: Component, title?: string][]> = {
+    appearance: [[AppearanceTab], [DatesTab, t.settings.parts.dates]],
+    menu: [[MenuTab, t.settings.parts.menu], [HomeTab, t.settings.parts.home], [WorkTab, t.settings.parts.work]],
+    scores: [[ScoresTab]],
+    sources: [[SourcesTab]],
+    data: [[DataTab], [AboutTab, t.settings.parts.about]],
+  };
 
   // The tab is in the route, so Back finds it. When the route has moved on (a restored list), the last one stays.
   const tab = $derived(app.route.screen === "settings" ? app.route.tab : app.settingsTab);
-  const Tab = $derived(TABS[tab]);
   $effect(() => {
     if (app.route.screen === "settings") app.settingsTab = app.route.tab;
   });
@@ -55,14 +62,19 @@
 </div>
 
 <div role="tabpanel" id="{uid}-panel" aria-labelledby="{uid}-{tab}" tabindex="-1">
-  <Tab />
+  {#each TABS[tab] as [Part, title] (Part)}
+    {#if title}<h2>{title}</h2>{/if}
+    <Part />
+  {/each}
 </div>
 
 <style>
   h1{margin-bottom:16px}
   .tabs{display:flex;flex-wrap:wrap;gap:2px 4px;margin-bottom:16px;border-bottom:1px solid var(--line)}
-  .tabs button{border:0;border-bottom:2px solid transparent;background:none;padding:8px 14px;color:var(--dim);border-radius:calc(var(--r)*.5) calc(var(--r)*.5) 0 0}
+  .tabs button{border:0;border-bottom:2px solid transparent;background:none;padding:6px 11px;color:var(--dim);border-radius:calc(var(--r)*.5) calc(var(--r)*.5) 0 0}
   .tabs button:hover{color:var(--ink)}
   .tabs button[aria-selected=true]{color:var(--ink);font-weight:600;border-bottom-color:var(--accent)}
   [role=tabpanel]{outline:0}
+  h2:not(:first-child){margin-top:28px}
+  @media (max-width:720px){.tabs button{padding:6px}}
 </style>

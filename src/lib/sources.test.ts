@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { SOURCE_CATALOG, cardState, giveMark, type SourceInfo } from "./sources";
+import { SOURCE_CATALOG, cardState, giveMark, inUse, type SourceInfo } from "./sources";
 import type { SourceState } from "./types";
 
 const info = (extra: Partial<SourceInfo> = {}): SourceInfo => ({
@@ -17,6 +17,21 @@ test("every_state_from_the_live_list", () => {
   expect(cardState(info(), live({ auth_failed: true }))).toBe("attention");
   expect(cardState(info(), live())).toBe("ready");
   expect(cardState(info(), live({ needs_key: false, key_saved: false }))).toBe("no_key");
+});
+
+test("a_source_is_in_use_when_it_works_for_the_person_now", () => {
+  const is = (source: Partial<SourceState> | undefined, extra: Partial<SourceInfo> = {}, installed: string[] = []) => inUse(info(extra), source && live(source), ["movie"], installed);
+  expect(is({})).toBe(true);
+  expect(is({ needs_key: false, key_saved: false })).toBe(true);
+  expect(is({ auth_failed: true })).toBe(true); // hidden, its problem would be hidden too
+  expect(is(undefined)).toBe(false); // the app does not use it
+  expect(is({ on: false })).toBe(false);
+  expect(is({ key_saved: false })).toBe(false);
+  expect(is({ types: ["book"] })).toBe(false);
+  expect(is({ types: ["book", "movie"] })).toBe(true);
+  expect(is({}, { catalogOnly: true })).toBe(false);
+  expect(is({}, { catalogOnly: true }, ["x"])).toBe(true);
+  expect(SOURCE_CATALOG.filter((x) => x.catalogOnly).map((x) => x.id)).toEqual(["imdb", "manami"]);
 });
 
 test("a_mark_follows_the_card_state", () => {

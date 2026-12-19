@@ -105,6 +105,28 @@ test("filters_by_type_and_role_and_searches_names", async () => {
   expect(screen.getByText(t.sources.none)).toBeTruthy();
   await fireEvent.click(button(t.library.clear));
   expect(shown()).toHaveLength(SOURCE_CATALOG.length);
+  expect(document.activeElement).toBe(screen.getByLabelText(t.sources.search)); // the button went away
+});
+
+test("in_use_now_shows_the_sources_that_work_and_goes_with_the_other_filters", async () => {
+  keys.add("tmdb");
+  stored = { ...stored, sources_off: ["tvmaze"] };
+  vi.mocked(api.catalogsState).mockResolvedValue([catalog("imdb", { installed: { bytes: 1, built_at: "2026-12-01T10:00:00", cast: false } }), catalog("manami")]);
+  await start();
+  await open();
+  const box = screen.getByRole("checkbox", { name: t.sources.inUse }) as HTMLInputElement;
+  await fireEvent.click(box);
+  await vi.waitFor(() => expect(shown()).toContain("imdb")); // its Catalog is installed
+  expect(shown()).toContain("tmdb");
+  // Off, without its Catalog, without its key, and one the app does not use.
+  for (const id of ["tvmaze", "manami", "myanimelist", "igdb"]) expect(shown()).not.toContain(id);
+  await choose(t.sources.type, "book");
+  expect(shown()).toEqual(["openlibrary"]);
+  await choose(t.sources.type, "comic");
+  expect(shown()).toEqual([]);
+  await fireEvent.click(button(t.library.clear));
+  expect(box.checked).toBe(false);
+  expect(shown()).toHaveLength(SOURCE_CATALOG.length);
 });
 
 test("a_refused_key_shows_the_reason_and_keeps_focus_and_text", async () => {
