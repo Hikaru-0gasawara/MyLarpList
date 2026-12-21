@@ -85,6 +85,12 @@ pub fn lookup(f: &dyn Fetch, key: Option<&str>, t: MediaType, codes: &[(String, 
     details(f, key, t, code).map(Some)
 }
 
+/// The small cover of its own code.
+pub fn picture(f: &dyn Fetch, _key: Option<&str>, _t: MediaType, code: &str) -> Result<Option<String>, NetError> {
+    let reply = get_json(f, &format!("{SITE}/search.json?q={}&fields=cover_i", encode(&format!("key:/works/{code}"))))?;
+    Ok(reply["docs"][0]["cover_i"].as_i64().map(|id| cover(id, 'M')))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

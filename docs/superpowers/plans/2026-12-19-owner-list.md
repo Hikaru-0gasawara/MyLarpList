@@ -113,7 +113,7 @@ Cada uma tem a recomendação. Uma tarefa que depende de escolha aberta espera p
 
 - [x] A primeira resposta cresce sem pedir mais: 50 nas Sources que deixam, 100 no Catalog.
 - [x] "Show more" por fileira, com a página seguinte (`search_more`). Quando ela não traz nada novo, o botão continua e uma frase diz por quê.
-- [ ] Se E1: uma fileira por Source pronta, com as duas frases de privacidade da tela corrigidas junto.
+- [x] Se E1: uma fileira por Source pronta, com as duas frases de privacidade da tela corrigidas junto.
 
 ### Task 8: Capas para toda obra que tiver uma
 
@@ -122,7 +122,7 @@ Cada uma tem a recomendação. Uma tarefa que depende de escolha aberta espera p
 - [x] Ao salvar uma chave, as obras dos tipos dela são conferidas de novo, e ganham capa e elenco.
 - [x] Sem TMDB pronto, uma frase diz por que um filme não tem capa, com o botão Open Sources.
 - [x] O Sync diz "Cover added" quando só a capa veio.
-- [ ] Se E2: a capa de um resultado do Catalog vem pelo código, só quando ele aparece na tela.
+- [x] Se E2: a capa de um resultado do Catalog vem pelo código, só quando ele aparece na tela.
 
 ## Fora deste plano
 

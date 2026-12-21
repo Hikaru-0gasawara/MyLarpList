@@ -8,6 +8,7 @@
    "episodeCount": null,
    "averageRating": "84.01",
    "posterImage": {
+    "small": "https://media.kitsu.app/anime/poster_images/12/small.jpg",
     "large": "https://media.kitsu.app/anime/poster_images/12/large.jpg"
    },
    "titles": {

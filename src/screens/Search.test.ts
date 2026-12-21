@@ -22,9 +22,13 @@ const here = (source: string, ...list: Found[]): SearchReply => ({ source, catal
 /** The same answer, which also found these works of the list. */
 const knows = (r: SearchReply, ...in_list: number[]): SearchReply => ({ ...r, in_list });
 const NONE = reply(null);
-/** The first ask of each type gets `first`; the ask of the next ready Source gets `next`, which by default finds none left. */
+/** The first ask of each type gets `first`; the asks after it get `next`, which by default finds none left, and none is left once its Source was asked. */
 const answer = (first: (type: MediaType) => SearchReply | Promise<SearchReply>, next: (type: MediaType) => SearchReply | Promise<SearchReply> = () => NONE) =>
-  vi.mocked(api.searchSources).mockImplementation(async (type, _text, skip = []) => (skip.length ? next(type) : first(type)));
+  vi.mocked(api.searchSources).mockImplementation(async (type, _text, skip = []) => {
+    if (!skip.length) return first(type);
+    const r = await next(type);
+    return r.source && skip.some((s) => s === r.source || s === `catalog:${r.source}`) ? NONE : r;
+  });
 
 const field = () => screen.getByLabelText(t.search.label) as HTMLInputElement;
 const typeText = (text: string) => fireEvent.input(field(), { target: { value: text } });
@@ -44,6 +48,7 @@ beforeEach(async () => {
   vi.mocked(api.listWorks).mockResolvedValue([]);
   vi.mocked(api.listTopics).mockResolvedValue([]);
   vi.mocked(api.sourcesState).mockResolvedValue([live("tmdb", ["movie", "series"]), live("tvmaze", ["series"]), live("openlibrary", ["book"])]);
+  vi.mocked(api.catalogThumb).mockResolvedValue(null);
   answer(() => reply("tmdb"));
   await start();
   render(TopBar);
@@ -327,24 +332,27 @@ test("a_catalog_answer_is_labelled_on_this_computer", async () => {
   expect(screen.getByText("Movies and books were searched on this computer. For series, the text was sent to TMDB.")).toBeTruthy();
 });
 
-test("a_catalog_hit_gets_a_drawn_cover_and_a_live_one_its_picture_through_rust", async () => {
+test("a_catalog_hit_asks_for_its_picture_by_code_and_a_live_one_by_its_address", async () => {
   const url = "https://static.tvmaze.com/uploads/images/medium_portrait/1/1.jpg";
   vi.mocked(api.searchThumb).mockResolvedValue("tvmaze-1.jpg");
   vi.mocked(api.thumbUrl).mockImplementation((name) => `asset://search/${name}`);
-  answer((type) => (type === "movie" ? here("imdb", found("movie", "imdb", "Hereditary")) : type === "series" ? reply("tvmaze", found("series", "tvmaze", "Hereditary", 2018, url)) : NONE));
+  answer((type) => (type === "movie" ? here("imdb", found("movie", "imdb", "Hereditary"), found("movie", "imdb", "Midsommar")) : type === "series" ? reply("tvmaze", found("series", "tvmaze", "Hereditary", 2018, url)) : NONE));
+  vi.mocked(api.catalogThumb).mockImplementation(async (_type, _source, code) => (code === "imdb-Midsommar" ? "code-1.jpg" : null));
   await typeText("hereditary");
   await enter();
   const drawn = await open("Hereditary");
   expect(drawn.querySelector(".drawn")).toBeTruthy();
   const pictured = await open("Hereditary", "Series, 2018");
   await vi.waitFor(() => expect(pictured.querySelector("img")?.getAttribute("src")).toBe("asset://search/tvmaze-1.jpg"));
-  expect(drawn.querySelector("img")).toBeNull();
+  await vi.waitFor(async () => expect((await open("Midsommar")).querySelector("img")?.getAttribute("src")).toBe("asset://search/code-1.jpg"));
+  expect(drawn.querySelector("img")).toBeNull(); // nobody gave one: the drawn cover stays
+  expect(vi.mocked(api.catalogThumb).mock.calls).toEqual([["movie", "imdb", "imdb-Hereditary"], ["movie", "imdb", "imdb-Midsommar"]]);
   expect(vi.mocked(api.searchThumb).mock.calls).toEqual([["tvmaze", url]]);
 });
 
-// Choice 15: each type also asks the next ready Source, once, in a row of its own.
+// Each type asks every ready Source, one after the other, each in a row of its own.
 
-test("each_type_asks_the_next_ready_source_once_and_shows_its_own_row", async () => {
+test("each_type_asks_the_next_ready_source_and_shows_its_own_row", async () => {
   answer(() => here("imdb", found("movie", "imdb", "Hereditary")), () => reply("tmdb", found("movie", "tmdb", "Hereditary")));
   app.search.type = "movie";
   await typeText("hereditary");
@@ -356,8 +364,23 @@ test("each_type_asks_the_next_ready_source_once_and_shows_its_own_row", async ()
   expect(vi.mocked(api.searchSources).mock.calls).toEqual([
     ["movie", "hereditary", []],
     ["movie", "hereditary", ["catalog:imdb"]],
+    ["movie", "hereditary", ["catalog:imdb", "tmdb"]],
   ]);
   expect(screen.getByText("Movies were searched on this computer. For movies, the text was sent to TMDB.")).toBeTruthy();
+});
+
+test("every_ready_source_is_asked_in_turn_each_passing_over_all_the_ones_before", async () => {
+  const order = ["myanimelist", "kitsu", "mangadex"];
+  vi.mocked(api.searchSources).mockImplementation(async (_type, _text, skip = []) => {
+    const next = order.find((s) => !skip.includes(s));
+    return next ? reply(next, found("anime", next, `By ${next}`)) : NONE; // a live answer names only itself in `asked`
+  });
+  app.search.type = "anime";
+  await typeText("frieren");
+  await enter();
+  for (const s of order) expect(await screen.findByText(`By ${s}`, { selector: "b" })).toBeTruthy();
+  await vi.waitFor(() => expect(vi.mocked(api.searchSources).mock.calls.map(([, , skip]) => skip)).toEqual([[], ["myanimelist"], ["myanimelist", "kitsu"], order]));
+  await vi.waitFor(() => expect(document.querySelectorAll(".found .row").length).toBe(3));
 });
 
 test("a_failed_first_source_asks_no_second", async () => {
@@ -393,7 +416,7 @@ test("a_slow_or_failing_second_source_leaves_the_first_row_as_it_is", async () =
   answer(() => here("imdb"), () => reply("tmdb", found("movie", "tmdb", "Midsommar")));
   await fireEvent.click(within(movies).getByRole("button", { name: t.found.retry }));
   await within(movies).findByText("Midsommar", { selector: "b" });
-  expect(vi.mocked(api.searchSources)).toHaveBeenLastCalledWith("movie", "hereditary", ["catalog:imdb"]);
+  await vi.waitFor(() => expect(vi.mocked(api.searchSources).mock.calls.slice(-2).map(([, , skip]) => skip)).toEqual([["catalog:imdb"], ["catalog:imdb", "tmdb"]]));
   expect(within(movies).getByText("Hereditary", { selector: "b" })).toBeTruthy();
   await vi.waitFor(() => expect(document.activeElement).toBe(document.getElementById("found-movie")));
 });

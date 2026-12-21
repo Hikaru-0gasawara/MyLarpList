@@ -91,10 +91,10 @@
       const reply = await api.searchSources(type, mine.ran!.text, one.skip);
       if (mine !== app.search.answers || one.id !== id) return;
       Object.assign(one, { source: reply.source, catalog: reply.catalog, found: reply.found, in_list: reply.in_list, more: reply.more, state: reply.source === null ? "none" : "found" });
-      // A Source answered: the next ready one is asked too, once, in a row of its own, unless the text changed since.
-      if (at === 0 && reply.source !== null && current) {
-        section.rows[1] = row(reply.asked);
-        void ask(type, mine, 1);
+      // A Source answered: the next ready one is asked too, in a row of its own, until none is left or the text changed since.
+      if (reply.source !== null && current) {
+        section.rows[at + 1] = row([...one.skip, ...reply.asked]);
+        void ask(type, mine, at + 1);
       }
     } catch (error) {
       if (mine !== app.search.answers || one.id !== id) return;
@@ -275,7 +275,7 @@
                   <PosterRow label={one.catalog ? t.found.here(kind, name) : t.found.section(kind, name)} items={one.found} key={(f, i) => `${f.source}/${f.code}/${i}`}>
                     {#snippet item(f, i, tab)}
                       {@const work = byId.get(app.added[keyOf(f)]) ?? null}
-                      <FoundPoster found={f} {i} {tab} {work} onbookmark={() => bookmark(f)} onstatus={(s) => (work ? changeStatus(work, s) : addAs(f, s))} />
+                      <FoundPoster found={f} catalog={one.catalog} {i} {tab} {work} onbookmark={() => bookmark(f)} onstatus={(s) => (work ? changeStatus(work, s) : addAs(f, s))} />
                     {/snippet}
                   </PosterRow>
                 {/if}

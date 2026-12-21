@@ -103,3 +103,5 @@ export const addFromSource = (mediaType: MediaType, source: string, code: string
 export const syncWork = (id: number) => invoke<string | null>("sync_work", { id });
 /** Downloads a result's thumbnail into `<data>/search` and answers its file name, for `thumbUrl`. */
 export const searchThumb = (source: string, url: string) => invoke<string>("search_thumb", { source, url });
+/** The same for a Catalog result, which has no address: a ready Source is asked by its code. Null when none gives a picture. */
+export const catalogThumb = (mediaType: MediaType, source: string, code: string) => invoke<string | null>("catalog_thumb", { mediaType, source, code });

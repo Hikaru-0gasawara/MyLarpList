@@ -11,9 +11,9 @@ export type Route = { screen: "home" } | { screen: "library" } | { screen: "work
 /** What the person wrote in the form to add a work. Without `title` or `type` the form follows the search. */
 export type AddFields = { title?: string; type?: MediaType; year: string; creator: string; synopsis: string; topics: string[]; status: Status; when: "unknown" | "today" | "another"; date: string };
 export const blankAdd = (): AddFields => ({ year: "", creator: "", synopsis: "", topics: [], status: "planned", when: "unknown", date: "" });
-/** One answer for a type. `skip`: what the type's first answer asked, so that this one asks the next ready Source. `page`: the last one read; `more`: the Source has another; `adding`: it was asked for. */
+/** One answer for a type. `skip`: what the rows before it asked, so that this one asks the next ready Source. `page`: the last one read; `more`: the Source has another; `adding`: it was asked for. */
 export type AnswerRow = { id: number; state: "busy" | "found" | "error" | "none"; source: string | null; catalog: boolean; found: Found[]; in_list: number[]; error: string; skip: string[]; page: number; more: boolean; adding: boolean; said: string };
-/** What the last search of the Sources found: for each type its first answer, then the next ready Source's. `ran`: what was searched. */
+/** What the last search of the Sources found: for each type an answer from each ready Source, in the order they were asked. `ran`: what was searched. */
 export type Answers = { ran: { text: string; type: string } | null; sections: { type: MediaType; rows: AnswerRow[] }[]; showAll: boolean };
 export const blankAnswers = (): Answers => ({ ran: null, sections: [], showAll: false });
 // `adding`: the form to add a work stays open, whatever the search finds. `form` and `answers`: kept here, so that Back finds them.

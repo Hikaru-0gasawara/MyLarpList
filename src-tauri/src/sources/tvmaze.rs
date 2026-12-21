@@ -143,6 +143,14 @@ pub fn lookup(f: &dyn Fetch, key: Option<&str>, t: MediaType, codes: &[(String, 
     }
 }
 
+/// The small poster of the show with this `imdb` code. `None`: TVmaze does not know it, or has no picture.
+pub fn picture(f: &dyn Fetch, _key: Option<&str>, _t: MediaType, code: &str) -> Result<Option<String>, NetError> {
+    match get_json(f, &format!("{API}/lookup/shows?imdb={}", encode(code))) {
+        Err(NetError::Status(404)) => Ok(None),
+        show => Ok(str_at(&show?, &["image", "medium"]).map(str::to_string)),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -37,7 +37,7 @@ Stage B1 adds the Sources tab in Settings: the list of every known Source, which
 
 ### Catalogs
 
-A Catalog is a file of titles kept on your computer, so that a search is also answered here. The next ready Source still gets the search text, and answers in a row of its own. There is one for each of these Sources:
+A Catalog is a file of titles kept on your computer, so that a search is also answered here. Every ready Source still gets the search text, and answers in a row of its own. There is one for each of these Sources:
 
 | Catalog | Types | Download |
 |---|---|---|
@@ -47,7 +47,7 @@ A Catalog is a file of titles kept on your computer, so that a search is also an
 
 - Nothing is downloaded until you press Download on the Source's card in Settings, Sources (or on the offer that appears when you turn a type on). The IMDb files are for personal, non-commercial use only.
 - Catalogs are kept in the `catalogs` folder of the data folder. They are not in a backup or an export, and each one can be deleted on its card.
-- With a Catalog, a search runs on your computer and the search text also goes to the next ready Source, which answers in a row of its own. When the Catalog finds nothing or cannot be read, the search text goes to the first two ready Sources instead. The screen says after each search where its text went.
+- With a Catalog, a search runs on your computer and the search text also goes to every ready Source of the type, in the order you set, each with a row of its own. A Source that fails stops the ones after it until you press Try again. The screen says after each search where its text went.
 - A live Source with more results than its first page has a Show more button under its row. Each press asks only that Source for the next page of the same text.
 - A Catalog you downloaded renews itself when the app opens: IMDb at most once a week, Open Library once a month, and manami never (it no longer changes). Turn this off in Settings, Sources, "Refresh downloaded Catalogs when the app opens". A Source that is turned off is never renewed. An IMDb renewal downloads its files whole again, about 825 MB a week (more with cast and crew names). An IMDb Catalog downloaded before it had the Brazilian and Portuguese titles gets them at its next renewal, or when you press Update on its card.
 
@@ -55,13 +55,13 @@ A Catalog is a file of titles kept on your computer, so that a search is also an
 
 - The Sync button on a Work's page fetches the Work again from its Source and says what changed, such as "2 new episodes" or "Nothing new". It brings the release state, the latest episode or chapter, the total and the external ratings up to date, fills in the original title, year, creator or synopsis only where they are empty, and brings back a missing cover ("Cover added"). It never changes your score, review, status, progress, dates, topics, tags or collections, and never replaces a cover you chose.
 - When the app opens, Works from a Source are checked in the background, one at a time, the most overdue first: series, anime, manga and podcasts still coming out every day, books, comics, music and audiobooks every 7 days, Works not out yet every 3 days, and finished Works, movies, games and videos every 30 days. Dropped Works are not checked, except to renew what came from TMDB once it is 150 days old. When a Source or a picture does not answer, the Work is checked again the next day the app opens. The first check after an update may fetch every Work that has a Source again, so a Source with a daily limit, such as MDBList, may run out for that day; the Works it left out are asked again the next day. Turn this off in Settings, Sources, "Check for news when the app opens".
-- When you save a key, the Works of the types its Source serves are checked again at once in the same way, so they get the covers, the cast and the ratings the key brings. TMDB is asked once per second, and twice for a movie from IMDb, so 500 of those take about 17 minutes; you can go on using the app. With the check turned off, only the Sync button does this.
+- When you save a key, the Works of the types its Source serves are checked again at once in the same way, so they get the covers, the cast and the ratings the key brings. TMDB is asked at most five times per second; you can go on using the app. With the check turned off, only the Sync button does this.
 - IMDb gives no pictures. While TMDB has no key, a search and the page of a movie that came from IMDb say so, with a button that opens the place for the key.
 - The check sends only the Works' codes, and only to the Sources that are on. It also asks TVmaze and TMDB for their lists of what changed lately, so a Work that did not change needs no call. Those lists carry nothing of yours. The check relies on them, so a show nobody edited since its last episode aired may wait for a later check; pressing Sync always fetches.
 
 What leaves your computer from stage B on:
 
-- Nothing taken from a Catalog leaves your computer. Downloading a Catalog talks only to that Catalog's own site.
+- Of what a Catalog finds, only the code of a result that shows on the screen leaves your computer, to bring its cover: one ready Source gets it (TMDB or TVmaze an IMDb id, Kitsu its own id, Open Library its own id). With none ready, nothing is sent and the cover is drawn. Downloading a Catalog talks only to that Catalog's own site.
 - Only the search text (when you press Enter or a button of the search, such as Show more, or go back to a search that was still waiting), Work codes (such as an IMDb or TMDB id), and the address of a cover or of a result's thumbnail, and only to the Sources that are on. A Sync and the check at open send only Work codes and the address of a missing cover; the TVmaze and TMDB lists of what changed are asked only for a span of days. Open Library covers come through archive.org. Topics are not sent. Your scores, reviews, statuses, dates, name and e-mail are never sent.
 - The address of a photo of the cast or the crew, or of a service logo, goes to the Source that gave it (TMDB, TVmaze), only while that Source is on. The pictures are kept until the app opens again. A trailer opens in your browser.
 - Only the Rust side of the app talks to the internet. The screen itself cannot.

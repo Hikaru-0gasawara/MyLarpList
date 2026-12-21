@@ -134,6 +134,7 @@ pub fn run() {
             commands::add_from_source,
             commands::sync_work,
             commands::search_thumb,
+            commands::catalog_thumb,
             commands::remove_key,
             commands::open_link,
             commands::catalogs_state,

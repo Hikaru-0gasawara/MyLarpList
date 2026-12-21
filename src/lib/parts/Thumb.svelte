@@ -1,9 +1,11 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import * as api from "../api";
+  import type { MediaType } from "../types";
 
   // A small picture from a Source, which only Rust downloads. Fills its parent; `children` stands in for it until then, and if it fails.
-  const { source, url, children }: { source: string; url: string | null; children: Snippet } = $props();
+  // `type` and `code`: of a Catalog result, which has no `url`; a ready Source is asked for its picture by the code.
+  const { source, url, type, code, children }: { source: string; url: string | null; type?: MediaType; code?: string; children: Snippet } = $props();
 
   let box: HTMLElement;
   let file = $state<string | null>(null);
@@ -12,15 +14,13 @@
   // a list keyed by place gives this box another person after a Sync.
   $effect(() => {
     file = null;
-    if (!url) return;
+    if (!url && !(type && code)) return;
+    const ask = url ? () => api.searchThumb(source, url) : () => api.catalogThumb(type!, source, code!);
     let on = true;
-    const load = () =>
-      api.searchThumb(source, url).then(
-        (name) => {
-          if (on) file = api.thumbUrl(name);
-        },
-        () => {},
-      );
+    const load = async () => {
+      const name = await ask().catch(() => null);
+      if (on && name) file = api.thumbUrl(name);
+    };
     let seen: IntersectionObserver | undefined;
     if (typeof IntersectionObserver === "undefined") load();
     else {

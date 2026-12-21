@@ -1,4 +1,4 @@
-//! The Source order of each Media Type: a downloaded Catalog answers a search first, then the first ready Source; the other ready Sources only fill what is missing when a work is added.
+//! The Source order of each Media Type: a downloaded Catalog answers a search first, then each ready Source, one per call; when a work is added, the other ready Sources only fill what is missing.
 //! Like the key test, each operation has three steps: plan with the list locked, ask the Catalog and the Sources with no lock, write with the list locked.
 use std::collections::HashSet;
 use std::path::Path;
@@ -20,6 +20,8 @@ use crate::works::{self, Created, MediaType, Work};
 /// The text, the page (from 1) and whether adult works count. Answers the page, and whether there is another.
 type Search = fn(&dyn Fetch, Option<&str>, MediaType, &str, u32, bool) -> Result<(Vec<Found>, bool), NetError>;
 type Read = fn(&dyn Fetch, Option<&str>, MediaType, &str) -> Result<Details, NetError>;
+/// The address of the small picture of the work with this code.
+type Picture = fn(&dyn Fetch, Option<&str>, MediaType, &str) -> Result<Option<String>, NetError>;
 type Lookup = fn(&dyn Fetch, Option<&str>, MediaType, &[(String, String)]) -> Result<Option<Details>, NetError>;
 
 // The roles. `imdb` and `manami` are only Catalogs: neither answers live.
@@ -41,6 +43,14 @@ static COMPLETE: [(&str, Lookup); 6] = [
     ("mdblist", mdblist::lookup),
     ("kitsu", kitsu::lookup),
     ("openlibrary", openlibrary::lookup),
+];
+
+/// The Sources that give the picture of a Catalog result, and whose code each one asks with.
+static PICTURE: [(&str, &str, Picture); 4] = [
+    ("tmdb", "imdb", tmdb::picture),
+    ("tvmaze", "imdb", tvmaze::picture),
+    ("kitsu", "kitsu", kitsu::picture),
+    ("openlibrary", "openlibrary", openlibrary::picture),
 ];
 
 fn answering(id: &str) -> Option<(Search, Read)> {
@@ -580,6 +590,52 @@ pub fn thumb(f: &dyn Fetch, data_dir: &Path, off: &[String], source: &str, url: 
     covers::save_thumb(data_dir, url, &bytes, ext).map_err(|_| "The thumbnail could not be saved.".to_owned())
 }
 
+/// Who gives the picture of a Catalog result, and the one code it is asked with.
+pub struct PicturePlan {
+    asked: Asked,
+    code: String,
+    picture: Picture,
+}
+
+/// The name a picture found by code is kept under in `<data>/search`, so that the same result asks nobody again.
+fn picture_name(source: &str, code: &str) -> String {
+    format!("code:{source}/{code}")
+}
+
+/// The codes a picture of this Catalog result can be asked with. `Err`: the file already here. Reads the Catalog's own file: never with the list locked.
+pub fn picture_codes(catalogs: &Catalogs, data_dir: &Path, t: MediaType, source: &str, code: &str) -> Result<Vec<(String, String)>, String> {
+    if let Some(name) = covers::find_thumb(data_dir, &picture_name(source, code)) {
+        return Err(name);
+    }
+    let known = catalog::def(source).and_then(|def| find::details(catalogs, def, t, code).ok().flatten()).map(|d| d.codes).unwrap_or_default();
+    Ok(std::iter::once((source.to_owned(), code.to_owned())).chain(known).collect())
+}
+
+/// The first ready Source of the type, in the person's order, that knows one of the codes, with its call counted. `None`: the drawn cover stays, and nothing is sent.
+pub fn plan_picture(conn: &Connection, vault: &dyn Vault, settings: &Settings, t: MediaType, codes: &[(String, String)], today: NaiveDate) -> Result<Option<PicturePlan>, SourceError> {
+    for def in in_order(settings, t) {
+        let Some((_, by, picture)) = PICTURE.iter().find(|p| p.0 == def.id) else { continue };
+        let Some((_, code)) = codes.iter().find(|(s, _)| s == by) else { continue };
+        if let Some(asked) = ready(conn, vault, settings, def)? {
+            count_call(conn, def.id, today)?;
+            return Ok(Some(PicturePlan { asked, code: code.clone(), picture: *picture }));
+        }
+    }
+    Ok(None)
+}
+
+/// Asks for the picture and keeps it. Needs no lock. The image comes only from a site of the Source that gave its address.
+pub fn run_picture(f: &dyn Fetch, data_dir: &Path, plan: &PicturePlan, t: MediaType, source: &str, code: &str) -> Result<Option<String>, NetError> {
+    let Some(url) = (plan.picture)(f, plan.asked.key(), t, &plan.code)? else { return Ok(None) };
+    let (bytes, ext) = fetch_image(f, plan.asked.def.id, &url)?;
+    Ok(covers::save_thumb(data_dir, &picture_name(source, code), &bytes, ext).ok())
+}
+
+/// A failed picture says nothing on the screen, but a refused key is marked, so the next pictures do not send it again.
+pub fn picture_failed(conn: &Connection, plan: &PicturePlan, e: NetError, now: NaiveDateTime) {
+    let _ = failure(conn, plan.asked.def, e, now);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1109,6 +1165,62 @@ mod tests {
         let url = "https://static.tvmaze.com/uploads/images/medium_portrait/501/1253519.jpg";
         assert_eq!(thumb(&none, d.path(), &["tvmaze".into()], "tvmaze", url), Err("That Source is off.".to_owned()));
         assert!(files(d.path(), "search").is_empty());
+    }
+
+    /// The steps of a picture by code, as the command runs them.
+    fn picture(conn: &Connection, vault: &MemoryVault, cat: &Catalogs, dir: &Path, f: &dyn Fetch, t: MediaType, source: &str, code: &str) -> Option<String> {
+        let codes = match picture_codes(cat, dir, t, source, code) {
+            Ok(codes) => codes,
+            Err(name) => return Some(name),
+        };
+        let plan = plan_picture(conn, vault, &settings(conn), t, &codes, today()).unwrap()?;
+        run_picture(f, dir, &plan, t, source, code).unwrap_or_else(|e| {
+            picture_failed(conn, &plan, e, now());
+            None
+        })
+    }
+
+    #[test]
+    fn a_catalog_result_gets_its_picture_by_its_code_from_the_first_ready_source() {
+        let (d, conn, vault) = setup();
+        let (_c, cat) = catalogs_with(&["imdb", "manami"]);
+        let none = Recorded::new(&[]); // panics on any call
+        // Movies: only TMDB gives one, and it has no key.
+        assert_eq!(picture(&conn, &vault, &cat, d.path(), &none, Movie, "imdb", "tt0133093"), None);
+        vault.set("tmdb", TMDB_KEY).unwrap();
+        let find = "https://api.themoviedb.org/3/find/tt0133093?external_source=imdb_id&api_key=";
+        let web = Recorded::new(&[(find, 200, Some("tmdb-find-poster-hand.json")), ("https://image.tmdb.org/t/p/w185/example.jpg", 200, Some("image-example.png"))]);
+        let name = picture(&conn, &vault, &cat, d.path(), &web, Movie, "imdb", "tt0133093").unwrap();
+        assert!(d.path().join("search").join(&name).is_file());
+        assert_eq!(calls(&conn, "tmdb"), 1);
+        // The same result asks nobody again.
+        assert_eq!(picture(&conn, &vault, &cat, d.path(), &none, Movie, "imdb", "tt0133093"), Some(name));
+        // Anime: manami knows the Kitsu code, which is what leaves.
+        let kitsu = Recorded::new(&[
+            ("https://kitsu.app/api/edge/anime/12?fields%5Banime%5D=posterImage", 200, Some("kitsu-anime-one-piece.json")),
+            ("https://media.kitsu.app/anime/poster_images/12/small.jpg", 200, Some("image-example.png")),
+        ]);
+        let code = &search_in(&conn, &vault, &cat, &none, Anime, "one piece").unwrap().2[0].code;
+        assert!(picture(&conn, &vault, &cat, d.path(), &kitsu, Anime, "manami", code).is_some());
+        change(&conn, |s| s.sources_off = vec!["tmdb".into()]);
+        assert_eq!(picture(&conn, &vault, &cat, d.path(), &none, Movie, "imdb", "tt0000001"), None, "a Source that is off gets no code");
+    }
+
+    #[test]
+    fn a_picture_without_an_answer_leaves_none_and_a_refused_key_is_marked() {
+        let (d, conn, vault) = setup();
+        let cat = Catalogs::new(d.path().join("catalogs"));
+        change(&conn, |s| s.sources_off = vec!["tmdb".into()]);
+        let web = Recorded::new(&[("https://api.tvmaze.com/lookup/shows?imdb=tt0000000", 404, Some("not-json-example.html"))]);
+        assert_eq!(picture(&conn, &vault, &cat, d.path(), &web, Series, "imdb", "tt0000000"), None);
+        let bare = Recorded::new(&[("https://openlibrary.org/search.json?q=key%3A%2Fworks%2FOL893414W&fields=cover_i", 200, Some("openlibrary-extra-dune.json"))]);
+        assert_eq!(picture(&conn, &vault, &cat, d.path(), &bare, Book, "openlibrary", "OL893414W"), None);
+        change(&conn, |s| s.sources_off = vec![]);
+        vault.set("tmdb", TMDB_KEY).unwrap();
+        let refused = Recorded::new(&[("https://api.themoviedb.org/3/find/tt0000001?external_source=imdb_id&api_key=", 401, Some("tmdb-invalid-key-example.json"))]);
+        assert_eq!(picture(&conn, &vault, &cat, d.path(), &refused, Movie, "imdb", "tt0000001"), None);
+        assert!(attention(&conn, "tmdb"));
+        assert_eq!(picture(&conn, &vault, &cat, d.path(), &Recorded::new(&[]), Movie, "imdb", "tt0000001"), None);
     }
 
     #[test]

@@ -662,7 +662,7 @@ export const t = {
       line: { on: "On this computer", downloading: "Downloading", waiting: "Waiting", reading: "Reading", indexing: "Building the index", stopping: "Stopping", attention: "Needs attention" },
       percent: (n: number) => `Downloading ${n}%`,
       title: "Catalog",
-      offer: (types: string) => `Search ${types} on this computer as well. Each search still sends its text to the next ready Source.`,
+      offer: (types: string) => `Search ${types} on this computer as well. Each search still sends its text to every ready Source.`,
       download: (size: string) => `Download (about ${size})`,
       resume: (done: string, size: string) => `Resume (${done} of ${size})`,
       need: (size: string) => `Needs about ${size} free on the disk.`,
@@ -690,6 +690,6 @@ export const t = {
       deleteLeftovers: (name: string) => `This removes what was downloaded for the ${name} Catalog.`,
     },
     orderHint:
-      "For each type, a search asks the downloaded Catalog and the first ready Source, each in a row of its own. With no Catalog, or when it finds nothing, the first two ready Sources are asked. The other ready Sources fill in what is missing.",
+      "For each type, a search asks the downloaded Catalog, then every ready Source in this order, each in a row of its own. When you add a work, the other ready Sources fill in what is missing.",
   },
 };

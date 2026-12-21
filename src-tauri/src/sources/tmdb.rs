@@ -226,6 +226,13 @@ pub fn lookup(f: &dyn Fetch, key: Option<&str>, t: MediaType, codes: &[(String, 
     }
 }
 
+/// The small poster of the work with this `imdb` code, in one call.
+pub fn picture(f: &dyn Fetch, key: Option<&str>, t: MediaType, code: &str) -> Result<Option<String>, NetError> {
+    let reply = get(f, key, &format!("find/{}?external_source=imdb_id", encode(code)))?;
+    let list = if kind(t) == "movie" { "movie_results" } else { "tv_results" };
+    Ok(image(&reply[list][0], "poster_path", "w185"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

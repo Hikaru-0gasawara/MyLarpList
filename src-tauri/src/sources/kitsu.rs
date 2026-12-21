@@ -119,6 +119,13 @@ pub fn lookup(f: &dyn Fetch, key: Option<&str>, t: MediaType, codes: &[(String, 
     details(f, key, t, code).map(Some)
 }
 
+/// The small poster of its own code.
+pub fn picture(f: &dyn Fetch, _key: Option<&str>, t: MediaType, code: &str) -> Result<Option<String>, NetError> {
+    let id = code.rsplit('/').next().unwrap_or(code);
+    let reply = get_json_with(f, &format!("{API}/{k}/{}?fields%5B{k}%5D=posterImage", encode(id), k = kind(t)), &ACCEPT)?;
+    Ok(str_at(&reply["data"]["attributes"]["posterImage"], "small").map(str::to_string))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

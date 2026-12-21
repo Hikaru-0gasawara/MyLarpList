@@ -440,7 +440,7 @@ pub async fn save_key(app: AppHandle, state: State<'_, AppState>, source: String
 
 // As with the key, the list is locked only to plan and to write, never while the Catalog is read or a Source is called.
 // The Catalog's turn and its answer are decided in `order`, so the tests run the same decisions.
-// `skip`: the Sources an earlier answer for the same text and type already asked (its `asked`), so that this one asks the next ready Source.
+// `skip`: the Sources the earlier answers for the same text and type already asked (their `asked`), so that this one asks the next ready Source.
 #[tauri::command]
 pub async fn search_sources(state: State<'_, AppState>, media_type: MediaType, text: String, skip: Vec<String>) -> Result<SearchReply, String> {
     let query = text.trim().to_owned();
@@ -624,6 +624,36 @@ pub async fn thumb_for(state: &AppState, source: String, url: String) -> Result<
     let off = with(state, |c| settings::load(c).map(|s| s.sources_off).map_err(text))?;
     let (fetch, data_dir) = (state.fetch.clone(), state.data_dir.clone());
     tauri::async_runtime::spawn_blocking(move || order::thumb(fetch.as_ref(), &data_dir, &off, &source, &url)).await.map_err(|_| "The thumbnail could not be fetched.".to_owned())?
+}
+
+/// The picture of a Catalog result, by its code, from a ready Source: the name of the file in `<data>/search`, or `None` when nobody gives one.
+#[tauri::command]
+pub async fn catalog_thumb(state: State<'_, AppState>, media_type: MediaType, source: String, code: String) -> Result<Option<String>, String> {
+    const FAILED: &str = "The picture could not be fetched.";
+    let (catalogs, data_dir, s, c) = (state.catalogs.clone(), state.data_dir.clone(), source.clone(), code.clone());
+    let codes = match tauri::async_runtime::spawn_blocking(move || order::picture_codes(&catalogs, &data_dir, media_type, &s, &c)).await.map_err(|_| FAILED.to_owned())? {
+        Ok(codes) => codes,
+        Err(name) => return Ok(Some(name)),
+    };
+    let plan = with(&state, |c| {
+        let s = settings::load(c).map_err(text)?;
+        order::plan_picture(c, state.vault.as_ref(), &s, media_type, &codes, now().date()).map_err(text)
+    })?;
+    let Some(plan) = plan else { return Ok(None) };
+    let (fetch, data_dir) = (state.fetch.clone(), state.data_dir.clone());
+    let (plan, result) = tauri::async_runtime::spawn_blocking(move || {
+        let result = order::run_picture(fetch.as_ref(), &data_dir, &plan, media_type, &source, &code);
+        (plan, result)
+    })
+    .await
+    .map_err(|_| FAILED.to_owned())?;
+    match result {
+        Ok(name) => Ok(name),
+        Err(e) => with(&state, |c| {
+            order::picture_failed(c, &plan, e, now());
+            Ok(None)
+        }),
+    }
 }
 
 #[tauri::command]
