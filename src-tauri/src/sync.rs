@@ -42,6 +42,8 @@ pub struct SyncPlan {
     pub plan: AddPlan,
     /// The work has no cover, or its `src-…` file is gone.
     pub need_cover: bool,
+    /// As the list had it: a key saved during the calls empties it, and then the work stays due.
+    checked_at: Option<String>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -69,8 +71,8 @@ pub(crate) fn missing(data_dir: &Path, cover: Option<&str>) -> bool {
 /// `catalog` is what `plan_catalog` answered for the work's type (see `works::media_type_of`), worked out with no list lock.
 /// The Catalog is the base when it is downloaded, or when the Source only exists as a Catalog.
 pub fn plan_sync(conn: &Connection, vault: &dyn Vault, settings: &Settings, catalog: Option<&'static CatalogDef>, data_dir: &Path, work_id: i64, today: NaiveDate) -> Result<SyncPlan, SyncError> {
-    let (kind, source, cover): (String, Option<String>, Option<String>) =
-        conn.query_row("SELECT media_type, source, cover FROM work WHERE id = ?1", [work_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()?.ok_or(SyncError::Gone)?;
+    let (kind, source, cover, checked_at): (String, Option<String>, Option<String>, Option<String>) =
+        conn.query_row("SELECT media_type, source, cover, checked_at FROM work WHERE id = ?1", [work_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).optional()?.ok_or(SyncError::Gone)?;
     let t: MediaType = works::from_text(kind)?;
     let source = source.ok_or(SyncError::HandMade)?;
     let code: String = conn.query_row("SELECT code FROM work_code WHERE work_id = ?1 AND source = ?2", params![work_id, source], |r| r.get(0)).optional()?.ok_or(SyncError::HandMade)?;
@@ -88,7 +90,7 @@ pub fn plan_sync(conn: &Connection, vault: &dyn Vault, settings: &Settings, cata
     let mut plan = order::plan_fetch(conn, vault, settings, catalog, t, &source, &code, None, today)?;
     // Without its Catalog on disk, a manami work is still asked for by its Kitsu and MyAnimeList codes.
     plan.known = conn.prepare("SELECT source, code FROM work_code WHERE work_id = ?1 AND source <> ?2")?.query_map(params![work_id, source], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?;
-    Ok(SyncPlan { work_id, plan, need_cover: missing(data_dir, cover.as_deref()) })
+    Ok(SyncPlan { work_id, plan, need_cover: missing(data_dir, cover.as_deref()), checked_at })
 }
 
 /// The calls of a Sync. Needs no lock.
@@ -107,6 +109,7 @@ fn snapshot(conn: &Connection, id: i64) -> rusqlite::Result<Option<(MediaType, S
 /// Marks refused keys, then writes what came back in one transaction, reading the work as it is now.
 /// A work deleted since the plan is `Gone`, even when its id was given to another work since.
 /// A finished work that comes back (Ended → Running or Upcoming) or whose total grows gets a line in "New for you".
+/// It counts as checked only when nothing is left to ask again (see `Fetched::later`).
 pub fn finish_sync(conn: &mut Connection, data_dir: &Path, p: &SyncPlan, fetched: Fetched, now: NaiveDateTime) -> Result<Synced, SyncError> {
     // Read before the failures are used up: the sections of a Source that failed are kept.
     let answered: Vec<&str> = p.plan.sources().into_iter().filter(|s| !fetched.failed.iter().any(|(def, _)| def.id == *s)).collect();
@@ -130,6 +133,9 @@ pub fn finish_sync(conn: &mut Connection, data_dir: &Path, p: &SyncPlan, fetched
     let saved = fetched.cover.filter(|_| missing(data_dir, cover.as_deref())).and_then(|(bytes, ext)| covers::save_source_cover(data_dir, p.work_id, &bytes, ext, now).ok());
     let written = (|| {
         works::refresh_from_source(&tx, p.work_id, &d, saved.as_deref(), now, &answered)?;
+        if !fetched.later {
+            tx.execute("UPDATE work SET checked_at = ?1 WHERE id = ?2 AND checked_at IS ?3", params![now.format(works::STAMP).to_string(), p.work_id, p.checked_at])?;
+        }
         let (.., after) = snapshot(&tx, p.work_id)?.ok_or(SyncError::Gone)?;
         let said = sentence(t, &before, &after, saved.is_some());
         let came_back = before.release == Some(Release::Ended) && matches!(after.release, Some(Release::Running | Release::Upcoming));
@@ -588,16 +594,25 @@ mod tests {
         let tmdb = SOURCES.iter().find(|s| s.id == "tmdb").unwrap();
         let facts = || ("tvmaze".to_string(), Extra::Facts(vec![Fact { key: "network".into(), value: "AMC".into() }]));
         // What the Sources brought, by hand: no call is made.
-        let sync_with = |conn: &mut Connection, extras: Vec<(String, Extra)>, failed| {
+        let sync_with = |conn: &mut Connection, extras: Vec<(String, Extra)>, failed: Vec<(_, crate::net::NetError)>| {
             let p = plan(conn, d.path(), &vault, &cat, id).unwrap();
             assert_eq!(p.plan.sources(), ["tvmaze", "tmdb"]);
             let details = Details { title: "Show".into(), extras, ..order::empty("tvmaze", "169", Series) };
-            finish_sync(conn, d.path(), &p, Fetched { details: Ok(details), failed, cover: None }, now()).unwrap();
+            finish_sync(conn, d.path(), &p, Fetched { details: Ok(details), later: !failed.is_empty(), failed, cover: None }, now()).unwrap();
         };
         let section = |kind: &str, source: &str, on: &str| [kind.to_string(), source.to_string(), on.to_string()];
         // TMDB is down; TVmaze answered with no cast, and with facts where TMDB's were.
         sync_with(&mut conn, vec![facts()], vec![(tmdb, crate::net::NetError::NoAnswer)]);
         assert_eq!(sections(&conn, id), [section("facts", "tvmaze", "2026-12-08"), section("trailer", "tmdb", "2026-01-01"), section("watch", "tmdb", "2026-01-01")]);
+        // A crew of two from TMDB is not lost to the creator alone that TVmaze names, while TMDB is down.
+        let crew = |names: &[&str]| Extra::Crew(names.iter().map(|n| Person { name: n.to_string(), role: "Writer".into(), photo: None }).collect());
+        sync_with(&mut conn, vec![("tmdb".into(), crew(&["Vince Gilligan", "Peter Gould"]))], vec![]);
+        sync_with(&mut conn, vec![("tvmaze".into(), crew(&["Vince Gilligan"]))], vec![(tmdb, crate::net::NetError::NoAnswer)]);
+        assert_eq!(sections(&conn, id), [section("crew", "tmdb", "2026-12-08")]);
+        // Once TMDB answers without one, TVmaze's is all there is.
+        sync_with(&mut conn, vec![("tvmaze".into(), crew(&["Vince Gilligan"]))], vec![]);
+        assert_eq!(sections(&conn, id), [section("crew", "tvmaze", "2026-12-08")]);
+        conn.execute("DELETE FROM work_extra", []).unwrap();
         // TMDB answered, with a cast, where to watch and no trailer. TVmaze's empty cast counts as none, so TMDB's is kept.
         let watch = Extra::Watch(vec![Watch { country: "BR".into(), offers: vec![Offer { kind: OfferKind::Free, name: "Pluto TV".into(), logo: None }] }]);
         let cast = Extra::Cast(vec![Person { name: "Bryan Cranston".into(), role: "Walter White".into(), photo: None }]);

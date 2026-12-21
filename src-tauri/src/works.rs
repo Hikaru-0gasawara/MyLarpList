@@ -328,7 +328,7 @@ fn insert_from_source(tx: &Transaction, d: &Details, now: NaiveDateTime) -> Resu
 }
 
 /// Deletes the sections of the Sources in `answered`, then writes each section by kind, with its Source and `today`.
-/// A section of a Source that failed stays until another one of its kind comes. A section with nothing to show
+/// A section of a Source that failed stays until another one of its kind comes, and a longer crew stays even then. A section with nothing to show
 /// writes nothing (see `Extra::row`), and where to watch keeps only the country of the settings.
 pub(crate) fn write_extras(tx: &Transaction, id: i64, extras: &[(String, Extra)], answered: &[&str], today: NaiveDate) -> rusqlite::Result<()> {
     for source in answered {
@@ -337,6 +337,10 @@ pub(crate) fn write_extras(tx: &Transaction, id: i64, extras: &[(String, Extra)]
     let country = settings::load(tx).map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?.watch_country;
     for (source, extra) in extras {
         let Some(json) = extra.row(&country) else { continue };
+        // The longer crew stays, as in `merge`: a row still here is of a Source that did not answer now.
+        if extra.kind() == "crew" && tx.query_row("SELECT EXISTS (SELECT 1 FROM work_extra WHERE work_id = ?1 AND kind = 'crew' AND json_array_length(json) > json_array_length(?2))", params![id, json], |r| r.get(0))? {
+            continue;
+        }
         tx.execute(
             "INSERT OR REPLACE INTO work_extra (work_id, kind, source, json, fetched_on) VALUES (?1, ?2, ?3, ?4, ?5)",
             params![id, extra.kind(), source, json, today.to_string()],
@@ -352,7 +356,7 @@ pub fn purge_tmdb_extras(conn: &Connection, today: NaiveDate) -> rusqlite::Resul
 
 /// What a Sync writes, inside the caller's transaction. Never touches what the person recorded, nor `changed_at`.
 /// Empty text is filled; release and latest (with its Source and today) when the record has them; a total not below the progress;
-/// each External Rating replaced by origin; new codes, skipping one another work owns; a missing cover; `fetched_at` and `checked_at`;
+/// each External Rating replaced by origin; new codes, skipping one another work owns; a missing cover; `fetched_at`;
 /// the sections, as `write_extras` says, `answered` being the Sources that answered.
 pub(crate) fn refresh_from_source(tx: &Transaction, id: i64, d: &Details, cover: Option<&str>, now: NaiveDateTime, answered: &[&str]) -> rusqlite::Result<()> {
     let today = now.date().to_string();
@@ -372,8 +376,7 @@ pub(crate) fn refresh_from_source(tx: &Transaction, id: i64, d: &Details, cover:
            latest_from = CASE WHEN ?8 IS NULL THEN latest_from ELSE ?9 END,
            latest_on = CASE WHEN ?8 IS NULL THEN latest_on ELSE ?10 END,
            cover = coalesce(?11, cover),
-           fetched_at = ?12,
-           checked_at = ?12
+           fetched_at = ?12
          WHERE id = ?1",
         params![id, d.original_title, year, d.creator, d.synopsis, total, d.release.as_ref().map(to_text), latest, d.latest_from, today, cover, stamp],
     )?;

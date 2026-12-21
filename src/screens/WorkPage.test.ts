@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import * as api from "../lib/api";
 import { app, drafts, go, saveAll, start } from "../lib/state.svelte";
 import { t } from "../lib/strings";
@@ -1300,4 +1300,53 @@ test("what_the_check_in_the_background_brought_shows_on_the_open_page", async ()
   await act(() => void app.checks++);
   await vi.waitFor(() => expect(document.querySelector(".art img")?.getAttribute("src")).toBe("asset://src-7-1.png"));
   expect(review().value).toBe("Half a sen");
+});
+
+test("a_check_does_not_write_over_a_total_being_typed", async () => {
+  put({ media_type: "series", total: 10 });
+  await open();
+  label(t.work.total).focus();
+  put({ total: 11 });
+  await act(() => void app.checks++);
+  await vi.waitFor(() => expect(label(t.work.total).value).toBe("11")); // nothing typed yet
+  await fireEvent.input(label(t.work.total), { target: { value: "2" } });
+  put({ total: 12, cover: "src-7-1.png" });
+  await act(() => void app.checks++);
+  await vi.waitFor(() => expect(document.querySelector(".art img")).toBeTruthy());
+  expect(label(t.work.total).value).toBe("2");
+  await fireEvent.change(label(t.work.total), { target: { value: "24" } });
+  await vi.waitFor(() => expect(stored.total).toBe(24));
+  expect(label(t.work.total).value).toBe("24");
+});
+
+test("an_edit_keeps_what_a_check_filled_while_the_form_was_open", async () => {
+  put({ year: null, creator: "", synopsis: "" });
+  await open();
+  await press(t.work.edit);
+  put({ year: 2018, creator: "Ari Aster", synopsis: "A family." });
+  await act(() => void app.checks++);
+  await settle();
+  await fireEvent.input(label(t.form.title), { target: { value: "Hereditary II" } });
+  await fireEvent.input(label(t.form.creator), { target: { value: "Aster" } });
+  await press(t.form.save);
+  await vi.waitFor(() => expect(api.editWork).toHaveBeenCalled());
+  expect(vi.mocked(api.editWork).mock.calls[0][1]).toMatchObject({ title: "Hereditary II", year: 2018, creator: "Aster", synopsis: "A family." });
+});
+
+test("the_focus_stays_in_the_row_of_people_when_a_check_makes_it_shorter", async () => {
+  const main = document.body.appendChild(document.createElement("main")); // the one of App.svelte
+  main.tabIndex = -1;
+  onTestFinished(() => main.remove());
+  const cast = (...names: string[]) => ({ source: "tmdb", fetched_on: "2026-12-01", data: names.map((name) => ({ name, role: "", photo: null })) });
+  put({ cast: cast("A", "B", "C") });
+  await open();
+  const person = (name: string) => screen.queryByRole("group", { name });
+  person("C")!.focus();
+  put({ cast: cast("A", "B") });
+  await act(() => void app.checks++);
+  await vi.waitFor(() => expect(person("C")).toBeNull());
+  await vi.waitFor(() => expect(document.activeElement).toBe(person("B")));
+  put({ cast: null });
+  await act(() => void app.checks++);
+  await vi.waitFor(() => expect(document.activeElement).toBe(main));
 });

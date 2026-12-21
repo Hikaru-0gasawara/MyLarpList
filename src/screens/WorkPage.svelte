@@ -97,8 +97,19 @@
   // The check in the background may have brought this work its cover and its cast.
   const checks = app.checks;
   $effect(() => {
-    if (app.checks !== checks) untrack(() => inOrder(async () => void (work = await api.getWork(id))).catch(() => {}));
+    if (app.checks !== checks) untrack(() => inOrder(readAgain).catch(() => {}));
   });
+
+  /** What had the focus may be gone after it, such as a person of a cast that is shorter now: the last one of that row takes it, or the page. */
+  async function readAgain() {
+    const now = await api.getWork(id);
+    const had = document.activeElement;
+    const row = had?.closest("ul");
+    work = now;
+    await tick();
+    if (had === document.body || document.activeElement !== document.body) return;
+    ((row?.isConnected && row.querySelector<HTMLElement>("li:last-child [data-i]")) || document.querySelector("main"))?.focus({ preventScroll: true });
+  }
 
   function onReview() {
     drafts.set(id, review);
@@ -227,6 +238,13 @@
   // Closing the window while a progress field has focus fires no `change`: the close sends it.
   let doneField = $state<HTMLInputElement>();
   let totalField = $state<HTMLInputElement>();
+  let shownTotal = "";
+  // A total that a check brings is not written over one being typed.
+  const followTotal = (field: HTMLInputElement) => {
+    const now = String(work?.total ?? "");
+    if (document.activeElement !== field || field.value === shownTotal) field.value = now;
+    shownTotal = now;
+  };
   $effect(() => {
     const check = async () => {
       const total = document.activeElement === totalField;
@@ -475,7 +493,7 @@
         <div class="count" role="group" aria-labelledby="{uid}-progress">
           <b id="{uid}-progress">{t.work.progress}</b>
           <label>{t.work.done}<input class="field" type="number" min="0" max="1000000" step="1" value={current.done} bind:this={doneField} onchange={(e) => saveNumber(e.currentTarget, false)} /></label>
-          <label>{t.work.total}<input class="field" type="number" min="1" max="1000000" step="1" placeholder={t.work.noTotal} value={w.total ?? ""} bind:this={totalField} onchange={(e) => saveNumber(e.currentTarget, true)} /></label>
+          <label>{t.work.total}<input class="field" type="number" min="1" max="1000000" step="1" placeholder={t.work.noTotal} {@attach followTotal} bind:this={totalField} onchange={(e) => saveNumber(e.currentTarget, true)} /></label>
           <!-- The +1 of stage C goes here. -->
           {#if n.percent !== null}<div class="bar" aria-hidden="true"><i style:width="{n.percent}%"></i></div>{/if}
           {#if n.total}<p class="dim">{n.soFar ? t.progress.ofSoFar(n.done, n.total) : t.work.progressOf(n.done, amount(n.total))}</p>{/if}

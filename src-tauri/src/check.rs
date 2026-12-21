@@ -176,6 +176,10 @@ fn sync_one(conn: &Mutex<Result<Connection, String>>, f: &dyn Fetch, vault: &dyn
 pub fn check_all(conn: &Mutex<Result<Connection, String>>, f: &dyn Fetch, vault: &dyn Vault, catalogs: &Catalogs, data_dir: &Path, now: NaiveDateTime, mut wrote: impl FnMut()) -> Result<(), String> {
     let (due, tmdb_key) = locked(conn, |c| {
         let s = settings::load(c).map_err(text)?;
+        // Turned off while this check waited for the one before it.
+        if !s.check_at_open {
+            return Ok((vec![], None));
+        }
         let tmdb_ready = SOURCES.iter().find(|d| d.id == "tmdb").map(|def| order::ready(c, vault, &s, def)).transpose().map_err(text)?.flatten().is_some();
         let mut due = due(c, now, tmdb_ready).map_err(text)?;
         let mut ready = HashMap::new();
@@ -202,9 +206,10 @@ pub fn check_all(conn: &Mutex<Result<Connection, String>>, f: &dyn Fetch, vault:
         let tx = c.transaction().map_err(text)?;
         for d in due.iter().filter(|d| unchanged.contains(&d.work_id)) {
             // Only the work that still owns the code: a deleted work's id may be another's by now.
+            // And only while its last check is the one that was read: a key saved meanwhile made it due again.
             tx.execute(
-                "UPDATE work SET checked_at = ?1 WHERE id = ?2 AND id = (SELECT work_id FROM work_code WHERE source = ?3 AND code = ?4)",
-                params![now.format(works::STAMP).to_string(), d.work_id, d.source, d.code],
+                "UPDATE work SET checked_at = ?1 WHERE id = ?2 AND id = (SELECT work_id FROM work_code WHERE source = ?3 AND code = ?4) AND checked_at IS ?5",
+                params![now.format(works::STAMP).to_string(), d.work_id, d.source, d.code, d.checked_at.map(|c| c.format(works::STAMP).to_string())],
             )
             .map_err(text)?;
         }
@@ -635,6 +640,71 @@ mod tests {
         let w = sql(&conn, |c| works::get(c, id).unwrap());
         assert!(w.cover.is_some_and(|c| c.starts_with("src-")) && w.cast.is_some() && w.crew.is_some());
         assert!(!run(&conn, d.path(), &vault, &cat, &Recorded::new(&[])), "once");
+    }
+
+    #[test]
+    fn a_work_stays_due_when_tmdb_or_its_picture_fails_for_now() {
+        const FIND: &str = "https://api.themoviedb.org/3/find/tt0133093?external_source=imdb_id&api_key=";
+        const COVER: &str = "https://image.tmdb.org/t/p/w500/f89U3ADr1oiB1s9GkdPOEpXUk5H.jpg";
+        let (d, conn, vault, cat) = setup();
+        vault.set("tmdb", TMDB_KEY).unwrap();
+        let id = sql(&conn, |c| {
+            let id = work(c, Movie, "imdb", "tt0133093", Some(Ended), None);
+            works::set_cover(c, id, None, now()).unwrap();
+            id
+        });
+        let details = format!("https://api.themoviedb.org/3/movie/603{TMDB_DETAILS}");
+        let found = (FIND, 200, Some("tmdb-find-movie-hand.json"));
+        for (failing, checked) in [
+            (vec![(FIND, 200, None)], false),
+            (vec![(FIND, 500, Some("not-json-example.html"))], false),
+            (vec![found, (details.as_str(), 200, Some("tmdb-movie-details.json")), (COVER, 503, Some("not-json-example.html"))], false),
+            // A code TMDB does not know, or an answer that is not a picture, does not pass by itself: not asked at every opening.
+            (vec![found, (details.as_str(), 200, Some("tmdb-movie-details.json")), (COVER, 200, Some("not-json-example.html"))], true),
+        ] {
+            run(&conn, d.path(), &vault, &cat, &Recorded::new(&failing));
+            assert_eq!(stamps(&conn, id).1.is_some(), checked, "{failing:?}");
+        }
+    }
+
+    /// Saves the TMDB key while the call to the address with this text is out, as the person may during a check.
+    struct SavesKey<'a>(&'a Mutex<Result<Connection, String>>, &'a MemoryVault, &'a str, Recorded);
+    impl Fetch for SavesKey<'_> {
+        fn get(&self, url: &str, headers: &[(&str, &str)]) -> Result<crate::net::Reply, NetError> {
+            if url.contains(self.2) {
+                sql(self.0, |c| crate::sources::finish_key_test(c, self.1, "tmdb", TMDB_KEY, now(), Ok(())).unwrap());
+            }
+            self.3.get(url, headers)
+        }
+        fn post_json(&self, url: &str, headers: &[(&str, &str)], body: &str) -> Result<crate::net::Reply, NetError> {
+            self.3.post_json(url, headers, body)
+        }
+    }
+
+    #[test]
+    fn a_key_saved_during_a_check_leaves_its_works_due() {
+        // 9101 is on the list of what changed and is fetched; 9103 is not, and only its last check would be written.
+        for (code, during) in [("9101", "/shows/9101"), ("9103", "/updates/")] {
+            let (d, conn, vault, cat) = setup();
+            let id = sql(&conn, |c| work(c, Series, "tvmaze", code, Some(Running), Some(Duration::days(2))));
+            let rec = Recorded::new(&[(UPDATES_WEEK, 200, Some("tvmaze-updates.json")), (&format!("{SHOW}9101{EMBED}"), 200, Some("tvmaze-show-running.json"))]);
+            run(&conn, d.path(), &vault, &cat, &SavesKey(&conn, &vault, during, rec));
+            assert!(sql(&conn, |_| vault.get("tmdb").unwrap().is_some()), "{during} was not asked");
+            assert_eq!(stamps(&conn, id).1, None, "{code}");
+        }
+    }
+
+    #[test]
+    fn a_check_that_waited_asks_nothing_once_the_check_is_off() {
+        let (d, conn, vault, cat) = setup();
+        sql(&conn, |c| {
+            work(c, Series, "tvmaze", "9101", Some(Running), Some(Duration::days(2)));
+            let mut s = crate::settings::load(c).unwrap();
+            s.check_at_open = false;
+            crate::settings::save(c, &s).unwrap();
+        });
+        // Any call would panic.
+        assert!(!run(&conn, d.path(), &vault, &cat, &Recorded::new(&[])));
     }
 
     #[test]

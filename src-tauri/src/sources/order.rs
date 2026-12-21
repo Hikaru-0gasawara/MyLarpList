@@ -134,6 +134,8 @@ pub struct Fetched {
     /// The Sources that fill gaps and failed.
     pub(crate) failed: Vec<(&'static SourceDef, NetError)>,
     pub(crate) cover: Option<(Vec<u8>, &'static str)>,
+    /// A Source that fills gaps, or the cover, failed in a way that passes: the work stays due, so the next check asks again.
+    pub(crate) later: bool,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -399,12 +401,12 @@ pub fn run_add(f: &dyn Fetch, catalogs: &Catalogs, plan: &AddPlan) -> Fetched {
 /// The base, then each that fills gaps, by the codes gathered so far, then the cover when `cover`. Needs no lock.
 pub(crate) fn run_fetch(f: &dyn Fetch, catalogs: &Catalogs, plan: &AddPlan, cover: bool) -> Fetched {
     if plan.existing.is_some() {
-        return Fetched { details: Err(NetError::NoAnswer), failed: vec![], cover: None };
+        return Fetched { details: Err(NetError::NoAnswer), failed: vec![], cover: None, later: false };
     }
     let mut d = match &plan.base {
         Base::Live(asked, read) => match read(f, asked.key(), plan.t, &plan.code) {
             Ok(d) => d,
-            Err(e) => return Fetched { details: Err(e), failed: vec![], cover: None },
+            Err(e) => return Fetched { details: Err(e), failed: vec![], cover: None, later: false },
         },
         // A row gone since the search, or a Catalog that cannot be read any more: the Sources that fill gaps start from the codes.
         Base::Catalog(def) => find::details(catalogs, def, plan.t, &plan.code).ok().flatten().unwrap_or_else(|| Details { codes: plan.known.clone(), ..empty(def.id, &plan.code, plan.t) }),
@@ -430,8 +432,9 @@ pub(crate) fn run_fetch(f: &dyn Fetch, catalogs: &Catalogs, plan: &AddPlan, cove
             Err(e) => failed.push((by, e)),
         }
     }
-    let cover = d.cover.as_deref().filter(|_| cover).and_then(|url| fetch_image(f, cover_from, url).ok());
-    Fetched { details: Ok(d), failed, cover }
+    let cover = d.cover.as_deref().filter(|_| cover).map(|url| fetch_image(f, cover_from, url)).transpose();
+    let later = failed.iter().map(|(_, e)| e).chain(cover.as_ref().err()).any(NetError::passes);
+    Fetched { details: Ok(d), failed, cover: cover.ok().flatten(), later }
 }
 
 /// What the calls gave, once the refused keys are marked: ready to be shown or saved. Holds no key.
@@ -439,6 +442,7 @@ pub struct Gathered {
     details: Details,
     cover: Option<(Vec<u8>, &'static str)>,
     missed: Vec<String>,
+    later: bool,
 }
 
 impl Gathered {
@@ -480,7 +484,7 @@ pub fn gather(conn: &Connection, plan: &AddPlan, fetched: Fetched, now: NaiveDat
     if details.title.trim().is_empty() {
         return Err(SourceError::Refused(format!("{} no longer has this work. Search again.", source.name)));
     }
-    Ok(Gathered { details, cover: fetched.cover, missed })
+    Ok(Gathered { details, cover: fetched.cover, missed, later: fetched.later })
 }
 
 /// Shows what was gathered and writes nothing in the list. A cover that cannot be saved is left out.
@@ -506,6 +510,9 @@ pub fn save(conn: &mut Connection, data_dir: &Path, g: Gathered, now: NaiveDateT
                 covers::remove(data_dir, &name);
             }
         }
+    }
+    if g.later {
+        conn.execute("UPDATE work SET checked_at = NULL WHERE id = ?1", [id])?;
     }
     Ok(Added { id, existing: false, missed: g.missed })
 }

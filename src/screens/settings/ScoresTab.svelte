@@ -5,7 +5,7 @@
   import { formatScore, parseTyped, stepsOf } from "../../lib/score";
   import { app, changeSettings, fail, notify, resetTiers, say, sentence } from "../../lib/state.svelte";
   import { t } from "../../lib/strings";
-  import { arrange, glows, inkOn, ladder, room, tierRange } from "../../lib/tier";
+  import { arrange, glows, inkOn, ladder, putBack, room, tierRange } from "../../lib/tier";
   import type { ScoreFormat, Tier } from "../../lib/types";
   import { set } from "./set";
 
@@ -67,7 +67,7 @@
   }
 
   // It sends before its first await: a closing window waits only for what was already sent.
-  async function leave(key: string, part: Part) {
+  async function leave(e: FocusEvent, key: string, part: Part) {
     const id = `${key}.${part}`;
     const text = edits[id];
     const seen = errors[id]; // a text already refused is not sent again
@@ -76,8 +76,13 @@
     if (seen && document.querySelector(":active")) await new Promise((r) => addEventListener("pointerup", r, { once: true }));
     if (edits[id] !== text) return; // the person typed again meanwhile
     // The stored value comes back, and the sentence goes with the text it was about.
-    // Refused just now: the field no longer shows why. An Undo on screen stays, since this can come from the press on it.
-    if (errors[id] && !seen) (app.toast?.undo ? say : fail)(errors[id]);
+    // Refused just now, the field no longer shows why, so a notice does. Not over an Undo: then the text and its sentence stay in the field,
+    // and only a press on that Undo takes them away, as the tier it brings back could make the sentence untrue.
+    if (errors[id] && !seen) {
+      if (!app.toast?.undo) fail(errors[id]);
+      else if ((e.relatedTarget as Element | null)?.closest(".toasts")) say(errors[id]);
+      else return;
+    }
     delete edits[id];
     delete errors[id];
   }
@@ -142,13 +147,7 @@
     } catch (e) {
       return fail(e);
     }
-    // What was changed in the other tiers meanwhile stays, except a start that went past the one of this tier: that one comes back.
-    const side = (min: number) => Math.sign(min - tier.min);
-    const back = (x: Tier) => {
-      const min = was.get(x.key) ?? x.min;
-      return side(x.min) === side(min) ? x : { ...x, min };
-    };
-    notify(t.settings.removedTier(tier.name, heir.name), () => setTiers((all) => [...all.map(back), tier]).then(async () => (await nameField(tier.key))?.focus(), fail));
+    notify(t.settings.removedTier(tier.name, heir.name), () => setTiers((all) => putBack(all, tier, was)).then(async () => (await nameField(tier.key))?.focus(), fail));
     (await nameField(heir.key))?.focus();
   }
 
@@ -175,7 +174,7 @@
       delete errors[id];
     }}
     onkeydown={(e) => onKey(e, tier.key, part)}
-    onblur={() => leave(tier.key, part)} />
+    onblur={(e) => leave(e, tier.key, part)} />
 {/snippet}
 
 <section class="panel">

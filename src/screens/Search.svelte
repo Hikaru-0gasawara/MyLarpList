@@ -41,7 +41,7 @@
     return () => say("");
   });
 
-  const row = (skip: string[] = []): AnswerRow => ({ id: 0, state: "busy", source: null, catalog: false, found: [], in_list: [], error: "", skip, page: 1, more: false, adding: false });
+  const row = (skip: string[] = []): AnswerRow => ({ id: 0, state: "busy", source: null, catalog: false, found: [], in_list: [], error: "", skip, page: 1, more: false, adding: false, said: "" });
   let ids = 0; // asks made for any row, so that a retry drops the answer it replaces
   let seen = app.asked;
 
@@ -52,7 +52,7 @@
   $effect(() => {
     void app.route;
     untrack(() => {
-      for (const { rows } of sections) for (const r of rows) r.adding = false;
+      for (const { rows } of sections) for (const r of rows) Object.assign(r, { adding: false, said: "" });
       const waiting = sections.flatMap(({ type, rows }) => rows.flatMap((r, at) => (r.state === "busy" ? [{ type, at }] : [])));
       if (waiting.length && !current) app.search.answers = blankAnswers(); // the text changed since: nobody would see what they bring
       else for (const { type, at } of waiting) void ask(type, app.search.answers, at);
@@ -86,7 +86,7 @@
     const one = section?.rows[at];
     if (!section || !one) return;
     const id = (one.id = ++ids);
-    Object.assign(one, { state: "busy", found: [], in_list: [], error: "", more: false });
+    Object.assign(one, { state: "busy", found: [], in_list: [], error: "", more: false, said: "" });
     try {
       const reply = await api.searchSources(type, mine.ran!.text, one.skip);
       if (mine !== app.search.answers || one.id !== id) return;
@@ -114,7 +114,7 @@
     const mine = app.search.answers;
     const row = button.closest(".row")!;
     const name = sourceName(one.source!);
-    one.adding = true;
+    Object.assign(one, { adding: true, said: "" });
     try {
       const reply = await api.searchMore(type, mine.ran!.text, one.source!, one.page + 1);
       if (mine !== app.search.answers) return;
@@ -122,14 +122,13 @@
       const have = new Set(one.found.map(keyOf));
       const fresh = reply.found.filter((f) => !have.has(keyOf(f)));
       const first = one.found.length;
-      Object.assign(one, { page: one.page + 1, more: reply.more, found: [...one.found, ...fresh], in_list: [...new Set([...one.in_list, ...reply.in_list])], adding: false });
+      Object.assign(one, { page: one.page + 1, more: reply.more, found: [...one.found, ...fresh], in_list: [...new Set([...one.in_list, ...reply.in_list])], adding: false, said: fresh.length ? "" : reply.more ? t.found.noNew(name) : t.found.noMore(name) });
       const waited = document.activeElement === button;
       await tick();
-      if (!fresh.length) notify(one.more ? t.found.noNew(name) : t.found.noMore(name));
       // The first new cover takes the focus, unless the person put it somewhere else meanwhile.
       if (waited) (row.querySelector<HTMLElement>(`[data-i="${first}"]`) ?? (one.more ? button : document.getElementById(`found-${type}`)))?.focus();
     } catch (error) {
-      if (mine === app.search.answers) fail(error);
+      if (mine === app.search.answers) one.said = sentence(error);
     } finally {
       one.adding = false;
     }
@@ -263,7 +262,7 @@
                     {#if one.found.length}
                       <p class="sr">{t.found.count(one.found.length, name, one.catalog)}</p>
                     {:else}
-                      <p class="nothing"><Icon name={one.catalog ? "here" : "live"} />{one.in_list.length ? t.found.onlyListed(name, one.catalog) : t.found.nothing(name, one.catalog)}</p>
+                      <p class="nothing"><Icon name={one.catalog ? "here" : "live"} />{one.in_list.length ? t.found.onlyListed(name, one.catalog) : one.more ? t.found.noneYet(name, one.catalog) : t.found.nothing(name, one.catalog)}</p>
                     {/if}
                   {/if}
                 </div>
@@ -283,6 +282,8 @@
                 {#if one.more}
                   <button class="btn" aria-disabled={one.adding || undefined} aria-label={one.adding ? undefined : t.found.moreOf(kind, name)} onclick={(e) => more(section.type, one, e.currentTarget)}>{one.adding ? t.found.adding : t.found.more}</button>
                 {/if}
+                <!-- What the last press of Show more brought, when it was no cover: next to the button, and always there so that it is read out. -->
+                <div class="after" role="status">{#if one.said}<p>{one.said}</p>{/if}</div>
               </div>
             {/if}
           {/each}
@@ -323,7 +324,7 @@
   .via{display:flex;align-items:center;gap:5px;font-size:.9em;color:var(--dim);margin-bottom:8px}
   .via :global(svg.ic){width:1.15em;height:1.15em}
   .nothing{display:flex;align-items:center;gap:10px;padding:16px 18px;border:1px dashed var(--line);border-radius:var(--r);color:var(--dim);max-width:640px}
-  .found .btn{margin-top:8px}
+  .found .btn,.after p{margin-top:8px}
   p{overflow-wrap:anywhere}
   .panel{container-type:inline-size;max-width:640px;margin-top:22px}
   .btn{margin-top:26px}

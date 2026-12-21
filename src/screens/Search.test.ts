@@ -1003,11 +1003,12 @@ test("a_page_with_nothing_new_says_so_and_the_focus_stays_in_the_row", async () 
   vi.mocked(api.searchMore).mockResolvedValueOnce(more(reply("mangadex", ...list("A"))));
   moreButton()!.focus();
   await fireEvent.click(moreButton()!);
-  await vi.waitFor(() => expect(app.toast?.text).toBe(t.found.noNew("MangaDex")));
+  expect((await screen.findByText(t.found.noNew("MangaDex"))).closest("[role=status]")).toBeTruthy();
   expect(document.activeElement).toBe(moreButton());
   vi.mocked(api.searchMore).mockResolvedValueOnce(reply("mangadex"));
   await fireEvent.click(moreButton()!);
-  await vi.waitFor(() => expect(app.toast?.text).toBe(t.found.noMore("MangaDex")));
+  expect(screen.queryByText(t.found.noNew("MangaDex"))).toBeNull(); // each press starts over
+  await screen.findByText(t.found.noMore("MangaDex"));
   expect(moreButton()).toBeNull();
   expect(document.activeElement?.id).toBe("found-manga");
   expect(titles()).toEqual(["A"]);
@@ -1015,10 +1016,12 @@ test("a_page_with_nothing_new_says_so_and_the_focus_stays_in_the_row", async () 
 
 test("a_page_that_fails_keeps_the_row_and_says_why", async () => {
   await searchManga("A");
+  app.toast = { kind: "notice", text: "Bookmarked", undo: () => {} };
   vi.mocked(api.searchMore).mockRejectedValueOnce("MangaDex did not answer in time.");
   moreButton()!.focus();
   await fireEvent.click(moreButton()!);
-  await vi.waitFor(() => expect(app.toast).toEqual({ kind: "error", text: "MangaDex did not answer in time." }));
+  expect((await screen.findByText("MangaDex did not answer in time.")).closest(".row")).toBeTruthy();
+  expect(app.toast?.undo).toBeTruthy(); // the Undo of a Bookmark stays
   expect(titles()).toEqual(["A"]);
   expect(document.activeElement).toBe(moreButton());
   // The same page is asked again.
@@ -1026,6 +1029,7 @@ test("a_page_that_fails_keeps_the_row_and_says_why", async () => {
   await fireEvent.click(moreButton()!);
   await vi.waitFor(() => expect(titles()).toEqual(["A", "B"]));
   expect(vi.mocked(api.searchMore).mock.calls.map((c) => c[3])).toEqual([2, 2]);
+  expect(screen.queryByText("MangaDex did not answer in time.")).toBeNull();
 });
 
 test("a_page_that_comes_after_the_person_left_is_dropped_and_back_finds_a_working_button", async () => {
@@ -1056,6 +1060,15 @@ test("a_first_page_that_was_all_in_the_list_still_offers_the_next", async () => 
   vi.mocked(api.searchMore).mockResolvedValueOnce(reply("mangadex", ...list("B")));
   await fireEvent.click(moreButton()!);
   await vi.waitFor(() => expect(titles()).toEqual(["B"]));
+});
+
+test("a_first_page_with_nothing_to_show_does_not_say_that_nothing_was_found", async () => {
+  answer(() => more(reply("mangadex")));
+  app.search.type = "manga";
+  await typeText("one");
+  await enter();
+  expect(await screen.findByText(t.found.noneYet("MangaDex"))).toBeTruthy();
+  expect(screen.queryByText(t.found.nothing("MangaDex"))).toBeNull();
 });
 
 /** TMDB as Rust tells it: it needs a key, and serves movies. */

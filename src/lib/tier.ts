@@ -25,6 +25,29 @@ export function room(key: string, tiers: Tier[]): [number, number] {
   return [(rest[i + 1]?.min ?? -1) + 1, (rest[i - 1]?.min ?? 101) - 1];
 }
 
+/** The tiers with a removed one back at its start. `was`: every start before it was removed, from the highest down.
+ * What was changed meanwhile stays, except a start that went past the one of this tier. When even so two would start together or change places,
+ * every tier that was there takes its old start, and one added meanwhile moves to the nearest free one. */
+export function putBack(tiers: Tier[], tier: Tier, was: Map<string, number>): Tier[] {
+  const old = (x: Tier) => ({ ...x, min: was.get(x.key) ?? x.min });
+  const side = (x: Tier) => Math.sign(x.min - tier.min);
+  const next = [...tiers.map((x) => (side(x) === side(old(x)) ? x : old(x))), tier];
+  const rest = ladder(next).sort((a, b) => b.min - a.min);
+  const there = rest.filter((x) => was.has(x.key)).map(old);
+  if (rest.every((x, i) => !i || x.min < rest[i - 1].min) && there.every((x, i) => !i || x.min < there[i - 1].min)) return next;
+  const taken = new Set(there.map((x) => x.min));
+  return [...tiers, tier].map((x) => {
+    if (was.has(x.key) || x.key === JOKE) return old(x);
+    let by = 0; // 1, -1, 2, -2…
+    while (taken.has(x.min + by) || x.min + by < 0 || x.min + by > 100) {
+      by = by > 0 ? -by : 1 - by;
+      if (by > 100) break; // no start is free: Rust refuses it, and says so
+    }
+    taken.add(x.min + by);
+    return { ...x, min: x.min + by };
+  });
+}
+
 export function tierOf(v: number | null, s: Settings): Tier | null {
   if (v === null) return null;
   if (s.joke_tier && v === 67) return s.tiers.find((x) => x.key === JOKE) ?? null;

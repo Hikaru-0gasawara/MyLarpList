@@ -358,7 +358,34 @@ test("Undo gives back the place of a tier even when the ones next to it moved pa
     // What needs attention next is the tier that came back.
     expect(document.activeElement).toBe(field("Great", t.settings.name));
   }
+  // Its start was given to a new tier, which makes room.
+  await press(t.settings.removeTier("Great"));
+  await vi.waitFor(() => expect(tiers()).not.toContain("Great"));
+  const undo = app.toast!.undo!;
+  await type(newStart() as HTMLInputElement, "8");
+  await press(t.settings.add);
+  await vi.waitFor(() => expect(tiers()).toContain(t.settings.newTier));
+  await undo();
+  await settle();
+  expect(mins().filter(([key]) => before.some(([k]) => k === key))).toEqual(before);
+  expect(row(t.settings.newTier).getByText("8.1 to 8.9")).toBeTruthy();
   expect(app.toast?.kind).not.toBe("error");
+});
+
+test("a value refused while a removed tier can still come back stays in its field, with the reason", async () => {
+  open();
+  await press(t.settings.removeTier("Great"));
+  await vi.waitFor(() => expect(tiers()).not.toContain("Great"));
+  await vi.waitFor(() => expect(document.activeElement).toBe(field("Good", t.settings.name)));
+  const cut = field("Good", t.settings.from);
+  await type(cut, "8,x");
+  await fireEvent.blur(cut);
+  await settle();
+  expect([cut.value, said(cut), !!app.toast?.undo]).toEqual(["8,x", t.score.invalidTen, true]);
+  // Left again, it goes.
+  await fireEvent.blur(cut);
+  await settle();
+  expect([cut.value, said(cut)]).toEqual(["7.0", ""]);
 });
 
 test("a value refused by the press on Undo leaves the Undo there", async () => {
@@ -368,7 +395,10 @@ test("a value refused by the press on Undo leaves the Undo there", async () => {
   await vi.waitFor(() => expect(document.activeElement).toBe(field("Good", t.settings.name)));
   const cut = field("Good", t.settings.from);
   await type(cut, "8,x");
-  await fireEvent.blur(cut);
+  const notice = document.body.appendChild(document.createElement("button")); // the notices are of App.svelte
+  notice.className = "toasts";
+  onTestFinished(() => notice.remove());
+  await fireEvent.blur(cut, { relatedTarget: notice });
   await settle();
   expect(app.toast?.undo).toBeTruthy();
   expect(app.said).toBe(t.score.invalidTen);

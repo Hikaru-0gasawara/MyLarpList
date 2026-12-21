@@ -203,6 +203,7 @@ export const t = {
     busy: (type: string) => `Searching ${type}…`,
     section: (type: string, source: string) => `${type} on ${source}`,
     nothing: (source: string, here = false) => `Nothing found on ${source}${here ? ", on this computer" : ""}.`,
+    noneYet: (source: string, here = false) => `Nothing to show from the first results of ${source}${here ? ", on this computer" : ""}. It has more.`,
     onlyListed: (source: string, here = false) => `Everything found on ${source}${here ? ", on this computer," : ""} was already in your list.`,
     count: (n: number, source: string, here = false) => `${n} ${n === 1 ? "result" : "results"} on ${source}${here ? ", on this computer" : ""}.`,
     here: (type: string, source: string) => `${type} on ${source}, on this computer`,

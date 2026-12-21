@@ -29,6 +29,13 @@ pub enum NetError {
     Said(&'static str),
 }
 
+impl NetError {
+    /// Whether it goes away by itself: no connection, too many calls, or the site itself has trouble.
+    pub fn passes(&self) -> bool {
+        matches!(self, NetError::NoAnswer | NetError::Busy | NetError::Status(500..))
+    }
+}
+
 pub struct Reply {
     pub status: u16,
     pub body: Vec<u8>,
