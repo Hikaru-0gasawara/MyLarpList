@@ -42,7 +42,7 @@ pub struct SyncPlan {
     pub plan: AddPlan,
     /// The work has no cover, or its `src-…` file is gone.
     pub need_cover: bool,
-    /// As the list had it: a key saved during the calls empties it, and then the work stays due.
+    /// As the list had it: a key saved during the calls changes it, and then the work stays due.
     checked_at: Option<String>,
 }
 
@@ -109,7 +109,7 @@ fn snapshot(conn: &Connection, id: i64) -> rusqlite::Result<Option<(MediaType, S
 /// Marks refused keys, then writes what came back in one transaction, reading the work as it is now.
 /// A work deleted since the plan is `Gone`, even when its id was given to another work since.
 /// A finished work that comes back (Ended → Running or Upcoming) or whose total grows gets a line in "New for you".
-/// It counts as checked only when nothing is left to ask again (see `Fetched::later`).
+/// It counts as checked only when nothing is left to ask again (see `Fetched::later`), and otherwise as never checked but fetched today (see `check::due`).
 pub fn finish_sync(conn: &mut Connection, data_dir: &Path, p: &SyncPlan, fetched: Fetched, now: NaiveDateTime) -> Result<Synced, SyncError> {
     // Read before the failures are used up: the sections of a Source that failed are kept.
     let answered: Vec<&str> = p.plan.sources().into_iter().filter(|s| !fetched.failed.iter().any(|(def, _)| def.id == *s)).collect();
@@ -133,9 +133,8 @@ pub fn finish_sync(conn: &mut Connection, data_dir: &Path, p: &SyncPlan, fetched
     let saved = fetched.cover.filter(|_| missing(data_dir, cover.as_deref())).and_then(|(bytes, ext)| covers::save_source_cover(data_dir, p.work_id, &bytes, ext, now).ok());
     let written = (|| {
         works::refresh_from_source(&tx, p.work_id, &d, saved.as_deref(), now, &answered)?;
-        if !fetched.later {
-            tx.execute("UPDATE work SET checked_at = ?1 WHERE id = ?2 AND checked_at IS ?3", params![now.format(works::STAMP).to_string(), p.work_id, p.checked_at])?;
-        }
+        let checked = (!fetched.later).then(|| now.format(works::STAMP).to_string());
+        tx.execute("UPDATE work SET checked_at = ?1 WHERE id = ?2 AND checked_at IS ?3", params![checked, p.work_id, p.checked_at])?;
         let (.., after) = snapshot(&tx, p.work_id)?.ok_or(SyncError::Gone)?;
         let said = sentence(t, &before, &after, saved.is_some());
         let came_back = before.release == Some(Release::Ended) && matches!(after.release, Some(Release::Running | Release::Upcoming));

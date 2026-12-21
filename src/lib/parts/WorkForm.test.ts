@@ -180,6 +180,8 @@ test("with two works of the same title, the one of the same year is pointed out"
 const DUNE = work({ title: "Dune", media_type: "book", year: 1965, creator: "Frank Herbert", synopsis: "Sand.", topics: ["Sci-fi"], status: "finished" });
 
 test("editing starts from the work, without type, status and date", async () => {
+  // A check wrote in the list, and nobody told the page yet: what was not touched here goes as the list has it.
+  vi.mocked(api.getWork).mockResolvedValue({ ...DUNE, synopsis: "Sand and spice." });
   const { onsave } = await setup({ work: DUNE, oncancel: vi.fn() });
   expect(label(t.form.title).value).toBe("Dune");
   expect(label(t.form.year).value).toBe("1965");
@@ -189,7 +191,7 @@ test("editing starts from the work, without type, status and date", async () => 
   expect(screen.queryByText(t.form.when)).toBeNull();
   await write(t.form.year, "");
   await save();
-  expect(onsave.mock.calls[0][0]).toMatchObject({ title: "Dune", year: null, creator: "Frank Herbert", synopsis: "Sand.", topics: ["Sci-fi"] });
+  expect(onsave.mock.calls[0][0]).toMatchObject({ title: "Dune", year: null, creator: "Frank Herbert", synopsis: "Sand and spice.", topics: ["Sci-fi"] });
 });
 
 test("editing a work does not say that it is already in the list", async () => {

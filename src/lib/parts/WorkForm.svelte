@@ -57,12 +57,13 @@
     error = problem();
     if (error) return form?.querySelector<HTMLElement>(`#${uid}-${error.field}`)?.focus();
     const { topics, status, when, date } = f;
-    // In an edit, what the person left as it was goes as the list has it now: a check may have filled it while the form was open.
-    const now = (field: "year" | "creator" | "synopsis") => `${(start && f[field] === `${start[field] ?? ""}` ? work : f)?.[field] ?? ""}`.trim();
-    const year = now("year");
     const finished = status === "finished";
     saving = true;
     try {
+      // In an edit, what the person left as it was goes as the list has it now: a check may have filled it while the form was open.
+      const list = start && (await api.getWork(start.id));
+      const now = (field: "year" | "creator" | "synopsis") => `${(list && f[field] === `${start![field] ?? ""}` ? list : f)[field] ?? ""}`.trim();
+      const year = now("year");
       await onsave({ media_type: typeNow, title: titleNow, year: year ? +year : null, creator: now("creator"), synopsis: now("synopsis"), topics: [...topics], status, finished_on: finished && when === "another" ? date : null, finished_now: finished && when === "today" });
     } catch (e) {
       if (!form?.isConnected) return fail(e); // the person left the form, and would never see it there

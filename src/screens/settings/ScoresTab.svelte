@@ -1,9 +1,9 @@
 <script lang="ts">
-  import { tick } from "svelte";
+  import { tick, untrack } from "svelte";
   import Confirm from "../../lib/parts/Confirm.svelte";
   import Icon from "../../lib/parts/Icon.svelte";
   import { formatScore, parseTyped, stepsOf } from "../../lib/score";
-  import { app, changeSettings, fail, notify, resetTiers, say, sentence } from "../../lib/state.svelte";
+  import { app, changeSettings, fail, notify, resetTiers, sentence } from "../../lib/state.svelte";
   import { t } from "../../lib/strings";
   import { arrange, glows, inkOn, ladder, putBack, room, tierRange } from "../../lib/tier";
   import type { ScoreFormat, Tier } from "../../lib/types";
@@ -26,6 +26,18 @@
   let errors = $state<Record<string, string>>({});
   let addError = $derived((void s, "")); // it goes with any change of the settings, which can make it untrue
   let resetSure = $state<Confirm>();
+
+  // So does a text refused in a field, with its sentence, unless the person is still in it.
+  $effect(() => {
+    void s;
+    untrack(() => {
+      for (const id of Object.keys(errors)) {
+        if (document.activeElement?.getAttribute("aria-describedby") === `${uid}-${id.replace(".", "-")}`) continue;
+        delete edits[id];
+        delete errors[id];
+      }
+    });
+  });
 
   const setTiers = (change: (tiers: Tier[]) => Tier[]) => changeSettings((s) => ({ ...s, tiers: arrange(change(s.tiers)) }));
   const setTier = (key: string, change: Partial<Tier>) => setTiers((all) => all.map((x) => (x.key === key ? { ...x, ...change } : x)));
@@ -67,7 +79,7 @@
   }
 
   // It sends before its first await: a closing window waits only for what was already sent.
-  async function leave(e: FocusEvent, key: string, part: Part) {
+  async function leave(key: string, part: Part) {
     const id = `${key}.${part}`;
     const text = edits[id];
     const seen = errors[id]; // a text already refused is not sent again
@@ -76,12 +88,10 @@
     if (seen && document.querySelector(":active")) await new Promise((r) => addEventListener("pointerup", r, { once: true }));
     if (edits[id] !== text) return; // the person typed again meanwhile
     // The stored value comes back, and the sentence goes with the text it was about.
-    // Refused just now, the field no longer shows why, so a notice does. Not over an Undo: then the text and its sentence stay in the field,
-    // and only a press on that Undo takes them away, as the tier it brings back could make the sentence untrue.
+    // Refused just now, the field no longer shows why, so a notice does. Not over an Undo: then both stay in the field, until the next change.
     if (errors[id] && !seen) {
-      if (!app.toast?.undo) fail(errors[id]);
-      else if ((e.relatedTarget as Element | null)?.closest(".toasts")) say(errors[id]);
-      else return;
+      if (app.toast?.undo) return;
+      fail(errors[id]);
     }
     delete edits[id];
     delete errors[id];
@@ -174,7 +184,7 @@
       delete errors[id];
     }}
     onkeydown={(e) => onKey(e, tier.key, part)}
-    onblur={(e) => leave(e, tier.key, part)} />
+    onblur={() => leave(tier.key, part)} />
 {/snippet}
 
 <section class="panel">

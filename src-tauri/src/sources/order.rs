@@ -92,6 +92,8 @@ pub struct AddPlan {
     pub(crate) known: Vec<(String, String)>,
     /// Where to watch is kept for this country only (the settings' `watch_country`), so `merge` counts another as not sent.
     country: String,
+    /// A Source that fills gaps was left out, its daily cap spent.
+    capped: bool,
 }
 
 /// The Source a Catalog belongs to.
@@ -134,7 +136,7 @@ pub struct Fetched {
     /// The Sources that fill gaps and failed.
     pub(crate) failed: Vec<(&'static SourceDef, NetError)>,
     pub(crate) cover: Option<(Vec<u8>, &'static str)>,
-    /// A Source that fills gaps, or the cover, failed in a way that passes: the work stays due, so the next check asks again.
+    /// A Source that fills gaps, or the cover, failed in a way that passes, or a daily cap is spent: the work has no `checked_at`, so it is checked another day.
     pub(crate) later: bool,
 }
 
@@ -343,7 +345,7 @@ pub(crate) fn plan_fetch(conn: &Connection, vault: &dyn Vault, settings: &Settin
         Base::Live(..) => (&order[..], catalog),
         Base::Catalog(_) => (&order[..], None),
     };
-    let mut plan = AddPlan { t, code: code.to_owned(), base, fill: vec![], existing, known: vec![], country: settings.watch_country.clone() };
+    let mut plan = AddPlan { t, code: code.to_owned(), base, fill: vec![], existing, known: vec![], country: settings.watch_country.clone(), capped: false };
     if existing.is_some() {
         return Ok(plan);
     }
@@ -364,7 +366,7 @@ pub(crate) fn plan_fetch(conn: &Connection, vault: &dyn Vault, settings: &Settin
         match count_call(conn, def.id, today) {
             Ok(()) => plan.fill.push(Fill::Live(asked, lookup)),
             // Over its daily cap: left out, and not "missed", since it was never asked.
-            Err(SourceError::DailyCap(_)) => {}
+            Err(SourceError::DailyCap(_)) => plan.capped = true,
             Err(e) => return Err(e),
         }
     }
@@ -433,7 +435,7 @@ pub(crate) fn run_fetch(f: &dyn Fetch, catalogs: &Catalogs, plan: &AddPlan, cove
         }
     }
     let cover = d.cover.as_deref().filter(|_| cover).map(|url| fetch_image(f, cover_from, url)).transpose();
-    let later = failed.iter().map(|(_, e)| e).chain(cover.as_ref().err()).any(NetError::passes);
+    let later = plan.capped || failed.iter().map(|(_, e)| e).chain(cover.as_ref().err()).any(NetError::passes);
     Fetched { details: Ok(d), failed, cover: cover.ok().flatten(), later }
 }
 
@@ -1063,6 +1065,10 @@ mod tests {
         assert_eq!((us.country.as_str(), names(&us)), ("US", vec!["US Stream".to_string(), "US Free".into()]));
     }
 
+    fn checked(conn: &Connection, id: i64) -> bool {
+        conn.query_row("SELECT checked_at IS NOT NULL FROM work WHERE id = ?1", [id], |r| r.get(0)).unwrap()
+    }
+
     #[test]
     fn mdblist_completions_count_toward_its_daily_cap() {
         let (d, mut conn, vault) = setup();
@@ -1071,6 +1077,7 @@ mod tests {
         let entries = [(TMDB_MOVIE, 200, Some("tmdb-movie-details.json")), (TMDB_MOVIE_COVER, 200, Some("image-example.png")), (MDB_MOVIE, 200, Some("mdblist-imdb-movie.json"))];
         let first = add(&mut conn, d.path(), &vault, &Recorded::new(&entries), Movie, "tmdb", "movie/603").unwrap();
         assert_eq!((first.missed.len(), calls(&conn, "tmdb"), calls(&conn, "mdblist")), (0, 1, 1));
+        assert!(checked(&conn, first.id));
         conn.execute("UPDATE source_status SET calls = 1000 WHERE source = 'mdblist'", []).unwrap();
         works::delete(&mut conn, first.id).unwrap();
         // Over the cap MDBList is not called (it is not recorded here), and it is not named in `missed`.
@@ -1078,6 +1085,7 @@ mod tests {
         assert!(again.missed.is_empty());
         assert!(works::get(&conn, again.id).unwrap().ratings.iter().all(|r| r.via.is_none()));
         assert_eq!((calls(&conn, "tmdb"), calls(&conn, "mdblist")), (2, 1000));
+        assert!(!checked(&conn, again.id), "it is checked again another day, for its ratings");
     }
 
     #[test]
@@ -1464,6 +1472,7 @@ mod tests {
         let w = works::get(&conn, added.id).unwrap();
         assert_eq!((w.title.as_str(), w.year, w.total, w.cover), ("Breaking Bad", Some(2008), Some(3), None));
         assert_eq!(codes_of(&conn, added.id), pairs(&[("imdb", "tt0903747")]));
+        assert!(!checked(&conn, added.id), "what they did not bring is asked again another day");
     }
 
     #[test]

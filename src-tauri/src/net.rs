@@ -36,6 +36,15 @@ impl NetError {
     }
 }
 
+/// Why the body of an answer did not come whole. A connection cut in the middle is one that did not answer.
+fn broken(e: ureq::Error) -> NetError {
+    match e {
+        ureq::Error::BodyExceedsLimit(_) => NetError::TooBig,
+        ureq::Error::Io(_) | ureq::Error::Timeout(_) => NetError::NoAnswer,
+        _ => NetError::Unreadable,
+    }
+}
+
 pub struct Reply {
     pub status: u16,
     pub body: Vec<u8>,
@@ -303,7 +312,7 @@ impl Web {
                     .with_config()
                     .limit(MAX_BYTES)
                     .read_to_vec()
-                    .map_err(|e| if matches!(e, ureq::Error::BodyExceedsLimit(_)) { NetError::TooBig } else { NetError::Unreadable })?
+                    .map_err(broken)?
             } else {
                 Vec::new()
             };
@@ -578,6 +587,15 @@ mod tests {
             }),
         );
         (gate, pauses)
+    }
+
+    #[test]
+    fn a_body_cut_in_the_middle_is_a_site_that_did_not_answer() {
+        for cut in [ureq::Error::Io(std::io::ErrorKind::UnexpectedEof.into()), ureq::Error::Timeout(ureq::Timeout::Global)] {
+            assert!(broken(cut).passes());
+        }
+        assert_eq!(broken(ureq::Error::BodyExceedsLimit(1)), NetError::TooBig);
+        assert!(!NetError::Unreadable.passes() && !NetError::Status(404).passes() && NetError::Status(503).passes());
     }
 
     #[test]

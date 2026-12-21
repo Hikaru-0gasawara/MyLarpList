@@ -1314,9 +1314,29 @@ test("a_check_does_not_write_over_a_total_being_typed", async () => {
   await act(() => void app.checks++);
   await vi.waitFor(() => expect(document.querySelector(".art img")).toBeTruthy());
   expect(label(t.work.total).value).toBe("2");
-  await fireEvent.change(label(t.work.total), { target: { value: "24" } });
+  await fireEvent.change(label(t.work.total), { target: { value: "024" } });
   await vi.waitFor(() => expect(stored.total).toBe(24));
-  expect(label(t.work.total).value).toBe("24");
+  await vi.waitFor(() => expect(label(t.work.total).value).toBe("24"));
+  // The person puts back what was there and leaves: no change is fired, and the field shows what the check brought.
+  await fireEvent.input(label(t.work.total), { target: { value: "2" } });
+  put({ total: 30 });
+  await act(() => void app.checks++);
+  await settle();
+  await fireEvent.input(label(t.work.total), { target: { value: "24" } });
+  await fireEvent.blur(label(t.work.total));
+  expect(label(t.work.total).value).toBe("30");
+});
+
+test("a_refused_total_stays_to_be_corrected_whatever_else_changes", async () => {
+  put({ media_type: "series", total: 10 });
+  await open();
+  await fireEvent.change(label(t.work.total), { target: { value: "1.5" } });
+  expect(screen.getByText(t.work.badProgress)).toBeTruthy();
+  await fireEvent.change(label(t.work.status), { target: { value: "dropped" } });
+  await vi.waitFor(() => expect(stored.status).toBe("dropped"));
+  await settle();
+  expect(label(t.work.total).value).toBe("1.5");
+  expect(screen.getByText(t.work.badProgress)).toBeTruthy();
 });
 
 test("an_edit_keeps_what_a_check_filled_while_the_form_was_open", async () => {

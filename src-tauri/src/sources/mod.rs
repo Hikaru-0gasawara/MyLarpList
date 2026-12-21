@@ -187,9 +187,10 @@ pub fn run_key_test(fetch: &dyn Fetch, source: &str, key: &str) -> Result<(), Ne
 }
 
 /// The works of the types this Source serves count as never checked: it can now bring a cover, the people and the ratings they did not get.
+/// A mark that is no date and never the same, and not NULL: a check whose call is out then sees that the key came after it began.
 fn look_again(conn: &Connection, source: &str) -> Result<(), SourceError> {
     for t in key_source(source)?.types {
-        conn.execute("UPDATE work SET checked_at = NULL WHERE source IS NOT NULL AND media_type = ?1", [crate::works::to_text(t)])?;
+        conn.execute("UPDATE work SET checked_at = hex(randomblob(8)) WHERE source IS NOT NULL AND media_type = ?1", [crate::works::to_text(t)])?;
     }
     Ok(())
 }
@@ -350,7 +351,7 @@ mod tests {
                ('movie', 'D', 'planned', '2026-12-01', '2026-12-01 00:00:00', NULL, '2026-12-05 00:00:00')",
         )
         .unwrap();
-        let checked = || -> String { conn.query_row("SELECT group_concat(title, '') FROM (SELECT title FROM work WHERE checked_at IS NOT NULL ORDER BY title)", [], |r| r.get(0)).unwrap() };
+        let checked = || -> String { conn.query_row("SELECT group_concat(title, '') FROM (SELECT title FROM work WHERE checked_at = '2026-12-05 00:00:00' ORDER BY title)", [], |r| r.get(0)).unwrap() };
         let vault = MemoryVault::default();
         save_key(&conn, &Recorded::new(&[(TMDB_V3, 401, Some("tmdb-invalid-key-example.json"))]), &vault, "tmdb", V3_KEY, at()).unwrap_err();
         assert_eq!(checked(), "ABCD", "a refused key changes nothing");

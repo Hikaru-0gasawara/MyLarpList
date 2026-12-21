@@ -59,6 +59,8 @@ fn stamp(s: Option<String>) -> Option<NaiveDateTime> {
 }
 
 /// The works from a Source whose check is due: the never checked first, then the most late.
+/// A work with no last check that was fetched today waits for another day: a Source or a picture did not answer, or a daily cap was spent,
+/// and asking at every opening would spend the calls of the others.
 /// A Dropped work is left out of the rhythm, but its TMDB data is still renewed.
 pub fn due(conn: &Connection, now: NaiveDateTime, tmdb_ready: bool) -> Result<Vec<Due>, rusqlite::Error> {
     let mut stmt = conn.prepare(
@@ -74,17 +76,19 @@ pub fn due(conn: &Connection, now: NaiveDateTime, tmdb_ready: bool) -> Result<Ve
     let mut due = stmt
         .query_map([], |r| {
             let (t, release): (MediaType, Option<Release>) = (works::from_text(r.get(1)?)?, r.get::<_, Option<String>>(2)?.map(works::from_text).transpose()?);
-            let (checked_at, fetched_at, dropped, tmdb_work) = (stamp(r.get(5)?), stamp(r.get(6)?), r.get::<_, bool>(7)?, r.get::<_, bool>(9)?);
+            let (last, fetched_at, dropped, tmdb_work) = (r.get::<_, Option<String>>(5)?, stamp(r.get(6)?), r.get::<_, bool>(7)?, r.get::<_, bool>(9)?);
+            let tried = last.is_none() && fetched_at.is_some_and(|f| f.date() == now.date());
+            let checked_at = stamp(last);
             // Each part by its own date: the work by its fetch, a TMDB rating and the oldest TMDB section by their own day (an unreadable one counts as old).
             let day_old = old_day(r.get(10)?) || old_day(r.get(11)?);
             // Only a ready TMDB can renew its data: without it, the work would be fetched at every opening for nothing.
             let keep_by = tmdb_ready && (day_old || (tmdb_work && fetched_at.is_none_or(|f| old(now - f))));
             // How far past its day the check is; never checked is the latest of all.
             let late = checked_at.map_or(i64::MAX, |c| (now - c - Duration::days(days(t, release))).num_seconds());
-            Ok((late >= 0 && !dropped, late, Due { work_id: r.get(0)?, source: r.get(3)?, code: r.get(4)?, checked_at, keep_by, cover: r.get(8)? }))
+            Ok((!tried && (late >= 0 && !dropped || keep_by), late, Due { work_id: r.get(0)?, source: r.get(3)?, code: r.get(4)?, checked_at, keep_by, cover: r.get(8)? }))
         })?
         .collect::<Result<Vec<_>, _>>()?;
-    due.retain(|(in_rhythm, _, d)| *in_rhythm || d.keep_by);
+    due.retain(|(due, ..)| *due);
     due.sort_by_key(|(_, late, _)| std::cmp::Reverse(*late));
     Ok(due.into_iter().map(|(.., d)| d).collect())
 }
@@ -643,7 +647,7 @@ mod tests {
     }
 
     #[test]
-    fn a_work_stays_due_when_tmdb_or_its_picture_fails_for_now() {
+    fn a_work_is_checked_again_the_next_day_when_tmdb_or_its_picture_fails_for_now() {
         const FIND: &str = "https://api.themoviedb.org/3/find/tt0133093?external_source=imdb_id&api_key=";
         const COVER: &str = "https://image.tmdb.org/t/p/w500/f89U3ADr1oiB1s9GkdPOEpXUk5H.jpg";
         let (d, conn, vault, cat) = setup();
@@ -658,13 +662,20 @@ mod tests {
         for (failing, checked) in [
             (vec![(FIND, 200, None)], false),
             (vec![(FIND, 500, Some("not-json-example.html"))], false),
+            // A code TMDB does not know, or an answer that is not a picture, does not pass by itself: it waits for its month.
+            (vec![(FIND, 404, Some("not-json-example.html"))], true),
             (vec![found, (details.as_str(), 200, Some("tmdb-movie-details.json")), (COVER, 503, Some("not-json-example.html"))], false),
-            // A code TMDB does not know, or an answer that is not a picture, does not pass by itself: not asked at every opening.
             (vec![found, (details.as_str(), 200, Some("tmdb-movie-details.json")), (COVER, 200, Some("not-json-example.html"))], true),
         ] {
+            sql(&conn, |c| c.execute("UPDATE work SET checked_at = ?1, fetched_at = ?1", [stamp(now() - Duration::days(40))]).unwrap());
             run(&conn, d.path(), &vault, &cat, &Recorded::new(&failing));
-            assert_eq!(stamps(&conn, id).1.is_some(), checked, "{failing:?}");
+            let due_in = |days| sql(&conn, |c| !due(c, now() + Duration::days(days), true).unwrap().is_empty());
+            assert_eq!((stamps(&conn, id).1.is_some(), due_in(0), due_in(1)), (checked, false, !checked), "{failing:?}");
         }
+        // A key saved the same day does not wait.
+        sql(&conn, |c| c.execute("UPDATE work SET checked_at = NULL", []).unwrap());
+        sql(&conn, |c| crate::sources::finish_key_test(c, &vault, "mdblist", "abc", now(), Ok(())).unwrap());
+        assert_eq!(sql(&conn, |c| due(c, now(), true).unwrap().len()), 1);
     }
 
     /// Saves the TMDB key while the call to the address with this text is out, as the person may during a check.
@@ -684,13 +695,14 @@ mod tests {
     #[test]
     fn a_key_saved_during_a_check_leaves_its_works_due() {
         // 9101 is on the list of what changed and is fetched; 9103 is not, and only its last check would be written.
-        for (code, during) in [("9101", "/shows/9101"), ("9103", "/updates/")] {
+        // The second one was never checked, as after another key.
+        for (code, during, ago) in [("9101", "/shows/9101", Some(Duration::days(2))), ("9101", "/shows/9101", None), ("9103", "/updates/", Some(Duration::days(2)))] {
             let (d, conn, vault, cat) = setup();
-            let id = sql(&conn, |c| work(c, Series, "tvmaze", code, Some(Running), Some(Duration::days(2))));
+            sql(&conn, |c| work(c, Series, "tvmaze", code, Some(Running), ago));
             let rec = Recorded::new(&[(UPDATES_WEEK, 200, Some("tvmaze-updates.json")), (&format!("{SHOW}9101{EMBED}"), 200, Some("tvmaze-show-running.json"))]);
             run(&conn, d.path(), &vault, &cat, &SavesKey(&conn, &vault, during, rec));
             assert!(sql(&conn, |_| vault.get("tmdb").unwrap().is_some()), "{during} was not asked");
-            assert_eq!(stamps(&conn, id).1, None, "{code}");
+            assert_eq!(sql(&conn, |c| due(c, now(), true).unwrap().len()), 1, "{code} {ago:?}");
         }
     }
 

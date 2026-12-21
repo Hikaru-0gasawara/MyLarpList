@@ -372,37 +372,40 @@ test("Undo gives back the place of a tier even when the ones next to it moved pa
   expect(app.toast?.kind).not.toBe("error");
 });
 
-test("a value refused while a removed tier can still come back stays in its field, with the reason", async () => {
+test("a value refused while a removed tier can still come back stays in its field with the reason, until something changes", async () => {
   open();
-  await press(t.settings.removeTier("Great"));
-  await vi.waitFor(() => expect(tiers()).not.toContain("Great"));
-  await vi.waitFor(() => expect(document.activeElement).toBe(field("Good", t.settings.name)));
-  const cut = field("Good", t.settings.from);
-  await type(cut, "8,x");
-  await fireEvent.blur(cut);
-  await settle();
-  expect([cut.value, said(cut), !!app.toast?.undo]).toEqual(["8,x", t.score.invalidTen, true]);
-  // Left again, it goes.
-  await fireEvent.blur(cut);
-  await settle();
-  expect([cut.value, said(cut)]).toEqual(["7.0", ""]);
-});
-
-test("a value refused by the press on Undo leaves the Undo there", async () => {
-  open();
-  await press(t.settings.removeTier("Great"));
-  await vi.waitFor(() => expect(tiers()).not.toContain("Great"));
-  await vi.waitFor(() => expect(document.activeElement).toBe(field("Good", t.settings.name)));
-  const cut = field("Good", t.settings.from);
-  await type(cut, "8,x");
-  const notice = document.body.appendChild(document.createElement("button")); // the notices are of App.svelte
-  notice.className = "toasts";
-  onTestFinished(() => notice.remove());
-  await fireEvent.blur(cut, { relatedTarget: notice });
-  await settle();
-  expect(app.toast?.undo).toBeTruthy();
-  expect(app.said).toBe(t.score.invalidTen);
-  expect(cut.value).toBe("7.0");
+  const cut = () => field("Good", t.settings.from);
+  /** Removes a tier and leaves a start that has no room in the field of Good. */
+  const refused = async (gone: string) => {
+    await press(t.settings.removeTier(gone));
+    await vi.waitFor(() => expect(tiers()).not.toContain(gone));
+    await settle(); // the name next to it takes the focus
+    await type(cut(), "9.5");
+    await fireEvent.blur(cut());
+    await settle();
+    expect([cut().value, !!said(cut()), !!app.toast?.undo]).toEqual(["9.5", true, true]);
+  };
+  const clean = async () => vi.waitFor(() => expect([cut().value, said(cut())]).toEqual(["7.0", ""]));
+  await refused("Great");
+  await app.toast!.undo!(); // the reason would not be true with Great back
+  await clean();
+  // Left once more, it goes by itself.
+  await refused("Great");
+  await fireEvent.blur(cut());
+  await clean();
+  await app.toast!.undo!();
+  // Another format says another thing about what can be typed.
+  await refused("Bad");
+  await press(t.settings.formats.letters);
+  await vi.waitFor(() => expect(document.querySelector("select.min")).toBeTruthy());
+  await press(t.settings.formats.ten);
+  await vi.waitFor(() => expect(document.querySelector("select.min")).toBeNull());
+  await clean();
+  await refused("Garbage");
+  await press(t.settings.removeTier("Good"));
+  await vi.waitFor(() => expect(tiers()).not.toContain("Good"));
+  await app.toast!.undo!();
+  await clean();
 });
 
 test("a sentence under a field waits for the release of what is being pressed below it", async () => {
