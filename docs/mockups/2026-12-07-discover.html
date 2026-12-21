@@ -105,19 +105,8 @@ option{background:var(--panel);color:var(--ink)}
 
 /* Discover */
 .dhead{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;margin-bottom:18px}
-.dhead>.btn{margin-left:auto}
-.hero{position:relative;isolation:isolate;overflow:hidden;display:grid;grid-template-columns:124px minmax(0,1fr);gap:26px;align-items:center;padding:20px 26px 20px 20px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);margin-bottom:28px}
-.hero .glow{position:absolute;inset:0;z-index:-2;background:radial-gradient(70% 140% at 92% 0,oklch(.62 .09 var(--h)),transparent 70%);opacity:.38}
-[data-theme=light] .hero .glow,[data-theme=latte] .hero .glow{opacity:.3}
-.hero::after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,var(--panel) 40%,color-mix(in srgb,var(--panel) 55%,transparent))}
-.hero .cv{width:124px;aspect-ratio:2/3;border-radius:calc(var(--r)*.7);overflow:hidden;box-shadow:var(--shade)}
-.hero .ht{font:600 28px/1.1 var(--num);letter-spacing:-.01em;color:var(--ink);text-wrap:balance}
-.hero .meta{color:var(--dim);margin-top:5px}
-.hero .syn{max-width:64ch;margin:10px 0 16px}
-.hero .row2{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-.hero .row2 .badge2{display:inline-flex;gap:6px;align-items:center;padding:7px 12px;border-radius:calc(var(--r)*.7);background:var(--raise);font-weight:600}
 .drow{margin-bottom:24px}
-.rh{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;margin-bottom:8px;min-height:32px}
+.rh{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin-bottom:8px;min-height:32px}
 .via{display:inline-flex;align-items:center;gap:5px;font-size:12.5px;color:var(--dim)}
 .via .ic{width:15px;height:15px;align-self:center}
 .rh .arrows{margin-left:auto;display:flex;gap:6px;align-self:center}
@@ -142,7 +131,7 @@ option{background:var(--panel);color:var(--ink)}
 .pick .sub{font-size:.86em;color:var(--dim);font-variant-numeric:tabular-nums}
 .badge{position:absolute;left:8px;top:8px;display:inline-flex;gap:4px;align-items:center;padding:2px 9px 2px 6px;border-radius:99px;background:var(--panel);color:var(--ink);font-size:12px;font-weight:600;box-shadow:0 1px 6px #0008;pointer-events:none}
 .badge .ic{width:13px;height:13px;stroke-width:2.3}
-/* The three actions: on hover, and whenever the keyboard is on the poster */
+/* The two actions: on hover, and whenever the keyboard is on the poster */
 .acts{position:absolute;left:0;right:0;top:calc(var(--cover)*1.5 - 66px);height:66px;display:flex;justify-content:center;align-items:flex-end;gap:8px;padding-bottom:11px;border-radius:0 0 var(--r) var(--r);background:linear-gradient(#0000,#000000c4 70%);opacity:0;transform:translateY(4px);transition:opacity .14s cubic-bezier(.2,.8,.2,1),transform .14s cubic-bezier(.2,.8,.2,1);pointer-events:none}
 .item:hover .acts,.item:focus-within .acts,.item:has([aria-expanded=true]) .acts,.item.show .acts{opacity:1;transform:none;pointer-events:auto}
 .act{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;border:1.5px solid #ffffffb8;background:#0c0b0aa8;color:#fff;padding:0;transition:background .12s,color .12s}
@@ -150,10 +139,21 @@ option{background:var(--panel);color:var(--ink)}
 .act:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .act .ic{width:17px;height:17px}
 .act[aria-expanded=true]{background:#fff;color:#151412}
-.back{margin-top:6px}
 .empty{display:flex;align-items:center;gap:10px;padding:16px 18px;border:1px dashed var(--line);border-radius:var(--r);color:var(--dim);max-width:640px}
-.shelf{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:16px 18px 14px;margin-bottom:28px}
-.shelf .rh h2{color:var(--ink)}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin-bottom:14px}
+.bar .seg{margin-left:auto}
+.seg{display:inline-flex;gap:2px;padding:3px;border-radius:calc(var(--r)*.8);background:var(--raise)}
+.seg button{border:0;background:none;color:var(--dim);padding:5px 12px;border-radius:calc(var(--r)*.6)}
+.seg button:hover{color:var(--ink)}
+.seg [aria-pressed=true]{background:var(--bg);color:var(--ink);font-weight:600}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,var(--cover));justify-content:space-between;gap:22px 14px}
+.letters{position:sticky;top:-26px;z-index:3;display:flex;flex-wrap:wrap;gap:2px;margin:0 -6px 14px;padding:8px 6px;background:var(--bg);border-bottom:1px solid var(--line)}
+.letters button{flex:1 0 28px;height:30px;border:0;border-radius:calc(var(--r)*.5);background:none;font:600 1em/1 var(--num);color:var(--ink)}
+.letters button:hover:not(:disabled){background:var(--raise);color:var(--accent)}
+.letters button:disabled{color:var(--dim);opacity:.4;cursor:default}
+.more{padding:26px 0 0;text-align:center;color:var(--dim)}
+.need{display:grid;justify-items:start;gap:4px;padding:16px 18px;border:1px dashed var(--line);border-radius:var(--r);max-width:640px}
+.need .row2{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 
 /* Search results */
 .shead{margin-bottom:22px}
@@ -183,9 +183,6 @@ option{background:var(--panel);color:var(--ink)}
   .find{flex:1;min-width:0}
   kbd{display:none}
   main{padding:16px 14px 50px}
-  .hero{grid-template-columns:84px minmax(0,1fr);gap:16px;padding:14px}
-  .hero .cv{width:84px}
-  .hero .ht{font-size:22px}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
 </style>
@@ -277,17 +274,28 @@ const W={};
  ['harborline','Harborline','series',2024,1,'progress',null],['ledger','The Harbormaster’s Ledger','book',2022,1,'planned',null],
 ].forEach(([id,t,type,y,pic,st,s])=>W[id]={id,t,type,y,pic,mine:st?{status:st,score:s??null}:null});
 
-const DISCOVER=[
-  {k:'pop',title:'Popular movies',via:'TMDB',items:'glass north lantern fires engine saltharbor vesper ferry9 moon calder tavel'},
-  {k:'top',title:'Top rated series',via:'IMDb',here:1,items:'kestrel ward fennick vane ninefold bell orchard wren saltmarsh'},
-  {k:'new',title:'New releases',via:'TMDB, TVmaze, Kitsu, MangaDex and Open Library',items:'tavel gilded kaze tide lily starling vesper lowtide shiosai ashdown hanabi'},
-  {k:'like',title:'Because you liked Saltmarsh Exchange',via:'From your scores and topics',local:1,items:'bright lowtide fennick weight engine mirelock fires borrowed calder'},
-  {k:'season',title:'This season’s anime',via:'Kitsu',items:'kaze lily shiosai hanabi yoake paper ginga'},
-  {k:'crime',title:'Crime and mystery',via:'IMDb',here:1,items:'hollow ward ashgrove vane marrow cartog edda ninefold'},
-  {k:'manga',title:'Manga with new chapters',via:'MangaDex',items:'tide kurogane raincoat shirokuma ninth hikari bonesetter moth'},
-  {k:'books',title:'Books people are reading',via:'Open Library',items:'starling borrowed weight fennel gulls'},
-  {k:'books24',title:'Best rated books of 2024',via:'Open Library',here:1,items:'bells clock heron bread lastwinter elbe starling'},
-];
+// One list for each type, by who answers it. A to Z needs a Catalog on this computer: a live Source only gives its own order.
+const LIST={
+  movie:{via:'TMDB',az:'IMDb',need:'Movies need a free TMDB key, or the IMDb catalog on this computer.'},
+  series:{via:'TMDB',az:'IMDb',need:'Series need a free TMDB key, or the IMDb catalog on this computer.'},
+  anime:{via:'Kitsu'},
+  manga:{via:'Kitsu'},
+  book:{via:'Open Library',az:'Open Library'},
+};
+const TYPES=Object.keys(LIST);
+{ // Many more invented works, so the grid has something to grow with.
+  const A='Amber Ashen Bitter Borrowed Crooked Distant Electric Faded Gentle Hidden Iron Jagged Kindred Low Midnight Narrow Open Pale Quiet Restless Silver Tender Uneven Violet Winter Yellow'.split(' '),
+    B='Harbor Orchard Signal Parade Lantern Meridian Garden Railway Tide Archive Compass Orchestra Window Furnace Island Letter Mirror Station Valley Witness'.split(' ');
+  TYPES.forEach((type,k)=>{for(let i=0;i<120;i++){
+    const a=A[i*11%26],b=B[(i*7+k*3)%20],t=i%4===0?`The ${a} ${b}`:i%4===1?`${a} ${b}`:i%4===2?`${b} of the ${a} Year`:`A ${a} ${b}`;
+    W[`g${k}-${i}`]={id:`g${k}-${i}`,t,type,y:1980+i*17%47,pic:i%9?1:0,mine:null};
+  }});
+}
+const POPULAR=Object.fromEntries(TYPES.map(t=>[t,Object.values(W).filter(w=>w.type===t&&!/^h\d/.test(w.id))]));
+const sortKey=t=>t.replace(/^(the|an?) /i,'');
+const letterOf=w=>{const c=sortKey(w.t).normalize('NFD')[0].toUpperCase();return /[A-Z]/.test(c)?c:'#'};
+const AZ=Object.fromEntries(TYPES.map(t=>[t,[...POPULAR[t]].sort((a,b)=>sortKey(a.t).localeCompare(sortKey(b.t),'en'))]));
+const PAGE=20;
 const SEARCH=[
   {k:'list',title:'In your list',items:'saltharbor harborline ledger'},
   {k:'movie',type:'movie',title:'Movies',via:'IMDb',here:1,total:24,items:'h1 h2 h3 h4 h5 h6 h7 h8'},
@@ -296,25 +304,18 @@ const SEARCH=[
   {k:'manga',type:'manga',title:'Manga',via:'MangaDex',total:3,items:'h15 h16 h17'},
   {k:'book',type:'book',title:'Books',via:'Open Library',here:1,total:0,items:''},
 ];
-const HERO={
-  all:['bright','Saltmarsh Exchange','A harbor town votes to sell its water rights, and the clerk who counts the ballots finds one too many. Three seasons of patient small-town politics, with one death in each.','3 seasons · Crime, Politics, Small town'],
-  movie:['glass','Salt Harbor','A glassblower’s apprentice inherits an orchard that grows nothing but glass, and a buyer who will not take no for an answer.','1h 58m · Drama, Fantasy'],
-  series:['bright','Saltmarsh Exchange','A harbor town votes to sell its water rights, and the clerk who counts the ballots finds one too many. Three seasons of patient small-town politics, with one death in each.','3 seasons · Crime, Politics, Small town'],
-  anime:['wander','Hoshiyomi no Hakobiya','A ferry pilot carries one passenger a night across a river that is a little wider each time she crosses it.','24 episodes · Fantasy, Slice of life'],
-  manga:['moth','Winter Moth','A night-market lamp seller shares her stall with the moth spirit who keeps burning her stock.','62 chapters · Supernatural, Romance'],
-  book:['fennel','A Quiet Inventory of Gulls','A widowed botanist keeps a garden diary for one year, and the garden starts writing back.','312 pages · Grief, Nature'],
-};
-const VIA_ICON=r=>r.local?'':r.here?ic('here'):ic('live');
-const viaText=r=>r.local?r.via:r.here?`${r.via}, on this computer`:`via ${r.via}`;
+const VIA_ICON=r=>r.here?ic('here'):ic('live');
+const viaText=r=>r.here?`${r.via}, on this computer`:`via ${r.via}`;
 
-const S={screen:'discover',theme:'dark',type:'all',q:'harbor',qtype:'all',hidden:new Set(['vantage','ginga']),shelf:false,cur:{},menu:null,undo:null};
-{const q=new URLSearchParams(location.search);if(PAL[q.get('theme')])S.theme=q.get('theme');if(q.get('screen')==='search')S.screen='search';if(q.get('q'))S.q=q.get('q');if(TYPE[q.get('type')])S.qtype=q.get('type');if(q.get('shelf'))S.shelf=true;S.show=q.get('show')}
+const S={screen:'discover',theme:'dark',type:'all',q:'harbor',qtype:'all',order:'popular',n:PAGE,state:'ready',cur:{},menu:null,undo:null};
+{const q=new URLSearchParams(location.search);if(PAL[q.get('theme')])S.theme=q.get('theme');if(q.get('screen')==='search')S.screen='search';if(q.get('q'))S.q=q.get('q');if(TYPE[q.get('type')])S.qtype=q.get('type');if(TYPE[q.get('list')])S.type=q.get('list');if(q.get('order')==='az')S.order='az';if(q.get('state'))S.state=q.get('state');S.show=q.get('show')}
 
 /* ---------- Drawing ---------- */
 function mock(){
   const b=(a,v,on,l)=>`<button data-a="${a}" data-v="${v}" id="m-${v}" aria-pressed="${on}">${l}</button>`,[bg,pa,ac]=PAL[S.theme];
   return `<b>Mockup: Discover</b>
     <span class="grp" role="group" aria-label="Screen">${b('screen','discover',S.screen==='discover','Discover')}${b('screen','search',S.screen==='search','Search results')}</span>
+    <span class="grp" role="group" aria-label="What the lists answer">${b('state','ready',S.state==='ready','Everything ready')}${b('state','nokey',S.state==='nokey','No key, no catalog')}${b('state','failed',S.state==='failed','TMDB is not answering')}</span>
     <span class="grp" role="group" aria-label="Theme">${b('theme','dark',S.theme==='dark','Dark')}${b('theme','light',S.theme==='light','Light')}${b('theme','latte',S.theme==='latte','Latte')}</span>
     <span class="sw" aria-label="The three colors of this theme"><span><i style="background:${bg}"></i>${bg}</span><span><i style="background:${pa}"></i>${pa}</span><span><i style="background:${ac}"></i>Accent ${ac}</span></span>
     <span class="grp"><a href="2026-12-07-home.html?theme=${S.theme}">Home</a><a href="2026-12-06-work-page.html?theme=${S.theme}">Work page</a></span>
@@ -334,21 +335,19 @@ function label(w){
   return `${w.t}, ${TYPE[w.type][0]}, ${w.y}${m?`, in your list: ${STATUS(m.status,w.type)}${m.score!=null?`, score ${fmt(m.score)}`:''}`:''}`;
 }
 // One poster. Only the current poster of a row is in the Tab order; the arrows move between posters.
-function item(w,r,i,cur,shelf){
+function item(w,r,i,cur){
   const t=esc(w.t),tab=`tabindex="${i===cur?0:-1}"`,m=w.mine,id=`${r}-${w.id}`;
-  const acts=shelf?'':`<div class="acts" role="group" aria-label="${t}">
+  const acts=`<div class="acts" role="group" aria-label="${t}">
       ${m?'':`<button class="act" id="${id}-bm" data-a="bm" data-v="${w.id}" ${tab} aria-label="Bookmark ${t}: add it as Planned" title="Bookmark: add as Planned">${ic('bookmark')}</button>`}
-      <button class="act" id="${id}-add" data-a="menu" data-v="${w.id}" ${tab} aria-haspopup="menu" aria-expanded="${S.menu?.btn===`${id}-add`}" aria-label="${m?`Change the status of ${t}`:`Add ${t} to your list`}" title="${m?'Change status':'Add to list'}">${ic(m?'edit':'plus')}</button>
-      <button class="act" id="${id}-hide" data-a="hide" data-v="${w.id}" ${tab} aria-label="Hide ${t} from Discover" title="Hide from Discover">${ic('hide')}</button></div>`;
+      <button class="act" id="${id}-add" data-a="menu" data-v="${w.id}" ${tab} aria-haspopup="menu" aria-expanded="${S.menu?.btn===`${id}-add`}" aria-label="${m?`Change the status of ${t}`:`Add ${t} to your list`}" title="${m?'Change status':'Add to list'}">${ic(m?'edit':'plus')}</button></div>`;
   // ?show=<key> keeps the actions of one poster in view, for a still picture of the mockup.
   return `<li class="item${S.show===w.id?' show':''}" data-i="${i}">
     <button class="pick" id="${id}" data-a="open" data-v="${w.id}" ${tab} aria-label="${esc(label(w))}"><span class="art">${cover(w)}${m?.score!=null?plate(m.score):''}</span><b>${t}</b><span class="sub">${meta(w)}</span></button>
-    ${m?`<span class="badge" aria-hidden="true">${ic('check')}${STATUS(m.status,w.type)}</span>`:''}${acts}
-    ${shelf?`<button class="btn sm back" id="${id}-back" data-a="unhide" data-v="${w.id}" ${tab} aria-label="Show ${t} in Discover again">Show again</button>`:''}</li>`;
+    ${m?`<span class="badge" aria-hidden="true">${ic('check')}${STATUS(m.status,w.type)}</span>`:''}${acts}</li>`;
 }
-function rail(r,list,shelf){
+function rail(r,list,cls='rail'){
   const cur=Math.min(S.cur[r]??0,list.length-1);
-  return `<ul class="rail" data-rail="${r}" aria-label="${esc(r)}">${list.map((w,i)=>item(w,r,i,cur,shelf)).join('')}</ul>`;
+  return `<ul class="${cls}" data-rail="${r}" aria-label="${esc(r)}">${list.map((w,i)=>item(w,r,i,cur)).join('')}</ul>`;
 }
 function rowHead(r,title,n,via){
   return `<div class="rh"><h2 id="h-${r}">${esc(title)}${n!=null?`<span class="n">${n}</span>`:''}</h2>${via||''}
@@ -356,32 +355,30 @@ function rowHead(r,title,n,via){
 }
 const pickWorks=s=>s.split(' ').filter(Boolean).map(k=>W[k]);
 
-function hero(){
-  const [id,why,syn,more]=HERO[S.type],w=W[id];
-  if(S.hidden.has(id))return '';
-  const m=w.mine;
-  return `<section class="hero" aria-labelledby="hero-t"><span class="glow" aria-hidden="true" style="--h:${hueOf(w.t)+40}"></span>
-    <span class="cv">${cover(w)}</span>
-    <div><h2 class="ht" id="hero-t">${esc(w.t)}</h2>
-      <p class="meta">${TYPE[w.type][0]} · ${w.y} · ${more}</p>
-      <p class="meta">Because you liked ${esc(why)}</p>
-      <p class="syn">${esc(syn)}</p>
-      <div class="row2">${m?`<span class="badge2">${ic('check')}${STATUS(m.status,w.type)}</span>`:`<button class="btn solid" id="hero-bm" data-a="bm" data-v="${id}">${ic('bookmark')}Bookmark</button>`}
-        <button class="btn" id="hero-add" data-a="menu" data-v="${id}" aria-haspopup="menu" aria-expanded="${S.menu?.btn==='hero-add'}">${ic(m?'edit':'plus')}${m?'Change status':'Add to list'}</button>
-        <button class="btn" id="hero-hide" data-a="hide" data-v="${id}">${ic('hide')}Hide from Discover</button>
-        <button class="btn" data-a="open" data-v="${id}">More about it</button></div></div></section>`;
+// What a list shows when it has nothing to show.
+function instead(t){
+  if(S.state==='nokey'&&LIST[t].need)return `<div class="need"><p>${LIST[t].need}</p><div class="row2"><button class="btn sm solid" data-a="say" data-v="Opens Settings, on Sources.">Open Sources</button><button class="btn sm" data-a="say" data-v="Opens the Add window.">Add by hand</button></div></div>`;
+  if(S.state==='failed'&&LIST[t].via==='TMDB')return `<div class="need"><p>TMDB did not answer. Your list is not affected.</p><div class="row2"><button class="btn sm" data-a="state" data-v="ready">Try again</button></div></div>`;
+  return '';
+}
+const viaOf=r=>`<span class="via">${VIA_ICON(r)}${viaText(r)}</span>`;
+function row(t){
+  const no=instead(t),title=`Popular ${TYPE[t][1].toLowerCase()}`;
+  return `<section class="drow" aria-labelledby="h-${t}">${rowHead(t,title,null,no?'':viaOf(LIST[t])).replace('<span class="arrows" hidden>',`${no?'':`<button class="btn sm" id="all-${t}" data-a="type" data-v="${t}" aria-label="See all ${TYPE[t][1].toLowerCase()}">See all</button>`}<span class="arrows" hidden>`)}${no||rail(t,POPULAR[t].slice(0,PAGE))}</section>`;
+}
+function catalogue(t){
+  const l=LIST[t],az=S.order==='az'&&!!l.az,no=instead(t),all=(az?AZ:POPULAR)[t],have=new Set(all.map(letterOf));
+  if(no)return no;
+  return `<div class="bar">${viaOf(az?{via:l.az,here:1}:l)}${az?`<span class="dim">The 5,000 best known ${TYPE[t][1].toLowerCase()}, in order. “The” and “A” do not count.</span>`:''}
+      ${l.az?`<span class="seg" role="group" aria-label="Order"><button id="o-popular" data-a="order" data-v="popular" aria-pressed="${!az}">Popular</button><button id="o-az" data-a="order" data-v="az" aria-pressed="${az}">A to Z</button></span>`:''}</div>
+    ${az?`<div class="letters" role="group" aria-label="Go to a letter">${[...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map(c=>`<button data-a="letter" data-v="${c}"${have.has(c)?'':' disabled'}>${c}</button>`).join('')}</div>`:''}
+    ${rail('all',all.slice(0,S.n),'grid')}
+    <p class="more">${S.n<all.length?'Loading more…':'The end of the mockup. In the app it goes on.'}</p>`;
 }
 function discover(){
-  const fit=w=>(S.type==='all'||w.type===S.type)&&!S.hidden.has(w.id);
-  const chips=['all','movie','series','anime','manga','book'].map(t=>`<button class="chip" id="chip-${t}" data-a="type" data-v="${t}" aria-pressed="${S.type===t}">${t==='all'?'All':TYPE[t][1]}</button>`).join('');
-  const hidden=[...S.hidden].map(k=>W[k]);
-  const shelf=S.shelf?`<section class="shelf" id="shelf" aria-labelledby="h-shelf"><div class="rh"><h2 id="h-shelf">Not interested<span class="n">${hidden.length}</span></h2><span class="via">Hidden from Discover only. Search still finds them.</span></div>
-    ${hidden.length?rail('shelf',hidden,1):'<p class="dim">Nothing hidden.</p>'}</section>`:'';
-  const rows=DISCOVER.map(r=>{const l=pickWorks(r.items).filter(fit);if(!l.length)return '';
-    return `<section class="drow" aria-labelledby="h-${r.k}">${rowHead(r.k,r.title,null,`<span class="via">${VIA_ICON(r)}${viaText(r)}</span>`)}${rail(r.k,l)}</section>`}).join('');
-  return `<div class="wrap"><div class="dhead"><h1>Discover</h1><div class="chips" role="group" aria-label="Media type">${chips}</div>
-      <button class="btn" id="shelf-btn" data-a="shelf" aria-expanded="${S.shelf}" aria-controls="shelf">${ic('hide')}Not interested<span class="dim">${hidden.length}</span></button></div>
-    ${shelf}${hero()}${rows||'<p class="dim">Nothing left to suggest here. Hidden works are on the Not interested shelf.</p>'}</div>`;
+  const chips=['all',...TYPES].map(t=>`<button class="chip" id="chip-${t}" data-a="type" data-v="${t}" aria-pressed="${S.type===t}">${t==='all'?'All':TYPE[t][1]}</button>`).join('');
+  return `<div class="wrap"><div class="dhead"><h1>Discover</h1><div class="chips" role="group" aria-label="Media type">${chips}</div></div>
+    ${S.type==='all'?TYPES.map(row).join(''):catalogue(S.type)}</div>`;
 }
 function search(){
   const fit=r=>S.qtype==='all'||r.k==='list'||r.type===S.qtype;
@@ -436,7 +433,7 @@ function toast(text,undo){
   setTimeout(()=>{e.innerHTML=`<div class="toast"><p>${esc(text)}</p>${undo?'<button class="btn sm" id="undo" data-a="undo">Undo</button>':''}</div>`},30);
   toastTimer=setTimeout(()=>{e.innerHTML='';S.undo=null},undo?8000:6000);
 }
-const snap=id=>({id,mine:W[id].mine&&{...W[id].mine},hidden:S.hidden.has(id)});
+const snap=id=>({id,mine:W[id].mine&&{...W[id].mine}});
 function openMenu(btn,id){
   const b=btn.getBoundingClientRect(),x=Math.min(b.left,innerWidth-210),below=b.bottom+6+190<innerHeight;
   S.menu={id,btn:btn.id,x,y:below?b.bottom+6:b.top-196};
@@ -456,8 +453,13 @@ document.addEventListener('click',ev=>{
   if(a==='nav'){if(v==='home')location.href=`2026-12-07-home.html?theme=${S.theme}`;else if(v==='discover'){S.screen='discover';render()}else toast(`Opens ${b.title}. Not part of this mockup.`);return}
   if(a==='say'){toast(v);return}
   if(a==='open'){toast(`Opens the work page of ${W[v].t}.`);return}
-  if(a==='type'){S.type=v;S.cur={};render(b.id);return}
-  if(a==='shelf'){S.shelf=!S.shelf;render(b.id);return}
+  if(a==='type'){S.type=v;S.cur={};S.n=PAGE;S.order='popular';render(`chip-${v}`);document.getElementById('main').scrollTop=0;return}
+  if(a==='state'){S.state=v;S.screen='discover';render();return}
+  if(a==='order'){S.order=v;S.cur={};S.n=PAGE;render(b.id);return}
+  if(a==='letter'){
+    const i=AZ[S.type].findIndex(w=>letterOf(w)===v);S.n=Math.max(S.n,i+2*PAGE);S.cur.all=i;render();
+    const p=document.querySelectorAll('.grid .pick')[i],m=document.getElementById('main');p.focus({preventScroll:true});
+    m.scrollTop+=p.getBoundingClientRect().top-document.querySelector('.letters').getBoundingClientRect().bottom-14;return}
   if(a==='scroll'){const rl=document.querySelector(`[data-rail="${v}"]`);rl.scrollBy({left:+b.dataset.d*(rl.clientWidth-120)});return}
   if(a==='menu'){if(S.menu?.btn===b.id){closeMenu();return}openMenu(b,v);return}
   if(a==='set'){
@@ -466,18 +468,9 @@ document.addEventListener('click',ev=>{
     toast(was?`${w.t}: ${STATUS(v,w.type)}.`:`${w.t} added as ${STATUS(v,w.type)}.`,before);return}
   if(a==='bm'){
     const w=W[v],before=snap(v),next=b.id.replace(/-bm$/,'-add');
-    w.mine={status:'planned',score:null};render(next==='hero-bm'?'hero-add':next);
+    w.mine={status:'planned',score:null};render(next);
     toast(`Bookmarked: ${w.t} is in Planned.`,before);return}
-  if(a==='hide'){
-    const w=W[v],before=snap(v),li=b.closest('.item'),rl=b.closest('[data-rail]'),r=rl?.dataset.rail,i=li?+li.dataset.i:0;
-    S.hidden.add(v);if(r)S.cur[r]=i;
-    render('main');
-    // The keyboard stays in the row, on the poster that took its place.
-    const nr=r&&document.querySelector(`[data-rail="${r}"]`),picks=nr?[...nr.querySelectorAll('.pick')]:[];
-    (picks[Math.min(i,picks.length-1)]||document.getElementById('main')).focus();
-    toast(`${w.t} is hidden from Discover.`,before);return}
-  if(a==='unhide'){S.hidden.delete(v);render('shelf-btn');toast(`${W[v].t} is back in Discover.`);return}
-  if(a==='undo'&&S.undo){const u=S.undo,w=W[u.id];w.mine=u.mine;u.hidden?S.hidden.add(u.id):S.hidden.delete(u.id);render();
+  if(a==='undo'&&S.undo){const u=S.undo,w=W[u.id];w.mine=u.mine;render();
     const back=document.querySelector(`.pick[data-v="${u.id}"]`);back?.focus();toast('Undone.');}
 });
 // Roving focus: the poster the keyboard is on becomes the one Tab comes back to.
@@ -486,7 +479,11 @@ document.addEventListener('focusin',ev=>{
   const i=+li.dataset.i;S.cur[rl.dataset.rail]=i;
   rl.querySelectorAll('.item').forEach(x=>x.querySelectorAll('button').forEach(btn=>btn.tabIndex=+x.dataset.i===i?0:-1));
 });
-document.addEventListener('scroll',ev=>{if(ev.target.classList?.contains('rail'))edges(ev.target)},true);
+document.addEventListener('scroll',ev=>{
+  const e=ev.target;if(e.classList?.contains('rail'))edges(e);
+  // The grid grows as the page nears its end.
+  if(e.id==='main'&&S.screen==='discover'&&S.type!=='all'&&S.n<POPULAR[S.type].length&&e.scrollTop+e.clientHeight>e.scrollHeight-500){S.n+=PAGE;render()}
+},true);
 addEventListener('resize',()=>document.querySelectorAll('.rail').forEach(edges));
 document.addEventListener('keydown',ev=>{
   const t=ev.target;
@@ -503,9 +500,9 @@ document.addEventListener('keydown',ev=>{
     if(ev.key==='Escape'&&t.value){ev.preventDefault();t.value='';S.screen='discover';render('search-field')}
     return;
   }
-  // Left and Right walk the posters of a row; Home and End go to its ends.
+  // Left and Right walk the posters, Up and Down the lines of the grid; Home and End go to its ends.
   const li=t.closest?.('.item'),rl=li?.closest('[data-rail]');if(!rl||ev.altKey||ev.ctrlKey||ev.shiftKey)return;
-  const all=[...rl.querySelectorAll('.item')],i=all.indexOf(li),j=ev.key==='ArrowRight'?i+1:ev.key==='ArrowLeft'?i-1:ev.key==='Home'?0:ev.key==='End'?all.length-1:null;
+  const all=[...rl.querySelectorAll('.item')],i=all.indexOf(li),cols=rl.classList.contains('grid')?getComputedStyle(rl).gridTemplateColumns.split(' ').length:0,j=cols&&ev.key==='ArrowDown'?i+cols:cols&&ev.key==='ArrowUp'?i-cols:ev.key==='ArrowRight'?i+1:ev.key==='ArrowLeft'?i-1:ev.key==='Home'?0:ev.key==='End'?all.length-1:null;
   if(j==null||!all[j])return;
   ev.preventDefault();const p=all[j].querySelector('.pick');p.focus({preventScroll:true});all[j].scrollIntoView({block:'nearest',inline:'nearest'});
 });
