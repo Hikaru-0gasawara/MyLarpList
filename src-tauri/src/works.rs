@@ -110,6 +110,8 @@ pub struct Work {
     pub creator: String,
     pub synopsis: String,
     pub cover: Option<String>,
+    /// The wide picture at the top of its page, chosen by the person.
+    pub banner: Option<String>,
     pub status: Status,
     pub score: Option<u8>,
     pub review: String,
@@ -409,7 +411,7 @@ pub fn codes_in_list(conn: &Connection) -> Result<HashMap<(String, String), i64>
 pub fn get(conn: &Connection, id: i64) -> Result<Work, Error> {
     let mut work = conn
         .query_row(
-            "SELECT id, media_type, title, year, creator, synopsis, cover, status, score, review, added_on, total, source, original_title, release, latest, substr(fetched_at, 1, 10)
+            "SELECT id, media_type, title, year, creator, synopsis, cover, status, score, review, added_on, total, source, original_title, release, latest, substr(fetched_at, 1, 10), banner
              FROM work WHERE id = ?1",
             [id],
             |r: &Row| {
@@ -421,6 +423,7 @@ pub fn get(conn: &Connection, id: i64) -> Result<Work, Error> {
                     creator: r.get(4)?,
                     synopsis: r.get(5)?,
                     cover: r.get(6)?,
+                    banner: r.get(17)?,
                     status: from_text(r.get(7)?)?,
                     score: r.get(8)?,
                     review: r.get(9)?,
@@ -563,12 +566,12 @@ pub fn delete(conn: &mut Connection, id: i64) -> Result<(), Error> {
 }
 
 /// Deletes every work of a type with what hangs from it (passes, tags, collection places, journal), in one transaction.
-/// Answers the cover names, so the files go only after the rows.
+/// Answers the names of the covers and banners, so the files go only after the rows.
 pub fn delete_type(conn: &mut Connection, media_type: MediaType) -> Result<Vec<String>, Error> {
     let kind = to_text(&media_type);
     let tx = conn.transaction()?;
     let covers = {
-        let mut ask = tx.prepare("SELECT cover FROM work WHERE media_type = ?1 AND cover IS NOT NULL")?;
+        let mut ask = tx.prepare("SELECT cover FROM work WHERE media_type = ?1 AND cover IS NOT NULL UNION ALL SELECT banner FROM work WHERE media_type = ?1 AND banner IS NOT NULL")?;
         let rows = ask.query_map([&kind], |r| r.get(0))?.collect::<rusqlite::Result<Vec<String>>>()?;
         rows
     };
@@ -752,11 +755,27 @@ pub fn set_review(conn: &mut Connection, id: i64, review: &str, now: NaiveDateTi
     Ok(())
 }
 
-/// Sets or clears the cover name and returns the old one, so the caller can delete that file.
+/// The pictures a work can have.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Picture {
+    Cover,
+    Banner,
+}
+
 pub fn set_cover(conn: &mut Connection, id: i64, cover: Option<&str>, now: NaiveDateTime) -> Result<Option<String>, Error> {
+    set_picture(conn, id, Picture::Cover, cover, now)
+}
+
+/// Sets or clears the name of the cover or the banner and returns the old one, so the caller can delete that file.
+pub fn set_picture(conn: &mut Connection, id: i64, which: Picture, name: Option<&str>, now: NaiveDateTime) -> Result<Option<String>, Error> {
+    let column = match which {
+        Picture::Cover => "cover",
+        Picture::Banner => "banner",
+    };
     let tx = conn.transaction()?;
-    let old: Option<String> = tx.query_row("SELECT cover FROM work WHERE id = ?1", [id], |r| r.get(0)).optional()?.ok_or(Error::NotFound)?;
-    tx.execute("UPDATE work SET cover = ?2 WHERE id = ?1", params![id, cover])?;
+    let old: Option<String> = tx.query_row(&format!("SELECT {column} FROM work WHERE id = ?1"), [id], |r| r.get(0)).optional()?.ok_or(Error::NotFound)?;
+    tx.execute(&format!("UPDATE work SET {column} = ?2 WHERE id = ?1"), params![id, name])?;
     touch(&tx, id, now)?;
     tx.commit()?;
     Ok(old)

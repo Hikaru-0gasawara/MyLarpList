@@ -8,16 +8,20 @@
 
   type Shown = Pick<Work, "title" | "media_type" | "year" | "creator" | "topics">;
   // What the page of a work and the page of a result share: Back, the cover over its blurred copy, the title and the space for the ticket.
-  // `cover` is the address of the picture. `side` goes under it, `ticket` beside it, `form` in place of the title, and `children` below it all.
+  // `cover` is the address of the picture; `banner`, of the wide one the person chose, which is drawn sharp at the top in place of the blurred copy, with all the text below it. `side` goes under it, `ticket` beside it, `form` in place of the title, and `children` below it all.
   // Without `ontopic` the topics are only words.
-  const { work, cover, ontopic, side, ticket, form, children }: { work: Shown; cover: string | null; ontopic?: (topic: string) => void; side?: Snippet; ticket: Snippet; form?: Snippet; children?: Snippet } = $props();
+  const { work, cover, banner = null, ontopic, side, ticket, form, children }: { work: Shown; cover: string | null; banner?: string | null; ontopic?: (topic: string) => void; side?: Snippet; ticket: Snippet; form?: Snippet; children?: Snippet } = $props();
 
   // As large as the title allows: a long one must not push everything else out of the window.
   const size = $derived(Math.max(24, Math.min(42, 42 * Math.sqrt(44 / (work.title.length || 1)))));
 </script>
 
-<div class="blurback" style:--h={hueOf(work.title)} style:--img={cover && `url(${JSON.stringify(cover)})`}></div>
-<div class="wrap">
+{#if banner}
+  <div class="banner" style:--h={hueOf(work.title)} style:--img={`url(${JSON.stringify(banner)})`}></div>
+{:else}
+  <div class="blurback" style:--h={hueOf(work.title)} style:--img={cover && `url(${JSON.stringify(cover)})`}></div>
+{/if}
+<div class="wrap" class:below={banner}>
   <button class="btn ghost" onclick={back}><Icon name="back" />{t.back}</button>
   <div class="top">
     <div class="side">
@@ -51,6 +55,13 @@
 <style>
   /* The blurred cover of app.css, faded out toward the bottom. */
   .blurback{position:absolute;inset:0 0 auto;height:460px;overflow:hidden;pointer-events:none;mask:linear-gradient(#000 20%,transparent)}
+  /* The title's color shows while the file loads, or if it is missing. */
+  .banner{position:absolute;inset:0 0 auto;height:var(--band);pointer-events:none;background:var(--img) center/cover,linear-gradient(165deg,oklch(.5 .07 var(--h)),oklch(.36 .06 calc(var(--h) + 24)));mask:linear-gradient(#000 82%,transparent)}
+  .banner,.below{--band:clamp(140px,28vh,280px)}
+  .below .ghost{background:var(--panel);border-color:var(--line);margin-left:0}
+  .below .ghost:hover{background:var(--raise)}
+  /* Back stands over the picture; the rest starts under it. */
+  .below .top{margin-top:calc(var(--band) - 50px)}
   .about :global(.dim),.about .chip,.side :global(.dim),.side :global(.quiet){color:color-mix(in srgb,var(--ink) 55%,var(--dim))}
   .about .chip{border-color:color-mix(in srgb,var(--ink) 22%,transparent)}
   .about button.chip:hover,.side :global(.quiet:hover){color:var(--ink)}

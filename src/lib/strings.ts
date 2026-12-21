@@ -373,6 +373,8 @@ export const t = {
     origins: { imdb: "IMDb", rotten_tomatoes: "Rotten Tomatoes", metacritic: "Metacritic", letterboxd: "Letterboxd", myanimelist: "MyAnimeList", kitsu: "Kitsu", mangadex: "MangaDex", mangaupdates: "MangaUpdates", openlibrary: "Open Library", tmdb: "TMDB", tvmaze: "TVmaze" } as Record<string, string>,
     chooseCover: "Choose cover",
     removeCover: "Remove cover",
+    chooseBanner: "Choose banner",
+    removeBanner: "Remove banner",
     edit: "Edit",
     status: "Status",
     started: "Started",

@@ -219,7 +219,7 @@ O Comic Vine pede ainda "Data: Comic Vine", com link, em cada página de quadrin
 
 Substitui a página da versão 1, que lembrava demais o Floppy **(você)**. Mistura IMDb, Metacritic, Letterboxd e MyAnimeList. De cima para baixo:
 
-1. **Faixa de topo:** a capa desfocada ao fundo, a capa à esquerda, o título, o tipo, o ano, o criador e até 3 temas.
+1. **Faixa de topo:** a capa desfocada ao fundo ou, quando a pessoa escolheu um banner, a imagem dela nítida, com o texto todo abaixo **(você)**; a capa à esquerda, o título, o tipo, o ano, o criador e até 3 temas.
 2. **A sua parte:** situação, progresso, nota e o botão de sincronizar. Fica sempre aqui.
 3. **Três números lado a lado**, como no IMDb: a sua nota, a nota do público e a popularidade na fonte (posição ou número de membros). Abaixo, a frase de comparação da versão 1. A crítica (Rotten Tomatoes, Metacritic) fica numa linha própria, como no Metacritic.
 4. Sinopse, com a sua resenha ao lado.

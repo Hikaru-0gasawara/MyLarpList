@@ -51,6 +51,8 @@ export interface Work {
   creator: string;
   synopsis: string;
   cover: string | null;
+  /** The wide picture at the top of its page, chosen by the person. */
+  banner: string | null;
   status: Status;
   score: number | null;
   review: string;

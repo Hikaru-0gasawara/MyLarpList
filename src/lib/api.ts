@@ -35,8 +35,10 @@ export const setScore = (id: number, score: number | null) => invoke<Work>("set_
 export const setReview = (id: number, review: string) => invoke<Work>("set_review", { id, review });
 
 // The ones that open a window of the system answer null when the person gives up.
-export const pickCover = (id: number) => invoke<Work | null>("pick_cover", { id });
-export const removeCover = (id: number) => invoke<Work>("remove_cover", { id });
+export const pickCover = (id: number) => invoke<Work | null>("pick_picture", { id, which: "cover" });
+export const removeCover = (id: number) => invoke<Work>("remove_picture", { id, which: "cover" });
+export const pickBanner = (id: number) => invoke<Work | null>("pick_picture", { id, which: "banner" });
+export const removeBanner = (id: number) => invoke<Work>("remove_picture", { id, which: "banner" });
 
 export const setTags = (id: number, tags: string[]) => invoke<Work>("set_tags", { id, tags });
 export const listTags = () => invoke<Tag[]>("list_tags");

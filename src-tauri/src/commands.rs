@@ -13,7 +13,7 @@ use tauri_plugin_dialog::DialogExt;
 use crate::settings::{self, Settings};
 use crate::journal::{self, Day};
 use crate::stats::{self, Period, Stats};
-use crate::works::{self, MediaType, NewWork, Status, Work, WorkCard, WorkEdit};
+use crate::works::{self, MediaType, NewWork, Picture, Status, Work, WorkCard, WorkEdit};
 use crate::collections::{self, CollectionCard};
 use crate::tags::{self, Tag};
 use std::sync::Arc;
@@ -149,9 +149,9 @@ async fn off_thread<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> 
 }
 
 /// Imports the file, sets it, then deletes the old one. A failure leaves no new file behind.
-pub fn set_cover_from_file(conn: &mut Connection, data_dir: &Path, id: i64, source: &Path, now: chrono::NaiveDateTime) -> Result<Work, String> {
+pub fn set_picture_from_file(conn: &mut Connection, data_dir: &Path, id: i64, which: Picture, source: &Path, now: chrono::NaiveDateTime) -> Result<Work, String> {
     let name = covers::import(data_dir, id, source, now).map_err(text)?;
-    match works::set_cover(conn, id, Some(&name), now) {
+    match works::set_picture(conn, id, which, Some(&name), now) {
         Ok(old) => {
             if let Some(old) = old {
                 covers::remove(data_dir, &old);
@@ -165,20 +165,20 @@ pub fn set_cover_from_file(conn: &mut Connection, data_dir: &Path, id: i64, sour
     }
 }
 
-pub fn remove_cover_of(conn: &mut Connection, data_dir: &Path, id: i64, now: chrono::NaiveDateTime) -> Result<Work, String> {
-    if let Some(old) = works::set_cover(conn, id, None, now).map_err(text)? {
+pub fn remove_picture_of(conn: &mut Connection, data_dir: &Path, id: i64, which: Picture, now: chrono::NaiveDateTime) -> Result<Work, String> {
+    if let Some(old) = works::set_picture(conn, id, which, None, now).map_err(text)? {
         covers::remove(data_dir, &old);
     }
     works::get(conn, id).map_err(text)
 }
 
-/// The cover file goes after the row, so a failed delete never loses a picture.
+/// The files of the pictures go after the row, so a failed delete never loses one.
 pub fn delete_work_and_cover(conn: &mut Connection, data_dir: &Path, id: i64) -> Result<(), String> {
     // A row that cannot be read as a whole must still be deletable.
-    let cover = works::get(conn, id).ok().and_then(|w| w.cover);
+    let pictures = works::get(conn, id).map(|w| [w.cover, w.banner]).unwrap_or_default();
     works::delete(conn, id).map_err(text)?;
-    if let Some(cover) = cover {
-        covers::remove(data_dir, &cover);
+    for name in pictures.into_iter().flatten() {
+        covers::remove(data_dir, &name);
     }
     Ok(())
 }
@@ -309,19 +309,19 @@ pub async fn hide_journal_entry(state: State<'_, AppState>, work_id: i64, day: N
 }
 
 #[tauri::command]
-pub async fn pick_cover(app: AppHandle, state: State<'_, AppState>, id: i64) -> Result<Option<Work>, String> {
+pub async fn pick_picture(app: AppHandle, state: State<'_, AppState>, id: i64, which: Picture) -> Result<Option<Work>, String> {
     // The lock is taken only after the dialog closes.
     let mut dialog = app.dialog().file().add_filter("Images", &["png", "jpg", "jpeg", "webp"]);
     if let Some(window) = app.get_webview_window("main") {
         dialog = dialog.set_parent(&window);
     }
     let Some(source) = picked(dialog.blocking_pick_file())? else { return Ok(None) };
-    with(&state, |c| set_cover_from_file(c, &state.data_dir, id, &source, now())).map(Some)
+    with(&state, |c| set_picture_from_file(c, &state.data_dir, id, which, &source, now())).map(Some)
 }
 
 #[tauri::command]
-pub async fn remove_cover(state: State<'_, AppState>, id: i64) -> Result<Work, String> {
-    with(&state, |c| remove_cover_of(c, &state.data_dir, id, now()))
+pub async fn remove_picture(state: State<'_, AppState>, id: i64, which: Picture) -> Result<Work, String> {
+    with(&state, |c| remove_picture_of(c, &state.data_dir, id, which, now()))
 }
 
 #[tauri::command]
@@ -828,6 +828,7 @@ pub async fn save_theme_file(app: AppHandle, name: String, text: String) -> Resu
 mod tests {
     use super::*;
     use crate::settings::ScoreFormat;
+    use crate::works::Picture::{Banner, Cover};
 
     fn at() -> chrono::NaiveDateTime {
         NaiveDate::from_ymd_opt(2026, 12, 4).unwrap().and_hms_opt(10, 30, 0).unwrap()
@@ -886,11 +887,11 @@ mod tests {
         let (d, mut conn) = setup();
         let src = tempfile::tempdir().unwrap();
         let id = works::create(&mut conn, &new_work("A"), at()).unwrap();
-        let first = set_cover_from_file(&mut conn, d.path(), id, &png(src.path(), "a.png"), at()).unwrap();
+        let first = set_picture_from_file(&mut conn, d.path(), id, Cover, &png(src.path(), "a.png"), at()).unwrap();
         let first_name = first.cover.clone().unwrap();
         assert_eq!(cover_files(d.path()), [first_name.clone()]);
         let later = at() + chrono::Duration::seconds(5);
-        let second = set_cover_from_file(&mut conn, d.path(), id, &png(src.path(), "b.png"), later).unwrap();
+        let second = set_picture_from_file(&mut conn, d.path(), id, Cover, &png(src.path(), "b.png"), later).unwrap();
         let second_name = second.cover.unwrap();
         assert_ne!(first_name, second_name);
         assert_eq!(cover_files(d.path()), [second_name]);
@@ -900,7 +901,7 @@ mod tests {
     fn a_missing_work_leaves_no_file_behind() {
         let (d, mut conn) = setup();
         let src = tempfile::tempdir().unwrap();
-        let e = set_cover_from_file(&mut conn, d.path(), 99, &png(src.path(), "a.png"), at()).unwrap_err();
+        let e = set_picture_from_file(&mut conn, d.path(), 99, Cover, &png(src.path(), "a.png"), at()).unwrap_err();
         assert_eq!(e, "That work could not be found. It may have been deleted.");
         assert!(cover_files(d.path()).is_empty());
     }
@@ -910,10 +911,10 @@ mod tests {
         let (d, mut conn) = setup();
         let src = tempfile::tempdir().unwrap();
         let id = works::create(&mut conn, &new_work("A"), at()).unwrap();
-        let good = set_cover_from_file(&mut conn, d.path(), id, &png(src.path(), "a.png"), at()).unwrap();
+        let good = set_picture_from_file(&mut conn, d.path(), id, Cover, &png(src.path(), "a.png"), at()).unwrap();
         let fake = src.path().join("fake.png");
         std::fs::write(&fake, b"MZ not an image").unwrap();
-        assert!(set_cover_from_file(&mut conn, d.path(), id, &fake, at()).is_err());
+        assert!(set_picture_from_file(&mut conn, d.path(), id, Cover, &fake, at()).is_err());
         assert_eq!(works::get(&conn, id).unwrap().cover, good.cover);
         assert_eq!(cover_files(d.path()).len(), 1);
     }
@@ -923,15 +924,38 @@ mod tests {
         let (d, mut conn) = setup();
         let src = tempfile::tempdir().unwrap();
         let id = works::create(&mut conn, &new_work("A"), at()).unwrap();
-        set_cover_from_file(&mut conn, d.path(), id, &png(src.path(), "a.png"), at()).unwrap();
-        assert_eq!(remove_cover_of(&mut conn, d.path(), id, at()).unwrap().cover, None);
+        set_picture_from_file(&mut conn, d.path(), id, Cover, &png(src.path(), "a.png"), at()).unwrap();
+        assert_eq!(remove_picture_of(&mut conn, d.path(), id, Cover, at()).unwrap().cover, None);
         assert!(cover_files(d.path()).is_empty());
         let later = at() + chrono::Duration::seconds(5);
-        set_cover_from_file(&mut conn, d.path(), id, &png(src.path(), "b.png"), later).unwrap();
+        set_picture_from_file(&mut conn, d.path(), id, Cover, &png(src.path(), "b.png"), later).unwrap();
         delete_work_and_cover(&mut conn, d.path(), id).unwrap();
         assert!(cover_files(d.path()).is_empty());
         assert!(works::get(&conn, id).is_err());
         assert!(delete_work_and_cover(&mut conn, d.path(), id).is_err());
+    }
+
+    #[test]
+    fn a_banner_lives_beside_the_cover_and_goes_with_the_work() {
+        let (d, mut conn) = setup();
+        let src = tempfile::tempdir().unwrap();
+        let id = works::create(&mut conn, &new_work("A"), at()).unwrap();
+        let mut pick = |which, file: &str| set_picture_from_file(&mut conn, d.path(), id, which, &png(src.path(), file), at()).unwrap();
+        let cover = pick(Cover, "a.png").cover;
+        let first = pick(Banner, "b.png");
+        assert_eq!(first.cover, cover);
+        let second = pick(Banner, "c.png").banner;
+        assert_ne!(second, first.banner);
+        assert_eq!(cover_files(d.path()).len(), 2, "the replaced banner's file is gone");
+        assert_eq!(remove_picture_of(&mut conn, d.path(), id, Banner, at()).unwrap().cover, cover);
+        assert_eq!(cover_files(d.path()), [cover.unwrap()]);
+        set_picture_from_file(&mut conn, d.path(), id, Banner, &png(src.path(), "d.png"), at()).unwrap();
+        delete_work_and_cover(&mut conn, d.path(), id).unwrap();
+        assert!(cover_files(d.path()).is_empty());
+        let id = works::create(&mut conn, &new_work("B"), at()).unwrap();
+        set_picture_from_file(&mut conn, d.path(), id, Banner, &png(src.path(), "e.png"), at()).unwrap();
+        delete_type_of(&mut conn, d.path(), works::MediaType::Movie, at()).unwrap();
+        assert!(cover_files(d.path()).is_empty());
     }
 
     #[test]
@@ -950,8 +974,8 @@ mod tests {
         let src = tempfile::tempdir().unwrap();
         let movie = works::create(&mut conn, &new_work("A"), at()).unwrap();
         let book = works::create(&mut conn, &NewWork { media_type: works::MediaType::Book, ..new_work("B") }, at()).unwrap();
-        set_cover_from_file(&mut conn, d.path(), movie, &png(src.path(), "a.png"), at()).unwrap();
-        let kept = set_cover_from_file(&mut conn, d.path(), book, &png(src.path(), "b.png"), at()).unwrap().cover.unwrap();
+        set_picture_from_file(&mut conn, d.path(), movie, Cover, &png(src.path(), "a.png"), at()).unwrap();
+        let kept = set_picture_from_file(&mut conn, d.path(), book, Cover, &png(src.path(), "b.png"), at()).unwrap().cover.unwrap();
         assert_eq!(delete_type_of(&mut conn, d.path(), works::MediaType::Movie, at()).unwrap().0, 1);
         assert_eq!(cover_files(d.path()), [kept]);
         assert_eq!(works::list(&conn).unwrap().len(), 1);
@@ -977,7 +1001,7 @@ mod tests {
         let (d, mut conn) = setup();
         let src = tempfile::tempdir().unwrap();
         let id = works::create(&mut conn, &new_work("A"), at()).unwrap();
-        let cover = set_cover_from_file(&mut conn, d.path(), id, &png(src.path(), "a.png"), at()).unwrap().cover.unwrap();
+        let cover = set_picture_from_file(&mut conn, d.path(), id, Cover, &png(src.path(), "a.png"), at()).unwrap().cover.unwrap();
         std::fs::write(d.path().join("backups"), "a file where the folder should be").unwrap();
         assert!(delete_type_of(&mut conn, d.path(), works::MediaType::Movie, at()).is_err());
         assert_eq!(works::list(&conn).unwrap().len(), 1);
@@ -990,7 +1014,7 @@ mod tests {
         let id = works::create(&mut conn, &new_work("A"), at()).unwrap();
         std::fs::write(d.path().join("precious.txt"), b"keep").unwrap();
         works::set_cover(&mut conn, id, Some("../precious.txt"), at()).unwrap();
-        remove_cover_of(&mut conn, d.path(), id, at()).unwrap();
+        remove_picture_of(&mut conn, d.path(), id, Cover, at()).unwrap();
         works::set_cover(&mut conn, id, Some("../precious.txt"), at()).unwrap();
         delete_work_and_cover(&mut conn, d.path(), id).unwrap();
         assert!(d.path().join("precious.txt").exists());

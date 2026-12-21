@@ -58,6 +58,10 @@ _Avoid_: Watch time, playtime
 Time Spent worked out from the size of a Work (pages, chapters, issues) when nothing better is known. Always shown as a range with "about".
 _Avoid_: Guess, average
 
+**Banner**:
+A wide picture you choose for the top of a Work's page. No Source gives one, and a Sync never changes it.
+_Avoid_: Backdrop, header, hero
+
 ### What is coming
 
 **Schedule**:

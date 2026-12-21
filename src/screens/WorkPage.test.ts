@@ -826,6 +826,24 @@ test("after Remove cover the focus goes to Choose cover", async () => {
   await vi.waitFor(() => expect(document.activeElement).toBe(button(t.work.chooseCover)));
 });
 
+test("a banner takes the place of the blurred cover, and Remove banner brings that back", async () => {
+  vi.mocked(api.pickBanner).mockImplementation(async () => put({ banner: "own-7-2.png" }));
+  vi.mocked(api.removeBanner).mockImplementation(async () => put({ banner: null }));
+  await open();
+  expect(document.querySelector(".banner")).toBeNull();
+  expect(screen.queryByRole("button", { name: t.work.removeBanner })).toBeNull();
+  await press(t.work.chooseBanner);
+  await vi.waitFor(() => expect(document.querySelector(".banner")).toBeTruthy());
+  expect(document.querySelector<HTMLElement>(".banner")!.style.getPropertyValue("--img")).toContain("own-7-2.png");
+  expect(document.querySelector(".blurback")).toBeNull();
+  const remove = button(t.work.removeBanner);
+  remove.focus();
+  await fireEvent.click(remove);
+  await vi.waitFor(() => expect(document.activeElement).toBe(button(t.work.chooseBanner)));
+  expect(document.querySelector(".blurback")).toBeTruthy();
+  expect(api.removeCover).not.toHaveBeenCalled();
+});
+
 test("progress: two fields, only for a type with a unit, saved on change, with Rust's refusal beside them", async () => {
   put({ media_type: "movie" });
   const first = await open();

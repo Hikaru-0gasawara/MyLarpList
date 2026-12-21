@@ -42,6 +42,7 @@
   let sure = $state<Confirm>();
   let editButton = $state<HTMLButtonElement>();
   let chooseButton = $state<HTMLButtonElement>();
+  let bannerButton = $state<HTMLButtonElement>();
   let statusField = $state<HTMLSelectElement>();
   let tags = $state<string[]>([]); // the tags as the person left them, before Rust has answered
   let sentTags = 0; // changes of tags sent so far
@@ -266,23 +267,23 @@
     if (document.activeElement === document.body) statusField?.focus(); // the button went away
   }
 
-  async function chooseCover() {
+  async function choosePicture(pick: (id: number) => Promise<Work | null>, button: () => HTMLElement | undefined) {
     picking = true;
     try {
       // Outside the line, because it waits for the person. What came with it may be old by now.
-      if (await api.pickCover(id)) await change(() => api.getWork(id));
+      if (await pick(id)) await change(() => api.getWork(id));
     } catch (e) {
       fail(e);
     }
     picking = false;
     await tick();
-    if (document.activeElement === document.body) chooseButton?.focus(); // a button that is off loses the focus
+    if (document.activeElement === document.body) button()?.focus(); // a button that is off loses the focus
   }
 
-  async function removeCover() {
-    await tell(() => api.removeCover(id));
+  async function removePicture(send: (id: number) => Promise<Work>, button: () => HTMLElement | undefined) {
+    await tell(() => send(id));
     await tick();
-    if (document.activeElement === document.body) chooseButton?.focus(); // the button that was pressed is gone
+    if (document.activeElement === document.body) button()?.focus(); // the button that was pressed is gone
   }
 
   let syncing = $state(false);
@@ -454,8 +455,10 @@
 
 {#snippet side()}
   {#if work?.source === "imdb" && work.media_type === "movie" && !(work.cover && work.cast?.data.length)}<NoPictures />{/if}
-  <button class="btn" disabled={picking} bind:this={chooseButton} onclick={chooseCover}>{t.work.chooseCover}</button>
-  {#if work?.cover}<button class="quiet" onclick={removeCover}>{t.work.removeCover}</button>{/if}
+  <button class="btn" disabled={picking} bind:this={chooseButton} onclick={() => choosePicture(api.pickCover, () => chooseButton)}>{t.work.chooseCover}</button>
+  {#if work?.cover}<button class="quiet" onclick={() => removePicture(api.removeCover, () => chooseButton)}>{t.work.removeCover}</button>{/if}
+  <button class="btn" disabled={picking} bind:this={bannerButton} onclick={() => choosePicture(api.pickBanner, () => bannerButton)}>{t.work.chooseBanner}</button>
+  {#if work?.banner}<button class="quiet" onclick={() => removePicture(api.removeBanner, () => bannerButton)}>{t.work.removeBanner}</button>{/if}
   <button class="btn" bind:this={editButton} onclick={edit}><Icon name="edit" />{t.work.edit}</button>
 {/snippet}
 
@@ -528,7 +531,7 @@
 {/snippet}
 
 {#if work}
-  <Frame {work} cover={work.cover && api.coverUrl(work.cover)} ontopic={openTopic} {side} {ticket} form={editing ? form : undefined}>
+  <Frame {work} cover={work.cover && api.coverUrl(work.cover)} banner={work.banner && api.coverUrl(work.banner)} ontopic={openTopic} {side} {ticket} form={editing ? form : undefined}>
     {#each sectionsOf(work, app.settings) as key (key)}
       {@const draw = DRAWN[key]}
       {#if draw}<section class="sec" aria-label={t.work.sections[key]}>{@render draw(work)}</section>{/if}

@@ -105,7 +105,7 @@ Cada uma tem a recomendação. Uma tarefa que depende de escolha aberta espera p
 
 **Files:** `src-tauri/migrations/008.sql`, `src-tauri/src/{db,works,commands,covers,lib}.rs`, `src/screens/work/Frame.svelte`, `src/screens/WorkPage.svelte`, `src/lib/{api,types,strings}.ts`.
 
-- [ ] Estudo 1, página, item 2, no visual de E3. A Sync nunca escreve o banner; a cópia de segurança o leva.
+- [x] Estudo 1, página, item 2, no visual de E3. A Sync nunca escreve o banner; a cópia de segurança o leva.
 
 ### Task 7: Mais resultados por busca
 
