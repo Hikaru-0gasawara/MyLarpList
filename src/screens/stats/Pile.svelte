@@ -13,10 +13,4 @@
 
 <Panel title={x.title} hint={x.hint} summary={x.summary(p.planned, p.in_progress)}>
   <Bars {rows} />
-  {#if p.months_to_clear !== null && p.planned}<p>{x.clear(Math.max(1, Math.round(p.months_to_clear)))}</p>{/if}
-  {#if p.drop_rate !== null}<p>{x.drop(Math.round(p.drop_rate * 100))}</p>{/if}
 </Panel>
-
-<style>
-  p{margin:12px 0 0}
-</style>

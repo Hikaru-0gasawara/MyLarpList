@@ -13,7 +13,8 @@ import { DatabaseSync } from "node:sqlite";
 import { crc32 } from "node:zlib";
 
 const PORT = 9333;
-const exe = "src-tauri/target/release/mylarplist.exe";
+// Another copy can be named, as when the usual one is open and may not be replaced: it needs an identifier of its own to run beside it.
+const exe = process.env.MYLARPLIST_EXE ?? "src-tauri/target/release/mylarplist.exe";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const check = (list, name, fn) => list.push({ name, fn });
 

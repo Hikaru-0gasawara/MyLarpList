@@ -79,6 +79,15 @@ pub struct Decade {
     pub scores: Vec<u8>,
 }
 
+/// A scored work on the day its score counts.
+#[derive(Debug, Clone, Serialize)]
+pub struct Dot {
+    pub id: i64,
+    pub title: String,
+    pub score: u8,
+    pub on: NaiveDate,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Pile {
     pub planned: u32,
@@ -103,6 +112,8 @@ pub struct Stats {
     pub when: [[u32; 24]; 7],
     /// How many works got each score, from 0 to 100.
     pub scores: Vec<u32>,
+    /// Each scored work with a day, oldest first.
+    pub timeline: Vec<Dot>,
     pub groups: Groups,
     pub pile: Pile,
 }
@@ -336,6 +347,9 @@ pub fn compute(conn: &Connection, types: &[MediaType], period: Period, today: Na
     }
     let groups = Groups { topics: groups(&topics, 3), creators: groups(&creators, 2), types: groups(&kinds, 1), decades: decades.into_iter().map(|(decade, scores)| Decade { decade, scores }).collect() };
 
+    let mut timeline: Vec<Dot> = rows.iter().filter_map(|&(w, score, on)| Some(Dot { id: cards[w].id, title: cards[w].title.clone(), score, on: on? })).collect();
+    timeline.sort_by_key(|x| (x.on, x.id));
+
     // Highlights.
     let card = |w: usize, on: Option<NaiveDate>, times: Option<u32>| Highlight { work: cards[w].clone(), on, times };
     let mut times: HashMap<usize, (u32, Option<NaiveDate>)> = HashMap::new();
@@ -383,6 +397,7 @@ pub fn compute(conn: &Connection, types: &[MediaType], period: Period, today: Na
         by_year,
         when,
         scores,
+        timeline,
         groups,
         pile,
     })
@@ -408,6 +423,20 @@ mod tests {
 
     fn run(c: &Connection, period: Period) -> Stats {
         compute(c, &MediaType::ALL, period, d(TODAY)).unwrap()
+    }
+
+    #[test]
+    fn the_timeline_has_each_dated_score_of_the_period_oldest_first() {
+        let (_d, mut c) = setup();
+        finished(&mut c, MediaType::Movie, "New", Some("2026-11-02"), Some(80));
+        finished(&mut c, MediaType::Book, "Early", Some("2026-01-20"), Some(40));
+        finished(&mut c, MediaType::Movie, "Old", Some("2024-05-01"), Some(99));
+        finished(&mut c, MediaType::Movie, "No score", Some("2026-03-01"), None);
+        finished(&mut c, MediaType::Movie, "No day", None, Some(10));
+        let of = |p| run(&c, p).timeline.into_iter().map(|x| (x.title, x.score)).collect::<Vec<_>>();
+        assert_eq!(of(Period::ThisYear), [("Early".to_string(), 40), ("New".to_string(), 80)]);
+        assert_eq!(of(Period::All).first().unwrap().0, "Old");
+        assert_eq!(of(Period::All).len(), 3, "a score with no day has no place in time");
     }
 
     /// A work finished on a day, or on none, with a score.

@@ -61,7 +61,7 @@
             {/each}
             {#if b.last_year}<span class="lyw" style:bottom="calc({b.last_year} * (var(--block) + 2px))"><Mark label={m.lastYear(b.last_year)} tab={null} class="ly" /></span>{/if}
           </span>
-          <Mark label={m.bucket(name(b.start), b.works.length, b.last_year)} tab={i === Math.min(cur, stats.months.length - 1) ? 0 : -1} {i} class="lbl dim">{name(b.start)}</Mark>
+          <Mark label={m.bucket(name(b.start), b.works.length, b.last_year)} tab={i === Math.min(cur, stats.months.length - 1) ? 0 : -1} {i} class="lbl dim">{name(b.start).replace(" ", "\n")}</Mark>
         </div>
       {/each}
     </div>
@@ -70,12 +70,12 @@
 
 <style>
   .scroll{overflow-x:auto;padding:3px 3px 6px}
-  .cols{display:flex;gap:6px;align-items:flex-end;width:max-content;min-width:100%}
+  .cols{display:flex;justify-content:space-between;gap:6px;align-items:flex-end;width:max-content;min-width:100%}
   .col{display:grid;gap:4px;justify-items:center}
   .stack{position:relative;display:flex;flex-direction:column-reverse;gap:2px;min-width:22px;min-height:calc(var(--max)*var(--block) + var(--max)*2px);justify-content:flex-start}
   .blk{display:block;width:22px;height:var(--block);padding:0;border:0;border-radius:3px;background:var(--c,transparent)}
   .blk.none{border:1px dashed var(--dim)}
   .lyw{position:absolute;left:-3px;right:-3px}
   .lyw :global(.ly){display:block;height:6px;border-top:2px solid var(--ink)}
-  .col :global(.lbl){font-size:.78em;white-space:nowrap;border-radius:4px;padding:0 3px}
+  .col :global(.lbl){font-size:.78em;text-align:center;line-height:1.25;white-space:pre;border-radius:4px;padding:0 3px} /* the year under the month: a year of columns fits half the page */
 </style>

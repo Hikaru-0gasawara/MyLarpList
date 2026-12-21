@@ -17,6 +17,26 @@ export function gridRange(choice: string, today: string): [string, string] {
   return [addDays(today, -365), today];
 }
 
+/** Where the days between two of them fall, from 0 to 100, and five of those days, as far apart as they can be. */
+export function spread(from: string, to: string): { of: (day: string) => number; ticks: string[] } {
+  const no = (day: string) => Date.parse(`${day}T00:00:00Z`) / 86_400_000;
+  const days = no(to) - no(from);
+  return {
+    of: (day) => (days ? (100 * (no(day) - no(from))) / days : 50),
+    ticks: days ? [...new Set([0, 1, 2, 3, 4].map((i) => addDays(from, Math.round((i * days) / 4))))] : [from],
+  };
+}
+
+/** The average score of each month, or year, that has one, on the middle one of its days. `list` goes from the oldest. */
+export function monthlyMeans(list: { on: string; score: number }[], byYear: boolean): [string, number][] {
+  const months = new Map<string, typeof list>();
+  for (const d of list) {
+    const month = d.on.slice(0, byYear ? 4 : 7);
+    months.set(month, [...(months.get(month) ?? []), d]);
+  }
+  return [...months.values()].map((m) => [m[m.length >> 1].on, m.reduce((a, d) => a + d.score, 0) / m.length]);
+}
+
 /** How many tiers of darkness a day has, from 1 to 4. */
 export const levelOf = (n: number) => (n >= 5 ? 4 : n >= 3 ? 3 : n >= 2 ? 2 : 1);
 

@@ -299,6 +299,8 @@ export interface Stats {
   when: number[][];
   /** 101 counts: how many works got each score. */
   scores: number[];
+  /** Each scored work with a day, oldest first. */
+  timeline: { id: number; title: string; score: number; on: string }[];
   groups: { topics: Group[]; creators: Group[]; types: Group[]; decades: { decade: number; scores: number[] }[] };
   pile: { planned: number; in_progress: number; finished: number; dropped: number; months_to_clear: number | null; drop_rate: number | null };
 }

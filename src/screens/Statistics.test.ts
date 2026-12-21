@@ -22,6 +22,7 @@ const NOTHING: Stats = {
   by_year: false,
   when: Array.from({ length: 7 }, () => Array(24).fill(0)),
   scores: Array(101).fill(0),
+  timeline: [],
   groups: { topics: [], creators: [], types: [], decades: [] },
   pile: { planned: 0, in_progress: 0, finished: 0, dropped: 0, months_to_clear: null, drop_rate: null },
 };
@@ -37,6 +38,7 @@ const STATS: Stats = {
   months: [{ start: "2026-12-01", works: [[1, "Heat", 92]], last_year: 0 }],
   when: NOTHING.when.map((row, day) => row.map((n, hour) => (day === 5 && hour === 21 ? 2 : n))),
   scores,
+  timeline: [{ id: 1, title: "Heat", score: 92, on: "2026-11-02" }, { id: 2, title: "Cats", score: 50, on: "2026-12-04" }],
   groups: { ...NOTHING.groups, topics: [{ name: "Horror", scores: [90, 92, 95] }, { name: "Grief", scores: [70, 80, 85] }] },
   pile: { planned: 4, in_progress: 1, finished: 20, dropped: 2, months_to_clear: 2.4, drop_rate: 0.09 },
 };
@@ -116,6 +118,28 @@ test("a chart names its marks in words for a screen reader", async () => {
   cleanup();
 });
 
+test("Scores over time has a dot for each scored work, which opens it, and a line through the averages", async () => {
+  render(Statistics);
+  const group = await screen.findByRole("group", { name: t.stats.timeline.title });
+  const dots = [...group.querySelectorAll<HTMLElement>("[data-i]")];
+  expect(dots.map((d) => d.style.left)).toEqual(["0%", "100%"]);
+  expect(dots[0].getAttribute("aria-label")).toBe(t.stats.timeline.tip("Heat", "9.2, Awesome", formatDay("2026-11-02", app.settings)));
+  expect(group.querySelectorAll("polyline")).toHaveLength(1);
+  await fireEvent.click(dots[1]);
+  expect(app.route).toEqual({ screen: "work", id: 2 });
+});
+
+test("each number is a card of its own, and a period with nothing keeps those of the pile", async () => {
+  const { unmount } = render(Statistics);
+  const cards = (await screen.findByRole("region", { name: t.stats.numbers.title })).querySelectorAll(".panel");
+  expect(cards).toHaveLength(8);
+  unmount();
+  vi.mocked(api.getStats).mockResolvedValue({ ...structuredClone(NOTHING), pile: STATS.pile });
+  render(Statistics);
+  await screen.findByText(t.stats.nothing);
+  expect([...screen.getByRole("region", { name: t.stats.numbers.title }).querySelectorAll("dt")].map((d) => d.textContent)).toEqual([t.stats.numbers.clear, t.stats.numbers.drop]);
+});
+
 test("the numbers say how much they changed from the year before", async () => {
   render(Statistics);
   await screen.findByRole("heading", { name: t.stats.numbers.title });
@@ -162,7 +186,7 @@ test("the Every day chart is one tab stop, and the arrows move between its days"
 
 test("every other chart is one tab stop too, and its empty marks can be reached", async () => {
   render(Statistics);
-  for (const title of [t.stats.when.title, t.stats.months.title, t.stats.scores.title]) {
+  for (const title of [t.stats.timeline.title, t.stats.when.title, t.stats.months.title, t.stats.scores.title]) {
     const group = await screen.findByRole("group", { name: title });
     expect(group.querySelectorAll("[tabindex='0']")).toHaveLength(1);
   }

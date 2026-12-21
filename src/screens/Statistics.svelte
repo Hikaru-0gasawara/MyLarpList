@@ -14,6 +14,7 @@
   import Pile from "./stats/Pile.svelte";
   import ScoreGroups from "./stats/ScoreGroups.svelte";
   import Tiers from "./stats/Tiers.svelte";
+  import Timeline from "./stats/Timeline.svelte";
   import TipBubble from "./stats/TipBubble.svelte";
   import When from "./stats/When.svelte";
 
@@ -81,18 +82,23 @@
       <p class="empty-line">{t.stats.nothing}</p>
     {:else}
       {#if stats.finished_by_type.length}<p class="opening">{t.stats.opening(stats.finished_by_type, when, t.types)}</p>{/if}
-      <Numbers {stats} {against} />
       {#if Object.values(stats.highlights).some(Boolean)}<Highlights {stats} />{/if}
-      {#if stats.days.length}<Days {stats} range={gridRange(choice, day)} last365={choice === "all"} />{/if}
-      {#if stats.months.some((b) => b.works.length)}<Months {stats} />{/if}
-      {#if stats.when.flat().some(Boolean)}<When {stats} />{/if}
-      {#if stats.scores.some(Boolean)}
-        <Tiers {stats} />
-        <ScoreGroups {stats} />
-      {/if}
-      {#if stats.finished_by_type.length}<ByType {stats} />{/if}
     {/if}
-    {#if stats.pile.planned + stats.pile.in_progress + stats.pile.finished + stats.pile.dropped}<Pile {stats} />{/if}
+    <Numbers {stats} {against} {empty} />
+    <div class="charts">
+      {#if !empty}
+        {#if stats.timeline.length}<div class="wide"><Timeline {stats} /></div>{/if}
+        {#if stats.days.length}<div class="wide"><Days {stats} range={gridRange(choice, day)} last365={choice === "all"} /></div>{/if}
+        {#if stats.months.some((b) => b.works.length)}<div><Months {stats} /></div>{/if}
+        {#if stats.when.flat().some(Boolean)}<div><When {stats} /></div>{/if}
+        {#if stats.scores.some(Boolean)}
+          <div><Tiers {stats} /></div>
+          <div><ScoreGroups {stats} /></div>
+        {/if}
+        {#if stats.finished_by_type.length}<div><ByType {stats} /></div>{/if}
+      {/if}
+      {#if stats.pile.planned + stats.pile.in_progress + stats.pile.finished + stats.pile.dropped}<div><Pile {stats} /></div>{/if}
+    </div>
   </div>
 {/if}
 <TipBubble />
@@ -100,7 +106,11 @@
 <style>
   .tools{display:flex;gap:16px;flex-wrap:wrap;margin-bottom:16px}
   label{display:grid;gap:3px;font-size:.86em;color:var(--dim)}
-  .blocks{display:grid;gap:16px}
-  .opening{margin:0;font-size:1.25em;font-weight:600}
+  .blocks{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+  .opening{margin:6px 0 12px;font:700 clamp(1.5em,3vw,2.1em)/1.2 var(--num);text-wrap:balance;max-width:26ch}
+  /* Two charts side by side while each has the room, and one with nobody beside it takes the whole row. */
+  .charts{display:flex;flex-wrap:wrap;gap:12px}
+  .charts>div{flex:1 1 460px;min-width:0;display:grid;grid-template-columns:minmax(0,1fr)}
+  .charts>.wide{flex-basis:100%}
   .empty-line{margin:0;color:var(--dim)}
 </style>

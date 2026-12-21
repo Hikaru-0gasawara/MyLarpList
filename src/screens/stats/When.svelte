@@ -37,9 +37,9 @@
 
 <style>
   .scroll{overflow-x:auto;padding:3px 3px 6px}
-  .grid{display:grid;grid-template-columns:34px repeat(24,16px);gap:3px;width:max-content;align-items:center}
+  .grid{display:grid;grid-template-columns:34px repeat(24,minmax(10px,20px));gap:3px;align-items:center}
   .h,.d{font-size:.78em}
-  .grid :global(.m){display:block;width:16px;height:16px;border-radius:3px;background:var(--raise)}
+  .grid :global(.m){display:block;aspect-ratio:1;border-radius:3px;background:var(--raise)}
   .grid :global(.l1){background:var(--ramp-1)}
   .grid :global(.l2){background:var(--ramp-2)}
   .grid :global(.l3){background:var(--ramp-3)}
