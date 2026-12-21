@@ -118,7 +118,7 @@ Substitui a tabela de fontes da versão 1. Limites, termos e passo a passo de ca
 | Jogo de tabuleiro | só cadastro manual | **BoardGameGeek** (token): tudo | nenhum | nenhuma lista | BoardGameGeek |
 | Vídeo | oEmbed do YouTube: título, canal, miniatura | YouTube Data API: duração e data | nenhum | não se aplica | nenhuma |
 
-- **Sem chave nenhuma** já funcionam série (sem logo), anime, mangá, livro, música, jogo da Steam, visual novel, podcast, audiolivro e vídeo. Filme funciona com o esqueleto do IMDb, sem imagem. Tabuleiro só por cadastro manual.
+- **Sem chave nenhuma** já funcionam série (sem logo), anime, mangá, livro, música, jogo da Steam, visual novel, podcast, audiolivro e vídeo. Filme funciona com o esqueleto do IMDb, sem imagem, e a tela diz que uma chave do TMDB traz o pôster e o elenco. Tabuleiro só por cadastro manual.
 - Cada tipo tem uma **ordem de fontes** que a pessoa pode mudar arrastando. A primeira que estiver pronta responde à busca, e a próxima pronta responde numa fileira própria **(decisão do dono, 2026-12-11)**; as outras só completam o que faltar, como o logo do TMDB sobre os dados do TVmaze **(minha)**.
 - Onde não existe lista de lançamentos (livros futuros, quadrinhos, audiolivros comerciais, tabuleiro), a pessoa digita a data de lançamento na obra, e a data vai para o calendário.
 - Audiolivro ainda não tem busca por título sem chave: o Audnexus só acha pelo código da Audible, e os termos da busca da Audible não foram lidos. Isso se resolve na etapa F.
@@ -161,7 +161,8 @@ Mais regras:
 - Onde a fonte tem uma lista do que mudou (TVmaze, TMDB), o app pergunta primeiro o que mudou e só busca as obras da lista. Se o app ficou fechado mais tempo do que essa lista cobre, ele confere todas.
 - Vale a mesma regra do botão de sincronizar: nunca mexe no que a pessoa registrou. Temporada nova de obra terminada vai para "New for you". Capítulo novo atualiza o total provisório.
 - A checagem também cumpre os prazos de guarda das fontes: o que veio do TMDB é renovado antes de 6 meses, e a duração vinda da API do YouTube antes de 30 dias.
-- Um ajuste desliga a checagem ao abrir; o botão de sincronizar continua funcionando.
+- Salvar uma chave confere de novo, na mesma hora e em segundo plano, as obras dos tipos daquela fonte, para ganharem capa, elenco e notas.
+- Um ajuste desliga a checagem ao abrir e a de depois da chave; o botão de sincronizar continua funcionando.
 
 ### Lançamentos
 

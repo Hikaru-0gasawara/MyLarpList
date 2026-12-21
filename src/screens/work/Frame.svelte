@@ -51,7 +51,7 @@
 <style>
   /* The blurred cover of app.css, faded out toward the bottom. */
   .blurback{position:absolute;inset:0 0 auto;height:460px;overflow:hidden;pointer-events:none;mask:linear-gradient(#000 20%,transparent)}
-  .about :global(.dim),.about .chip,.side :global(.quiet){color:color-mix(in srgb,var(--ink) 55%,var(--dim))}
+  .about :global(.dim),.about .chip,.side :global(.dim),.side :global(.quiet){color:color-mix(in srgb,var(--ink) 55%,var(--dim))}
   .about .chip{border-color:color-mix(in srgb,var(--ink) 22%,transparent)}
   .about button.chip:hover,.side :global(.quiet:hover){color:var(--ink)}
   .about button.chip:hover{border-color:var(--dim)}

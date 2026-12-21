@@ -2,6 +2,7 @@
   import { tick, untrack, type Snippet } from "svelte";
   import * as api from "../lib/api";
   import { STATUSES, statusName } from "../lib/library";
+  import NoPictures from "../lib/parts/NoPictures.svelte";
   import { sourceName } from "../lib/sources";
   import { addResult, app, fail, joinListed, keyOf, notify, openAdded, refreshWorks, sentence } from "../lib/state.svelte";
   import { t } from "../lib/strings";
@@ -104,6 +105,10 @@
   </div>
 {/snippet}
 
+{#snippet side()}
+  {#if found.source === "imdb" && found.media_type === "movie" && !picture}<NoPictures />{/if}
+{/snippet}
+
 {#snippet ticket()}
   <section class="panel add" aria-labelledby="{uid}-as">
     <h2 id="{uid}-as">{t.found.asTitle}</h2>
@@ -116,7 +121,7 @@
   </section>
 {/snippet}
 
-<Frame work={shown} cover={picture} {ticket}>
+<Frame work={shown} cover={picture} {side} {ticket}>
   <!-- Always there, so that what arrives in it is read out. -->
   <div class="state" role="status" tabindex="-1" bind:this={told}>
     {#if busy}<p class="dim">{t.found.details}</p>

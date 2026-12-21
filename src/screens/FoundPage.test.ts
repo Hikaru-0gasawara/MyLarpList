@@ -216,3 +216,10 @@ test("details that say it is in the list do not take the person away from an add
   await vi.waitFor(() => expect(app.route).toEqual({ screen: "work", id: 7 }));
   expect(app.toast?.text).toBe(t.found.addedAs("Hereditary", "Planned"));
 });
+
+test("a_movie_from_imdb_without_a_picture_says_why_while_tmdb_has_no_key", async () => {
+  vi.mocked(api.sourcesState).mockResolvedValue([{ id: "tmdb", types: ["movie"], needs_key: true, key_saved: false, on: true, checked_at: null, problem: null, auth_failed: false }]);
+  vi.mocked(api.previewFromSource).mockResolvedValue({ listed: null, work: work({ title: "Obsession", source: "imdb" }), cover: null, missed: [] });
+  render(FoundPage, { found: { source: "imdb", code: "tt1", media_type: "movie", title: "Obsession", year: 2025, creator: "", thumb: null, adult: false, anime_like: false } });
+  expect(await screen.findByText(t.found.noPictures)).toBeTruthy();
+});

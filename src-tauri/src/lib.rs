@@ -77,7 +77,7 @@ pub fn run() {
             app.manage(AppState { data_dir, conn: Mutex::new(conn), backup_problem, fetch, vault, catalogs, synced: Default::default(), seen: Default::default() });
             commands::refresh_at_open(&app.state::<AppState>());
             if check::wanted(&app.state::<AppState>().conn, offline) {
-                check::run_at_open(app.handle().clone());
+                check::start(app.handle().clone());
             }
             Ok(())
         })

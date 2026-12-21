@@ -29,8 +29,11 @@
   let last: Route = app.route;
 
   start();
-  // The check at open writes after the list was read: what it wrote shows now, not at the next opening.
-  api.onChecked(refreshWorks);
+  // The check in the background writes after the list was read: what it wrote shows now, not at the next opening.
+  api.onChecked(() => {
+    app.checks++;
+    void refreshWorks();
+  });
 
   let warned = false; // the last close was refused, and the sentence is on screen
 

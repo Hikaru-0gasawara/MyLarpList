@@ -1,8 +1,9 @@
-//! The check at open: in a thread of its own, brings the works whose check is due up to date through Sync, one at a time, the most late first.
+//! The check at open, and when a key is saved: in a thread of its own, brings the works whose check is due up to date through Sync, one at a time, the most late first.
 //! The TVmaze and TMDB lists of what changed spare the call for a work they say did not change. They carry nothing of the person.
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Mutex, PoisonError};
+use std::time::Instant;
 
 use chrono::{Duration, NaiveDate, NaiveDateTime};
 use rusqlite::{params, Connection};
@@ -22,6 +23,8 @@ use crate::works::{self, MediaType};
 const KEEP_DAYS: i64 = 150;
 /// The TVmaze windows, the smallest first.
 const WINDOWS: [(&str, i64); 3] = [("day", 1), ("week", 7), ("month", 30)];
+/// How often a long check has the screen read the list again.
+const TELL_EVERY: std::time::Duration = std::time::Duration::from_secs(5);
 /// The longest span TMDB's lists of what changed answer. A day at each end is the margin for their UTC dates.
 const TMDB_DAYS: i64 = 14;
 
@@ -151,7 +154,7 @@ fn tmdb_list(f: &dyn Fetch, key: &str, due: &[Due], now: NaiveDateTime) -> Resul
     Ok(Some((codes, from)))
 }
 
-/// Whether the check runs at this opening: the list opened, the app is online and the setting is on.
+/// Whether the check runs now: the list opened, the app is online and the setting is on.
 pub fn wanted(conn: &Mutex<Result<Connection, String>>, offline: bool) -> bool {
     !offline && locked(conn, |c| settings::load(c).map_err(text)).is_ok_and(|s| s.check_at_open)
 }
@@ -169,8 +172,8 @@ fn sync_one(conn: &Mutex<Result<Connection, String>>, f: &dyn Fetch, vault: &dyn
 }
 
 /// The body of the check. The list is locked to read what is due, to write `checked_at` and for each work's plan and write; never during a call.
-/// Answers whether a Sync wrote into a work: a `checked_at` alone is nothing the list on screen shows.
-pub fn check_all(conn: &Mutex<Result<Connection, String>>, f: &dyn Fetch, vault: &dyn Vault, catalogs: &Catalogs, data_dir: &Path, now: NaiveDateTime) -> Result<bool, String> {
+/// `wrote` is told of each Sync that wrote into a work: a `checked_at` alone is nothing the list on screen shows.
+pub fn check_all(conn: &Mutex<Result<Connection, String>>, f: &dyn Fetch, vault: &dyn Vault, catalogs: &Catalogs, data_dir: &Path, now: NaiveDateTime, mut wrote: impl FnMut()) -> Result<(), String> {
     let (due, tmdb_key) = locked(conn, |c| {
         let s = settings::load(c).map_err(text)?;
         let tmdb_ready = SOURCES.iter().find(|d| d.id == "tmdb").map(|def| order::ready(c, vault, &s, def)).transpose().map_err(text)?.flatten().is_some();
@@ -207,20 +210,33 @@ pub fn check_all(conn: &Mutex<Result<Connection, String>>, f: &dyn Fetch, vault:
         }
         tx.commit().map_err(text)
     })?;
-    let mut wrote = false;
     for id in fetch {
         // One work that fails, or was deleted meanwhile, never stops the others: it is checked again at the next opening.
-        wrote |= sync_one(conn, f, vault, catalogs, data_dir, id, now).unwrap_or(false);
+        if sync_one(conn, f, vault, catalogs, data_dir, id, now).unwrap_or(false) {
+            wrote();
+        }
     }
-    Ok(wrote)
+    Ok(())
 }
 
-/// Starts the check in a thread of its own, once the app state is managed.
-pub fn run_at_open(app: tauri::AppHandle) {
+/// Starts the check in a thread of its own, once the app state is managed. One at a time: a key saved during a check starts another after it.
+pub fn start(app: tauri::AppHandle) {
+    static ONE: Mutex<()> = Mutex::new(());
     std::thread::spawn(move || {
+        let _one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
         let state = app.state::<AppState>();
-        // A failed check is tried again at the next opening. The screen read the list before the check wrote: it reads it again.
-        if let Ok(true) = check_all(&state.conn, state.fetch.as_ref(), state.vault.as_ref(), &state.catalogs, &state.data_dir, commands::now()) {
+        // The screen read the list before the check wrote, so it reads it again: now and then in a long check, and at its end.
+        let (mut told, mut left) = (Instant::now(), false);
+        let wrote = || {
+            left = told.elapsed() < TELL_EVERY;
+            if !left {
+                let _ = app.emit("checked", ());
+                told = Instant::now();
+            }
+        };
+        // A failed check is tried again at the next opening.
+        let _ = check_all(&state.conn, state.fetch.as_ref(), state.vault.as_ref(), &state.catalogs, &state.data_dir, commands::now(), wrote);
+        if left {
             let _ = app.emit("checked", ());
         }
     });
@@ -278,7 +294,9 @@ mod tests {
 
     /// Whether a Sync wrote.
     fn run(conn: &Mutex<Result<Connection, String>>, dir: &Path, vault: &MemoryVault, cat: &Catalogs, f: &dyn Fetch) -> bool {
-        check_all(conn, f, vault, cat, dir, now()).unwrap()
+        let mut wrote = false;
+        check_all(conn, f, vault, cat, dir, now(), || wrote = true).unwrap();
+        wrote
     }
 
     fn set(codes: &[&str]) -> HashSet<String> {
@@ -553,7 +571,7 @@ mod tests {
             ("https://api.themoviedb.org/3/tv/changes?start_date=2026-12-05&end_date=2026-12-09&page=1&api_key=", 200, Some("tmdb-tv-changes.json")),
             (&format!("https://api.themoviedb.org/3/tv/9201{TMDB_DETAILS}"), 200, Some("tmdb-tv-returning.json")),
         ]);
-        check_all(&conn, &rec, &vault, &cat, d.path(), evening).unwrap();
+        check_all(&conn, &rec, &vault, &cat, d.path(), evening, || ()).unwrap();
         let at = Some(stamp(evening));
         assert_eq!(stamps(&conn, listed), (at.clone(), at.clone()));
         assert_eq!(stamps(&conn, unlisted), (Some(stamp(now() - Duration::days(60))), at));
@@ -599,6 +617,27 @@ mod tests {
     }
 
     #[test]
+    fn a_movie_from_imdb_gets_its_cover_and_people_once_tmdb_has_a_key() {
+        let (d, conn, vault, cat) = setup();
+        let id = sql(&conn, |c| {
+            let id = work(c, Movie, "imdb", "tt0133093", Some(Ended), Some(Duration::days(1)));
+            works::set_cover(c, id, None, now()).unwrap();
+            id
+        });
+        assert!(!run(&conn, d.path(), &vault, &cat, &Recorded::new(&[])), "checked yesterday: not due for a month");
+        sql(&conn, |c| crate::sources::finish_key_test(c, &vault, "tmdb", TMDB_KEY, now(), Ok(())).unwrap());
+        let rec = Recorded::new(&[
+            ("https://api.themoviedb.org/3/find/tt0133093?external_source=imdb_id&api_key=", 200, Some("tmdb-find-movie-hand.json")),
+            (&format!("https://api.themoviedb.org/3/movie/603{TMDB_DETAILS}"), 200, Some("tmdb-movie-details.json")),
+            ("https://image.tmdb.org/t/p/w500/f89U3ADr1oiB1s9GkdPOEpXUk5H.jpg", 200, Some("image-example.png")),
+        ]);
+        assert!(run(&conn, d.path(), &vault, &cat, &rec));
+        let w = sql(&conn, |c| works::get(c, id).unwrap());
+        assert!(w.cover.is_some_and(|c| c.starts_with("src-")) && w.cast.is_some() && w.crew.is_some());
+        assert!(!run(&conn, d.path(), &vault, &cat, &Recorded::new(&[])), "once");
+    }
+
+    #[test]
     fn the_check_skips_works_whose_source_is_not_ready() {
         let (d, conn, vault, cat) = setup();
         let (series, movie) = sql(&conn, |c| {
@@ -631,7 +670,7 @@ mod tests {
         assert!(!wanted(&failed, false));
         let empty = tempfile::tempdir().unwrap();
         let cat = Catalogs::new(empty.path().join("catalogs"));
-        assert_eq!(check_all(&failed, &Recorded::new(&[]), &MemoryVault::default(), &cat, empty.path(), now()), Err("Nope.".to_owned()));
+        assert_eq!(check_all(&failed, &Recorded::new(&[]), &MemoryVault::default(), &cat, empty.path(), now(), || ()), Err("Nope.".to_owned()));
         assert_eq!(std::fs::read_dir(empty.path()).unwrap().count(), 0);
     }
 

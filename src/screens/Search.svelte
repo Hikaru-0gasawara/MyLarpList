@@ -5,6 +5,7 @@
   import { whereSent } from "../lib/search";
   import { sourceName } from "../lib/sources";
   import FoundPoster from "../lib/parts/FoundPoster.svelte";
+  import NoPictures from "../lib/parts/NoPictures.svelte";
   import Poster from "../lib/parts/Poster.svelte";
   import PosterActions from "../lib/parts/PosterActions.svelte";
   import PosterRow from "../lib/parts/PosterRow.svelte";
@@ -271,6 +272,7 @@
                 {:else if one.state === "none"}
                   <button class="btn" onclick={sourcesTab}>{t.found.openSources}</button>
                 {:else if one.state === "found" && one.found.length}
+                  {#if one.source === "imdb" && section.type === "movie"}<NoPictures />{/if}
                   <PosterRow label={one.catalog ? t.found.here(kind, name) : t.found.section(kind, name)} items={one.found} key={(f, i) => `${f.source}/${f.code}/${i}`}>
                     {#snippet item(f, i, tab)}
                       {@const work = byId.get(app.added[keyOf(f)]) ?? null}

@@ -209,6 +209,7 @@ export const t = {
     retry: "Try again",
     noSource: (type: string) => `No Source for ${type} is ready.`,
     openSources: "Open Sources",
+    noPictures: "IMDb gives no pictures. A free TMDB key brings posters, and the cast with photos.",
     noneServed: "No Source is ready for the types you have turned on.",
     showAll: (n: number) => `Show all ${n.toLocaleString("en-US")}`,
     // The next page of what a Source found, under its row.

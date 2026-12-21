@@ -6,6 +6,7 @@
   import { KINDS, STATUSES, statusName } from "../lib/library";
   import Confirm from "../lib/parts/Confirm.svelte";
   import Icon from "../lib/parts/Icon.svelte";
+  import NoPictures from "../lib/parts/NoPictures.svelte";
   import PassDates from "../lib/parts/PassDates.svelte";
   import ScoreInput from "../lib/parts/ScoreInput.svelte";
   import Stub from "../lib/parts/Stub.svelte";
@@ -91,6 +92,12 @@
     if (drafts.has(id) && drafts.get(id) !== text) return; // the person went on typing (no draft: the closing window saved it)
     drafts.delete(id);
     note = t.work.saved;
+  });
+
+  // The check in the background may have brought this work its cover and its cast.
+  const checks = app.checks;
+  $effect(() => {
+    if (app.checks !== checks) untrack(() => inOrder(async () => void (work = await api.getWork(id))).catch(() => {}));
   });
 
   function onReview() {
@@ -424,6 +431,7 @@
 {/snippet}
 
 {#snippet side()}
+  {#if work?.source === "imdb" && work.media_type === "movie" && !(work.cover && work.cast?.data.length)}<NoPictures />{/if}
   <button class="btn" disabled={picking} bind:this={chooseButton} onclick={chooseCover}>{t.work.chooseCover}</button>
   {#if work?.cover}<button class="quiet" onclick={removeCover}>{t.work.removeCover}</button>{/if}
   <button class="btn" bind:this={editButton} onclick={edit}><Icon name="edit" />{t.work.edit}</button>

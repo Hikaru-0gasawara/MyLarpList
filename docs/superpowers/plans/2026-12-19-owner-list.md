@@ -119,8 +119,9 @@ Cada uma tem a recomendação. Uma tarefa que depende de escolha aberta espera p
 
 **Files:** `src-tauri/src/sources/order.rs`, `src-tauri/src/{check,commands,net,sync,lib}.rs`, `src/lib/parts/{Thumb,FoundPoster}.svelte`, `src/screens/{Search,WorkPage}.svelte`, `src/lib/{api,strings}.ts`.
 
-- [ ] Ao salvar uma chave, as obras dos tipos dela são conferidas de novo, e ganham capa e elenco.
-- [ ] Sem TMDB pronto, uma frase diz por que um filme não tem capa, com o botão Open Sources.
+- [x] Ao salvar uma chave, as obras dos tipos dela são conferidas de novo, e ganham capa e elenco.
+- [x] Sem TMDB pronto, uma frase diz por que um filme não tem capa, com o botão Open Sources.
+- [x] O Sync diz "Cover added" quando só a capa veio.
 - [ ] Se E2: a capa de um resultado do Catalog vem pelo código, só quando ele aparece na tela.
 
 ## Fora deste plano

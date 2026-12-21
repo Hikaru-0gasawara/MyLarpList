@@ -1057,3 +1057,34 @@ test("a_first_page_that_was_all_in_the_list_still_offers_the_next", async () => 
   await fireEvent.click(moreButton()!);
   await vi.waitFor(() => expect(titles()).toEqual(["B"]));
 });
+
+/** TMDB as Rust tells it: it needs a key, and serves movies. */
+const tmdb = (over: Partial<SourceState> = {}) => ({ ...live("tmdb", ["movie"]), needs_key: true, ...over });
+
+test("a_movie_row_of_imdb_says_why_it_has_no_pictures_and_opens_the_key_of_tmdb", async () => {
+  vi.mocked(api.sourcesState).mockResolvedValue([tmdb()]);
+  answer(() => here("imdb", found("movie", "imdb", "Obsession")));
+  app.search.type = "movie";
+  await typeText("obsession");
+  await enter();
+  expect(await screen.findByText(t.found.noPictures)).toBeTruthy();
+  await fireEvent.click(screen.getByRole("button", { name: t.found.openSources }));
+  expect(app.route).toEqual({ screen: "settings", tab: "sources", source: "tmdb" });
+});
+
+test.each<[string, Partial<SourceState>, MediaType, boolean]>([
+  ["a refused key", { key_saved: true, auth_failed: true }, "movie", true],
+  ["a saved key", { key_saved: true }, "movie", false],
+  ["TMDB off", { on: false }, "movie", false],
+  ["series, which TVmaze completes", {}, "series", false],
+])("the_sentence_on_pictures_with_%s", async (_, over, type, shown) => {
+  vi.mocked(api.sourcesState).mockResolvedValue([tmdb(over)]);
+  answer(() => here("imdb", found(type, "imdb", "Obsession")));
+  app.search.type = type;
+  await typeText("obsession");
+  await enter();
+  expect(await screen.findByText("Obsession", { selector: "b" })).toBeTruthy();
+  await settled();
+  await tick();
+  expect(!!screen.queryByText(t.found.noPictures)).toBe(shown);
+});

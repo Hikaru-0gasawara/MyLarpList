@@ -1267,3 +1267,37 @@ test("the score numbers and the ticket stub follow the text size, and look as be
   expect(scores).toMatch(/\.val\{container-type:inline-size/);
   expect(Number(scores.match(/([\d.]+)cqi/)?.[1]) * 5.2).toBeLessThanOrEqual(100);
 });
+
+test("a_movie_from_imdb_without_a_cover_says_why_while_tmdb_has_no_key", async () => {
+  const tmdb = { id: "tmdb", types: ["movie" as const], needs_key: true, key_saved: false, on: true, checked_at: null, problem: null, auth_failed: false };
+  vi.mocked(api.sourcesState).mockResolvedValue([tmdb]);
+  put({ source: "imdb" });
+  const { unmount } = await open();
+  expect(await screen.findByText(t.found.noPictures)).toBeTruthy();
+  await press(t.found.openSources);
+  expect(app.route).toEqual({ screen: "settings", tab: "sources", source: "tmdb" });
+  unmount();
+
+  // With the key saved, and for a work made by hand, there is nothing to say.
+  vi.mocked(api.sourcesState).mockResolvedValue([{ ...tmdb, key_saved: true }]);
+  const second = await open();
+  await settle();
+  expect(screen.queryByText(t.found.noPictures)).toBeNull();
+  second.unmount();
+  vi.mocked(api.sourcesState).mockClear();
+  put({ source: null });
+  await open();
+  await settle();
+  expect(api.sourcesState).not.toHaveBeenCalled();
+});
+
+test("what_the_check_in_the_background_brought_shows_on_the_open_page", async () => {
+  put({ source: "imdb", cover: null });
+  vi.mocked(api.sourcesState).mockResolvedValue([]);
+  await open();
+  await write("Half a sen");
+  put({ cover: "src-7-1.png" });
+  await act(() => void app.checks++);
+  await vi.waitFor(() => expect(document.querySelector(".art img")?.getAttribute("src")).toBe("asset://src-7-1.png"));
+  expect(review().value).toBe("Half a sen");
+});

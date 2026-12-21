@@ -131,7 +131,7 @@ pub fn finish_sync(conn: &mut Connection, data_dir: &Path, p: &SyncPlan, fetched
     let written = (|| {
         works::refresh_from_source(&tx, p.work_id, &d, saved.as_deref(), now, &answered)?;
         let (.., after) = snapshot(&tx, p.work_id)?.ok_or(SyncError::Gone)?;
-        let said = sentence(t, &before, &after);
+        let said = sentence(t, &before, &after, saved.is_some());
         let came_back = before.release == Some(Release::Ended) && matches!(after.release, Some(Release::Running | Release::Upcoming));
         let grew = matches!((before.total, after.total), (Some(b), Some(a)) if a > b);
         if status == Status::Finished && (came_back || grew) {
@@ -175,8 +175,8 @@ fn growth(before: Option<&str>, after: Option<&str>) -> Option<Option<u64>> {
     Some(a.parse::<u64>().ok().zip(b.parse::<u64>().ok()).map(|(a, b)| a - b))
 }
 
-/// What changed, in one sentence: new episodes or chapters, the release, then the total. "Nothing new" when nothing did.
-pub fn sentence(t: MediaType, before: &Snapshot, after: &Snapshot) -> String {
+/// What changed, in one sentence: new episodes or chapters, the release, the total, then the cover. "Nothing new" when nothing did.
+pub fn sentence(t: MediaType, before: &Snapshot, after: &Snapshot, cover_came: bool) -> String {
     let aired = matches!(t, MediaType::Series | MediaType::Anime);
     let mut parts = vec![];
     let grew = growth(before.latest.as_deref(), after.latest.as_deref());
@@ -209,6 +209,9 @@ pub fn sentence(t: MediaType, before: &Snapshot, after: &Snapshot) -> String {
     // A new episode or chapter says enough: the new total is not named with it.
     if let Some(n) = after.total.filter(|n| grew.is_none() && before.total != Some(*n)) {
         parts.push(format!("Now {} in total", grouped(n.into())));
+    }
+    if cover_came {
+        parts.push("Cover added".to_owned());
     }
     // Every part starts with a capital or a digit, so the sentence does too.
     if parts.is_empty() { "Nothing new".to_owned() } else { parts.join("; ") }
@@ -544,11 +547,14 @@ mod tests {
             (Manga, snap(Some(Running), None, None), snap(Some(Running), Some("50"), None), "Nothing new"),
         ];
         for (t, before, after, said) in cases {
-            assert_eq!(sentence(t, &before, &after), said, "{t:?} {before:?} → {after:?}");
+            assert_eq!(sentence(t, &before, &after, false), said, "{t:?} {before:?} → {after:?}");
         }
         for (from, to) in [("50", "49"), ("50", "NaN"), ("50", "Chapter 51")] {
-            assert_eq!(sentence(Manga, &snap(None, Some(from), None), &snap(None, Some(to), None)), "Nothing new", "{from} → {to}");
+            assert_eq!(sentence(Manga, &snap(None, Some(from), None), &snap(None, Some(to), None), false), "Nothing new", "{from} → {to}");
         }
+        let same = snap(Some(Running), Some("10"), Some(12));
+        assert_eq!(sentence(Series, &same, &same, true), "Cover added");
+        assert_eq!(sentence(Series, &same, &snap(Some(Running), Some("11"), Some(12)), true), "1 new episode; Cover added");
     }
 
     /// A work from TVmaze with an own cover (so no cover is fetched), its release and total as the Source said them before.

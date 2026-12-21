@@ -26,7 +26,7 @@ use crate::sources::order::{self, Added, Asked, CatalogTurn, Gathered, Preview, 
 use crate::sources::{self, Saved, SourceState};
 use crate::sync::SyncError;
 use crate::vault::Vault;
-use crate::{backup, covers, db, sync};
+use crate::{backup, check, covers, db, sync};
 
 /// The connection, or the sentence that says why the list could not be opened.
 pub struct AppState {
@@ -424,13 +424,17 @@ pub async fn sources_state(state: State<'_, AppState>) -> Result<Vec<SourceState
 
 // The list is locked only before and after the test call, never during it.
 #[tauri::command]
-pub async fn save_key(state: State<'_, AppState>, source: String, key: String) -> Result<Saved, String> {
+pub async fn save_key(app: AppHandle, state: State<'_, AppState>, source: String, key: String) -> Result<Saved, String> {
     let (id, key) = with(&state, |c| sources::begin_key_test(c, &source, &key, now()).map_err(text))?;
     // The call can wait 30 s: it runs on a thread of its own, so no command thread is held.
     let (fetch, sent) = (state.fetch.clone(), key.clone());
     let result = tauri::async_runtime::spawn_blocking(move || sources::run_key_test(fetch.as_ref(), id, &sent)).await.map_err(|_| "The key could not be tested.".to_owned())?;
     let saved = with(&state, |c| sources::finish_key_test(c, state.vault.as_ref(), id, &key, now(), result).map_err(text));
     forget_seen(&state);
+    // The site answered, so the app is online: the works get what the new key brings now, and not at the next opening.
+    if matches!(saved, Ok(Saved::Ok)) && check::wanted(&state.conn, false) {
+        check::start(app);
+    }
     saved
 }
 

@@ -54,6 +54,8 @@ class App {
   limit = $state(PAGE);
   /** How many times the person asked to search the Sources (Enter in the field): the search screen answers each. */
   asked = $state(0);
+  /** How many times the check in the background said it wrote into works: the page of a work reads it again. */
+  checks = $state(0);
   /** The theme in use before the last change of theme, for one Undo. Only in memory: it is gone when the program closes. */
   previousTheme = $state<string | null>(null);
   /** A theme file read and shown on screen, not saved yet. */

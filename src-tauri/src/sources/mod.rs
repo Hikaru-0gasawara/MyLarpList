@@ -186,12 +186,21 @@ pub fn run_key_test(fetch: &dyn Fetch, source: &str, key: &str) -> Result<(), Ne
     fetch.get(&url, &headers).map(|_| ())
 }
 
+/// The works of the types this Source serves count as never checked: it can now bring a cover, the people and the ratings they did not get.
+fn look_again(conn: &Connection, source: &str) -> Result<(), SourceError> {
+    for t in key_source(source)?.types {
+        conn.execute("UPDATE work SET checked_at = NULL WHERE source IS NOT NULL AND media_type = ?1", [crate::works::to_text(t)])?;
+    }
+    Ok(())
+}
+
 /// Step 3 (needs the list): a refused key (400, 401, 403) changes nothing at all; any other result saves it.
 pub fn finish_key_test(conn: &Connection, vault: &dyn Vault, source: &str, key: &str, now: NaiveDateTime, result: Result<(), NetError>) -> Result<Saved, SourceError> {
     match result {
         Ok(()) => {
             vault.set(source, key)?;
             record(conn, source, now, None, false)?;
+            look_again(conn, source)?;
             Ok(Saved::Ok)
         }
         Err(NetError::Status(code @ (400 | 401 | 403))) => {
@@ -200,6 +209,7 @@ pub fn finish_key_test(conn: &Connection, vault: &dyn Vault, source: &str, key: 
         Err(e) => {
             vault.set(source, key)?;
             record(conn, source, now, Some(&e.to_string()), false)?;
+            look_again(conn, source)?;
             Ok(match e {
                 NetError::Status(code) => Saved::Odd(code),
                 _ => Saved::NoAnswer,
@@ -327,6 +337,25 @@ mod tests {
         assert_eq!(card.checked_at.as_deref(), Some("2026-12-06 10:00:00"));
         remove_key(&conn, &vault, "tmdb").unwrap();
         assert!(!state_of(&conn, &vault, "tmdb").key_saved);
+    }
+
+    #[test]
+    fn a_saved_key_makes_the_works_it_can_complete_due_again() {
+        let (_d, conn) = setup();
+        conn.execute_batch(
+            "INSERT INTO work (media_type, title, status, added_on, changed_at, source, checked_at) VALUES
+               ('movie', 'A', 'planned', '2026-12-01', '2026-12-01 00:00:00', 'imdb', '2026-12-05 00:00:00'),
+               ('series', 'B', 'planned', '2026-12-01', '2026-12-01 00:00:00', 'tvmaze', '2026-12-05 00:00:00'),
+               ('manga', 'C', 'planned', '2026-12-01', '2026-12-01 00:00:00', 'mangadex', '2026-12-05 00:00:00'),
+               ('movie', 'D', 'planned', '2026-12-01', '2026-12-01 00:00:00', NULL, '2026-12-05 00:00:00')",
+        )
+        .unwrap();
+        let checked = || -> String { conn.query_row("SELECT group_concat(title, '') FROM (SELECT title FROM work WHERE checked_at IS NOT NULL ORDER BY title)", [], |r| r.get(0)).unwrap() };
+        let vault = MemoryVault::default();
+        save_key(&conn, &Recorded::new(&[(TMDB_V3, 401, Some("tmdb-invalid-key-example.json"))]), &vault, "tmdb", V3_KEY, at()).unwrap_err();
+        assert_eq!(checked(), "ABCD", "a refused key changes nothing");
+        save_key(&conn, &Recorded::new(&[(TMDB_V3, 200, Some("tmdb-configuration-example.json"))]), &vault, "tmdb", V3_KEY, at()).unwrap();
+        assert_eq!(checked(), "CD", "manga is not of TMDB, and a work made by hand has no Source to ask");
     }
 
     #[test]
