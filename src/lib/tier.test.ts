@@ -106,7 +106,7 @@ test("a removed tier always comes back at its start, with the others in their or
 });
 
 test("inkOn picks the readable ink", () => {
-  expect(["#a9efff", "#e3bf3f", "#1d7a45", "#48450f"].map(inkOn)).toEqual(["#15171c", "#15171c", "#ffffff", "#ffffff"]);
+  expect(["#a9efff", "#ffdc2b", "#05843b", "#524d00"].map(inkOn)).toEqual(["#15171c", "#15171c", "#ffffff", "#ffffff"]);
 });
 
 test("the glow belongs to the cinema tier while its color is the original", () => {

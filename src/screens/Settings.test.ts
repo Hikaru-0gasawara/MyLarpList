@@ -87,7 +87,7 @@ test("the screen shows what is stored", async () => {
   expect(tiers()).toEqual(DEFAULTS.tiers.map((x) => x.name));
   expect(field("Peak Fiction", t.settings.name).value).toBe("Peak Fiction");
   expect(field("Peak Fiction", t.settings.from).value).toBe("9.7");
-  expect(field("Peak Fiction", t.settings.color).value).toBe("#2273b5");
+  expect(field("Peak Fiction", t.settings.color).value).toBe("#2e9bff");
   expect(row("Peak Fiction").getByText("9.7 to 9.9")).toBeTruthy();
   expect(field("Absolute Cinema", t.settings.from).value).toBe("10");
   // These two cuts are fixed: shown, never a field.
@@ -511,7 +511,7 @@ test("a refused color goes back to the stored one, with the sentence", async () 
   const color = field("Good", t.settings.color);
   await fireEvent.change(color, { target: { value: "#000000" } });
   await vi.waitFor(() => expect(app.toast?.text).toBe(SQL));
-  expect(color.value).toBe("#e3bf3f");
+  expect(color.value).toBe("#ffdc2b");
 });
 
 test("Reset tiers asks first, then gives back the original tiers", async () => {

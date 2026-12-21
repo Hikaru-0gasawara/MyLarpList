@@ -212,16 +212,31 @@ pub enum SettingsError {
 
 const DEFAULT_TIERS: [(&str, &str, u8, &str); 10] = [
     ("cinema", "Absolute Cinema", 100, "#a9efff"),
-    ("peak", "Peak Fiction", 97, "#2273b5"),
-    ("awesome", "Awesome", 90, "#1d7a45"),
-    ("great", "Great", 80, "#55b56f"),
-    ("good", "Good", 70, "#e3bf3f"),
-    ("average", "Average", 60, "#e08a3c"),
-    ("six_seven", "Six Seven", 67, "#ff6bb0"),
-    ("bad", "Bad", 40, "#c23b2b"),
-    ("garbage", "Garbage", 1, "#7a3d9e"),
-    ("juice", "Pure Dumpster Juice", 0, "#48450f"),
+    ("peak", "Peak Fiction", 97, "#2e9bff"),
+    ("awesome", "Awesome", 90, "#05843b"),
+    ("great", "Great", 80, "#25cb62"),
+    ("good", "Good", 70, "#ffdc2b"),
+    ("average", "Average", 60, "#ff8a14"),
+    ("six_seven", "Six Seven", 67, "#ff5cb5"),
+    ("bad", "Bad", 40, "#e4271b"),
+    ("garbage", "Garbage", 1, "#962be0"),
+    ("juice", "Pure Dumpster Juice", 0, "#524d00"),
 ];
+
+/// The original colors before 2026-12-21, duller. Settings are saved whole, so without this a list from before would keep them.
+const DULL: [(&str, &str); 9] = [
+    ("peak", "#2273b5"), ("awesome", "#1d7a45"), ("great", "#55b56f"), ("good", "#e3bf3f"), ("average", "#e08a3c"),
+    ("six_seven", "#ff6bb0"), ("bad", "#c23b2b"), ("garbage", "#7a3d9e"), ("juice", "#48450f"),
+];
+
+/// A tier that still has its old original color takes the new one; a color the person chose stays.
+fn brighten(tiers: &mut [Tier]) {
+    for t in tiers {
+        if DULL.iter().any(|&(key, color)| key == t.key && color.eq_ignore_ascii_case(&t.color)) {
+            t.color = DEFAULT_TIERS.iter().find(|d| d.0 == t.key).unwrap().3.into();
+        }
+    }
+}
 
 fn default_tiers() -> Vec<Tier> {
     DEFAULT_TIERS.iter().map(|&(key, name, min, color)| Tier { key: key.into(), name: name.into(), min, color: color.into() }).collect()
@@ -415,6 +430,7 @@ pub fn load(conn: &Connection) -> Result<Settings, SettingsError> {
         let mut trial = serde_json::to_value(&settings).unwrap();
         trial[&key] = value;
         if let Ok(mut s) = serde_json::from_value::<Settings>(trial) {
+            brighten(&mut s.tiers);
             s.menu_top = normalize(s.menu_top, PAGES);
             s.menu_types = normalize(s.menu_types, TYPE_SLOTS);
             s.home_rows = normalize(s.home_rows, ROWS);
@@ -683,6 +699,23 @@ mod tests {
         let (_d, conn) = setup();
         put(&conn, &saved.to_string());
         assert_eq!(load(&conn).unwrap().theme, "my:Also");
+    }
+
+    #[test]
+    fn the_old_original_colors_brighten_and_a_chosen_one_stays() {
+        let (_dir, conn) = setup();
+        let mut s = Settings::default();
+        for (key, color) in DULL {
+            tier(&mut s, key).color = color.into();
+        }
+        tier(&mut s, "good").color = "#123456".into();
+        // The old color of another tier is a choice too.
+        tier(&mut s, "cinema").color = "#48450f".into();
+        save(&conn, &s).unwrap();
+        let mut want = Settings::default();
+        tier(&mut want, "good").color = "#123456".into();
+        tier(&mut want, "cinema").color = "#48450f".into();
+        assert_eq!(load(&conn).unwrap().tiers, want.tiers);
     }
 
     #[test]

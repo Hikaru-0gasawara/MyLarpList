@@ -122,20 +122,20 @@ Letras **(minha, com exceção de A+ e B-, que são exemplos seus)**. A letra gu
 | C+ | 77–79 | 78 | | F | 1–39 | 20 |
 | C | 73–76 | 75 | | F- | 0 | 0 |
 
-**Faixas.** Dão nome e cor à nota em todo o app. Nos ajustes a pessoa cria e remove faixas, e muda nome, cor e onde cada uma começa **(você, 2026-12-19)**. Uma faixa vai da sua nota mais baixa até logo abaixo da de cima, e a mais baixa começa sempre em 0, então não há buraco nem sobreposição. Em letras e estrelas, o começo é escolhido numa lista com os passos que cabem. Six Seven fica fora da escada. As faixas originais:
+**Faixas.** Dão nome e cor à nota em todo o app. Nos ajustes a pessoa cria e remove faixas, e muda nome, cor e onde cada uma começa **(você, 2026-12-19)**. Uma faixa vai da sua nota mais baixa até logo abaixo da de cima, e a mais baixa começa sempre em 0, então não há buraco nem sobreposição. As cores originais ficaram mais vivas **(você, 2026-12-21)**; quem ainda usava as antigas passa para as novas, e uma cor escolhida pela pessoa fica. Em letras e estrelas, o começo é escolhido numa lista com os passos que cabem. Six Seven fica fora da escada. As faixas originais:
 
 | Faixa | Nota (0 a 10) | Cor | Origem |
 |---|---|---|---|
 | Absolute Cinema | só 10 | `#a9efff` com brilho | você |
-| Peak Fiction | 9.7 a 9.9 | `#2273b5` | corte seu, nome meu |
-| Awesome | 9.0 a 9.6 | `#1d7a45` | corte meu, aceito por você |
-| Great | 8.0 a 8.9 | `#55b56f` | corte meu, aceito por você |
-| Good | 7.0 a 7.9 | `#e3bf3f` | corte meu, aceito por você |
-| Average | 6.0 a 6.9 | `#e08a3c` | você |
-| Six Seven | só 6.7 | `#ff6bb0` | piada sua, nome meu; pode ser desligada |
-| Bad | 4.0 a 5.9 | `#c23b2b` | corte meu |
-| Garbage | 0.1 a 3.9 | `#7a3d9e` | você |
-| Pure Dumpster Juice | só 0 | `#48450f` | ideia sua, nome em inglês meu |
+| Peak Fiction | 9.7 a 9.9 | `#2e9bff` | corte seu, nome meu |
+| Awesome | 9.0 a 9.6 | `#05843b` | corte meu, aceito por você |
+| Great | 8.0 a 8.9 | `#25cb62` | corte meu, aceito por você |
+| Good | 7.0 a 7.9 | `#ffdc2b` | corte meu, aceito por você |
+| Average | 6.0 a 6.9 | `#ff8a14` | você |
+| Six Seven | só 6.7 | `#ff5cb5` | piada sua, nome meu; pode ser desligada |
+| Bad | 4.0 a 5.9 | `#e4271b` | corte meu |
+| Garbage | 0.1 a 3.9 | `#962be0` | você |
+| Pure Dumpster Juice | só 0 | `#524d00` | ideia sua, nome em inglês meu |
 
 **Gostou** é nota 80 para cima. **Não gostou** é 59 para baixo. O que fica no meio é neutro. São notas fixas, e não acompanham as faixas, porque uma faixa pode ser removida **(minha, 2026-12-19)**.
 

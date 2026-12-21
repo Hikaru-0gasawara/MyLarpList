@@ -142,7 +142,7 @@
 </div>
 
 {#if parts.length}
-  <div class="body" class:open={chosen}>
+  <div class="body" class:near={seen.view === "grid"} class:wide={seen.view === "timeline"}>
     <div class="view">
       {#if seen.view === "grid"}
         <div class="scroll" role="group" aria-label={x.views.grid} use:rove={{ move: gridMove(columns), set: (i) => (cur = i) }}>
@@ -218,12 +218,16 @@
   .head{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin-bottom:14px}
   h2{margin:0 auto 0 0}
   .body{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:18px;align-items:start}
+  .near{grid-template-columns:minmax(0,max-content) 340px;gap:32px} /* a few narrow columns: the panel stays next to them */
+  /* The line of scores reads from left to right: it takes the whole width, and the panel goes below it. */
+  .wide{grid-template-columns:minmax(0,1fr)}
+  .wide .side{position:static;max-width:640px}
   .view,.side{min-width:0}
   .side{position:sticky;top:12px}
   .hint{margin:0;padding:16px;border:1px dashed var(--line);border-radius:var(--r)}
   .small{font-size:.86em}
 
-  .cell{position:relative;display:grid;place-content:center;justify-items:center;min-width:44px;min-height:32px;padding:2px 4px;border:0;border-radius:calc(var(--r)*.4);background:var(--c);color:var(--k);font:600 .95em/1.1 var(--num);font-variant-numeric:tabular-nums}
+  .cell{position:relative;display:grid;place-content:center;justify-items:center;min-height:32px;padding:2px 4px;border:0;border-radius:calc(var(--r)*.4);background:var(--c);color:var(--k);font:600 .95em/1.1 var(--num);font-variant-numeric:tabular-nums}
   .cell.none{background:var(--raise);color:var(--dim)}
   .cell:hover{filter:brightness(1.12)}
   .cell[aria-pressed=true]{outline:2px solid var(--ink);outline-offset:1px;z-index:1}
@@ -232,16 +236,16 @@
   .cell small{font-size:.72em;font-weight:400;opacity:.8}
 
   .scroll{overflow:auto;max-height:min(720px,80vh);padding:3px}
-  .cols{display:flex;gap:4px;width:max-content;min-width:min(100%,400px)}
-  .col{flex:1 0 48px;max-width:110px;display:grid;gap:4px;grid-template-rows:1.7em repeat(var(--rows),minmax(32px,auto)) 1.9em;text-align:center}
-  .names{flex:0 0 auto;position:sticky;left:-3px;z-index:2;padding:0 8px 0 3px;background:var(--bg);text-align:left;align-items:center}
+  .cols{display:flex;gap:4px;width:max-content}
+  .col{min-width:3.1em;display:grid;gap:4px;grid-template-rows:1.7em repeat(var(--rows),minmax(32px,auto)) 1.9em;text-align:center}
+  .names{min-width:0;position:sticky;left:-3px;z-index:2;padding:0 8px 0 3px;background:var(--bg);text-align:left;align-items:center}
   .names span{font-size:.82em}
-  .top{font-size:.86em}
+  .top{font-size:.86em;white-space:nowrap}
   .avg{align-self:center;font:600 .95em/1 var(--num)}
 
   .wrapped{display:grid;gap:18px}
   .line{margin:0 0 6px}
-  .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(48px,1fr));gap:4px}
+  .tiles{display:grid;grid-template-columns:repeat(auto-fill,3.1em);gap:4px}
   .tiles .cell{min-height:44px}
 
   .list{display:grid;max-height:min(720px,80vh);overflow:auto;padding:3px}
