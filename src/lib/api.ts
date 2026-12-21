@@ -1,7 +1,7 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import type { Added, Boot, CatalogState, CollectionCard, JournalDay, MediaType, NewWork, Period, Preview, Saved, SearchReply, Settings, SourceState, Stats, Status, Tag, Work, WorkCard, WorkEdit } from "./types";
+import type { Added, Boot, CatalogState, CollectionCard, JournalDay, MediaType, NewWork, Period, Preview, Saved, SearchReply, Settings, PartUnit, SourceState, Stats, Status, Tag, Work, WorkCard, WorkEdit } from "./types";
 
 let coversDir = "";
 
@@ -32,6 +32,11 @@ export const startAgain = (id: number) => invoke<Work>("start_again", { id });
 export const setProgress = (id: number, done: number) => invoke<Work>("set_progress", { id, done });
 export const setTotal = (id: number, total: number | null) => invoke<Work>("set_total", { id, total });
 export const setScore = (id: number, score: number | null) => invoke<Work>("set_score", { id, score });
+/** Where a part is: its unit, season and number. */
+type Place = { unit: PartUnit; season: number; number: number };
+export const setPartScore = (id: number, at: Place, score: number | null) => invoke<Work>("set_part_score", { id, at, score });
+export const setPartReview = (id: number, at: Place, review: string) => invoke<Work>("set_part_review", { id, at, review });
+export const setPartCount = (id: number, unit: PartUnit, season: number, count: number) => invoke<Work>("set_part_count", { id, unit, season, count });
 export const setReview = (id: number, review: string) => invoke<Work>("set_review", { id, review });
 
 // The ones that open a window of the system answer null when the person gives up.

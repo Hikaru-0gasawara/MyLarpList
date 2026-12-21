@@ -402,6 +402,7 @@ pub(crate) fn empty(source: &str, code: &str, t: MediaType) -> Details {
         codes: vec![],
         ratings: vec![],
         extras: vec![],
+        episodes: None,
     }
 }
 
@@ -566,6 +567,7 @@ pub fn merge(mut base: Details, more: Details, country: &str) -> Details {
             base.ratings.push(r);
         }
     }
+    base.episodes = base.episodes.filter(|(_, e)| !e.is_empty()).or(more.episodes);
     for (source, extra) in more.extras {
         if let Extra::Crew(crew) = &extra {
             base.extras.retain(|(_, b)| !matches!(b, Extra::Crew(c) if c.len() < crew.len()));

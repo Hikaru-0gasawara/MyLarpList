@@ -8,6 +8,7 @@ pub mod db;
 pub mod found;
 pub mod journal;
 pub mod net;
+pub mod parts;
 pub mod settings;
 pub mod sources;
 pub mod stats;
@@ -95,6 +96,9 @@ pub fn run() {
             commands::set_total,
             commands::set_score,
             commands::set_review,
+            commands::set_part_score,
+            commands::set_part_review,
+            commands::set_part_count,
             commands::pick_picture,
             commands::remove_picture,
             commands::set_tags,

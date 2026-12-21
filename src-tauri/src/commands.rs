@@ -22,6 +22,7 @@ use tauri_plugin_opener::OpenerExt;
 
 use crate::catalog::{self, CatalogError, CatalogState, Catalogs, CATALOGS};
 use crate::net::Fetch;
+use crate::parts::{self, PartUnit, Place};
 use crate::sources::order::{self, Added, Asked, CatalogTurn, Gathered, Preview, SearchReply};
 use crate::sources::{self, Saved, SourceState};
 use crate::sync::SyncError;
@@ -289,6 +290,30 @@ pub async fn set_score(state: State<'_, AppState>, id: i64, score: Option<u8>) -
 pub async fn set_review(state: State<'_, AppState>, id: i64, review: String) -> Result<Work, String> {
     with(&state, |c| {
         let r = works::set_review(c, id, &review, now());
+        changed(c, id, r)
+    })
+}
+
+#[tauri::command]
+pub async fn set_part_score(state: State<'_, AppState>, id: i64, at: Place, score: Option<u8>) -> Result<Work, String> {
+    with(&state, |c| {
+        let r = parts::set_score(c, id, at, score, now());
+        changed(c, id, r)
+    })
+}
+
+#[tauri::command]
+pub async fn set_part_review(state: State<'_, AppState>, id: i64, at: Place, review: String) -> Result<Work, String> {
+    with(&state, |c| {
+        let r = parts::set_review(c, id, at, &review, now());
+        changed(c, id, r)
+    })
+}
+
+#[tauri::command]
+pub async fn set_part_count(state: State<'_, AppState>, id: i64, unit: PartUnit, season: u32, count: u32) -> Result<Work, String> {
+    with(&state, |c| {
+        let r = parts::set_count(c, id, unit, season, count, now());
         changed(c, id, r)
     })
 }

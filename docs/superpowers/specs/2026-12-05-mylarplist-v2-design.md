@@ -227,7 +227,10 @@ Substitui a página da versão 1, que lembrava demais o Floppy **(você)**. Mist
 6. Onde assistir.
 7. O bloco do tipo: grade de episódios, quadrados de capítulos, faixas do álbum, partidas do jogo de tabuleiro. Na série, o bloco tem duas partes **(você)**:
    - **Episódios vistos:** uma grade por temporada, um quadrado por episódio, que mostra de longe o que já foi visto e o que falta.
-   - **Notas dos episódios**, como no SeriesGraph: um mapa de calor com as temporadas em colunas e os episódios em linhas. Cada célula traz a nota do público e a cor da faixa de nota. As notas vêm do catálogo do IMDb, que já baixa `title.episode` e `title.ratings`, então o mapa não manda nada para fora. Sem o catálogo, vêm do TMDB, se houver chave.
+   - **Notas dos episódios**, como no SeriesGraph, em quatro visões **(você)**: Grid (temporadas em colunas, episódios em linhas), Wrapped (cada temporada num bloco), Timeline (as notas na ordem dos episódios, com uma linha por temporada) e List. Cada uma mostra as suas notas, as do público ou as duas lado a lado, com a cor da faixa de nota. Escolher um episódio abre um painel com a nota e uma resenha curta.
+   - Vale para tudo que tem partes **(você)**: episódios, volumes de mangá, atos de livro, edições de quadrinho, faixas de música e capítulos de audiolivro. Mangá e livro podem ir por capítulos, nos ajustes.
+   - As notas do público vêm do TVmaze, na mesma resposta que já trazia a ficha: nenhum pedido novo sai **(minha)**. As do IMDb por episódio pediriam baixar o catálogo dele de novo, então ficam para depois.
+   - Quando nenhuma fonte lista as partes, o total da obra diz quantas são; sem isso, a pessoa diz. A nota de uma parte nunca muda a nota da obra.
 8. Pessoas, trailer (abre no navegador) e histórico de passadas. O elenco e a equipe são duas fileiras de retratos altos, do tamanho das capas, com o nome em negrito e o papel embaixo, sem rosto redondo **(você)**. Da equipe entram criação, direção, roteiro, música, fotografia e arte; produtores não, porque são muitos.
 9. **Related** e **Recommendations**, em blocos separados.
 10. Suas tags e coleções.

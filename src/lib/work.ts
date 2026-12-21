@@ -1,5 +1,6 @@
 import { formatDay } from "./dates";
 import { KINDS } from "./library";
+import { partUnit } from "./parts";
 import { t } from "./strings";
 import type { Settings, Work } from "./types";
 
@@ -46,13 +47,13 @@ export function factRows(w: Work, s: Settings): { label: string; value: string }
   return rows.flatMap(([label, value]) => (value ? [{ label, value }] : []));
 }
 
-// Whether a section has something to show. `parts` arrives in stage C and `links` in stage D.
+// Whether a section has something to show. `links` arrives in stage D.
 const HAS: Record<SectionKey, (w: Work, s: Settings) => boolean> = {
   scores: (w) => w.ratings.length > 0 || !!w.popularity,
   story: () => true,
   facts: (w, s) => factRows(w, s).length > 0,
   watch: (w) => !!w.watch?.data.offers.length,
-  parts: () => false,
+  parts: (w, s) => partUnit(w.media_type, s) !== null,
   people: (w) => !!w.cast?.data.length || !!w.crew?.data.length || !!w.trailer || w.passes.length > 1,
   links: () => false,
   mine: () => true,

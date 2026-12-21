@@ -65,6 +65,19 @@ pub struct Details {
     pub ratings: Vec<Rating>,
     /// The sections only shown on the work's page, each with the Source that gave it.
     pub extras: Vec<(String, Extra)>,
+    /// The episodes, with the Source that gave them.
+    pub episodes: Option<(String, Vec<Episode>)>,
+}
+
+/// One episode, for the scores by part. The specials without a number are left out.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Episode {
+    pub season: u32,
+    pub number: u32,
+    pub title: String,
+    pub aired_on: Option<chrono::NaiveDate>,
+    /// Out of 10.
+    pub rating: Option<f64>,
 }
 
 /// One of the cast or of the crew: `role` is the character, or the jobs.

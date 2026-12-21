@@ -33,7 +33,7 @@ const TYPE_SLOTS: &[(&str, bool)] = &[
     ("comic", false), ("music", false), ("game", false), ("podcast", false), ("audiobook", false), ("board_game", false), ("video", false),
 ];
 const ROWS: &[(&str, bool)] = &[("in_progress", true), ("up_next", true), ("recently_finished", true), ("planned", true), ("highest", false)];
-// The sections of the work page below the cover and the ticket. `parts` (stage C) and `links` (stage D) have nothing to show yet.
+// The sections of the work page below the cover and the ticket. `links` (stage D) has nothing to show yet.
 const SECTIONS: &[(&str, bool)] = &[("scores", true), ("story", true), ("facts", true), ("watch", true), ("parts", true), ("people", true), ("links", true), ("mine", true)];
 pub const PRESETS: [&str; 7] = ["dark", "light", "catppuccin_mocha", "catppuccin_latte", "dracula", "nord", "gruvbox_dark"];
 
@@ -116,6 +116,15 @@ pub enum Clock {
     H12,
 }
 
+/// What the books and the manga are scored by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReadBy {
+    /// The volumes of a manga, and the acts of a book.
+    Volumes,
+    Chapters,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Tier {
     pub key: String,
@@ -146,6 +155,7 @@ pub struct Settings {
     pub menu_types: Vec<Slot>,
     pub home_rows: Vec<Slot>,
     pub work_sections: Vec<Slot>,
+    pub read_by: ReadBy,
     pub date_format: DateFormat,
     pub clock: Clock,
     /// 0 is Sunday.
@@ -239,6 +249,7 @@ impl Default for Settings {
             menu_types: slots(TYPE_SLOTS),
             home_rows: slots(ROWS),
             work_sections: slots(SECTIONS),
+            read_by: ReadBy::Volumes,
             date_format: DateFormat::Long,
             clock: Clock::H24,
             week_start: 0,

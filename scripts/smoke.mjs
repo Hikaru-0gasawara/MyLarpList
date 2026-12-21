@@ -332,6 +332,31 @@ check(pages, "typing in the search shows the hint and asks no Source", async (ev
 });
 
 // Only reads: no key is typed or saved.
+check(pages, "the volumes of a manga are counted, one gets a score and a review, and both are stored", async (evaluate, _dir, send) => {
+  const { ok } = await call(evaluate, "create_work", fresh("manga", "Lantern Road"));
+  await evaluate("location.reload()");
+  await until(evaluate, "!!document.querySelector('nav')");
+  await library(evaluate, send);
+  await click(evaluate, send, "[data-work]", "Lantern Road");
+  if (!(await until(evaluate, "!!document.querySelector('[aria-label=\"Episodes and other parts\"] .count input')"))) return false;
+  await click(evaluate, send, '[aria-label="Episodes and other parts"] .count input');
+  await type(send, "12");
+  await enter(send);
+  if (!(await until(evaluate, "document.querySelectorAll('.cell').length === 12"))) return false;
+  await click(evaluate, send, ".cell[data-i='2']");
+  await click(evaluate, send, ".editor .num .field");
+  await type(send, "8.7");
+  await enter(send);
+  await click(evaluate, send, ".editor textarea");
+  await type(send, "The best one.");
+  await click(evaluate, send, ".cell[data-i='5']"); // before the text is saved by itself: it must go to the volume it was typed for
+  if (!(await until(evaluate, "document.querySelector(\".cell[data-i='2']\").textContent.trim() === '8.7'"))) return false;
+  await sleep(700);
+  const { parts, score } = (await call(evaluate, "get_work", { id: ok.id })).ok;
+  const told = parts.filter((p) => p.score !== null || p.review).map((p) => `${p.unit} ${p.number}: ${p.score} ${p.review}`).join();
+  return told === "volume 3: 87 The best one." && score === null;
+});
+
 check(pages, "Settings › Sources shows every known source with its state, opens TMDB, and Alt+Left returns to its card", async (evaluate, _dir, send) => {
   if (!(await settings(evaluate, send, "Sources"))) return false;
   const card = (id) => `document.querySelector('[data-source="${id}"]')`;
@@ -599,6 +624,10 @@ async function seed(evaluate) {
     runner: await make("game", "Tide Runner", { status: "dropped" }),
     garden2: await make("book", "Static Garden", {}),
   };
+  for (const [season, scores] of [[1, [72, 81, 90, 66]], [2, [85, 97, 54, 88, 100]]]) {
+    await call(evaluate, "set_part_count", { id: ids.tide, unit: "episode", season, count: scores.length + 1 }); // the last one has no score
+    for (const [i, score] of scores.entries()) await call(evaluate, "set_part_score", { id: ids.tide, at: { unit: "episode", season, number: i + 1 }, score });
+  }
   await call(evaluate, "set_tag_color", { name: "favorite", color: "#e5484d" });
   await call(evaluate, "set_tag_color", { name: "slow burn", color: "#3e9b6a" });
   const made = await call(evaluate, "create_collection", { name: "Midnight Marathon", description: "Things to watch and read with the lights off, in this order." });
@@ -654,6 +683,20 @@ async function shots(evaluate, send, out, dir) {
     await evaluate("document.querySelector('main').scrollTop = 1e6");
     await snap("work-more", label);
     await scores(label);
+
+    await frame(1280, 2300);
+    await open("Statistics");
+    await snap("statistics", label);
+    await frame(1280, 900);
+    await open("Everything");
+    await click(evaluate, send, "[data-work]", "Paper Tide");
+    if (!(await until(evaluate, heading("Paper Tide")))) throw new Error("the work with scored episodes did not open");
+    for (const view of ["Wrapped", "Timeline", "List", "Grid"]) { // Grid last: the page opens on it
+      await click(evaluate, send, 'section[aria-label="Episodes and other parts"] .seg button', view);
+      await evaluate(`document.querySelector('section[aria-label="Episodes and other parts"]').scrollIntoView({ block: "center" })`);
+      await snap(`work-parts-${view.toLowerCase()}`, label);
+    }
+    await frame(1280, 800);
 
     await open("Everything");
     await click(evaluate, send, ".chip", "favorite");

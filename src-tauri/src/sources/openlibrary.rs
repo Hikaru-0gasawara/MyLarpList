@@ -76,6 +76,7 @@ pub fn details(f: &dyn Fetch, _key: Option<&str>, t: MediaType, code: &str) -> R
         codes: Vec::new(),
         ratings: doc["ratings_average"].as_f64().map(|v| rating("openlibrary", v, 5, votes, None)).into_iter().collect(),
         extras: facts([("start", year.map(|y| y.to_string()))]).map(|e| ("openlibrary".to_string(), e)).into_iter().collect(),
+        episodes: None,
     })
 }
 

@@ -204,6 +204,7 @@ pub fn details(f: &dyn Fetch, key: Option<&str>, t: MediaType, code: &str) -> Re
         codes: imdb.map(|i| ("imdb".to_string(), i.to_string())).into_iter().collect(),
         ratings: d["vote_average"].as_f64().filter(|_| votes > 0).map(|v| rating("tmdb", v, 10, Some(votes as u32), None)).into_iter().collect(),
         extras: extras(&d, k == "movie"),
+        episodes: None,
     })
 }
 

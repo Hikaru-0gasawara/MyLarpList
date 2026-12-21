@@ -1082,6 +1082,7 @@ mod tests {
             synopsis: String::new(), synopsis_pt: false, cover: None, genres: vec![], total: None, release: None, latest: None, latest_from: None, codes: vec![("imdb".into(), "tt1".into())],
             ratings: vec![crate::found::Rating { origin: "imdb".into(), value: 8.5, out_of: 10, shown: "8.5/10".into(), votes: Some(10), via: None }],
             extras: vec![],
+            episodes: None,
         };
         works::create_from_source(&mut conn, &d, now()).unwrap();
         let zip = dir.path().join("with-codes.zip");

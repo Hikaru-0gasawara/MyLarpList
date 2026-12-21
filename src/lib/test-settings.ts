@@ -21,6 +21,7 @@ export const DEFAULTS: Settings = {
   menu_types: slots(["all", "movie", "series", "anime", "manga", "book", "comic", "music", "game", "podcast", "audiobook", "board_game", "video"], ["comic", "music", "game", "podcast", "audiobook", "board_game", "video"]),
   home_rows: slots(["in_progress", "up_next", "recently_finished", "planned", "highest"], ["highest"]),
   work_sections: slots(["scores", "story", "facts", "watch", "parts", "people", "links", "mine"]),
+  read_by: "volumes",
   date_format: "long",
   clock: "h24",
   week_start: 0,

@@ -15,7 +15,7 @@ The kind of a Work: movie, series, anime, manga, book, comic, music, game, podca
 _Avoid_: Category, niche
 
 **Part**:
-A piece of a Work that can have its own Score: a season or episode of a series, an episode of an anime or podcast, a volume of a manga, an issue of a comic, a track of an album. Chapters and pages are only Progress, never Parts.
+A piece of a Work that can have its own Score: an episode of a series, an episode of an anime or podcast, a volume of a manga, an act of a book, an issue of a comic, a track of an album, a chapter of an audiobook. Manga and books go by chapters instead when the Settings say so. Pages are only Progress, never Parts.
 _Avoid_: Unit, child
 
 **Topic**:

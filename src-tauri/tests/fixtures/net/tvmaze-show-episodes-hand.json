@@ -1,0 +1,5 @@
+{"id":900000001,"name":"Saltmarsh Exchange","type":"Scripted","language":"English","genres":[],"status":"Running","premiered":"2024-01-07","externals":{"imdb":null},"_embedded":{"episodes":[
+{"id":1,"name":"Low Tide","season":1,"number":1,"airdate":"2024-01-07","rating":{"average":7.9}},
+{"id":2,"name":"Brine","season":1,"number":2,"airdate":"","rating":{"average":null}},
+{"id":3,"name":"A special","season":1,"number":null,"airdate":"2024-02-01","rating":{"average":8}},
+{"id":4,"name":"Undertow","season":2,"number":1,"airdate":"2025-01-05"}],"crew":[],"cast":[]}}

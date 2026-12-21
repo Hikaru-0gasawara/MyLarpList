@@ -16,6 +16,7 @@ A private, local tracker for 12 kinds of media: movies, series, anime, manga, bo
 - A Home with rows of your Works, and a side menu in two islands that you can reorder, hide and move to the other side.
 - Progress (chapters, episodes, pages) on each Work, and a Progress page that shows how much is left.
 - Tags with colors, and Collections of Works in an order you choose.
+- A score and a short review for each episode, volume, act, chapter, issue or track, seen as a grid, wrapped, on a timeline or in a list.
 - A Journal of what you finished, dropped, scored and reviewed, day by day, and a Statistics page.
 - Settings in tabs, with themes: Dark, Light, Catppuccin, Dracula, Nord, Gruvbox, your own, and theme files to import and export.
 - Seven more types (such as games and board games) can be stored, and are added by hand for now.

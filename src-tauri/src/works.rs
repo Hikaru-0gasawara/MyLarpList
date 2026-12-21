@@ -6,6 +6,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::found::{Details, Extra, Fact, Person, Popularity, Release, Trailer, Watch};
+use crate::parts::{self, Part};
 use crate::{settings, tags, topics};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -135,6 +136,7 @@ pub struct Work {
     pub trailer: Option<Shown<Trailer>>,
     pub facts: Option<Shown<Vec<Fact>>>,
     pub popularity: Option<Shown<Popularity>>,
+    pub parts: Vec<Part>,
 }
 
 /// A section from a Source, with the Source that gave it and the day.
@@ -201,6 +203,8 @@ pub enum Error {
     BadProgress,
     #[error("The number done cannot be more than the total.")]
     DoneOverTotal,
+    #[error("This work has no part like that.")]
+    BadPart,
     #[error("The list could not be read or saved. Details: {0}.")]
     Sql(#[from] rusqlite::Error),
 }
@@ -326,6 +330,7 @@ fn insert_from_source(tx: &Transaction, d: &Details, now: NaiveDateTime) -> Resu
         )?;
     }
     write_extras(tx, id, &d.extras, &[], now.date())?;
+    write_episodes(tx, id, d)?;
     Ok(Created::New(id))
 }
 
@@ -395,7 +400,15 @@ pub(crate) fn refresh_from_source(tx: &Transaction, id: i64, d: &Details, cover:
             params![id, r.origin, r.value, r.out_of, r.shown, r.votes, r.via, today],
         )?;
     }
-    write_extras(tx, id, &d.extras, answered, now.date())
+    write_extras(tx, id, &d.extras, answered, now.date())?;
+    write_episodes(tx, id, d)
+}
+
+fn write_episodes(tx: &Transaction, id: i64, d: &Details) -> rusqlite::Result<()> {
+    match &d.episodes {
+        Some((source, list)) => parts::write(tx, id, d.media_type, source, list),
+        None => Ok(()),
+    }
 }
 
 /// The type of a work; `None` when there is no such work.
@@ -445,6 +458,7 @@ pub fn get(conn: &Connection, id: i64) -> Result<Work, Error> {
                     trailer: None,
                     facts: None,
                     popularity: None,
+                    parts: vec![],
                 })
             },
         )
@@ -477,6 +491,7 @@ pub fn get(conn: &Connection, id: i64) -> Result<Work, Error> {
     work.trailer = shown(&extras, "trailer");
     work.facts = shown(&extras, "facts");
     work.popularity = shown(&extras, "popularity");
+    work.parts = parts::list(conn, id)?;
     Ok(work)
 }
 
@@ -581,7 +596,7 @@ pub fn delete_type(conn: &mut Connection, media_type: MediaType) -> Result<Vec<S
 }
 
 // Every rule below touches changed_at; a missing work is NotFound.
-fn touch(tx: &rusqlite::Transaction, id: i64, now: NaiveDateTime) -> Result<(), Error> {
+pub(crate) fn touch(tx: &rusqlite::Transaction, id: i64, now: NaiveDateTime) -> Result<(), Error> {
     let n = tx.execute("UPDATE work SET changed_at = ?2 WHERE id = ?1", params![id, now.format(STAMP).to_string()])?;
     if n == 0 {
         return Err(Error::NotFound);
@@ -1471,6 +1486,7 @@ mod tests {
                 crate::found::Rating { origin: "tmdb".into(), value: 89.0, out_of: 100, shown: "89%".into(), votes: None, via: None },
             ],
             extras: vec![],
+            episodes: None,
         }
     }
 

@@ -14,8 +14,8 @@ const hand = work({ title: "Dune" });
 const full = work({ media_type: "series", ratings: [rating], passes: [pass(1), pass(2)], total: 10, watch: shown({ country: "BR", offers: [{ kind: "stream" as const, name: "Netflix", logo: null }] }) });
 
 test("sections_follow_the_saved_order_and_leave_out_the_hidden", () => {
-  expect(sectionsOf(full, order(["mine", "people", "story", "scores", "facts", "watch", "parts", "links"], ["story", "watch"]))).toEqual(["mine", "people", "scores", "facts"]);
-  expect(sectionsOf(full, order(ALL))).toEqual(["scores", "story", "facts", "watch", "people", "mine"]);
+  expect(sectionsOf(full, order(["mine", "people", "story", "scores", "facts", "watch", "parts", "links"], ["story", "watch"]))).toEqual(["mine", "people", "scores", "facts", "parts"]);
+  expect(sectionsOf(full, order(ALL))).toEqual(["scores", "story", "facts", "watch", "parts", "people", "mine"]);
 });
 
 test("a_section_without_data_is_left_out", () => {
@@ -25,7 +25,7 @@ test("a_section_without_data_is_left_out", () => {
   expect(sectionsOf({ ...hand, ratings: [rating] }, s)).toEqual(["scores", "story", "mine"]);
   expect(sectionsOf({ ...hand, popularity: shown({ rank: 3, members: null }) }, s)).toEqual(["scores", "story", "mine"]);
   // Details: any row of `factRows`.
-  for (const more of [{ facts: shown([{ key: "studio", value: "A24" }]) }, { release: "ended" as const }, { media_type: "book" as const, total: 120 }, { topics: ["A", "B", "C", "D"] }, { original_title: "Dyuna" }]) {
+  for (const more of [{ facts: shown([{ key: "studio", value: "A24" }]) }, { release: "ended" as const }, { topics: ["A", "B", "C", "D"] }, { original_title: "Dyuna" }]) {
     expect(sectionsOf({ ...hand, ...more }, s)).toEqual(["story", "facts", "mine"]);
   }
   // A movie has no unit to count a total in, and a key Rust does not give is not a row.
@@ -37,10 +37,10 @@ test("a_section_without_data_is_left_out", () => {
   expect(sectionsOf({ ...hand, trailer: shown({ url: "https://www.youtube.com/watch?v=x", name: "Trailer" }) }, s)).toEqual(["story", "people", "mine"]);
 });
 
-test("parts_and_links_never_show_in_b5", () => {
-  const sections = sectionsOf(full, order(["parts", "links", ...ALL.filter((k) => k !== "parts" && k !== "links")]));
-  expect(sections).not.toContain("parts");
-  expect(sections).not.toContain("links");
+test("parts_show_for_a_type_that_has_them_and_links_never_yet", () => {
+  expect(sectionsOf(full, order(ALL))).not.toContain("links");
+  expect(sectionsOf({ ...hand, media_type: "book", total: 120 }, order(ALL))).toEqual(["story", "facts", "parts", "mine"]);
+  expect(sectionsOf({ ...hand, media_type: "game" }, order(ALL))).not.toContain("parts");
 });
 
 const facts = (...pairs: [string, string][]) => shown(pairs.map(([key, value]) => ({ key, value })));

@@ -149,6 +149,7 @@ fn read_details(conn: &Connection, def: &CatalogDef, t: MediaType, id: i64) -> r
         codes: codes_of(conn, id)?,
         ratings,
         extras: vec![],
+        episodes: None,
     }))
 }
 

@@ -826,6 +826,52 @@ test("after Remove cover the focus goes to Choose cover", async () => {
   await vi.waitFor(() => expect(document.activeElement).toBe(button(t.work.chooseCover)));
 });
 
+const EPISODES = [
+  { unit: "episode", season: 1, number: 1, title: "Pilot", aired_on: "2008-01-20", rating: 9, source: "tvmaze", score: null, review: "" },
+  { unit: "episode", season: 1, number: 2, title: "Fly", aired_on: null, rating: 7.8, source: "tvmaze", score: 67, review: "" },
+  { unit: "episode", season: 2, number: 1, title: "Grilled", aired_on: null, rating: null, source: "tvmaze", score: 80, review: "" },
+] as Work["parts"];
+
+test("each episode has a cell, and the chosen one gets a score and a review", async () => {
+  put({ media_type: "series", parts: EPISODES });
+  vi.mocked(api.setPartScore).mockImplementation(async (_id, at, score) => put({ parts: EPISODES.map((p) => (p.season === at.season && p.number === at.number ? { ...p, score } : p)) }));
+  vi.mocked(api.setPartReview).mockImplementation(async (_id, at, review) => put({ parts: EPISODES.map((p) => (p.season === at.season && p.number === at.number ? { ...p, review } : p)) }));
+  await open();
+  const x = t.work.part;
+  const cells = () => [...screen.getByRole("group", { name: x.views.grid }).querySelectorAll<HTMLElement>("[data-i]")];
+  expect(cells().map((c) => c.textContent!.trim())).toEqual(["–", "6.7", "8.0"]);
+  expect(cells().filter((c) => c.tabIndex === 0)).toHaveLength(1);
+  await fireEvent.click(cells()[0]);
+  expect(screen.getByRole("heading", { name: "Pilot" })).toBeTruthy();
+  const region = within(screen.getByRole("region", { name: t.work.sections.parts }));
+  await fireEvent.change(region.getByRole("slider"), { target: { value: "9.1" } });
+  await vi.waitFor(() => expect(api.setPartScore).toHaveBeenCalledWith(expect.anything(), { unit: "episode", season: 1, number: 1 }, 91));
+  await vi.waitFor(() => expect(cells()[0].textContent!.trim()).toBe("9.1"));
+  // The text goes with the part it was typed in, even when another one is chosen before it is saved.
+  await fireEvent.input(region.getByRole("textbox", { name: x.reviewOf("Season 1, episode 1") }), { target: { value: "Good start." } });
+  await fireEvent.click(cells()[2]);
+  await vi.waitFor(() => expect(api.setPartReview).toHaveBeenCalledWith(expect.anything(), { unit: "episode", season: 1, number: 1 }, "Good start."));
+  await press("TVmaze");
+  expect(cells().map((c) => c.textContent!.trim())).toEqual(["9.0", "7.8", "–"]);
+  for (const view of ["wrapped", "timeline", "list"] as const) {
+    await press(x.views[view]);
+    expect(screen.getByRole("group", { name: x.views[view] }).querySelectorAll("[data-i]")).toHaveLength(view === "timeline" ? 2 : 3);
+  }
+  await press(x.views.grid);
+  await press(x.myScores);
+});
+
+test("a manga says how many volumes it has, and gets a cell for each", async () => {
+  put({ media_type: "manga", total: 120 });
+  vi.mocked(api.setPartCount).mockImplementation(async (_id, unit, season, count) =>
+    put({ parts: Array.from({ length: count }, (_, i) => ({ unit, season, number: i + 1, title: "", aired_on: null, rating: null, source: null, score: null, review: "" })) }));
+  await open();
+  await fireEvent.input(screen.getByRole("spinbutton", { name: t.work.part.howMany.volume }), { target: { value: "14" } });
+  await press(t.work.part.save);
+  await vi.waitFor(() => expect(api.setPartCount).toHaveBeenCalledWith(expect.anything(), "volume", 1, 14));
+  await vi.waitFor(() => expect(screen.getByRole("group", { name: t.work.part.views.grid }).querySelectorAll("[data-i]")).toHaveLength(14));
+});
+
 test("a banner takes the place of the blurred cover, and Remove banner brings that back", async () => {
   vi.mocked(api.pickBanner).mockImplementation(async () => put({ banner: "own-7-2.png" }));
   vi.mocked(api.removeBanner).mockImplementation(async () => put({ banner: null }));

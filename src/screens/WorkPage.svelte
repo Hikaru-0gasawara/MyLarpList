@@ -12,6 +12,7 @@
   import Stub from "../lib/parts/Stub.svelte";
   import TopicPicker from "../lib/parts/TopicPicker.svelte";
   import WorkForm from "../lib/parts/WorkForm.svelte";
+  import { partUnit } from "../lib/parts";
   import { numbersOf } from "../lib/progress";
   import { sourceName } from "../lib/sources";
   import { app, drafts, dropWork, fail, go, inOrder, notify, openTag, openTopic, refreshTags, refreshWorks, sentence, unsaved } from "../lib/state.svelte";
@@ -21,6 +22,7 @@
   import People from "./work/People.svelte";
   import Facts from "./work/Facts.svelte";
   import Frame from "./work/Frame.svelte";
+  import Parts from "./work/Parts.svelte";
   import Scores from "./work/Scores.svelte";
   import Trailer from "./work/Trailer.svelte";
   import Watch from "./work/Watch.svelte";
@@ -342,14 +344,29 @@
     notify(t.work.removed(work!.title));
   }
 
-  // The sections below the ticket, each drawn by its snippet. `parts` and `links` have nothing to draw yet.
-  const DRAWN: Partial<Record<SectionKey, Snippet<[Work]>>> = { scores: scoresSection, story: storySection, facts: factsSection, watch: watchSection, people: peopleSection, mine: mineSection };
+  // The sections below the ticket, each drawn by its snippet. `links` has nothing to draw yet.
+  const DRAWN: Partial<Record<SectionKey, Snippet<[Work]>>> = { scores: scoresSection, story: storySection, facts: factsSection, watch: watchSection, parts: partsSection, people: peopleSection, mine: mineSection };
 </script>
 
 <svelte:document onvisibilitychange={() => void saver.flush()} />
 
 {#snippet scoresSection(w: Work)}
   <Scores work={w} score={shownScore} />
+{/snippet}
+
+{#snippet partsSection(w: Work)}
+  {@const unit = partUnit(w.media_type, app.settings)}
+  {#if unit}
+    <!-- Another unit is another list, with another part chosen. -->
+    {#key unit}
+      <Parts
+        work={w}
+        {unit}
+        onscore={({ season, number }, score) => change(() => api.setPartScore(id, { unit, season, number }, score))}
+        onreview={async ({ season, number }, text) => void (gone || (await change(() => api.setPartReview(id, { unit, season, number }, text))))}
+        oncount={(season, count) => change(() => api.setPartCount(id, unit, season, count))} />
+    {/key}
+  {/if}
 {/snippet}
 
 {#snippet storySection(w: Work)}

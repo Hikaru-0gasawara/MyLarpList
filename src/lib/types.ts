@@ -79,6 +79,24 @@ export interface Work {
   trailer: Shown<Trailer> | null;
   facts: Shown<Fact[]> | null;
   popularity: Shown<Popularity> | null;
+  parts: Part[];
+}
+
+export type PartUnit = "episode" | "volume" | "act" | "chapter" | "issue" | "track";
+
+/** A piece of a work, with a score of its own. A work with no seasons has everything in season 1; season 0 is the specials. */
+export interface Part {
+  unit: PartUnit;
+  season: number;
+  number: number;
+  title: string;
+  aired_on: string | null;
+  /** What the public gave it, out of 10. */
+  rating: number | null;
+  /** Who told of it; null when the person did. */
+  source: string | null;
+  score: number | null;
+  review: string;
 }
 
 /** A section from a Source, with the Source that gave it and the day. */
@@ -225,6 +243,8 @@ export interface Settings {
   home_rows: Slot[];
   /** The sections of the work page, in order; see `SectionKey`. */
   work_sections: Slot[];
+  /** What manga and books are scored by. */
+  read_by: "volumes" | "chapters";
   date_format: DateFormat;
   clock: Clock;
   /** 0 is Sunday. */

@@ -152,6 +152,7 @@ pub fn details(f: &dyn Fetch, _key: Option<&str>, t: MediaType, code: &str) -> R
         codes,
         ratings: bayesian.map(|v| rating("mangadex", v, 10, None, None)).into_iter().collect(),
         extras: extras(attrs, stats["statistics"][code]["follows"].as_u64()),
+        episodes: None,
     })
 }
 

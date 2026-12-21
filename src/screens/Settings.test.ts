@@ -806,10 +806,10 @@ test("the last page of the menu cannot be hidden, and a move is saved at once", 
 test("the_work_page_tab_moves_and_hides_sections", async () => {
   open("menu");
   expect(screen.getByText(t.settings.workHint)).toBeTruthy();
-  expect(screen.getAllByText(t.settings.nothingYet)).toHaveLength(2);
-  for (const key of ["parts", "links"] as const) {
-    expect(screen.getByRole("checkbox", { name: t.work.sections[key] }).closest("li")!.textContent).toContain(t.settings.nothingYet);
-  }
+  expect(screen.getAllByText(t.settings.nothingYet)).toHaveLength(1);
+  expect(screen.getByRole("checkbox", { name: t.work.sections.links }).closest("li")!.textContent).toContain(t.settings.nothingYet);
+  await press(t.settings.readBys.chapters);
+  await vi.waitFor(() => expect(stored.read_by).toBe("chapters"));
   await press(t.collections.moveDown(t.work.sections.scores));
   await vi.waitFor(() => expect(stored.work_sections.map((x) => x.key).slice(0, 3)).toEqual(["story", "scores", "facts"]));
   await fireEvent.click(screen.getByRole("checkbox", { name: t.work.sections.facts }));

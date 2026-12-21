@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use serde_json::Value;
 
 use super::text::{crew, encode, facts, get_json, minutes, plain, rating, schedule, year_of};
-use crate::found::{Details, Extra, Found, Person, Release, PEOPLE_MAX};
+use crate::found::{Details, Episode, Extra, Found, Person, Release, PEOPLE_MAX};
 use crate::net::{Fetch, NetError};
 use crate::works::MediaType;
 
@@ -81,6 +81,24 @@ fn extras(show: &Value) -> Vec<(String, Extra)> {
     [(!cast.is_empty()).then_some(Extra::Cast(cast)), crew(&made), facts].into_iter().flatten().map(|e| ("tvmaze".to_string(), e)).collect()
 }
 
+fn episodes(show: &Value) -> Vec<Episode> {
+    let n = |e: &Value, key: &str| e[key].as_u64().and_then(|n| u32::try_from(n).ok());
+    show["_embedded"]["episodes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|e| {
+            Some(Episode {
+                season: n(e, "season")?,
+                number: n(e, "number")?,
+                title: str_at(e, &["name"]).unwrap_or_default().trim().to_string(),
+                aired_on: str_at(e, &["airdate"]).and_then(|d| d.parse().ok()),
+                rating: e["rating"]["average"].as_f64(),
+            })
+        })
+        .collect()
+}
+
 pub fn details(f: &dyn Fetch, _key: Option<&str>, t: MediaType, code: &str) -> Result<Details, NetError> {
     let show = get_json(f, &format!("{API}{}", show_path(&encode(code))))?;
     if !show.is_object() {
@@ -120,6 +138,7 @@ pub fn details(f: &dyn Fetch, _key: Option<&str>, t: MediaType, code: &str) -> R
         codes: str_at(&show, &["externals", "imdb"]).map(|i| ("imdb".to_string(), i.to_string())).into_iter().collect(),
         ratings: show["rating"]["average"].as_f64().map(|v| rating("tvmaze", v, 10, None, None)).into_iter().collect(),
         extras: extras(&show),
+        episodes: Some(("tvmaze".to_string(), episodes(&show))),
     })
 }
 
@@ -291,5 +310,14 @@ mod tests {
         let rec = Recorded::new(&[(&format!("{SEARCH}x"), 200, Some("not-json-example.html")), (&format!("{SHOW}1{EMBED}"), 200, Some("not-json-example.html"))]);
         assert_eq!(search(&rec, None, Series, "x", false).unwrap_err(), NetError::Unreadable);
         assert_eq!(details(&rec, None, Series, "1").unwrap_err(), NetError::Unreadable);
+    }
+
+    #[test]
+    fn episodes_come_with_the_details_and_one_without_a_number_is_left_out() {
+        let rec = Recorded::new(&[(&format!("{SHOW}9{EMBED}"), 200, Some("tvmaze-show-episodes-hand.json"))]);
+        let (source, list) = details(&rec, None, Series, "9").unwrap().episodes.unwrap();
+        assert_eq!(source, "tvmaze");
+        assert_eq!(list.iter().map(|e| (e.season, e.number, e.title.as_str(), e.rating)).collect::<Vec<_>>(), [(1, 1, "Low Tide", Some(7.9)), (1, 2, "Brine", None), (2, 1, "Undertow", None)]);
+        assert_eq!((list[0].aired_on, list[1].aired_on), ("2024-01-07".parse().ok(), None));
     }
 }
