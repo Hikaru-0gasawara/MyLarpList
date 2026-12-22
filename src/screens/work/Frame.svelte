@@ -8,7 +8,7 @@
 
   type Shown = Pick<Work, "title" | "media_type" | "year" | "creator" | "topics">;
   // What the page of a work and the page of a result share: Back, the cover over its blurred copy, the title and the space for the ticket.
-  // `cover` is the address of the picture; `banner`, of the wide one the person chose, which is drawn sharp at the top in place of the blurred copy, with all the text below it. `side` goes under it, `ticket` beside it, `form` in place of the title, and `children` below it all.
+  // `cover` is the address of the picture; `banner`, of the wide one the person chose, which is drawn in place of the blurred copy, behind the whole top: clear above the title, and veiled under the text. `side` goes under it, `ticket` beside it, `form` in place of the title, and `children` below it all.
   // Without `ontopic` the topics are only words.
   const { work, cover, banner = null, ontopic, side, ticket, form, children }: { work: Shown; cover: string | null; banner?: string | null; ontopic?: (topic: string) => void; side?: Snippet; ticket: Snippet; form?: Snippet; children?: Snippet } = $props();
 
@@ -25,7 +25,7 @@
   <button class="btn ghost" onclick={back}><Icon name="back" />{t.back}</button>
   <div class="top">
     <div class="side">
-      <div class="art"><Cover {work} src={cover} /></div>
+      <div class="art" class:square={["music", "podcast", "audiobook"].includes(work.media_type)}><Cover {work} src={cover} /></div>
       {@render side?.()}
     </div>
 
@@ -56,25 +56,29 @@
   /* The blurred cover of app.css, faded out toward the bottom. */
   .blurback{position:absolute;inset:0 0 auto;height:460px;overflow:hidden;pointer-events:none;mask:linear-gradient(#000 20%,transparent)}
   /* The title's color shows while the file loads, or if it is missing. */
-  .banner{position:absolute;inset:0 0 auto;height:var(--band);pointer-events:none;background:var(--img) center/cover,linear-gradient(165deg,oklch(.5 .07 var(--h)),oklch(.36 .06 calc(var(--h) + 24)));mask:linear-gradient(#000 82%,transparent)}
-  .banner,.below{--band:clamp(140px,28vh,280px)}
+  .banner{position:absolute;inset:0 0 auto;height:clamp(420px,78vh,680px);pointer-events:none;background:var(--img) center 25%/cover,linear-gradient(165deg,oklch(.5 .07 var(--h)),oklch(.36 .06 calc(var(--h) + 24)));mask:linear-gradient(#000 45%,transparent)}
+  /* Any picture may be under the text, a white one too: the veil is what keeps the text readable, whatever the theme. */
+  .banner::after{content:"";position:absolute;inset:0;background:linear-gradient(color-mix(in srgb,var(--bg) 12%,transparent),color-mix(in srgb,var(--bg) var(--veil),transparent) var(--clear))}
+  .banner,.below{--clear:clamp(90px,17vh,170px);--veil:74%}
+  :global([data-theme=light]) .banner{--veil:84%}
   .below .ghost{background:var(--panel);border-color:var(--line);margin-left:0}
   .below .ghost:hover{background:var(--raise)}
-  /* Back stands over the picture; the rest starts under it. */
-  .below .top{margin-top:calc(var(--band) - 50px)}
+  .below .top{margin-top:calc(var(--clear) - 60px)}
   .about :global(.dim),.about .chip,.side :global(.dim),.side :global(.quiet){color:color-mix(in srgb,var(--ink) 55%,var(--dim))}
+  .below .about :global(.dim),.below .about .chip{color:color-mix(in srgb,var(--ink) 85%,var(--dim))}
   .about .chip{border-color:color-mix(in srgb,var(--ink) 22%,transparent)}
   .about button.chip:hover,.side :global(.quiet:hover){color:var(--ink)}
   .about button.chip:hover{border-color:var(--dim)}
 
-  .ghost{margin:-8px 0 14px -10px;padding:5px 10px;border-color:transparent;background:none}
-  .ghost:hover{background:color-mix(in srgb,var(--raise) 70%,transparent)}
+  .ghost{margin:-8px 0 14px -10px;padding:5px 10px;background:none}
+  .ghost:hover{background:color-mix(in srgb,var(--ink) 8%,transparent)}
 
   /* The top: the cover and its buttons on the left; the title, and below it the ticket, on the right. */
   .top{display:grid;grid-template-columns:200px minmax(0,1fr);grid-template-rows:auto 1fr;gap:0 30px}
   .side{grid-row:1/3;display:grid;gap:8px;align-content:start}
   .side :global(.btn){white-space:normal}
   .art{position:relative;aspect-ratio:2/3;border-radius:var(--r);overflow:hidden;background:var(--raise);box-shadow:var(--shade);margin-bottom:4px}
+  .square{aspect-ratio:1}
   .about{padding-top:6px;min-width:0}
   .about>:global(.panel){container-type:inline-size}
   h1{font-size:var(--size);margin:4px 0 6px;overflow-wrap:anywhere;text-wrap:balance}

@@ -1,0 +1,29 @@
+[
+ {
+  "key": "/books/OL1M",
+  "description": null,
+  "title": "Mil Novecentos e Oitenta e Quatro",
+  "isbn_13": [
+   "9789726081890"
+  ],
+  "isbn_10": null
+ },
+ {
+  "key": "/books/OL2M",
+  "description": null,
+  "title": "1984",
+  "isbn_13": [
+   "9788535914849"
+  ],
+  "isbn_10": [
+   "8535914846"
+  ]
+ },
+ {
+  "key": "/books/OL3M",
+  "description": null,
+  "title": "1984",
+  "isbn_13": null,
+  "isbn_10": null
+ }
+]

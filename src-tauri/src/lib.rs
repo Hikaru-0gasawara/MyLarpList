@@ -1,13 +1,17 @@
 pub mod backup;
+pub mod calendar;
 pub mod catalog;
 pub mod check;
 pub mod collections;
 pub mod commands;
 pub mod covers;
 pub mod db;
+pub mod discover;
 pub mod found;
 pub mod journal;
 pub mod net;
+pub mod news;
+pub mod notes;
 pub mod parts;
 pub mod settings;
 pub mod sources;
@@ -55,6 +59,8 @@ pub fn run() {
                     let _ = app.asset_protocol_scope().allow_directory(std::path::absolute(&covers).unwrap_or(covers), false);
                     // Search thumbnails: dropped at every start, shown through the same protocol.
                     covers::clear_thumbs(&data_dir);
+                    // Before the daily copy, which would carry them.
+                    let _ = notes::sweep_photos(&conn, &data_dir);
                     // TMDB data is kept six months at most, with or without the check at open.
                     let _ = works::purge_tmdb_extras(&conn, Local::now().date_naive());
                     let search = data_dir.join("search");
@@ -75,7 +81,7 @@ pub fn run() {
             let catalogs = Arc::new(catalog::Catalogs::new(data_dir.join("catalogs")));
             // Nothing is being built at start: what a build left half-done goes.
             catalogs.tidy();
-            app.manage(AppState { data_dir, conn: Mutex::new(conn), backup_problem, fetch, vault, catalogs, synced: Default::default(), seen: Default::default() });
+            app.manage(AppState { data_dir, conn: Mutex::new(conn), backup_problem, fetch, vault, catalogs, synced: Default::default(), seen: Default::default(), restores: Default::default() });
             commands::refresh_at_open(&app.state::<AppState>());
             if check::wanted(&app.state::<AppState>().conn, offline) {
                 check::start(app.handle().clone());
@@ -99,6 +105,17 @@ pub fn run() {
             commands::set_part_score,
             commands::set_part_review,
             commands::set_part_count,
+            commands::set_owned,
+            commands::get_calendar,
+            commands::add_schedule,
+            commands::save_schedule,
+            commands::delete_schedule,
+            commands::save_calendar,
+            commands::list_notes,
+            commands::add_note,
+            commands::add_photo,
+            commands::save_note,
+            commands::delete_note,
             commands::pick_picture,
             commands::remove_picture,
             commands::set_tags,
@@ -132,9 +149,17 @@ pub fn run() {
             commands::open_data_folder,
             commands::sources_state,
             commands::save_key,
+            commands::import_keys,
             commands::search_sources,
             commands::search_more,
             commands::discover,
+            commands::suggested,
+            commands::releases,
+            commands::hide_work,
+            commands::unhide_work,
+            commands::list_hidden,
+            commands::list_news,
+            commands::close_news,
             commands::best_known,
             commands::list_codes,
             commands::preview_from_source,

@@ -26,13 +26,17 @@
   import type { Snippet } from "svelte";
   import * as api from "../api";
   import type { MediaType } from "../types";
+  import Picture from "./Picture.svelte";
 
   // A small picture from a Source, which only Rust downloads. Fills its parent; `children` stands in for it until then, and if it fails.
+  // `cover`: it is the cover of a work, never cut much, and not a photo, whose sides may go.
   // `type` and `code`: of a Catalog result, which has no `url`; a ready Source is asked for its picture by the code.
-  const { source, url, type, code, children }: { source: string; url: string | null; type?: MediaType; code?: string; children: Snippet } = $props();
+  // `onpicture`: told of the picture that is shown, for who draws it a second time.
+  const { source, url, type, code, cover = false, onpicture, children }: { source: string; url: string | null; type?: MediaType; code?: string; cover?: boolean; onpicture?: (src: string | null) => void; children: Snippet } = $props();
 
   let box: HTMLElement;
   let file = $state<string | null>(null);
+  $effect(() => onpicture?.(file));
 
   // Downloaded only when the box reaches the screen, and no more if it leaves before its turn. A new address drops the picture of the old one, even one still on its way:
   // a list keyed by place gives this box another person after a Sync.
@@ -65,7 +69,9 @@
 </script>
 
 <span bind:this={box}>
-  {#if file}
+  {#if file && cover}
+    <Picture src={file} onerror={() => (file = null)} />
+  {:else if file}
     <img src={file} alt="" decoding="async" onerror={() => (file = null)} />
   {:else}
     {@render children()}

@@ -1,0 +1,4 @@
+{ "id": 7, "title": "Example Seven", "recommendations": [
+  { "node": { "id": 31, "title": "Example Anime", "start_date": "2026-10-01", "media_type": "tv", "nsfw": "white", "genres": [{ "id": 24, "name": "Sci-Fi" }, { "id": 40, "name": "Psychological" }] }, "num_recommendations": 12 },
+  { "node": { "id": 32, "title": "Example Old Anime", "start_date": "1998", "media_type": "tv", "nsfw": "white" }, "num_recommendations": 3 }
+] }

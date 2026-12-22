@@ -16,6 +16,12 @@ pub struct Found {
     pub adult: bool,
     /// Japanese animation that came from a film or a series.
     pub anime_like: bool,
+    /// The genres as the Source names them, until `topics::known` turns them into the stored topics. Empty: it does not say.
+    #[serde(default)]
+    pub topics: Vec<String>,
+    /// The day it comes out or came out, `YYYY-MM-DD`, from a Source that says it in its lists.
+    #[serde(default)]
+    pub on: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -30,6 +36,9 @@ pub struct Rating {
     pub votes: Option<u32>,
     /// `Some("mdblist")` when it came from there.
     pub via: Option<String>,
+    /// The day the score is from, when who gave it keeps an older one. `None`: today.
+    #[serde(default)]
+    pub on: Option<chrono::NaiveDate>,
 }
 
 /// Where a work is in its release: not out yet, still coming out, or done.
@@ -52,9 +61,17 @@ pub struct Details {
     pub creator: String,
     pub synopsis: String,
     pub synopsis_pt: bool,
+    /// The synopses that a better one took the place of: a work that still has one of them word for word gets the better one.
+    pub older: Vec<String>,
+    /// The page of Wikipedia the synopsis is from: its license asks for the link.
+    pub article: Option<String>,
+    /// The synopsis is only how a page of Wikipedia starts, not a synopsis: for a work with no other.
+    pub lead: bool,
     pub cover: Option<String>,
     pub genres: Vec<String>,
     pub total: Option<u32>,
+    /// How many volumes a manga has, or has so far.
+    pub volumes: Option<u32>,
     pub release: Option<Release>,
     /// The latest aired episode or available chapter, as the Source wrote it.
     pub latest: Option<String>,
@@ -75,7 +92,10 @@ pub struct Episode {
     pub season: u32,
     pub number: u32,
     pub title: String,
+    /// The day where it airs.
     pub aired_on: Option<chrono::NaiveDate>,
+    /// The exact moment, when the Source tells the hour.
+    pub airs_at: Option<chrono::DateTime<chrono::Utc>>,
     /// Out of 10.
     pub rating: Option<f64>,
 }
@@ -171,10 +191,18 @@ impl Extra {
     }
 }
 
+/// How much a cast or a crew tells: each person, and each photo.
+pub fn shows(people: &[Person]) -> usize {
+    people.len() + people.iter().filter(|p| p.photo.is_some()).count()
+}
+
 /// The most of the cast, and of the crew, a Source gives.
 pub const PEOPLE_MAX: usize = 20;
 /// The keys of the facts a Source may give.
-pub const FACT_KEYS: [&str; 11] = ["format", "network", "studio", "schedule", "runtime", "language", "start", "end", "based_on", "age_rating", "also_known_as"];
+pub const FACT_KEYS: [&str; 20] = [
+    "format", "genres", "network", "studio", "developer", "publisher", "platforms", "label", "players", "playtime", "schedule", "runtime", "language", "start", "end", "based_on", "age_rating", "also_known_as",
+    "airs", "until", // only for the Calendar: see `text::weekly`
+];
 
 /// The facts among the sections, as "key: value", for the tests of each Source. Every key must be one of `FACT_KEYS`.
 #[cfg(test)]

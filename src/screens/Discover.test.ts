@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/svelte"
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import App from "../App.svelte";
 import * as api from "../lib/api";
-import { app, back, dropWork, go, PAGE, refreshWorks } from "../lib/state.svelte";
+import { anyWork, app, back, dropWork, go, PAGE, refreshWorks } from "../lib/state.svelte";
 import { t } from "../lib/strings";
 import { LIBRARY } from "../lib/test-settings";
 import { card, work } from "../lib/test-works";
@@ -49,6 +49,8 @@ beforeEach(async () => {
   vi.mocked(api.listTags).mockResolvedValue([]);
   vi.mocked(api.listWorks).mockResolvedValue([]);
   vi.mocked(api.listCodes).mockResolvedValue([]);
+  vi.mocked(api.listHidden).mockResolvedValue([]);
+  vi.mocked(api.listNews).mockResolvedValue([]);
   vi.mocked(api.listTopics).mockResolvedValue([]);
   vi.mocked(api.collectionsOfWork).mockResolvedValue([]);
   vi.mocked(api.catalogThumb).mockResolvedValue(null);
@@ -89,34 +91,34 @@ async function listed(w: WorkCard, ...codes: string[]) {
 
 test("All has a row for each type that is on and served, each with who gave it, and asks once for each", async () => {
   vi.mocked(api.sourcesState).mockResolvedValue([live("tmdb", ["movie", "series"]), live("openlibrary", ["book", "comic"])]); // nobody serves anime, and comics are off
-  answers({ movie: () => reply("tmdb", found("movie", "tmdb", ...names(25)), { more: true }), book: () => reply("openlibrary", found("book", "openlibrary", "Dune"), { catalog: true }) });
+  answers({ movie: () => reply("tmdb", found("movie", "tmdb", ...names(35)), { more: true }), book: () => reply("openlibrary", found("book", "openlibrary", "Dune"), { catalog: true }) });
   await open();
   expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Popular movies", "Popular series", "Popular books"]);
   expect(within(screen.getByRole("group", { name: "Media type" })).getAllByRole("button").map((b) => [b.textContent, b.getAttribute("aria-pressed")])).toEqual([["All", "true"], ["Movies", "false"], ["Series", "false"], ["Books", "false"]]);
-  expect(titles()).toEqual(names(20));
+  expect(titles()).toEqual(names(30));
   expect(screen.getByText("via TMDB")).toBeTruthy();
   expect(screen.getByText("Open Library, on this computer")).toBeTruthy();
-  expect(vi.mocked(api.discover).mock.calls).toEqual([["movie", null, 1], ["series", null, 1], ["book", null, 1]]);
+  expect(vi.mocked(api.discover).mock.calls).toEqual(["movie", "series", "book"].map((x) => [x, null, 1, anyWork()]));
 });
 
 test("each row arrives on its own, and is read out loud once", async () => {
   const [film, book] = [later<DiscoverReply>(), later<DiscoverReply>()];
   answers({ movie: () => film.reply, book: () => book.reply });
   await open();
-  expect(screen.getByText(t.discover.loading("books"))).toBeTruthy();
+  expect(screen.getByText(t.discover.loading("popular books"))).toBeTruthy();
   expect(app.said).toBe("Popular manga, via Kitsu."); // the last one that came, and no word of the ones on their way
   film.come(reply("tmdb", found("movie", "tmdb", "Heat")));
   await vi.waitFor(() => expect(titles()).toEqual(["Heat"]));
   expect(screen.getByText("Popular movies, via TMDB.").getAttribute("role")).toBe("status");
-  expect(screen.getByText(t.discover.loading("books"))).toBeTruthy();
+  expect(screen.getByText(t.discover.loading("popular books"))).toBeTruthy();
   book.come(reply("openlibrary", found("book", "openlibrary", "Dune")));
   await vi.waitFor(() => expect(titles(t.discover.popular("books"))).toEqual(["Dune"]));
 });
 
-test("a chip and See all are places, and Back finds everything without another ask", async () => {
+test("a chip and the title of a row are places, and Back finds everything without another ask", async () => {
   await open();
   const asked = vi.mocked(api.discover).mock.calls.length;
-  await press("See all movies");
+  await press("Popular movies");
   expect(app.route).toEqual({ screen: "discover", type: "movie" });
   expect(chip("Movies").getAttribute("aria-pressed")).toBe("true");
   expect(titles()).toEqual(["Heat", "Alien"]);
@@ -250,12 +252,18 @@ test("the arrows walk the grid by its lines, with one Tab stop", async () => {
 
 // Nobody can answer, or the Source failed.
 
+test("comics and videos have no list of popular works, so nothing offers one", async () => {
+  vi.mocked(api.sourcesState).mockResolvedValue([{ id: "x", types: ["movie", "comic", "video"] }] as never);
+  await open();
+  await vi.waitFor(() => expect(app.popular.types).toEqual(["movie"]));
+});
+
 test("with nobody to answer it says what the type needs, with the Sources and the form at hand", async () => {
   answers({ movie: () => reply(null) });
   await open();
   const row = screen.getByRole("region", { name: "Popular movies" });
   expect(within(row).getByText("Movies need a free TMDB key, or the IMDb Catalog on this computer.")).toBeTruthy();
-  expect(within(row).queryByRole("button", { name: "See all movies" })).toBeNull();
+  expect(within(row).queryByRole("button", { name: "Popular movies" })).toBeNull();
   await fireEvent.click(within(row).getByRole("button", { name: t.add.byHand }));
   await act();
   expect([app.route.screen, app.search.form.type]).toEqual(["search", "movie"]);

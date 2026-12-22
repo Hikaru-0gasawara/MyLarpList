@@ -8,6 +8,7 @@
   import { coverUrl } from "../api";
   import type { WorkCard } from "../types";
   import Icon from "./Icon.svelte";
+  import Picture from "./Picture.svelte";
 
   // Fills its parent. `thumb` is for places too small for a title: the first letter stands for it. `src`: the address of the picture, for one that is not the work's own file.
   let { work, thumb = false, src }: { work: Pick<WorkCard, "title" | "media_type"> & { cover?: string | null }; thumb?: boolean; src?: string | null } = $props();
@@ -25,7 +26,7 @@
 </script>
 
 {#if picture && picture !== failed}
-  <img src={picture} alt="" loading="lazy" decoding="async" onerror={() => (failed = picture)} />
+  <Picture src={picture} onerror={() => (failed = picture)} />
 {:else}
   <span class="drawn" class:thumb aria-hidden="true" style:--h={hueOf(work.title)} style:--size="{size}cqi">
     {#if thumb}
@@ -38,8 +39,7 @@
 {/if}
 
 <style>
-  img,.drawn{width:100%;height:100%;display:block}
-  img{object-fit:cover}
+  .drawn{width:100%;height:100%;display:block}
   /* Low chroma on purpose: strong color belongs to the tiers. */
   .drawn{--l:.39;container-type:inline-size;position:relative;overflow:hidden;color:oklch(.96 .015 var(--h));background:linear-gradient(165deg,oklch(calc(var(--l) + .05) .05 var(--h)),oklch(calc(var(--l) - .11) .045 calc(var(--h) + 24)))}
   :global([data-theme=light]) .drawn{--l:.47}

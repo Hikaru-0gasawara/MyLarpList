@@ -162,7 +162,8 @@ fn write_atomic(dest: &Path, write: impl FnOnce(std::fs::File) -> Result<std::fs
 pub fn write_zip(conn: &Connection, data_dir: &Path, dest: &Path) -> Result<(), BackupError> {
     ensure_dirs(data_dir)?;
     let tables = dump(conn)?;
-    let covers = own_covers(data_dir)?;
+    let unshown = crate::notes::unshown(conn)?; // taken off a Note, and only kept for Undo until the program closes
+    let covers: Vec<_> = own_covers(data_dir)?.into_iter().filter(|(name, _)| !unshown(name)).collect();
     let schema = db::version(conn)?;
     write_atomic(dest, |file| {
         let mut zip = zip::ZipWriter::new(file);
@@ -260,6 +261,7 @@ fn stage(schema: usize, tables: &Map<String, Value>) -> Result<Map<String, Value
         for card in works::list(&mem).map_err(|_| BackupError::NotABackup)? {
             works::get(&mem, card.id).map_err(|_| BackupError::NotABackup)?;
         }
+        crate::calendar::list(&mem, None).map_err(|_| BackupError::NotABackup)?;
         journal::page(&mem, &works::MediaType::ALL, None, usize::MAX).map_err(|_| BackupError::NotABackup)?;
         dump(&mem)
     };
@@ -491,6 +493,25 @@ mod tests {
         assert_eq!(cards[1].description, "In order.\nSecond line.");
         assert_eq!(cards[1].work_ids, [ids[1], ids[0]]);
         assert!(cards[0].work_ids.is_empty());
+    }
+
+    #[test]
+    fn schedules_survive_a_backup_and_one_that_cannot_be_read_is_no_backup() {
+        use crate::calendar::{add, list, Repeat, Rule};
+        let (a, mut conn) = setup();
+        populate(&mut conn);
+        let work_id = works::list(&conn).unwrap()[0].id;
+        let rule = Rule { work_id: Some(work_id), title: String::new(), repeat: Repeat::Weekly, weekdays: vec![0], every_days: None, time: Some("00:00".into()), zone: "Asia/Tokyo".into(), starts_on: now().date(), ends_on: None, paused_on: None, paused_until: None };
+        add(&conn, &rule, now()).unwrap();
+        let zip = a.path().join("x.zip");
+        write_zip(&conn, a.path(), &zip).unwrap();
+        let (b, mut other) = setup();
+        restore(&mut other, b.path(), &zip, now()).unwrap();
+        assert_eq!(list(&other, None).unwrap(), list(&conn, None).unwrap());
+        conn.execute("UPDATE schedule SET starts_on = 'soon'", []).unwrap();
+        write_zip(&conn, a.path(), &zip).unwrap();
+        assert!(matches!(restore(&mut other, b.path(), &zip, now()), Err(BackupError::NotABackup)));
+        assert_eq!(list(&other, None).unwrap().len(), 1);
     }
 
     #[test]
@@ -1079,8 +1100,8 @@ mod tests {
         let (dir, mut conn) = setup();
         let d = crate::found::Details {
             source: "tmdb".into(), code: "1".into(), media_type: works::MediaType::Movie, title: "From a Source".into(), original_title: None, year: None, creator: String::new(),
-            synopsis: String::new(), synopsis_pt: false, cover: None, genres: vec![], total: None, release: None, latest: None, latest_from: None, codes: vec![("imdb".into(), "tt1".into())],
-            ratings: vec![crate::found::Rating { origin: "imdb".into(), value: 8.5, out_of: 10, shown: "8.5/10".into(), votes: Some(10), via: None }],
+            synopsis: String::new(), synopsis_pt: false, older: vec![], article: None, lead: false, cover: None, genres: vec![], total: None, volumes: None, release: None, latest: None, latest_from: None, codes: vec![("imdb".into(), "tt1".into())],
+            ratings: vec![crate::found::Rating { origin: "imdb".into(), value: 8.5, out_of: 10, shown: "8.5/10".into(), votes: Some(10), via: None, on: None }],
             extras: vec![],
             episodes: None,
         };

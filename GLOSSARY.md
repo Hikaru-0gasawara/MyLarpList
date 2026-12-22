@@ -15,7 +15,7 @@ The kind of a Work: movie, series, anime, manga, book, comic, music, game, podca
 _Avoid_: Category, niche
 
 **Part**:
-A piece of a Work that can have its own Score: an episode of a series, an episode of an anime or podcast, a volume of a manga, an act of a book, an issue of a comic, a track of an album, a chapter of an audiobook. Manga and books go by chapters instead when the Settings say so. Pages are only Progress, never Parts.
+A piece of a Work that can have its own Score: an episode of a series, an episode of an anime or podcast, a volume or a chapter of a manga, an act or a chapter of a book, an issue of a comic, a track of an album, a chapter of an audiobook. The Settings say which of the two a manga or a book opens with. Pages are only Progress, never Parts.
 _Avoid_: Unit, child
 
 **Topic**:
@@ -59,7 +59,7 @@ Time Spent worked out from the size of a Work (pages, chapters, issues) when not
 _Avoid_: Guess, average
 
 **Banner**:
-A wide picture you choose for the top of a Work's page. No Source gives one, and a Sync never changes it.
+A wide picture you choose for the top of a Work's page, behind its cover, title and Status. No Source gives one, and a Sync never changes it.
 _Avoid_: Backdrop, header, hero
 
 ### What is coming
@@ -95,18 +95,30 @@ A grade published by someone else (IMDb, Rotten Tomatoes, Metacritic, MyAnimeLis
 _Avoid_: Score, public score
 
 **Comparison**:
-How your Score stands against the External Rating given by the public (IMDb, MyAnimeList). What critics think (Rotten Tomatoes, Metacritic) is shown apart and never enters it.
+How your Score stands against the External Rating people look at first for that Media Type: the public's (IMDb, MyAnimeList) or, for a game or an album, the critics' (Metacritic). Any other rating of critics is shown apart and never enters it.
 _Avoid_: Verdict, consensus, controversy
 
 **Review**:
-Your optional text explaining why you liked something or not.
+Your optional short text explaining why you liked something or not: one for a Work and one for each of its Parts. Anything longer is a Note.
 _Avoid_: Note, comment, briefing
+
+**Note**:
+A sheet of a Work that you fill as you like, with text, post-its, drawings, arrows and photos. A Work has as many as you want.
+_Avoid_: Review, board, canvas, page
+
+**Owned**:
+A mark on a volume of a manga that you have at home. It says nothing about having read it.
+_Avoid_: Collection, shelf, library
 
 ### What comes next
 
 **Suggestion**:
 A Work you have not tracked, proposed because of the Scores you gave to Works with the same Topics. It is not a Status.
 _Avoid_: Recommendation, discovery
+
+**Not Interested**:
+The shelf of Works you hid from Discover. A hidden Work is not in your list and is not suggested again.
+_Avoid_: Blocked, ignored, blacklist
 
 **New for You**:
 A Work you finished that got more since, such as a new season or a sequel. Its Status does not change by itself.

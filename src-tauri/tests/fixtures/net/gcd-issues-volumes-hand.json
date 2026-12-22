@@ -1,0 +1,11 @@
+{
+  "count": 5,
+  "next": null,
+  "results": [
+    {"id": 1, "number": "1", "volume": "1", "descriptor": "v1#1", "title": "The First Tale", "key_date": "1970-06-00", "on_sale_date": "1970-04-02", "variant_of": null, "cover_url": ""},
+    {"id": 2, "number": "2", "volume": "1", "descriptor": "v1#2", "title": "", "key_date": "1970-00-00", "on_sale_date": "", "variant_of": null, "cover_url": ""},
+    {"id": 3, "number": "1", "volume": "2", "descriptor": "v2#1", "title": "", "key_date": "1971-01-15", "on_sale_date": "", "variant_of": null, "cover_url": ""},
+    {"id": 4, "number": "1 [2nd Printing]", "volume": "2", "descriptor": "v2#1 [2nd Printing]", "title": "", "key_date": "1971-03-00", "on_sale_date": "", "variant_of": null, "cover_url": ""},
+    {"id": 5, "number": "Annual 1", "volume": "", "descriptor": "Annual 1", "title": "", "key_date": "1971-07-00", "on_sale_date": "", "variant_of": null, "cover_url": ""}
+  ]
+}

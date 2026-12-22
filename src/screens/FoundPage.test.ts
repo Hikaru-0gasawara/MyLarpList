@@ -64,10 +64,10 @@ test("what the search knew is there at once, and the choice does not wait for th
 test("the details are shown, with nothing that belongs to a work of the list, and nothing is written", async () => {
   await open();
   await screen.findByText("Movie · 2018 · Ari Aster");
-  expect(document.querySelector(".syn")!.textContent).toBe("A family.\nA house.");
+  expect([...document.querySelectorAll(".syn p")].map((p) => p.textContent)).toEqual(["A family.", "A house."]);
   expect(screen.getByText("Toni Collette")).toBeTruthy();
   expect(screen.getByRole("group", { name: "Colin Stetson, Composer" })).toBeTruthy();
-  expect(screen.getByText(t.work.sections.scores)).toBeTruthy();
+  expect(screen.getByText(t.work.scores.title)).toBeTruthy();
   expect(screen.queryByText(t.work.scores.yours)).toBeNull();
   expect(document.querySelector(".versus")).toBeNull(); // no invite to give a score either
   expect(screen.getByText("Metacritic")).toBeTruthy();
@@ -222,4 +222,14 @@ test("a_movie_from_imdb_without_a_picture_says_why_while_tmdb_has_no_key", async
   vi.mocked(api.previewFromSource).mockResolvedValue({ listed: null, work: work({ title: "Obsession", source: "imdb" }), cover: null, missed: [] });
   render(FoundPage, { found: { source: "imdb", code: "tt1", media_type: "movie", title: "Obsession", year: 2025, creator: "", thumb: null, adult: false, anime_like: false } });
   expect(await screen.findByText(t.found.noPictures)).toBeTruthy();
+});
+
+test("a synopsis from Wikipedia says so and links its page, also before the work is added", async () => {
+  vi.mocked(api.openLink).mockResolvedValue();
+  vi.mocked(api.previewFromSource).mockResolvedValue(seen({ work: work({ ...FULL, article: "https://en.wikipedia.org/wiki/Hereditary%20(film)" }) }));
+  await open();
+  await fireEvent.click(await screen.findByRole("button", { name: "Hereditary (film)" }));
+  expect(api.openLink).toHaveBeenCalledWith("https://en.wikipedia.org/wiki/Hereditary%20(film)");
+  await fireEvent.click(screen.getByRole("button", { name: t.work.article.license }));
+  expect(api.openLink).toHaveBeenLastCalledWith("https://creativecommons.org/licenses/by-sa/4.0/");
 });

@@ -1,0 +1,102 @@
+{
+ "status": 200,
+ "data": {
+  "source_response": null,
+  "series": [
+   {
+    "id": 377,
+    "state": "active",
+    "merged_with": null,
+    "title": "ONE PIECE",
+    "native_title": "ONE PIECE",
+    "romanized_title": "ONE PIECE",
+    "authors": [
+     "Eiichirou Oda"
+    ],
+    "artists": [
+     "Eiichirou Oda"
+    ],
+    "year": 1997,
+    "published": {
+     "start_date": "1997-07-22",
+     "end_date": null,
+     "start_date_is_estimated": false,
+     "end_date_is_estimated": null
+    },
+    "status": "releasing",
+    "content_rating": "safe",
+    "type": "manga",
+    "original_language": "ja",
+    "rating": 89.4455714285714,
+    "final_volume": "116",
+    "total_chapters": "1202",
+    "genres": [
+     "action",
+     "adventure",
+     "comedy",
+     "fantasy",
+     "drama",
+     "shounen"
+    ],
+    "description": "A boy with a straw hat looks for a treasure at the end of the sea.\n\n(Source: Example Press)",
+    "cover": {
+     "url_template": "https://cdn.mangabaka.org/plain/w{width}/aHR0cHM6Ly9pbWFnZXMubWFuZ2FiYWthLmRldi8yLzYvOS9lLzMvMS8yLzAvNzU2NC80ZWM3L2ExODYvNDliODZkMGFkZmY5.{format}"
+    },
+    "titles": [
+     {
+      "language": "pt",
+      "traits": [
+       "official"
+      ],
+      "title": "ONE PIECE",
+      "is_primary": true
+     },
+     {
+      "language": "pt-br",
+      "traits": [
+       "official"
+      ],
+      "title": "ONE PIECE",
+      "is_primary": true
+     },
+     {
+      "language": "en",
+      "traits": [
+       "official"
+      ],
+      "title": "ONE PIECE",
+      "is_primary": true
+     }
+    ],
+    "publishers": [
+     {
+      "name": "Carlsen Manga!",
+      "type": "Other"
+     },
+     {
+      "name": "Shueisha",
+      "type": "Original"
+     }
+    ],
+    "source": {
+     "anilist": {
+      "id": 30013,
+      "rating": 1
+     },
+     "kitsu": {
+      "id": 38,
+      "rating": 1
+     },
+     "manga_updates": {
+      "id": "pb8uwds",
+      "rating": 1
+     },
+     "my_anime_list": {
+      "id": 13,
+      "rating": 1
+     }
+    }
+   }
+  ]
+ }
+}

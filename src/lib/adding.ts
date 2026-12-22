@@ -1,15 +1,16 @@
 import { tick } from "svelte";
 import * as api from "./api";
+import { closeNews, hiddenBy } from "./discover.svelte";
 import { statusName } from "./library";
 import { sourceName } from "./sources";
 import { addResult, app, dropWork, fail, inOrder, keyOf, landing, notify, refreshWorks } from "./state.svelte";
 import { t } from "./strings";
 import type { Found, Status, WorkCard } from "./types";
 
-// What the buttons over a cover do, in the search and in Discover.
+// What the buttons over a cover do, in the search, in Discover and at home.
 
 /** Whether the screen shows covers of what the Sources found. */
-export const onCovers = () => app.route.screen === "search" || app.route.screen === "discover";
+export const onCovers = () => ["search", "discover", "home"].includes(app.route.screen);
 
 /** Bookmark and Add as: the result becomes a work, which Undo deletes. One that was already in the list only says so, and keeps its status. */
 async function addFound(f: Found, status: Status, said: string) {
@@ -27,6 +28,46 @@ async function addFound(f: Found, status: Status, said: string) {
 }
 export const bookmark = (f: Found) => addFound(f, "planned", t.found.bookmarked(f.title));
 export const addAs = (f: Found, status: Status) => addFound(f, status, t.found.addedAs(f.title, statusName(status, f.media_type)));
+
+/** Does what takes away the cover with the focus, which then goes to the one that takes its place. */
+async function away(act: () => Promise<unknown>) {
+  const item = document.activeElement?.closest("li");
+  const [list, at] = [item?.parentElement, item ? [...item.parentElement!.children].indexOf(item) : 0];
+  await act();
+  await tick();
+  if (!onCovers() || (document.activeElement && !document.activeElement.matches("body, main"))) return;
+  const covers = list?.isConnected ? [...list.children] : [];
+  ((covers[at] ?? covers.at(-1))?.querySelector<HTMLElement>("[data-i]") ?? landing())?.focus();
+}
+
+/** Hide from Discover: the work goes to "Not interested", and leaves every row. */
+export const hide = (f: Found) =>
+  away(async () => {
+    try {
+      await inOrder(() => api.hideWork(f));
+      app.hidden = new Set([...app.hidden, ...hiddenBy(f)]);
+      notify(t.discover.hid(f.title), () => unhide(f));
+    } catch (error) {
+      fail(error);
+    }
+  });
+
+/** Takes news out of "New for you" without opening it. */
+export const dismiss = (news: number) => away(() => closeNews(news));
+
+/** Takes it out of "Not interested". Answers whether it did. */
+export async function unhide(f: Found) {
+  try {
+    await inOrder(() => api.unhideWork(f.source, f.code));
+    const back = hiddenBy(f);
+    app.hidden = new Set([...app.hidden].filter((key) => !back.includes(key)));
+    notify(t.settings.shownAgain(f.title));
+    return true;
+  } catch (error) {
+    fail(error);
+    return false;
+  }
+}
 
 /** No Undo: going back would not undo the dates the change wrote. The same menu changes it again. */
 export async function changeStatus(work: WorkCard, status: Status) {
@@ -59,5 +100,5 @@ async function refocus(id: number, key = "") {
   if (!onCovers()) return; // the person went elsewhere meanwhile, and the focus went with them
   if (document.activeElement && !document.activeElement.matches("body, main")) return; // or put it somewhere meanwhile: it stays there
   const cover = [...document.querySelectorAll<HTMLElement>("[data-found],[data-work]")].find((e) => e.dataset.found === key || e.dataset.work === String(id));
-  (cover?.parentElement?.querySelector<HTMLElement>("[data-act=bookmark],[data-act=status]") ?? landing())?.focus();
+  (cover?.closest("li,article")?.querySelector<HTMLElement>("[data-act=bookmark],[data-act=status]") ?? landing())?.focus();
 }

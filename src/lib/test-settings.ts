@@ -17,9 +17,9 @@ export const DEFAULTS: Settings = {
   card_topics: 3,
   menu_side: "right",
   brand: "name",
-  menu_top: slots(["home", "discover", "progress", "statistics", "journal", "collections"]),
+  menu_top: slots(["home", "discover", "progress", "calendar", "statistics", "journal", "collections"]),
   menu_types: slots(["all", "movie", "series", "anime", "manga", "book", "comic", "music", "game", "podcast", "audiobook", "board_game", "video"], ["comic", "music", "game", "podcast", "audiobook", "board_game", "video"]),
-  home_rows: slots(["in_progress", "up_next", "recently_finished", "planned", "highest"], ["highest"]),
+  home_rows: slots(["continue", "in_progress", "news", "suggested", "recently_finished", "planned", "popular", "highest"], ["highest"]),
   work_sections: slots(["scores", "story", "facts", "watch", "parts", "people", "links", "mine"]),
   read_by: "volumes",
   date_format: "long",
@@ -31,6 +31,8 @@ export const DEFAULTS: Settings = {
   imdb_cast: false,
   catalogs_offered: [],
   check_at_open: true,
+  suggestions: true,
+  warned: true,
   watch_country: "BR",
   source_order: {
     movie: ["tmdb", "imdb", "mdblist"],
@@ -61,4 +63,4 @@ export const DEFAULTS: Settings = {
 };
 
 /** The settings of most screen tests: with Home out of the top menu, the app opens on the library. */
-export const LIBRARY: Settings = { ...DEFAULTS, menu_top: slots(["home", "discover", "progress", "statistics", "journal", "collections"], ["home", "discover", "progress", "statistics", "journal", "collections"]) };
+export const LIBRARY: Settings = { ...DEFAULTS, menu_top: slots(["home", "discover", "progress", "calendar", "statistics", "journal", "collections"], ["home", "discover", "progress", "calendar", "statistics", "journal", "collections"]) };

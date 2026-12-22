@@ -1,19 +1,25 @@
 //! The Source order of each Media Type: a downloaded Catalog answers a search first, then each ready Source, one per call; when a work is added, the other ready Sources only fill what is missing.
 //! Like the key test, each operation has three steps: plan with the list locked, ask the Catalog and the Sources with no lock, write with the list locked.
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use chrono::{NaiveDate, NaiveDateTime};
 use rusqlite::{Connection, OptionalExtension};
 use serde::Serialize;
 
-use super::{count_call, kitsu, mangadex, mangaupdates, mdblist, myanimelist, openlibrary, record, tmdb, tvmaze, KeyKind, SourceDef, SourceError, SOURCES};
+use super::{
+    boardgamegeek, comicvine, count_call, gcd, igdb, itunes, kitsu, librivox, mangabaka, mangadex, mangaupdates, mdblist, musicbrainz, myanimelist, neodb, openlibrary, record, steam, synopsis, tmdb, tvmaze, vndb, wikipedia, youtube,
+    KeyKind, SourceDef, SourceError, SOURCES,
+};
+use super::lists::{giving, Filter, Wanted};
+use super::text::same_name;
 use crate::catalog::find::{self, Hit};
 use crate::catalog::{self, CatalogDef, Catalogs};
 use crate::covers;
-use crate::found::{Details, Extra, Found};
-use crate::net::{fetch_image, Fetch, NetError};
+use crate::found::{shows, Details, Extra, Fact, Found, Person};
+use crate::net::{fetch_image, serves, Fetch, NetError};
 use crate::settings::Settings;
+use crate::topics::{self, STARTER};
 use crate::vault::Vault;
 use crate::works::{self, Created, MediaType, Work};
 
@@ -28,7 +34,7 @@ type Lookup = fn(&dyn Fetch, Option<&str>, MediaType, &[(String, String)]) -> Re
 
 // The roles. `imdb` and `manami` are only Catalogs: neither answers live.
 /// The Sources that answer a search and read the whole record of a result.
-static ANSWER: [(&str, Search, Read); 7] = [
+static ANSWER: [(&str, Search, Read); 19] = [
     ("tmdb", tmdb::search, tmdb::details),
     ("tvmaze", tvmaze::search, tvmaze::details),
     ("myanimelist", myanimelist::search, myanimelist::details),
@@ -36,38 +42,85 @@ static ANSWER: [(&str, Search, Read); 7] = [
     ("mangadex", mangadex::search, mangadex::details),
     ("mangaupdates", mangaupdates::search, mangaupdates::details),
     ("openlibrary", openlibrary::search, openlibrary::details),
+    ("mangabaka", mangabaka::search, mangabaka::details),
+    ("igdb", igdb::search, igdb::details),
+    ("steam", steam::search, steam::details),
+    ("vndb", vndb::search, vndb::details),
+    ("comicvine", comicvine::search, comicvine::details),
+    ("gcd", gcd::search, gcd::details),
+    ("musicbrainz", musicbrainz::search, musicbrainz::details),
+    ("itunes", itunes::search, itunes::details),
+    ("librivox", librivox::search, librivox::details),
+    ("boardgamegeek", boardgamegeek::search, boardgamegeek::details),
+    ("youtube", youtube::search, youtube::details),
+    (wikipedia::ID, wikipedia::search, wikipedia::details),
 ];
 /// The Sources that give a list of the best known works of a type.
-static POPULAR: [(&str, Popular); 4] = [
+static POPULAR: [(&str, Popular); 10] = [
     ("tmdb", tmdb::popular),
     ("myanimelist", myanimelist::popular),
     ("kitsu", kitsu::popular),
     ("openlibrary", openlibrary::popular),
+    ("igdb", igdb::popular),
+    ("steam", steam::popular),
+    ("vndb", vndb::popular),
+    ("musicbrainz", musicbrainz::popular),
+    ("itunes", itunes::popular),
+    ("boardgamegeek", boardgamegeek::popular),
 ];
 /// The Sources that fill gaps: they find the work by a code another Source gave.
-static COMPLETE: [(&str, Lookup); 6] = [
+static COMPLETE: [(&str, Lookup); 17] = [
     ("tmdb", tmdb::lookup),
     ("tvmaze", tvmaze::lookup),
     ("myanimelist", myanimelist::lookup),
     ("mdblist", mdblist::lookup),
     ("kitsu", kitsu::lookup),
     ("openlibrary", openlibrary::lookup),
+    ("mangadex", mangadex::lookup),
+    ("mangabaka", mangabaka::lookup),
+    ("igdb", igdb::lookup),
+    ("steam", steam::lookup),
+    ("vndb", vndb::lookup),
+    ("comicvine", comicvine::lookup),
+    ("musicbrainz", musicbrainz::lookup),
+    ("itunes", itunes::lookup),
+    ("boardgamegeek", boardgamegeek::lookup),
+    ("neodb", neodb::lookup),
+    (wikipedia::ID, wikipedia::lookup),
 ];
+/// The title goes to a `Lookup` among the codes, under this name, for a Source that answers no search by code.
+pub(crate) const TITLE: &str = "title";
+/// So does whoever made it, to tell two works of one title apart.
+pub(crate) const CREATOR: &str = "creator";
+/// And its year, for the same reason: a remake has the title of the first one, and an album may have the name of another by the same artist.
+pub(crate) const YEAR: &str = "year";
 
 /// The Sources that give the picture of a Catalog result, and whose code each one asks with.
-static PICTURE: [(&str, &str, Picture); 4] = [
+static PICTURE: [(&str, &str, Picture); 5] = [
     ("tmdb", "imdb", tmdb::picture),
     ("tvmaze", "imdb", tvmaze::picture),
     ("kitsu", "kitsu", kitsu::picture),
     ("openlibrary", "openlibrary", openlibrary::picture),
+    (wikipedia::ID, "imdb", wikipedia::picture),
 ];
 
-fn answering(id: &str) -> Option<(Search, Read)> {
-    ANSWER.iter().find(|a| a.0 == id).map(|a| (a.1, a.2))
+/// A Source of the type that only fills gaps in it: TMDB has the anime among its series, and does not tell them apart in a search.
+/// Its code is not the work's own either: the seasons of an anime are one series there, and each is a work here.
+fn only_fills(id: &str, t: MediaType) -> bool {
+    id == "tmdb" && t == MediaType::Anime
 }
 
-fn listing(id: &str) -> Option<Popular> {
-    POPULAR.iter().find(|p| p.0 == id).map(|p| p.1)
+/// Wikipedia answers a search only of the types that no other Source without a key has whole. Of movies it is the last resort (see `plan_search`).
+fn answers(id: &str, t: MediaType) -> bool {
+    !only_fills(id, t) && (id != wikipedia::ID || matches!(t, MediaType::Movie | MediaType::Game | MediaType::BoardGame | MediaType::Comic))
+}
+
+fn answering(id: &str, t: MediaType) -> Option<(Search, Read)> {
+    ANSWER.iter().find(|a| a.0 == id && answers(id, t)).map(|a| (a.1, a.2))
+}
+
+fn listing(id: &str, t: MediaType) -> Option<Popular> {
+    POPULAR.iter().find(|p| p.0 == id && !only_fills(id, t)).map(|p| p.1)
 }
 
 fn completing(id: &str) -> Option<Lookup> {
@@ -158,7 +211,11 @@ pub struct Fetched {
     pub(crate) details: Result<Details, NetError>,
     /// The Sources that fill gaps and failed.
     pub(crate) failed: Vec<(&'static SourceDef, NetError)>,
+    /// Those that were not asked, since nothing they give was missing.
+    pub(crate) skipped: Vec<&'static str>,
     pub(crate) cover: Option<(Vec<u8>, &'static str)>,
+    /// The Source of the cover.
+    pub(crate) cover_from: &'static str,
     /// A Source that fills gaps, or the cover, failed in a way that passes, or a daily cap is spent: the work has no `checked_at`, so it is checked another day.
     pub(crate) later: bool,
 }
@@ -181,7 +238,7 @@ pub fn hides_anime(conn: &Connection, vault: &dyn Vault, s: &Settings) -> Result
     if !anime_on(s) {
         return Ok(false);
     }
-    for def in in_order(s, MediaType::Anime).into_iter().filter(|d| answering(d.id).is_some()) {
+    for def in in_order(s, MediaType::Anime).into_iter().filter(|d| answering(d.id, MediaType::Anime).is_some()) {
         if ready(conn, vault, s, def)?.is_some() {
             return Ok(true);
         }
@@ -227,6 +284,11 @@ pub(crate) fn failure(conn: &Connection, def: &SourceDef, e: NetError, now: Naiv
     }
 }
 
+/// The same, of a Source that was asked for a list.
+pub(crate) fn asked_failure(conn: &Connection, asked: &Asked, e: NetError, now: NaiveDateTime) -> SourceError {
+    named_failure(conn, asked.def, e, now)
+}
+
 /// The same, for a whole operation: it names the Source, so the screen can say which one failed.
 fn named_failure(conn: &Connection, def: &SourceDef, e: NetError, now: NaiveDateTime) -> SourceError {
     match failure(conn, def, e, now) {
@@ -237,12 +299,13 @@ fn named_failure(conn: &Connection, def: &SourceDef, e: NetError, now: NaiveDate
 }
 
 /// The first ready Source of the type that answers, in the person's order, with its call counted, passing over those in `skip`. `None`: no Source of the type is ready.
+/// Every movie that Wikipedia has, TMDB and IMDb have too: it is only asked when neither was.
 pub fn plan_search(conn: &Connection, vault: &dyn Vault, settings: &Settings, t: MediaType, today: NaiveDate, skip: &[String]) -> Result<Option<Asked>, SourceError> {
-    first_ready(conn, vault, settings, t, today, |id| answering(id).is_some() && !skip.iter().any(|s| s == id))
+    first_ready(conn, vault, settings, t, today, |id| answering(id, t).is_some() && !skip.iter().any(|s| s == id) && (skip.is_empty() || t != MediaType::Movie || id != wikipedia::ID))
 }
 
 /// The first ready Source of the type, in the person's order, that is `wanted`, with its call counted.
-fn first_ready(conn: &Connection, vault: &dyn Vault, settings: &Settings, t: MediaType, today: NaiveDate, wanted: impl Fn(&str) -> bool) -> Result<Option<Asked>, SourceError> {
+pub(crate) fn first_ready(conn: &Connection, vault: &dyn Vault, settings: &Settings, t: MediaType, today: NaiveDate, wanted: impl Fn(&str) -> bool) -> Result<Option<Asked>, SourceError> {
     for def in in_order(settings, t).into_iter().filter(|d| wanted(d.id)) {
         if let Some(asked) = ready(conn, vault, settings, def)? {
             count_call(conn, def.id, today)?;
@@ -262,7 +325,7 @@ pub fn plan_more(conn: &Connection, vault: &dyn Vault, settings: &Settings, t: M
 
 /// The search call, for one page. Needs no lock.
 pub fn run_search(f: &dyn Fetch, asked: &Asked, t: MediaType, text: &str, page: u32, adult: bool) -> Result<(Vec<Found>, bool), NetError> {
-    let (search, _) = answering(asked.def.id).ok_or(NetError::Refused)?;
+    let (search, _) = answering(asked.def.id, t).ok_or(NetError::Refused)?;
     search(f, asked.key.as_deref(), t, text, page, adult)
 }
 
@@ -273,9 +336,16 @@ fn each_once(mut ids: Vec<i64>) -> Vec<i64> {
     ids
 }
 
-/// A live Source's answer. `before`: what the search asked until then (the Catalog, when it was searched). Japanese animation is left out while the anime type is on. A failure names the Source.
+/// A live Source's answer. `before`: what the search asked until then (the Catalog, when it was searched). Japanese animation is left out while the anime type is on. A failure is said in `problem`, which names the Source.
 pub fn finish_search(conn: &Connection, mut before: Vec<String>, asked: &Asked, result: Result<(Vec<Found>, bool), NetError>, anime_on: bool, now: NaiveDateTime) -> Result<SearchReply, SourceError> {
-    let (found, more) = result.map_err(|e| named_failure(conn, asked.def, e, now))?;
+    before.push(asked.source().to_owned());
+    let (found, more) = match result.map_err(|e| named_failure(conn, asked.def, e, now)) {
+        Ok(found) => found,
+        // The list itself could not be written.
+        Err(e @ SourceError::Sql(_)) => return Err(e),
+        // The next Source is still asked, so this is an answer too.
+        Err(e) => return Ok(SearchReply { source: Some(asked.source()), catalog: false, found: vec![], in_list: vec![], more: false, asked: before, problem: Some(e.to_string()) }),
+    };
     let have = works::codes_in_list(conn)?;
     let mut in_list = vec![];
     let found = found
@@ -286,8 +356,7 @@ pub fn finish_search(conn: &Connection, mut before: Vec<String>, asked: &Asked, 
             work.is_none() && !(anime_on && f.anime_like)
         })
         .collect();
-    before.push(asked.source().to_owned());
-    Ok(SearchReply { source: Some(asked.source()), catalog: false, found, in_list: each_once(in_list), more, asked: before })
+    Ok(SearchReply { source: Some(asked.source()), catalog: false, found, in_list: each_once(in_list), more, asked: before, problem: None })
 }
 
 /// The Catalog of the type, when its Source is on and it is downloaded. Reads the Catalog's own file: never with the list locked, never on the async thread.
@@ -307,6 +376,9 @@ pub struct SearchReply {
     /// The live Source has another page. A Catalog answers all at once.
     pub more: bool,
     pub asked: Vec<String>,
+    /// Why the Source did not answer, in a sentence.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
 }
 
 /// A Catalog in `asked` and `skip`. Not its bare id: the Open Library Catalog and the live Open Library share one, and skipping the Catalog must not skip the live search.
@@ -325,13 +397,13 @@ pub enum CatalogTurn {
 /// The Catalog's turn in a search, before any live Source, unless it is in `skip`. Reads only the Catalog, so it runs with no list lock, off the async thread.
 pub fn search_catalog(settings: &Settings, catalogs: &Catalogs, t: MediaType, text: &str, skip: &[String]) -> CatalogTurn {
     let Some(def) = plan_catalog(settings, catalogs, t).filter(|def| !skip.contains(&catalog_name(def))) else {
-        return CatalogTurn::Live(vec![], Ok(SearchReply { source: None, catalog: false, found: vec![], in_list: vec![], more: false, asked: vec![] }));
+        return CatalogTurn::Live(vec![], Ok(SearchReply { source: None, catalog: false, found: vec![], in_list: vec![], more: false, asked: vec![], problem: None }));
     };
     let asked = vec![catalog_name(def)];
     match find::search(catalogs, def, t, text, settings.show_adult) {
         Ok(hits) if !hits.is_empty() => CatalogTurn::Found(def, hits),
         // It was searched: say it found nothing, not that no Source is ready.
-        Ok(_) => CatalogTurn::Live(asked.clone(), Ok(SearchReply { source: Some(def.id), catalog: true, found: vec![], in_list: vec![], more: false, asked })),
+        Ok(_) => CatalogTurn::Live(asked.clone(), Ok(SearchReply { source: Some(def.id), catalog: true, found: vec![], in_list: vec![], more: false, asked, problem: None })),
         // Its own sentence says how to get it back. It was asked: a live answer leaves it out of the next search, as it stays out of this one.
         Err(e) => CatalogTurn::Live(asked, Err(e.into())),
     }
@@ -350,7 +422,7 @@ pub fn finish_catalog_search(conn: &Connection, def: &'static CatalogDef, hits: 
         })
         .map(|h| h.found)
         .collect();
-    Ok(SearchReply { source: Some(def.id), catalog: true, found, in_list: each_once(in_list), more: false, asked: vec![catalog_name(def)] })
+    Ok(SearchReply { source: Some(def.id), catalog: true, found, in_list: each_once(in_list), more: false, asked: vec![catalog_name(def)], problem: None })
 }
 
 /// What a list of the best known works answers. The works already in the list stay in it.
@@ -364,12 +436,47 @@ pub struct DiscoverReply {
     pub more: bool,
     /// The Source whose Catalog, on this computer, knows the works of the type by votes: `best_known` reads it.
     pub titles: Option<&'static str>,
+    /// What the type may be narrowed to (see `offer`): the topics, and what is rated best.
+    pub topics: Vec<&'static str>,
+    pub best: bool,
     /// Why there is no list, in a sentence.
     pub problem: Option<String>,
 }
 
+/// How many works the Catalog gives of a list that is narrowed.
+const NARROWED: usize = 500;
+
+/// The narrowed list from the Catalog of the type, so that nothing leaves this computer. `None`: there is no Catalog, or it has no word for the topic. Reads its file, like `best_known`.
+pub fn by_catalog(settings: &Settings, catalogs: &Catalogs, t: MediaType, filter: &Filter) -> Option<DiscoverReply> {
+    let def = plan_known(settings, catalogs, t).filter(|def| filter.topic.as_deref().is_none_or(|topic| find::genre(def, topic).is_some()))?;
+    let reply = DiscoverReply { source: Some(def.id), catalog: true, found: vec![], more: false, titles: Some(def.id), topics: vec![], best: true, problem: None };
+    Some(match find::listed(catalogs, def, t, settings.show_adult, filter, NARROWED) {
+        Ok(found) => DiscoverReply { found, ..reply },
+        Err(e) => DiscoverReply { problem: Some(e.to_string()), ..reply },
+    })
+}
+
+/// Fills in what the type may be narrowed to: what a ready Source, or the Catalog that `reply` names, can answer.
+pub fn offer(conn: &Connection, vault: &dyn Vault, settings: &Settings, t: MediaType, reply: &mut DiscoverReply) -> Result<(), SourceError> {
+    let mut on = vec![];
+    for def in in_order(settings, t) {
+        if ready(conn, vault, settings, def)?.is_some() {
+            on.push(def.id);
+        }
+    }
+    let known = reply.titles.and_then(catalog::def);
+    let gives = |w: Wanted| on.iter().any(|id| giving(id, t, &w).is_some());
+    reply.best = known.is_some() || gives(Wanted::Best);
+    // The IMDb Catalog answers for a genre with a decade or the best rated, which no other does: a genre it does not have would be refused there.
+    reply.topics = STARTER.iter().copied().filter(|topic| match known.filter(|def| def.id == "imdb") {
+        Some(def) => find::genre(def, topic).is_some(),
+        None => gives(Wanted::Topic(topic.to_string())),
+    }).collect();
+    Ok(())
+}
+
 /// The Catalog of `plan_catalog`, when it counts votes: manami does not.
-fn plan_known(settings: &Settings, catalogs: &Catalogs, t: MediaType) -> Option<&'static CatalogDef> {
+pub fn plan_known(settings: &Settings, catalogs: &Catalogs, t: MediaType) -> Option<&'static CatalogDef> {
     plan_catalog(settings, catalogs, t).filter(|def| def.id != "manami")
 }
 
@@ -380,25 +487,37 @@ pub fn best_known(settings: &Settings, catalogs: &Catalogs, t: MediaType) -> Res
 }
 
 /// Who gives the list, with its call counted: for the first page (no `source`) the first ready Source that has one, in the person's order; for the next ones only the `source` of the first. `None`: the Catalog's turn.
-pub fn plan_popular(conn: &Connection, vault: &dyn Vault, settings: &Settings, t: MediaType, source: Option<&str>, today: NaiveDate) -> Result<Option<Asked>, SourceError> {
+/// `wanted`: another list than the best known works.
+pub fn plan_popular(conn: &Connection, vault: &dyn Vault, settings: &Settings, t: MediaType, source: Option<&str>, wanted: Option<&Wanted>, today: NaiveDate) -> Result<Option<Asked>, SourceError> {
     match source {
         Some(source) => plan_more(conn, vault, settings, t, source, today).map(Some),
-        None => first_ready(conn, vault, settings, t, today, |id| listing(id).is_some()),
+        None => first_ready(conn, vault, settings, t, today, |id| wanted.map_or_else(|| listing(id, t).is_some(), |w| giving(id, t, w).is_some())),
     }
 }
 
 /// One page of the list, from the Source of the plan, or the whole list from the Catalog. A failed call comes beside the reply, for `finish_popular`. Needs no lock, and never runs on the async thread.
-pub fn run_popular(f: &dyn Fetch, catalogs: &Catalogs, settings: &Settings, asked: Option<Asked>, t: MediaType, page: u32) -> (DiscoverReply, Option<(Asked, NetError)>) {
+pub fn run_popular(f: &dyn Fetch, catalogs: &Catalogs, settings: &Settings, asked: Option<Asked>, t: MediaType, wanted: Option<&Wanted>, page: u32) -> (DiscoverReply, Option<(Asked, NetError)>) {
     let known = plan_known(settings, catalogs, t);
-    let reply = DiscoverReply { source: None, catalog: false, found: vec![], more: false, titles: known.map(|def| def.id), problem: None };
+    let reply = DiscoverReply { source: None, catalog: false, found: vec![], more: false, titles: known.map(|def| def.id), topics: vec![], best: false, problem: None };
     if let Some(asked) = asked {
         let reply = DiscoverReply { source: Some(asked.source()), ..reply };
-        return match listing(asked.def.id).ok_or(NetError::Refused).and_then(|popular| popular(f, asked.key(), t, page, settings.show_adult)) {
-            Ok((found, more)) => (DiscoverReply { found, more, ..reply }, None),
+        let (id, key, adult) = (asked.def.id, asked.key(), settings.show_adult);
+        let answer = match wanted {
+            None => listing(id, t).ok_or(NetError::Refused).and_then(|popular| popular(f, key, t, page, adult)),
+            Some(w) => giving(id, t, w).ok_or(NetError::Refused).and_then(|listed| listed(f, key, t, w, page, adult)),
+        };
+        return match answer {
+            Ok((mut found, more)) => {
+                // Not every Source says the topics of a work in its lists, but it has the one it was asked for.
+                if let Some(Wanted::Topic(topic)) = wanted {
+                    found.iter_mut().for_each(|f| f.topics.push(topic.clone()));
+                }
+                (DiscoverReply { found, more, ..reply }, None)
+            }
             Err(e) => (reply, Some((asked, e))),
         };
     }
-    let Some(def) = known else { return (reply, None) };
+    let Some(def) = known.filter(|_| wanted.is_none()) else { return (reply, None) };
     let reply = DiscoverReply { source: Some(def.id), catalog: true, ..reply };
     let reply = match find::known(catalogs, def, t, settings.show_adult) {
         Ok(found) => DiscoverReply { found, ..reply },
@@ -417,6 +536,7 @@ pub fn finish_popular(conn: &Connection, mut reply: DiscoverReply, failed: Optio
         }
     }
     reply.found.retain(|f| !(anime_on && f.anime_like));
+    topics::known(conn, reply.found.iter_mut())?;
     Ok(reply)
 }
 
@@ -434,7 +554,7 @@ pub(crate) fn plan_fetch(conn: &Connection, vault: &dyn Vault, settings: &Settin
     let at = order.iter().position(|d| d.id == source).ok_or(SourceError::Said("That Source does not serve this type of work."))?;
     let def = order[at];
     let asked = still_ready(conn, vault, settings, def)?;
-    let read = answering(source).map(|(_, read)| read);
+    let read = answering(source, t).map(|(_, read)| read);
     // The Catalog is the base when it is downloaded, or when its Source reads nothing live (IMDb, manami).
     let base = match (catalog.filter(|c| c.id == source).or_else(|| catalog::def(source).filter(|_| read.is_none())), read) {
         (Some(own), _) => Base::Catalog(own),
@@ -485,9 +605,13 @@ pub(crate) fn empty(source: &str, code: &str, t: MediaType) -> Details {
         creator: String::new(),
         synopsis: String::new(),
         synopsis_pt: false,
+        older: vec![],
+        article: None,
+        lead: false,
         cover: None,
         genres: vec![],
         total: None,
+        volumes: None,
         release: None, latest: None, latest_from: None,
         codes: vec![],
         ratings: vec![],
@@ -498,27 +622,64 @@ pub(crate) fn empty(source: &str, code: &str, t: MediaType) -> Details {
 
 /// The calls of an add, with no lock on the list.
 pub fn run_add(f: &dyn Fetch, catalogs: &Catalogs, plan: &AddPlan) -> Fetched {
-    run_fetch(f, catalogs, plan, true)
+    run_fetch(f, catalogs, plan, |_| true)
 }
 
-/// The base, then each that fills gaps, by the codes gathered so far, then the cover when `cover`. Needs no lock.
-pub(crate) fn run_fetch(f: &dyn Fetch, catalogs: &Catalogs, plan: &AddPlan, cover: bool) -> Fetched {
+/// Nothing that Wikipedia gives is missing: it is then not asked. Of an anime it also gives the code at TMDB, and of a book the characters and the genres, so it always is.
+fn told(d: &Details) -> bool {
+    let has = |kind: &str| d.extras.iter().any(|(_, e)| e.kind() == kind);
+    let people = match d.media_type {
+        MediaType::Movie | MediaType::Series => has("cast") && d.ratings.iter().any(|r| r.origin == "rotten_tomatoes"),
+        MediaType::Anime | MediaType::Book => false,
+        MediaType::Game | MediaType::Music => has("crew") && d.ratings.iter().any(|r| r.origin == "metacritic"),
+        // Wikipedia may tell in Portuguese what the others tell in English.
+        _ => has("crew") && d.synopsis_pt,
+    };
+    people && d.synopsis.chars().count() >= synopsis::THIN && d.cover.is_some()
+}
+
+/// The base, then each that fills gaps, by the codes gathered so far, then again each that did not know the work and whose code came later, then the cover when `wants` one from the Source that has it. Needs no lock.
+pub(crate) fn run_fetch(f: &dyn Fetch, catalogs: &Catalogs, plan: &AddPlan, wants: impl Fn(&str) -> bool) -> Fetched {
+    let nothing = |e| Fetched { details: Err(e), failed: vec![], skipped: vec![], cover: None, cover_from: plan.source().id, later: false };
     if plan.existing.is_some() {
-        return Fetched { details: Err(NetError::NoAnswer), failed: vec![], cover: None, later: false };
+        return nothing(NetError::NoAnswer);
     }
+    // A single has the name of its album, and a Source asked for that name would answer the album.
+    let named = |d: &Details| if d.extras.iter().any(|(_, e)| matches!(e, Extra::Facts(all) if d.media_type == MediaType::Music && all.iter().any(|f| f.key == "format" && f.value.starts_with("Single")))) { String::new() } else { d.title.clone() };
     let mut d = match &plan.base {
         Base::Live(asked, read) => match read(f, asked.key(), plan.t, &plan.code) {
             Ok(d) => d,
-            Err(e) => return Fetched { details: Err(e), failed: vec![], cover: None, later: false },
+            Err(e) => return nothing(e),
         },
         // A row gone since the search, or a Catalog that cannot be read any more: the Sources that fill gaps start from the codes.
         Base::Catalog(def) => find::details(catalogs, def, plan.t, &plan.code).ok().flatten().unwrap_or_else(|| Details { codes: plan.known.clone(), ..empty(def.id, &plan.code, plan.t) }),
     };
     // A cover is only fetched from a site of the Source that gave it. A Catalog gives none.
     let mut cover_from = plan.source().id;
-    let mut failed = vec![];
-    for fill in &plan.fill {
-        let codes: Vec<(String, String)> = std::iter::once((d.source.clone(), d.code.clone())).chain(d.codes.iter().cloned()).collect();
+    let (mut failed, mut skipped, mut leads, mut strangers) = (vec![], vec![], vec![], vec![]);
+    let once = plan.fill.iter().enumerate();
+    for (again, (at, fill)) in once.clone().map(|f| (false, f)).chain(once.map(|f| (true, f))) {
+        let id = match fill {
+            Fill::Live(asked, _) => asked.def.id,
+            Fill::Catalog(def) => owner(def).id,
+        };
+        if again && !strangers.contains(&at) {
+            continue;
+        }
+        if !again && id == wikipedia::ID && told(&d) {
+            skipped.push(wikipedia::ID);
+            continue;
+        }
+        let codes: Vec<(String, String)> = [(d.source.clone(), d.code.clone()), (TITLE.to_owned(), named(&d)), (CREATOR.to_owned(), d.creator.clone())]
+            .into_iter()
+            .chain(d.year.map(|y| (YEAR.to_owned(), y.to_string())))
+            // The codes saved with the work come last: a fresh one wins.
+            .chain(d.codes.iter().chain(&leads).chain(&plan.known).cloned())
+            .collect();
+        let known = codes.iter().any(|(source, _)| source == id);
+        if again && !known {
+            continue;
+        }
         let (by, more) = match fill {
             Fill::Live(asked, lookup) => (asked.def, lookup(f, asked.key(), plan.t, &codes)),
             // Only a Catalog that cannot be read fails here; it is named in `missed` like a Source that did not answer.
@@ -526,24 +687,28 @@ pub(crate) fn run_fetch(f: &dyn Fetch, catalogs: &Catalogs, plan: &AddPlan, cove
         };
         match more {
             Ok(Some(more)) => {
-                if d.cover.is_none() && more.cover.is_some() {
+                if more.cover.is_some() && (d.cover.is_none() || small(cover_from) && !small(by.id)) {
+                    d.cover = None; // the small one gives up its place
                     cover_from = by.id;
                 }
+                leads.extend(more.codes.iter().filter(|(s, _)| only_fills(s, plan.t)).cloned());
                 d = merge(d, more, &plan.country);
             }
+            Ok(None) if !known => strangers.push(at),
             Ok(None) => {}
             Err(e) => failed.push((by, e)),
         }
     }
-    let cover = d.cover.as_deref().filter(|_| cover).map(|url| fetch_image(f, cover_from, url)).transpose();
+    let cover = d.cover.as_deref().filter(|_| wants(cover_from)).map(|url| fetch_image(f, cover_from, url)).transpose();
     let later = plan.capped || failed.iter().map(|(_, e)| e).chain(cover.as_ref().err()).any(NetError::passes);
-    Fetched { details: Ok(d), failed, cover: cover.ok().flatten(), later }
+    Fetched { details: Ok(d), failed, skipped, cover: cover.ok().flatten(), cover_from, later }
 }
 
 /// What the calls gave, once the refused keys are marked: ready to be shown or saved. Holds no key.
 pub struct Gathered {
     details: Details,
     cover: Option<(Vec<u8>, &'static str)>,
+    cover_from: &'static str,
     missed: Vec<String>,
     later: bool,
 }
@@ -587,7 +752,7 @@ pub fn gather(conn: &Connection, plan: &AddPlan, fetched: Fetched, now: NaiveDat
     if details.title.trim().is_empty() {
         return Err(SourceError::Refused(format!("{} no longer has this work. Search again.", source.name)));
     }
-    Ok(Gathered { details, cover: fetched.cover, missed, later: fetched.later })
+    Ok(Gathered { details, cover: fetched.cover, cover_from: fetched.cover_from, missed, later: fetched.later })
 }
 
 /// Shows what was gathered and writes nothing in the list. A cover that cannot be saved is left out.
@@ -612,6 +777,7 @@ pub fn save(conn: &mut Connection, data_dir: &Path, g: Gathered, now: NaiveDateT
             if works::set_cover(conn, id, Some(&name), now).is_err() {
                 covers::remove(data_dir, &name);
             }
+            works::set_cover_small(conn, id, small(g.cover_from))?;
         }
     }
     if g.later {
@@ -620,11 +786,30 @@ pub fn save(conn: &mut Connection, data_dir: &Path, g: Gathered, now: NaiveDateT
     Ok(Added { id, existing: false, missed: g.missed })
 }
 
-/// Fills only what `base` lacks, but a Portuguese synopsis replaces one that is not.
+/// The pictures of Wikipedia are small, so one from another Source takes their place.
+pub(crate) fn small(cover_from: &str) -> bool {
+    cover_from == wikipedia::ID
+}
+
+/// Whether the synopsis of `more` takes the place of the one of `base` (see `synopsis::better`). How a page starts never does, and gives way to any other.
+fn tells_more(base: &Details, more: &Details) -> bool {
+    match (base.lead, more.lead) {
+        (false, true) if !base.synopsis.is_empty() => false,
+        (true, false) if !more.synopsis.is_empty() => true,
+        _ => synopsis::better((&base.synopsis, base.synopsis_pt), (&more.synopsis, more.synopsis_pt)),
+    }
+}
+
+/// Fills only what `base` lacks, but a better synopsis replaces its own (see `tells_more`). The one that loses is kept in `older`.
 /// Adds the codes of Sources `base` has no code for, the ratings of new origins and the sections of new kinds. `base` keeps its own Source and code.
 /// A section that would write no row for `country` (see `Extra::row`) counts as not sent, so one of its kind is still taken.
-/// Of two crews the longer one stays, since TVmaze often names only the creator of a series.
-pub fn merge(mut base: Details, more: Details, country: &str) -> Details {
+/// Of two casts, or two crews, the one that shows more people and photos stays.
+pub fn merge(mut base: Details, mut more: Details, country: &str) -> Details {
+    if tells_more(&base, &more) {
+        std::mem::swap(&mut base.synopsis, &mut more.synopsis);
+        (base.synopsis_pt, base.article, base.lead) = (more.synopsis_pt, more.article, more.lead);
+    }
+    base.older.extend(more.older.into_iter().chain([more.synopsis]).filter(|old| !old.trim().is_empty()));
     if base.title.is_empty() {
         base.title = more.title;
     }
@@ -633,22 +818,21 @@ pub fn merge(mut base: Details, more: Details, country: &str) -> Details {
     if base.creator.is_empty() {
         base.creator = more.creator;
     }
-    if !more.synopsis.is_empty() && (base.synopsis.is_empty() || (more.synopsis_pt && !base.synopsis_pt)) {
-        base.synopsis = more.synopsis;
-        base.synopsis_pt = more.synopsis_pt;
-    }
     base.cover = base.cover.or(more.cover);
-    if base.genres.is_empty() {
-        base.genres = more.genres;
+    // The subjects of a book are written by its readers, and may name no genre at all.
+    if base.genres.is_empty() || base.media_type == MediaType::Book {
+        base.genres.extend(more.genres);
     }
     base.total = base.total.or(more.total);
+    base.volumes = base.volumes.or(more.volumes);
     base.release = base.release.or(more.release);
     if base.latest.is_none() {
         base.latest = more.latest;
         base.latest_from = more.latest_from;
     }
     for (source, code) in std::iter::once((more.source, more.code)).chain(more.codes) {
-        if !code.trim().is_empty() && source != base.source && !base.codes.iter().any(|(s, _)| *s == source) {
+        // One item of Wikidata may be two works, such as a film in two volumes: its code does not tell them apart.
+        if !code.trim().is_empty() && source != wikipedia::ID && !only_fills(&source, base.media_type) && source != base.source && !base.codes.iter().any(|(s, _)| *s == source) {
             base.codes.push((source, code));
         }
     }
@@ -658,9 +842,36 @@ pub fn merge(mut base: Details, more: Details, country: &str) -> Details {
         }
     }
     base.episodes = base.episodes.filter(|(_, e)| !e.is_empty()).or(more.episodes);
+    let aloud = base.media_type == MediaType::Audiobook;
+    let faces: HashMap<String, String> = base.extras.iter().chain(&more.extras)
+        .filter_map(|(_, e)| if let Extra::Cast(all) | Extra::Crew(all) = e { Some(all) } else { None })
+        .flatten()
+        .filter_map(|p| Some((same_name(&p.name), p.photo.clone()?)))
+        .collect();
+    // The photo of one Source may stand next to the name that another gives: `thumb` asks whoever serves it.
+    for people in base.extras.iter_mut().chain(&mut more.extras).filter_map(|(_, e)| if let Extra::Cast(all) | Extra::Crew(all) = e { Some(all) } else { None }) {
+        for p in people.iter_mut().filter(|p| p.photo.is_none()) {
+            p.photo = faces.get(&same_name(&p.name)).cloned();
+        }
+    }
     for (source, extra) in more.extras {
-        if let Extra::Crew(crew) = &extra {
-            base.extras.retain(|(_, b)| !matches!(b, Extra::Crew(c) if c.len() < crew.len()));
+        // The facts of all of them stand in one list: each adds the ones the others do not have.
+        if let Extra::Facts(new) = &extra {
+            if let Some(Extra::Facts(have)) = base.extras.iter_mut().map(|(_, e)| e).find(|e| e.kind() == "facts") {
+                // The day of an anime with its hour stands before one without, and its end goes with it: each was counted from its own start.
+                let hour = |all: &[Fact]| all.iter().any(|f| f.key == "airs" && f.value.contains('T'));
+                if hour(new) && !hour(have) {
+                    have.retain(|h| !matches!(h.key.as_str(), "airs" | "until") || !new.iter().any(|n| n.key == h.key));
+                }
+                let more: Vec<_> = new.iter().filter(|n| !have.iter().any(|h| h.key == n.key)).cloned().collect();
+                have.extend(more);
+                continue;
+            }
+        }
+        if let Extra::Cast(people) | Extra::Crew(people) = &extra {
+            // Only its own Source tells who reads an audiobook aloud: the makers of the book never cost that name.
+            let keeps = |have: &[Person]| !aloud || have.iter().all(|p| people.iter().any(|n| same_name(&n.name) == same_name(&p.name)));
+            base.extras.retain(|(_, b)| b.kind() != extra.kind() || !matches!(b, Extra::Cast(have) | Extra::Crew(have) if shows(have) < shows(people) && keeps(have)));
         }
         if !base.extras.iter().any(|(_, b)| b.kind() == extra.kind() && b.row(country).is_some()) {
             base.extras.push((source, extra));
@@ -670,8 +881,9 @@ pub fn merge(mut base: Details, more: Details, country: &str) -> Details {
 }
 
 /// A search thumbnail, saved in `<data>/search`: answers its file name. An address already saved is not fetched again.
-/// A Source in `off` is refused before anything, so no image goes to a site the person turned off.
+/// A Source in `off` is refused before anything, so no image goes to a site the person turned off. It is the one that serves the image: `merge` may have put a photo next to a name of another.
 pub fn thumb(f: &dyn Fetch, data_dir: &Path, off: &[String], source: &str, url: &str) -> Result<String, String> {
+    let source = SOURCES.iter().map(|s| s.id).find(|id| serves(id, url)).unwrap_or(source);
     if off.iter().any(|o| o == source) {
         return Err("That Source is off.".to_owned());
     }
@@ -764,7 +976,7 @@ mod tests {
     const OL_SEARCH: &str = "https://openlibrary.org/search.json?q=dune&limit=50&page=1&fields=key%2Ctitle%2Cauthor_name%2Cfirst_publish_year%2Ccover_i";
     const TMDB_POPULAR: &str = "https://api.themoviedb.org/3/movie/popular?language=en-US&page=1&api_key=";
     const TMDB_POPULAR_TV: &str = "https://api.themoviedb.org/3/tv/popular?language=en-US&page=1&api_key=";
-    const KITSU_POPULAR: &str = "https://kitsu.app/api/edge/anime?sort=popularityRank&page%5Blimit%5D=20&page%5Boffset%5D=0";
+    const KITSU_POPULAR: &str = "https://kitsu.app/api/edge/anime?sort=popularityRank&include=categories&fields%5Bcategories%5D=title&page%5Blimit%5D=20&page%5Boffset%5D=0";
     const KITSU_ONE_PIECE: &str = "https://kitsu.app/api/edge/anime/12?include=categories,mappings";
 
     fn today() -> NaiveDate {
@@ -819,8 +1031,9 @@ mod tests {
     /// A search with no Catalog downloaded. `None`: no Source of the type is ready.
     fn search(conn: &Connection, vault: &MemoryVault, f: &dyn Fetch, t: MediaType, text: &str) -> Result<Option<Vec<Found>>, SourceError> {
         let d = tempfile::tempdir().unwrap();
-        let (source, _, found) = search_in(conn, vault, &Catalogs::new(d.path().join("catalogs")), f, t, text)?;
-        Ok(source.map(|_| found))
+        let reply = search_skipping(conn, vault, &Catalogs::new(d.path().join("catalogs")), f, t, text, &[])?;
+        // The next Source is asked after one that failed, so a failure is an answer; here it is told apart.
+        reply.problem.map_or(Ok(reply.source.map(|_| reply.found)), |why| Err(SourceError::Refused(why)))
     }
 
     /// The three steps of an add, as the command runs them.
@@ -860,6 +1073,19 @@ mod tests {
     }
 
     #[test]
+    fn merge_takes_the_day_of_an_anime_from_whoever_knows_its_hour() {
+        let with = |source: &str, facts: &[(&str, &str)]| Details { extras: vec![(source.into(), Extra::Facts(facts.iter().map(|(k, v)| Fact { key: k.to_string(), value: v.to_string() }).collect()))], ..empty(source, "1", MediaType::Anime) };
+        let told = |base, more| match &merge(base, more, "BR").extras[..] {
+            [(_, Extra::Facts(all))] => all.iter().map(|f| format!("{}: {}", f.key, f.value)).collect::<Vec<_>>(),
+            other => panic!("{other:?}"),
+        };
+        let kitsu = || with("kitsu", &[("airs", "2026-10-04"), ("until", "2026-12-20"), ("format", "TV")]);
+        let mal = || with("myanimelist", &[("format", "TV"), ("airs", "2026-10-05T00:30"), ("until", "2026-12-21")]);
+        assert_eq!(told(kitsu(), mal()), ["format: TV", "airs: 2026-10-05T00:30", "until: 2026-12-21"]);
+        assert_eq!(told(mal(), kitsu()), ["format: TV", "airs: 2026-10-05T00:30", "until: 2026-12-21"]);
+    }
+
+    #[test]
     fn merge_keeps_the_longer_of_two_crews() {
         let crew = |names: &[&str]| Extra::Crew(names.iter().map(|n| Person { name: n.to_string(), role: "Writer".into(), photo: None }).collect());
         let (short, long) = (crew(&["Ana"]), crew(&["Ana", "Bruno"]));
@@ -867,6 +1093,53 @@ mod tests {
         assert_eq!(merge(with("tvmaze", &short), with("tmdb", &long), "BR").extras, [("tmdb".to_string(), long.clone())]);
         assert_eq!(merge(with("tvmaze", &long), with("tmdb", &short), "BR").extras, [("tvmaze".to_string(), long)]);
         assert_eq!(merge(with("tvmaze", &short), with("tmdb", &short), "BR").extras, [("tvmaze".to_string(), short)]);
+    }
+
+    #[test]
+    fn the_better_synopsis_stays_and_the_other_is_kept_to_find_works_that_have_it() {
+        let text = |synopsis: &str, pt| Details { synopsis: synopsis.into(), synopsis_pt: pt, ..empty("tvmaze", "169", Series) };
+        let told = |base: Details, more: Details| {
+            let d = merge(base, more, "BR");
+            (d.synopsis, d.older)
+        };
+        let (long, longer, pt) = ("x".repeat(400), "y".repeat(500), "z".repeat(300));
+        let chose = |s: &str, other: &str| (s.to_string(), vec![other.to_string()]);
+        assert_eq!(told(text(&long, false), text(&longer, false)), chose(&longer, &long));
+        assert_eq!(told(text(&longer, false), text(&long, false)), chose(&longer, &long));
+        assert_eq!(told(text(&long, false), text(&pt, true)), chose(&pt, &long));
+        assert_eq!(told(text(&long, false), text("Curta.", true)), chose(&long, "Curta."));
+        assert_eq!(told(text(&long, false), text("", true)), (long.clone(), vec![]));
+        // How a page of Wikipedia starts is only for a work with no other text, however short.
+        let lead = || Details { lead: true, article: Some("https://pt.wikipedia.org/wiki/A".into()), ..text(&longer, true) };
+        assert_eq!(told(text("Short.", false), lead()), chose("Short.", &longer));
+        let first = merge(text("", false), lead(), "BR");
+        assert_eq!((first.synopsis.as_str(), first.lead, first.article.is_some()), (longer.as_str(), true, true));
+        let then = merge(first, text("Short.", false), "BR");
+        assert_eq!((then.synopsis.as_str(), then.lead, then.article), ("Short.", false, None));
+    }
+
+    #[test]
+    fn a_movie_of_the_catalog_alone_gets_its_cover_text_and_cast_from_wikipedia() {
+        let (d, mut conn, vault) = setup();
+        let (_c, cat) = catalogs_with(&["imdb"]);
+        let api = "https://www.wikidata.org/w/api.php?action=";
+        let page = "wikipedia.org/w/api.php?action=query&prop=extracts%7Cpageimages&explaintext=1&exsectionformat=wiki&piprop=thumbnail&pithumbsize=500&pilicense=any&redirects=1&format=json&formatversion=2&titles=";
+        let rec = Recorded::new(&[
+            (&format!("{api}query&list=search&srlimit=1&format=json&srsearch=haswbstatement%3AP345%3Dtt0100001"), 200, Some("wikidata-search-hand.json")),
+            (&format!("{api}wbgetentities&props=labels%7Csitelinks%7Cclaims&languages=en%7Cmul%7Cpt&sitefilter=enwiki%7Cptwiki&format=json&ids=Q9001"), 200, Some("wikidata-item-hand.json")),
+            (&format!("{api}wbgetentities&props=labels&languages=en%7Cmul%7Cpt&format=json&ids=Q1%7CQ2%7CQ3%7CQ4"), 200, Some("wikidata-names-hand.json")),
+            (&format!("https://pt.{page}A%20Mar%C3%A9"), 200, Some("wikipedia-pt-hand.json")),
+            (&format!("https://en.{page}The%20Tide%20%28film%29"), 200, Some("wikipedia-en-hand.json")),
+            ("https://upload.wikimedia.org/wikipedia/pt/1/10/A_Mare.jpg", 200, Some("image-example.png")),
+        ]);
+        let added = add_in(&mut conn, d.path(), &vault, &cat, &rec, Movie, "imdb", "tt0100001").unwrap();
+        let w = works::get(&conn, added.id).unwrap();
+        assert_eq!(w.title, "Amelie", "the Catalog says the title");
+        assert!(w.synopsis.starts_with("A Maré é um filme") && w.cover.is_some());
+        assert_eq!(w.article.as_deref(), Some("https://pt.wikipedia.org/wiki/A%20Mar%C3%A9"));
+        assert_eq!(w.cast.map(|c| (c.source, c.data.len())), Some(("wikipedia".to_string(), 2)));
+        // The picture is small: one from another Source may take its place.
+        assert!(conn.query_row("SELECT cover_small FROM work", [], |r| r.get::<_, bool>(0)).unwrap());
     }
 
     #[test]
@@ -941,7 +1214,7 @@ mod tests {
     fn off_keyless_or_refused_sources_are_skipped() {
         let (_d, conn, vault) = setup();
         // A Catalog (manami) never answers; MyAnimeList has no key yet.
-        change(&conn, |s| *s.source_order.get_mut(&Anime).unwrap() = vec!["manami".into(), "myanimelist".into(), "kitsu".into()]);
+        change(&conn, |s| *s.source_order.get_mut(&Anime).unwrap() = ["tmdb", "manami", "myanimelist", "kitsu", "wikipedia"].map(String::from).into());
         assert_eq!(asked_by(&conn, &vault, Anime), Some("kitsu"));
         vault.set("myanimelist", "mal-id").unwrap();
         assert_eq!(asked_by(&conn, &vault, Anime), Some("myanimelist"));
@@ -951,7 +1224,11 @@ mod tests {
         vault.set("tmdb", TMDB_KEY).unwrap();
         vault.set("mdblist", MDB_KEY).unwrap();
         assert_eq!(asked_by(&conn, &vault, Movie), Some("tmdb"));
+        assert_eq!(asked_by(&conn, &vault, Anime), Some("kitsu"), "TMDB is first there, and only fills gaps of an anime");
         conn.execute("UPDATE source_status SET auth_failed = 1 WHERE source = 'tmdb'", []).unwrap();
+        // Then the last resort of movies answers.
+        assert_eq!(asked_by(&conn, &vault, Movie), Some("wikipedia"));
+        change(&conn, |s| s.sources_off.push("wikipedia".into()));
         assert_eq!(asked_by(&conn, &vault, Movie), None);
     }
 
@@ -977,7 +1254,7 @@ mod tests {
         // These two give the address of the next page while there is one.
         let kitsu = |offset: u32, page, file| ask("kitsu", Anime, page, &format!("https://kitsu.app/api/edge/anime?filter%5Btext%5D=one%20piece&page%5Blimit%5D=20&page%5Boffset%5D={offset}"), file);
         assert_eq!([kitsu(0, 1, MORE), kitsu(20, 2, MORE), kitsu(40, 3, "kitsu-search-hand.json")], [true, true, false]);
-        let mal = |offset: u32, page, file| ask("myanimelist", Anime, page, &format!("https://api.myanimelist.net/v2/anime?q=one%20piece&limit=50&offset={offset}&nsfw=false&fields=id,title,main_picture,alternative_titles,start_date,media_type,nsfw"), file);
+        let mal = |offset: u32, page, file| ask("myanimelist", Anime, page, &format!("https://api.myanimelist.net/v2/anime?q=one%20piece&limit=50&offset={offset}&nsfw=false&fields=id,title,main_picture,alternative_titles,start_date,media_type,nsfw,genres"), file);
         assert_eq!([mal(0, 1, MORE), mal(50, 2, MORE), mal(100, 3, "myanimelist-search-anime.json")], [true, true, false]);
     }
 
@@ -999,8 +1276,8 @@ mod tests {
     /// The steps of a popular list, as the command runs them.
     fn popular(conn: &Connection, vault: &MemoryVault, cat: &Catalogs, f: &dyn Fetch, t: MediaType, source: Option<&str>, page: u32) -> Result<DiscoverReply, SourceError> {
         let s = settings(conn);
-        let asked = plan_popular(conn, vault, &s, t, source, today())?;
-        let (reply, failed) = run_popular(f, cat, &s, asked, t, page);
+        let asked = plan_popular(conn, vault, &s, t, source, None, today())?;
+        let (reply, failed) = run_popular(f, cat, &s, asked, t, None, page);
         finish_popular(conn, reply, failed, hides_anime(conn, vault, &s)?, now())
     }
 
@@ -1011,7 +1288,7 @@ mod tests {
     #[test]
     fn the_first_ready_source_with_a_list_gives_it_in_the_persons_order() {
         let (_d, conn, vault) = setup();
-        let mal = format!("https://api.myanimelist.net/v2/anime/ranking?ranking_type=bypopularity&limit=50&offset=0&nsfw=false&fields={}", "id,title,main_picture,alternative_titles,start_date,media_type,nsfw");
+        let mal = format!("https://api.myanimelist.net/v2/anime/ranking?ranking_type=bypopularity&limit=50&offset=0&nsfw=false&fields={}", "id,title,main_picture,alternative_titles,start_date,media_type,nsfw,genres");
         let rec = Recorded::new(&[(KITSU_POPULAR, 200, Some("kitsu-search-anime-one-piece.json")), (&mal, 200, Some("myanimelist-search-anime.json")), (TMDB_POPULAR_TV, 200, Some("tmdb-search-tv.json"))]);
         let from = |t| {
             let r = popular(&conn, &vault, &no_catalogs(), &rec, t, None, 1).unwrap();
@@ -1022,7 +1299,7 @@ mod tests {
         assert_eq!((from(Anime), calls(&conn, "kitsu")), ((Some("kitsu"), false), 1));
         vault.set("myanimelist", "mal-id").unwrap();
         assert_eq!((from(Anime), calls(&conn, "kitsu"), calls(&conn, "myanimelist")), ((Some("myanimelist"), false), 1, 1));
-        change(&conn, |s| *s.source_order.get_mut(&Anime).unwrap() = vec!["kitsu".into(), "myanimelist".into(), "manami".into()]);
+        change(&conn, |s| *s.source_order.get_mut(&Anime).unwrap() = ["kitsu", "myanimelist", "manami", "wikipedia", "tmdb"].map(String::from).into());
         assert_eq!(from(Anime), (Some("kitsu"), false));
         change(&conn, |s| s.sources_off = vec!["kitsu".into()]);
         assert_eq!(from(Anime), (Some("myanimelist"), false));
@@ -1036,7 +1313,7 @@ mod tests {
     fn the_next_page_of_a_list_asks_only_the_source_of_the_first() {
         let (_d, conn, vault) = setup();
         vault.set("myanimelist", "mal-id").unwrap();
-        let rec = Recorded::new(&[("https://kitsu.app/api/edge/anime?sort=popularityRank&page%5Blimit%5D=20&page%5Boffset%5D=20", 200, Some("search-more-hand.json"))]);
+        let rec = Recorded::new(&[("https://kitsu.app/api/edge/anime?sort=popularityRank&include=categories&fields%5Bcategories%5D=title&page%5Blimit%5D=20&page%5Boffset%5D=20", 200, Some("search-more-hand.json"))]);
         let r = popular(&conn, &vault, &no_catalogs(), &rec, Anime, Some("kitsu"), 2).unwrap();
         assert_eq!((r.source, r.more, calls(&conn, "kitsu"), calls(&conn, "myanimelist")), (Some("kitsu"), true, 1, 0));
         change(&conn, |s| s.sources_off = vec!["kitsu".into()]);
@@ -1058,7 +1335,7 @@ mod tests {
         let r = popular(&conn, &vault, &cat, &rec, Book, None, 1).unwrap();
         assert_eq!((r.source, r.catalog, r.found.len(), r.titles), (Some("openlibrary"), false, 3, Some("openlibrary")));
         // manami counts no votes, and a Source that is off gives neither its list nor its Catalog.
-        change(&conn, |s| s.sources_off = vec!["kitsu".into(), "openlibrary".into()]);
+        change(&conn, |s| s.sources_off = names(&["kitsu", "openlibrary", "steam", "vndb"]));
         for t in [Anime, Book, Game] {
             let r = popular(&conn, &vault, &cat, &none, t, None, 1).unwrap();
             assert_eq!((r.source, r.catalog, r.found.len(), r.titles, r.problem), (None, false, 0, None, None), "{t:?}");
@@ -1117,13 +1394,14 @@ mod tests {
     fn the_screen_reads_a_list_by_these_names() {
         let (_d, conn, vault) = setup();
         let reply = popular(&conn, &vault, &no_catalogs(), &Recorded::new(&[]), Movie, None, 1).unwrap();
-        assert_eq!(serde_json::to_value(reply).unwrap(), serde_json::json!({ "source": null, "catalog": false, "found": [], "more": false, "titles": null, "problem": null }));
+        assert_eq!(serde_json::to_value(reply).unwrap(), serde_json::json!({ "source": null, "catalog": false, "found": [], "more": false, "titles": null, "topics": [], "best": false, "problem": null }));
     }
 
     #[test]
     fn no_ready_source_answers_none() {
         let (_d, conn, vault) = setup();
         let none = Recorded::new(&[]); // panics on any call
+        change(&conn, |s| s.sources_off = names(&["steam", "vndb", "wikipedia"]));
         assert!(search(&conn, &vault, &none, Movie, "matrix").unwrap().is_none());
         assert!(search(&conn, &vault, &none, Game, "zelda").unwrap().is_none());
         let rows: i64 = conn.query_row("SELECT count(*) FROM source_status", [], |r| r.get(0)).unwrap();
@@ -1146,7 +1424,8 @@ mod tests {
         assert_eq!((added.existing, added.missed.len()), (false, 0));
         let w = works::get(&conn, added.id).unwrap();
         assert_eq!((w.title.as_str(), w.source.as_deref(), w.original_title.as_deref()), ("Breaking Bad", Some("tvmaze"), Some("Breaking Bad")));
-        assert_eq!((w.synopsis.as_str(), w.creator.as_str(), w.total), ("Um professor de química entra para o crime.", "Vince Gilligan", Some(62)));
+        assert!(w.synopsis.starts_with("Breaking Bad follows"), "a line of Portuguese says less than half of it");
+        assert_eq!((w.creator.as_str(), w.total), ("Vince Gilligan", Some(62)));
         let ratings: Vec<_> = w.ratings.iter().map(|r| (r.origin.as_str(), r.via.as_deref())).collect();
         assert_eq!(
             ratings,
@@ -1157,11 +1436,11 @@ mod tests {
         let shown = serde_json::to_string(&(&added, &w)).unwrap();
         assert!(!shown.contains(TMDB_KEY) && !shown.contains(MDB_KEY), "no key in what the screen gets");
 
-        // The same rules the other way round: the base keeps its own Source, code and Portuguese synopsis.
+        // The same rules the other way round: the base keeps its own Source and code, and its line of Portuguese gives way to a whole text.
         let tmdb_d = crate::sources::tmdb::details(&rec, Some(TMDB_KEY), Series, "tv/1396").unwrap();
         let tvmaze_d = crate::sources::tvmaze::details(&rec, None, Series, "169").unwrap();
         let m = merge(tmdb_d, tvmaze_d, "BR");
-        assert_eq!((m.source.as_str(), m.code.as_str(), m.title.as_str(), m.synopsis_pt), ("tmdb", "tv/1396", "Breaking Bad (TMDB)", true));
+        assert_eq!((m.source.as_str(), m.code.as_str(), m.title.as_str(), m.synopsis_pt), ("tmdb", "tv/1396", "Breaking Bad (TMDB)", false));
         assert_eq!(m.codes, pairs(&[("imdb", "tt0903747"), ("tvmaze", "169")]));
         assert_eq!(m.ratings.iter().map(|r| r.origin.as_str()).collect::<Vec<_>>(), ["tmdb", "tvmaze"]);
     }
@@ -1261,6 +1540,19 @@ mod tests {
     }
 
     #[test]
+    fn the_source_after_one_that_failed_is_still_asked() {
+        let (d, conn, vault) = setup();
+        let cat = Catalogs::new(d.path().join("catalogs"));
+        let first = "https://musicbrainz.org/ws/2/release-group?fmt=json&limit=50&offset=0&query=%2B%28the%20tide%29%20releases%3A%5B5%20TO%20%2A%5D%5E6%20releases%3A%5B20%20TO%20%2A%5D%5E6%20releases%3A%5B50%20TO%20%2A%5D%5E6%20primarytype%3A%28album%20OR%20ep%29%5E3%20status%3Aofficial%5E2";
+        let rec = Recorded::new(&[(first, 503, Some("not-json-example.html")), ("https://itunes.apple.com/search?media=music&entity=album&term=the%20tide&limit=50&country=BR&lang=en_us", 200, Some("itunes-search-album-hand.json"))]);
+        let reply = search_skipping(&conn, &vault, &cat, &rec, MediaType::Music, "the tide", &[]).unwrap();
+        assert_eq!((reply.source, reply.asked.clone(), reply.found.len()), (Some("musicbrainz"), vec!["musicbrainz".to_string()], 0));
+        assert_eq!(reply.problem.as_deref(), Some("MusicBrainz could not be searched online. The site answered with an error (status 503). Try again later."));
+        let next = search_skipping(&conn, &vault, &cat, &rec, MediaType::Music, "the tide", &["musicbrainz"]).unwrap();
+        assert_eq!((next.source, next.found.len(), next.problem), (Some("itunes"), 2, None));
+    }
+
+    #[test]
     fn a_refused_key_during_search_marks_the_source_as_needing_attention() {
         let (_d, conn, vault) = setup();
         vault.set("tmdb", TMDB_KEY).unwrap();
@@ -1270,7 +1562,7 @@ mod tests {
         assert!(!format!("{e:?}").contains(TMDB_KEY));
         let card = crate::sources::sources_state(&conn, &vault, &[]).unwrap().into_iter().find(|s| s.id == "tmdb").unwrap();
         assert!(card.auth_failed && card.problem.is_some());
-        assert!(search(&conn, &vault, &rec, Movie, "matrix").unwrap().is_none(), "no other Source answers movies");
+        assert_eq!(asked_by(&conn, &vault, Movie), Some("wikipedia"), "the one with the refused key is not asked again");
         // Saving a key that works clears the mark.
         let ok = Recorded::new(&[("https://api.themoviedb.org/3/configuration?api_key=", 200, Some("tmdb-configuration-example.json"))]);
         crate::sources::save_key(&conn, &ok, &vault, "tmdb", TMDB_KEY, now()).unwrap();
@@ -1364,12 +1656,13 @@ mod tests {
     }
 
     #[test]
-    fn a_thumb_from_a_site_the_source_does_not_use_is_refused() {
+    fn a_thumb_from_a_site_no_source_uses_is_refused() {
         let d = tempfile::tempdir().unwrap();
         let none = Recorded::new(&[]); // panics on any call
         let url = "https://static.tvmaze.com/uploads/images/medium_portrait/501/1253519.jpg";
-        assert!(thumb(&none, d.path(), &[], "tmdb", url).is_err());
-        assert!(thumb(&none, d.path(), &[], "imdb", url).is_err());
+        for (source, other) in [("tmdb", "https://example.com/a.jpg"), ("imdb", "https://static.tvmaze.com.example.com/a.jpg"), ("tvmaze", "http://static.tvmaze.com/a.jpg")] {
+            assert!(thumb(&none, d.path(), &[], source, other).is_err(), "{other}");
+        }
         assert!(files(d.path(), "search").is_empty());
         let name = thumb(&Recorded::new(&[(url, 200, Some("image-example.png"))]), d.path(), &[], "tvmaze", url).unwrap();
         assert!(name.ends_with(".png") && d.path().join("search").join(&name).is_file(), "{name}");
@@ -1468,7 +1761,7 @@ mod tests {
         assert!(!found.is_empty() && found.iter().all(|f| f.source == "tmdb"));
         assert_eq!(calls(&conn, "tmdb"), 1);
         // With no live Source ready, the Catalog answers: it was searched and found nothing.
-        change(&conn, |s| s.sources_off = vec!["tmdb".into()]);
+        change(&conn, |s| s.sources_off = names(&["tmdb", "wikipedia"]));
         assert_eq!(search_in(&conn, &vault, &cat, &rec, Movie, "matrix").unwrap(), (Some("imdb"), true, vec![]));
         assert_eq!(calls(&conn, "tmdb"), 1);
     }
@@ -1495,7 +1788,7 @@ mod tests {
         assert_eq!((source, catalog), (Some("tmdb"), false));
         assert!(!found.is_empty());
         // With no live Source ready, the Catalog says it could not be read, not that no Source is ready.
-        change(&conn, |s| s.sources_off = vec!["tmdb".into()]);
+        change(&conn, |s| s.sources_off = names(&["tmdb", "wikipedia"]));
         let e = search_in(&conn, &vault, &cat, &rec, Movie, "matrix").unwrap_err();
         assert_eq!(e.to_string(), "The IMDb Catalog could not be read. Download it again in Settings › Sources.");
         assert_eq!(calls(&conn, "tmdb"), 1);
@@ -1552,12 +1845,13 @@ mod tests {
     fn with_no_source_left_the_next_search_is_empty_not_an_error() {
         let (_d, conn, vault) = setup();
         let none = Recorded::new(&[]); // panics on any call
-        // The IMDb Catalog answered the first search, and no live Source of movies is ready: TMDB has no key.
+        // The IMDb Catalog answered the first search, and no live Source of movies is ready: TMDB has no key, and Wikipedia has no movie that the Catalog lacks.
         let (_c, cat) = catalogs_with(&["imdb"]);
         let next = search_skipping(&conn, &vault, &cat, &none, Movie, "amelie", &["catalog:imdb"]).unwrap();
         assert_eq!((next.source, next.catalog, next.found.len(), next.asked.len()), (None, false, 0, 0));
         // Even when that Catalog cannot be read, which with nothing skipped is today's error.
         let (_b, broken) = broken_imdb();
+        change(&conn, |s| s.sources_off = names(&["wikipedia"]));
         assert!(search_skipping(&conn, &vault, &broken, &none, Movie, "amelie", &[]).is_err());
         let next = search_skipping(&conn, &vault, &broken, &none, Movie, "amelie", &["catalog:imdb"]).unwrap();
         assert_eq!((next.source, next.found.len(), next.asked.len()), (None, 0, 0));
@@ -1597,7 +1891,7 @@ mod tests {
         let added = add(&mut conn, d.path(), &vault, &entries(200), Manga, "mangadex", id).unwrap();
         assert!(added.missed.is_empty());
         let w = works::get(&conn, added.id).unwrap();
-        assert_eq!((w.title.as_str(), w.synopsis.as_str()), ("English Example", "English text."));
+        assert_eq!((w.title.as_str(), w.synopsis.as_str()), ("English Example", "English text."), "two that say as much do not take turns");
         assert_eq!(w.ratings.iter().map(|r| (r.origin.as_str(), r.shown.as_str())).collect::<Vec<_>>(), [("kitsu", "78.5%")]);
         assert_eq!(codes_of(&conn, added.id), pairs(&[("kitsu", "manga/123"), ("mangadex", id), ("myanimelist", "manga/55")]));
         assert_eq!(calls(&conn, "kitsu"), 1);
@@ -1614,11 +1908,112 @@ mod tests {
     }
 
     #[test]
+    fn an_anime_is_asked_of_tmdb_by_the_code_wikidata_gives_and_never_keeps_that_code() {
+        let (d, mut conn, vault) = setup();
+        vault.set("tmdb", TMDB_KEY).unwrap();
+        let data = "https://www.wikidata.org/w/api.php?action=";
+        let rec = Recorded::new(&[
+            (KITSU_ONE_PIECE, 200, Some("kitsu-anime-one-piece.json")),
+            (&format!("{data}query&list=search&srlimit=1&format=json&srsearch=haswbstatement%3AP4086%3D21"), 200, Some("wikidata-search-hand.json")),
+            (&format!("{data}wbgetentities&props=labels%7Csitelinks%7Cclaims&languages=en%7Cmul%7Cpt&sitefilter=enwiki%7Cptwiki&format=json&ids=Q9001"), 200, Some("wikidata-anime-hand.json")),
+            (&format!("{data}wbgetentities&props=labels&languages=en%7Cmul%7Cpt&format=json&ids=Q1%7CQ2%7CQ3%7CQ4"), 200, Some("wikidata-names-hand.json")),
+            (&format!("https://api.themoviedb.org/3/{}&api_key=", tmdb::details_path("tv", "37854")), 200, Some("tmdb-tv-details.json")),
+            ("https://media.kitsu.app/anime/poster_images/12/large.jpg", 200, Some("image-example.png")),
+        ]);
+        let added = add(&mut conn, d.path(), &vault, &rec, Anime, "kitsu", "anime/12").unwrap();
+        assert!(added.missed.is_empty(), "{:?}", added.missed);
+        let w = works::get(&conn, added.id).unwrap();
+        assert_eq!((calls(&conn, "tmdb"), w.cast.unwrap().source.as_str()), (1, "wikipedia"));
+        assert_eq!(w.ratings.iter().map(|r| r.origin.as_str()).collect::<Vec<_>>(), ["kitsu"]);
+        assert_eq!(codes_of(&conn, added.id), pairs(&[("kitsu", "anime/12"), ("myanimelist", "anime/21")]), "each season is a work, and one series at TMDB");
+    }
+
+    #[test]
+    fn a_movie_is_searched_in_wikipedia_only_when_nothing_else_answered() {
+        let (_d, conn, vault) = setup();
+        let next = |skip: &[&str]| plan_search(&conn, &vault, &settings(&conn), Movie, today(), &names(skip)).unwrap().map(|a| a.source());
+        assert_eq!((next(&[]), next(&["wikipedia"]), next(&["catalog:imdb"])), (Some("wikipedia"), None, None));
+        vault.set("tmdb", TMDB_KEY).unwrap();
+        assert_eq!((next(&[]), next(&["tmdb"])), (Some("tmdb"), None));
+    }
+
+    #[test]
+    fn a_small_cover_gives_its_place_to_the_one_of_a_later_source() {
+        let (d, mut conn, vault) = setup();
+        vault.set("tmdb", TMDB_KEY).unwrap();
+        let data = "https://www.wikidata.org/w/api.php?action=";
+        let page = "wikipedia.org/w/api.php?action=query&prop=extracts%7Cpageimages&explaintext=1&exsectionformat=wiki&piprop=thumbnail&pithumbsize=500&pilicense=any&redirects=1&format=json&formatversion=2&titles=";
+        let rec = Recorded::new(&[
+            (&format!("{data}wbgetentities&props=labels%7Csitelinks%7Cclaims&languages=en%7Cmul%7Cpt&sitefilter=enwiki%7Cptwiki&format=json&ids=Q9001"), 200, Some("wikidata-item-hand.json")),
+            (&format!("{data}wbgetentities&props=labels&languages=en%7Cmul%7Cpt&format=json&ids=Q1%7CQ2%7CQ3%7CQ4"), 200, Some("wikidata-names-hand.json")),
+            (&format!("https://pt.{page}A%20Mar%C3%A9"), 200, Some("wikipedia-pt-hand.json")),
+            (&format!("https://en.{page}The%20Tide%20%28film%29"), 200, Some("wikipedia-en-hand.json")),
+            ("https://api.themoviedb.org/3/find/tt9000001?external_source=imdb_id&api_key=", 200, Some("tmdb-find-movie-hand.json")),
+            (TMDB_MOVIE, 200, Some("tmdb-movie-details.json")),
+            // The one of Wikipedia is not here: asking for it would panic.
+            (TMDB_MOVIE_COVER, 200, Some("image-example.png")),
+        ]);
+        let added = add(&mut conn, d.path(), &vault, &rec, Movie, "wikipedia", "Q9001").unwrap();
+        assert_eq!(works::get(&conn, added.id).unwrap().title, "The Tide");
+        assert!(!conn.query_row("SELECT cover_small FROM work", [], |r| r.get::<_, bool>(0)).unwrap());
+    }
+
+    #[test]
+    fn a_photo_goes_to_the_same_name_in_the_crew_of_another_source() {
+        let person = |name: &str, photo: Option<&str>| Person { name: name.into(), role: "Producer".into(), photo: photo.map(str::to_owned) };
+        let with = |source: &str, all: Vec<Person>| Details { extras: vec![(source.into(), Extra::Crew(all))], ..empty(source, "1", MediaType::Music) };
+        let free = "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1a/A.jpg/330px-A.jpg";
+        let kitsu = "https://media.kitsu.app/person/1/image/medium-a.jpeg";
+        let album = with("musicbrainz", ["Avery Sample", "MOCK Kentaro", "No One", "Some One"].map(|n| person(n, None)).into());
+        let d = merge(album, with("wikipedia", vec![person("avery sample", Some(free)), person("Kentarou Mock", Some(kitsu))]), "BR");
+        let [(source, Extra::Crew(crew))] = &d.extras[..] else { panic!("{:?}", d.extras) };
+        assert_eq!((source.as_str(), crew.len(), crew.iter().map(|p| p.photo.as_deref()).collect::<Vec<_>>()), ("musicbrainz", 4, vec![Some(free), Some(kitsu), None, None]));
+        assert_eq!(same_name("Kentarō Mock"), same_name("Kentarou Mock"));
+        // Whoever serves the photo is who must be on, not whoever gave the name.
+        let (dir, rec) = (tempfile::tempdir().unwrap(), Recorded::new(&[(kitsu, 200, Some("image-example.png"))]));
+        assert_eq!(thumb(&Recorded::new(&[]), dir.path(), &["kitsu".into()], "musicbrainz", kitsu), Err("That Source is off.".to_owned()));
+        assert!(thumb(&rec, dir.path(), &["musicbrainz".into()], "musicbrainz", kitsu).is_ok());
+    }
+
+    #[test]
+    fn who_reads_an_audiobook_aloud_is_not_lost_to_the_makers_of_the_book() {
+        let crew = |all: &[(&str, &str)]| Extra::Crew(all.iter().map(|(name, role)| Person { name: (*name).into(), role: (*role).into(), photo: (*role == "Author").then(|| "https://upload.wikimedia.org/a.jpg".into()) }).collect());
+        let with = |source: &str, extra: Extra| Details { extras: vec![(source.into(), extra)], ..empty(source, "1", MediaType::Audiobook) };
+        let read = crew(&[("Avery Sample", "Writer"), ("Casey Mock", "Narrator")]);
+        let book = || with("wikipedia", crew(&[("Avery Sample", "Author")]));
+        let told = |base: Details| match &merge(base, book(), "BR").extras[..] {
+            [(source, Extra::Crew(all))] => (source.clone(), all.iter().map(|p| (p.role.clone(), p.photo.is_some())).collect::<Vec<_>>()),
+            other => panic!("{other:?}"),
+        };
+        // The author gets the photo that the other Source has.
+        assert_eq!(told(with("librivox", read)), ("librivox".to_string(), vec![("Writer".to_string(), true), ("Narrator".into(), false)]));
+        assert_eq!(told(with("itunes", crew(&[("Avery Sample", "Writer")]))), ("itunes".to_string(), vec![("Writer".to_string(), true)]));
+    }
+
+    #[test]
+    fn a_source_whose_code_comes_after_its_turn_is_asked_then() {
+        let (d, mut conn, vault) = setup();
+        let data = "https://www.wikidata.org/w/api.php?action=";
+        let album = "00000000-0000-4000-8000-000000000010";
+        let rec = Recorded::new(&[
+            ("https://itunes.apple.com/lookup?id=71&entity=song&limit=200&country=BR&lang=en_us", 200, Some("itunes-album-hand.json")),
+            ("https://is1-ssl.mzstatic.com/image/thumb/Music1/example.png/600x600bb.jpg", 200, Some("image-example.png")),
+            (&format!("{data}query&list=search&srlimit=1&format=json&srsearch=haswbstatement%3AP2281%3D71"), 200, Some("wikidata-search-hand.json")),
+            (&format!("{data}wbgetentities&props=labels%7Csitelinks%7Cclaims&languages=en%7Cmul%7Cpt&sitefilter=enwiki%7Cptwiki&format=json&ids=Q9001"), 200, Some("wikidata-album-hand.json")),
+            (&format!("https://musicbrainz.org/ws/2/release-group/{album}?fmt=json&inc=artist-credits+genres+ratings+releases+media"), 503, Some("not-json-example.html")),
+        ]);
+        // MusicBrainz comes first in the order, and no Source had its code then.
+        let added = add(&mut conn, d.path(), &vault, &rec, MediaType::Music, "itunes", "71").unwrap();
+        assert_eq!(added.missed, ["musicbrainz"], "it was asked, once");
+        assert_eq!(codes_of(&conn, added.id), pairs(&[("itunes", "71"), ("musicbrainz", album)]));
+    }
+
+    #[test]
     fn an_anime_added_from_kitsu_is_filled_by_myanimelist_by_kitsu_s_code() {
         let (d, mut conn, vault) = setup();
         vault.set("myanimelist", "mal-id").unwrap();
         // MyAnimeList comes before Kitsu in the order: the Kitsu row's add still asks it.
-        assert_eq!(plan_of(&conn, &vault, Anime, "kitsu", "anime/12"), ["kitsu", "myanimelist"]);
+        assert_eq!(plan_of(&conn, &vault, Anime, "kitsu", "anime/12"), ["kitsu", "myanimelist", "wikipedia"]);
         let mal = format!("https://api.myanimelist.net/v2/anime/21?fields={}", myanimelist::DETAILS_FIELDS);
         let rec = Recorded::new(&[
             (KITSU_ONE_PIECE, 200, Some("kitsu-anime-one-piece.json")),
@@ -1642,7 +2037,7 @@ mod tests {
     fn a_series_added_from_the_tmdb_row_also_gets_tvmaze() {
         let (d, mut conn, vault) = setup();
         vault.set("tmdb", TMDB_KEY).unwrap();
-        assert_eq!(plan_of(&conn, &vault, Series, "tmdb", "tv/1396"), ["tmdb", "tvmaze"]);
+        assert_eq!(plan_of(&conn, &vault, Series, "tmdb", "tv/1396"), ["tmdb", "tvmaze", "wikipedia"]);
         let rec = Recorded::new(&[
             (TMDB_TV, 200, Some("tmdb-tv-details-pt.json")),
             (TVMAZE_BY_IMDB, 200, Some("tvmaze-show-breaking-bad.json")),
@@ -1662,8 +2057,8 @@ mod tests {
         let (_d, conn, vault) = setup();
         vault.set("tmdb", TMDB_KEY).unwrap();
         vault.set("myanimelist", "mal-id").unwrap();
-        assert_eq!(plan_of(&conn, &vault, Series, "tvmaze", "169"), ["tvmaze", "tmdb"]);
-        assert_eq!(plan_of(&conn, &vault, Anime, "myanimelist", "anime/21"), ["myanimelist", "kitsu"]);
+        assert_eq!(plan_of(&conn, &vault, Series, "tvmaze", "169"), ["tvmaze", "tmdb", "wikipedia"]);
+        assert_eq!(plan_of(&conn, &vault, Anime, "myanimelist", "anime/21"), ["myanimelist", "kitsu", "wikipedia", "tmdb"]);
     }
 
     #[test]
@@ -1680,7 +2075,7 @@ mod tests {
         let (_d, conn, vault) = setup();
         let (_c, cat) = catalogs_with(&["imdb"]);
         assert_eq!(plan_catalog(&settings(&conn), &cat, Movie).map(|c| c.id), Some("imdb"));
-        change(&conn, |s| s.sources_off = vec!["imdb".into()]);
+        change(&conn, |s| s.sources_off = names(&["imdb", "wikipedia"]));
         assert!(plan_catalog(&settings(&conn), &cat, Movie).is_none());
         // Nor is a live one ready: the answer says no Source is, not "nothing found on this computer".
         assert_eq!(search_in(&conn, &vault, &cat, &Recorded::new(&[]), Movie, "amelie").unwrap(), (None, false, vec![]));
@@ -1882,7 +2277,6 @@ mod tests {
 
     #[test]
     fn kitsu_and_openlibrary_look_up_their_own_code() {
-        assert_eq!(COMPLETE.len(), 6);
         assert!(completing("kitsu").is_some() && completing("openlibrary").is_some());
         let rec = Recorded::new(&[(KITSU_ONE_PIECE, 200, Some("kitsu-anime-one-piece.json")), (OL_WORK, 200, Some("openlibrary-work-dune.json")), (OL_EXTRA, 200, Some("openlibrary-extra-dune.json"))]);
         let anime = pairs(&[("myanimelist", "anime/21"), ("kitsu", "anime/12")]);
@@ -1958,5 +2352,50 @@ mod tests {
 {}", checked - missed.len(), missed.join("
 "));
         assert!(missed.len() * 10 <= checked, "{} of {checked} were not found", missed.len());
+    }
+
+    #[test]
+    fn a_type_says_what_its_list_may_be_narrowed_to() {
+        let (_d, conn, vault) = setup();
+        let offered = |t, titles| {
+            let mut reply = DiscoverReply { source: None, catalog: false, found: vec![], more: false, titles, topics: vec![], best: false, problem: None };
+            offer(&conn, &vault, &settings(&conn), t, &mut reply).unwrap();
+            (reply.best, reply.topics)
+        };
+        // Kitsu has categories and a ranking; for movies nobody is ready until TMDB has its key or the Catalog is on the computer.
+        let (best, topics) = offered(Anime, None);
+        assert!(best && topics.contains(&"Horror") && topics.contains(&"Samurai") && !topics.contains(&"Western"));
+        assert_eq!(offered(Movie, None), (false, vec![]));
+        let (best, topics) = offered(Movie, Some("imdb"));
+        assert!(best && topics.contains(&"Western") && !topics.contains(&"Samurai"));
+        // TMDB has politics among the series, and the Catalog does not.
+        vault.set("tmdb", TMDB_KEY).unwrap();
+        assert!(offered(Series, None).1.contains(&"Politics") && !offered(Series, Some("imdb")).1.contains(&"Politics"));
+        // The Catalog of the books has no genres, but Open Library is asked by subject.
+        assert!(offered(Book, Some("openlibrary")).1.contains(&"Horror"));
+        change(&conn, |s| s.sources_off = names(&["openlibrary", "neodb"]));
+        assert_eq!(offered(Book, None), (false, vec![]));
+    }
+
+    #[test]
+    fn a_narrowed_list_comes_from_the_catalog_first_and_then_from_who_gives_it() {
+        let (_d, conn, vault) = setup();
+        let (_c, cat) = catalogs_with(&["imdb", "openlibrary"]);
+        let s = settings(&conn);
+        let horror = Filter { topic: Some("Horror".into()), ..Default::default() };
+        let r = by_catalog(&s, &cat, Movie, &horror).unwrap();
+        assert_eq!((r.source, r.catalog, r.more), (Some("imdb"), true, false));
+        // The books on this computer have no genres: the live Source is asked, with its own word.
+        assert!(by_catalog(&s, &cat, Book, &horror).is_none() && by_catalog(&s, &cat, Book, &Filter { best: true, ..Default::default() }).is_some());
+        let wanted = horror.wanted().unwrap();
+        let asked = plan_popular(&conn, &vault, &s, Book, None, wanted.as_ref(), today()).unwrap();
+        let rec = Recorded::new(&[("https://openlibrary.org/search.json?q=subject_key%3Ahorror&sort=readinglog&limit=50&page=1&fields=key%2Ctitle%2Cauthor_name%2Cfirst_publish_year%2Ccover_i%2Csubject", 200, Some("openlibrary-search-dune.json"))]);
+        let (reply, failed) = run_popular(&rec, &cat, &s, asked, Book, wanted.as_ref(), 1);
+        let reply = finish_popular(&conn, reply, failed, false, now()).unwrap();
+        assert_eq!((reply.source, reply.found.len(), &reply.found[0].topics), (Some("openlibrary"), 3, &vec!["Horror".to_string()]));
+        // A list only a Catalog has says so, and never comes as the best known works.
+        for only in [Filter { decade: Some(1990), ..Default::default() }, Filter { best: true, ..horror.clone() }] {
+            assert_eq!(only.wanted().unwrap_err().to_string(), "This list needs a Catalog on this computer. Download one in Settings › Sources.");
+        }
     }
 }

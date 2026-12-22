@@ -27,12 +27,13 @@ pub struct Slot {
 
 // The origin of each list: every key it may hold, in its original order, with its default visibility.
 // Later tasks append their pages here.
-const PAGES: &[(&str, bool)] = &[("home", true), ("discover", true), ("progress", true), ("statistics", true), ("journal", true), ("collections", true)];
+const PAGES: &[(&str, bool)] = &[("home", true), ("discover", true), ("progress", true), ("calendar", true), ("statistics", true), ("journal", true), ("collections", true)];
 const TYPE_SLOTS: &[(&str, bool)] = &[
     ("all", true), ("movie", true), ("series", true), ("anime", true), ("manga", true), ("book", true),
     ("comic", false), ("music", false), ("game", false), ("podcast", false), ("audiobook", false), ("board_game", false), ("video", false),
 ];
-const ROWS: &[(&str, bool)] = &[("in_progress", true), ("up_next", true), ("recently_finished", true), ("planned", true), ("highest", false)];
+// `continue` is the last works marked, `in_progress` a row for each type, and `popular` what the Sources list, of every type.
+const ROWS: &[(&str, bool)] = &[("continue", true), ("in_progress", true), ("news", true), ("suggested", true), ("recently_finished", true), ("planned", true), ("popular", true), ("highest", false)];
 // The sections of the work page below the cover and the ticket. `links` (stage D) has nothing to show yet.
 const SECTIONS: &[(&str, bool)] = &[("scores", true), ("story", true), ("facts", true), ("watch", true), ("parts", true), ("people", true), ("links", true), ("mine", true)];
 pub const PRESETS: [&str; 7] = ["dark", "light", "catppuccin_mocha", "catppuccin_latte", "dracula", "nord", "gruvbox_dark"];
@@ -174,6 +175,10 @@ pub struct Settings {
     pub catalogs_offered: Vec<String>,
     /// Whether works from a Source are checked in the background when the app opens.
     pub check_at_open: bool,
+    /// Whether Discover and the Home suggest works from the person's scores.
+    pub suggestions: bool,
+    /// Whether the suggestions that carry a warning are shown.
+    pub warned: bool,
     /// The country whose places to watch a work keeps: two capital letters, like "BR".
     pub watch_country: String,
 }
@@ -275,12 +280,15 @@ impl Default for Settings {
             imdb_cast: false,
             catalogs_offered: vec![],
             check_at_open: true,
+            suggestions: true,
+            warned: true,
             watch_country: "BR".into(),
         }
     }
 }
 
 /// Per type: drops unknown, repeated and not-serving ids, and puts each missing id right after the id before it in the default order, or first.
+/// The last one of the default order goes last: it is there for what no other one has.
 fn normalize_order(mut saved: BTreeMap<MediaType, Vec<String>>) -> BTreeMap<MediaType, Vec<String>> {
     MediaType::ALL
         .into_iter()
@@ -294,8 +302,8 @@ fn normalize_order(mut saved: BTreeMap<MediaType, Vec<String>>) -> BTreeMap<Medi
             }
             for (i, &id) in origin.iter().enumerate() {
                 if !out.iter().any(|o| o == id) {
-                    let at = i.checked_sub(1).and_then(|p| out.iter().position(|o| o == origin[p])).map_or(0, |p| p + 1);
-                    out.insert(at, id.into());
+                    let after = i.checked_sub(1).and_then(|p| out.iter().position(|o| o == origin[p])).map_or(0, |p| p + 1);
+                    out.insert(if i + 1 == origin.len() { out.len() } else { after }, id.into());
                 }
             }
             (t, out)
@@ -591,7 +599,7 @@ mod tests {
     fn a_menu_saved_with_only_home_gets_the_others_after_it() {
         let (_d, conn) = setup();
         put(&conn, r#"{"menu_top":[{"key":"home","shown":false}]}"#);
-        assert_eq!(load(&conn).unwrap().menu_top, [Slot { key: "home".into(), shown: false }, Slot { key: "discover".into(), shown: true }, Slot { key: "progress".into(), shown: true }, Slot { key: "statistics".into(), shown: true }, Slot { key: "journal".into(), shown: true }, Slot { key: "collections".into(), shown: true }]);
+        assert_eq!(load(&conn).unwrap().menu_top, [Slot { key: "home".into(), shown: false }, Slot { key: "discover".into(), shown: true }, Slot { key: "progress".into(), shown: true }, Slot { key: "calendar".into(), shown: true }, Slot { key: "statistics".into(), shown: true }, Slot { key: "journal".into(), shown: true }, Slot { key: "collections".into(), shown: true }]);
     }
 
     #[test]
@@ -599,7 +607,7 @@ mod tests {
         let (_d, conn) = setup();
         put(&conn, r#"{"menu_top":[{"key":"collections","shown":true},{"key":"home","shown":true},{"key":"journal","shown":false},{"key":"progress","shown":true},{"key":"statistics","shown":true}]}"#);
         let top = load(&conn).unwrap().menu_top;
-        assert_eq!(names(&top), ["collections", "home", "discover", "journal", "progress", "statistics"]);
+        assert_eq!(names(&top), ["collections", "home", "discover", "journal", "progress", "calendar", "statistics"]);
         assert!(top[2].shown && !top[3].shown);
     }
 
@@ -615,7 +623,7 @@ mod tests {
         let (_d, conn) = setup();
         put(&conn, r#"{"menu_top":[{"key":"collections","shown":true},{"key":"progress","shown":false},{"key":"home","shown":true}]}"#);
         let keys: Vec<_> = load(&conn).unwrap().menu_top.into_iter().map(|s| s.key).collect();
-        assert_eq!(keys, ["collections", "progress", "statistics", "journal", "home", "discover"]);
+        assert_eq!(keys, ["collections", "progress", "calendar", "statistics", "journal", "home", "discover"]);
     }
 
     #[test]
@@ -624,8 +632,8 @@ mod tests {
         put(&conn, r#"{"menu_top":[{"key":"collections","shown":true},{"key":"journal","shown":false},{"key":"progress","shown":true},{"key":"home","shown":true}]}"#);
         let top = load(&conn).unwrap().menu_top;
         let keys: Vec<_> = top.iter().map(|s| s.key.as_str()).collect();
-        assert_eq!(keys, ["collections", "journal", "progress", "statistics", "home", "discover"]);
-        assert!(top[3].shown);
+        assert_eq!(keys, ["collections", "journal", "progress", "calendar", "statistics", "home", "discover"]);
+        assert!(top[4].shown);
     }
 
     #[test]
@@ -895,8 +903,10 @@ mod tests {
         let s = load(&conn).unwrap();
         assert_eq!(s.score_format, ScoreFormat::Stars);
         assert_eq!(s.source_order.len(), 12);
-        assert_eq!(order(&s, MediaType::Series), ["tvmaze", "tmdb", "imdb", "mdblist"]);
-        assert!(order(&s, MediaType::Game).is_empty());
+        assert_eq!(order(&s, MediaType::Series), ["tvmaze", "tmdb", "imdb", "mdblist", "wikipedia"]);
+        for t in MediaType::ALL {
+            assert_eq!(order(&s, t), default_order(t));
+        }
         assert!(s.sources_off.is_empty());
     }
 
@@ -913,7 +923,7 @@ mod tests {
         put(&conn, r#"{"font":"mono","sources_off":["tmdb","nope","tmdb"],"source_order":{"movie":["mdblist","nope","tmdb"]}}"#);
         let s = load(&conn).unwrap();
         assert_eq!(s.font, Font::Mono);
-        assert_eq!(order(&s, MediaType::Movie), ["mdblist", "tmdb", "imdb"]);
+        assert_eq!(order(&s, MediaType::Movie), ["mdblist", "tmdb", "imdb", "wikipedia"]);
         assert_eq!(s.sources_off, ["tmdb"]);
     }
 
@@ -939,7 +949,7 @@ mod tests {
         let (_d, conn) = setup();
         put(&conn, r#"{"source_order":{"book":["tmdb","openlibrary"],"game":["tmdb"]}}"#);
         let s = load(&conn).unwrap();
-        assert_eq!(order(&s, MediaType::Book), ["openlibrary"]);
-        assert!(order(&s, MediaType::Game).is_empty());
+        assert_eq!(order(&s, MediaType::Book), default_order(MediaType::Book));
+        assert_eq!(order(&s, MediaType::Game), default_order(MediaType::Game));
     }
 }

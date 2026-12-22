@@ -1,40 +1,51 @@
-import { progressLines } from "./progress";
+import { publicOf } from "./compare";
+import { ofType, onTypes } from "./library";
 import type { Route } from "./state.svelte";
-import type { Settings, WorkCard } from "./types";
+import type { MediaType, Settings, WorkCard } from "./types";
 
-const ROW = 20;
+/** How many covers a row holds before its "See all". */
+export const ROW = 30;
+/** How many of the last works marked stand at the top. */
+const LAST = 6;
 const cmpTitle = new Intl.Collator("en", { sensitivity: "base", numeric: true }).compare;
 
 /** The works of each row, in the order Rust sends them unless the row says otherwise. */
 const PICK: Record<string, (works: WorkCard[]) => WorkCard[]> = {
+  continue: (works) => works.filter((w) => w.status === "in_progress"),
   in_progress: (works) => works.filter((w) => w.status === "in_progress"),
-  up_next: (works) => progressLines(works, "all", "closest").filter((l) => l.left).map((l) => l.work),
   recently_finished: (works) => works.filter((w) => w.finished_on).sort((a, b) => (b.finished_on as string).localeCompare(a.finished_on as string)),
-  planned: (works) => works.filter((w) => w.status === "planned"),
+  // What most people rate highest first, and what nobody rated last.
+  planned: (works) => works.filter((w) => w.status === "planned").sort((a, b) => (publicOf(b) ?? -1) - (publicOf(a) ?? -1)),
+  // Not only works of the list: the screen fills these from what Discover reads.
+  news: () => [],
+  suggested: () => [],
+  popular: () => [],
   highest: (works) => works.filter((w) => w.score !== null).sort((a, b) => (b.score as number) - (a.score as number) || cmpTitle(a.title, b.title)),
 };
 
-/** The rows that are on, in the saved order, with how many works each has before the cut. An empty row is left out, except what is in progress. */
-export function homeRows(works: WorkCard[], s: Settings): { key: string; works: WorkCard[]; total: number }[] {
-  const on = s.home_rows.filter((x) => x.shown && x.key in PICK);
-  // Up next leaves out what the In progress row already shows.
-  const seen = on.some((x) => x.key === "in_progress") ? new Set(PICK.in_progress(works).slice(0, ROW)) : new Set<WorkCard>();
-  return on
-    .map(({ key }) => {
-      const all = key === "up_next" ? PICK[key](works).filter((w) => !seen.has(w)) : PICK[key](works);
-      return { key, works: all.slice(0, ROW), total: all.length };
+export type HomeRow = { key: string; /** Its only type, for what is in progress. */ type: MediaType | null; works: WorkCard[]; total: number };
+
+/** The rows that are on, in the saved order, with how many works each has before the cut: what is in progress has one for each type. An empty row is left out, except what is in progress and what the screen fills. */
+export function homeRows(works: WorkCard[], s: Settings): HomeRow[] {
+  const row = (key: string, type: MediaType | null, all: WorkCard[]): HomeRow => ({ key, type, works: all.slice(0, key === "continue" ? LAST : ROW), total: all.length });
+  return s.home_rows
+    .filter((x) => x.shown && x.key in PICK)
+    .flatMap(({ key }) => {
+      const all = PICK[key](works);
+      return key === "in_progress" ? onTypes(s).map((type) => row(key, type, ofType(all, type))) : [row(key, null, all)];
     })
-    .filter((r) => r.works.length || r.key === "in_progress");
+    .filter((r) => r.works.length || ["continue", "news", "suggested", "popular"].includes(r.key));
 }
 
-/** One planned work, chosen by `random` (a number from 0 up to 1), or null when nothing is planned. */
-export function pickPlanned(works: WorkCard[], random = Math.random): WorkCard | null {
-  const planned = works.filter((w) => w.status === "planned");
-  return planned[Math.floor(random() * planned.length)] ?? null;
+/** The first of each list, then the second of each, and so on: a row of every type. */
+export function mixed<T>(lists: T[][], limit = ROW): T[] {
+  const out: T[] = [];
+  for (let i = 0; out.length < limit && lists.some((l) => i < l.length); i++) out.push(...lists.flatMap((l) => l.slice(i, i + 1)));
+  return out.slice(0, limit);
 }
 
 // Later tasks add their pages here.
-const ROUTES: Record<string, Route> = { home: { screen: "home" }, discover: { screen: "discover", type: "all" }, progress: { screen: "progress" }, statistics: { screen: "statistics" }, journal: { screen: "journal", day: null }, collections: { screen: "collections" } };
+const ROUTES: Record<string, Route> = { home: { screen: "home" }, discover: { screen: "discover", type: "all" }, progress: { screen: "progress" }, calendar: { screen: "calendar" }, statistics: { screen: "statistics" }, journal: { screen: "journal", day: null }, collections: { screen: "collections" } };
 
 /** Where each page of the top menu goes. */
 export const pageRoute = (key: string): Route => ROUTES[key] ?? { screen: "library" };

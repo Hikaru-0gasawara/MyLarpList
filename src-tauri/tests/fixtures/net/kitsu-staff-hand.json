@@ -1,0 +1,7 @@
+{ "data": [
+  { "type": "mediaStaff", "id": "1", "attributes": { "role": "Theme Song Performance" }, "relationships": { "person": { "data": { "type": "people", "id": "3" } } } },
+  { "type": "mediaStaff", "id": "2", "attributes": { "role": "Director, Episode Director, Series Composition" }, "relationships": { "person": { "data": { "type": "people", "id": "2" } } } }
+], "included": [
+  { "type": "people", "id": "2", "attributes": { "name": "Avery Sample", "image": { "medium": "https://media.kitsu.app/person/2/medium.jpeg" } } },
+  { "type": "people", "id": "3", "attributes": { "name": "Someone Else", "image": null } }
+] }

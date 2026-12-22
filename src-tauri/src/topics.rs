@@ -1,4 +1,6 @@
-use rusqlite::{params, Transaction};
+use rusqlite::{params, Connection, Transaction};
+
+use crate::found::Found;
 
 pub const STARTER: &[&str] = &[
     "Action", "Adventure", "Comedy", "Drama", "Fantasy", "Horror", "Mystery", "Romance", "Sci-fi",
@@ -60,16 +62,55 @@ const ALIASES: &[(&str, &[&str])] = &[
     ("superhero", &["Superheroes"]),
     ("gourmet", &["Food"]),
     ("slice of life", &["Slice of life"]),
+    ("dystopian", &["Dystopia"]),
+    ("political", &["Politics"]),
+    ("satirical", &["Satire"]),
+    ("biographical", &["Biography"]),
+    ("romantic", &["Romance"]),
+    ("coming-of-age", &["Coming of age"]),
+    ("sport", &["Sports"]),
+    ("warfare", &["War"]),
+    ("school life", &["School"]),
+    ("working life", &["Work"]),
+    ("cooking", &["Food"]),
+    ("zombie", &["Zombies"]),
+    ("ghost", &["Ghosts"]),
+    ("pirate", &["Pirates"]),
+    ("demons", &["Monsters"]),
+    ("post apocalypse", &["Post-apocalyptic"]),
 ];
+
+/// How a genre of Wikidata may end: "dystopian fiction", "superhero film".
+const KINDS: &[&str] = &[" fiction", " film", " novel", " literature", " story", " comics", " anime and manga", " television series", " video game", " game"];
 
 /// The stored topics that a Source's genres stand for, in the order received and without repeats.
 /// A genre that no stored topic matches is dropped: a Source never makes new topics.
 pub fn from_genres(tx: &Transaction, genres: &[String]) -> rusqlite::Result<Vec<String>> {
-    let stored = tx.prepare("SELECT name FROM topic ORDER BY id")?.query_map([], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(matching(&stored(tx)?, genres))
+}
+
+/// Turns the genres of each result into the stored topics.
+pub fn known<'a>(conn: &Connection, all: impl Iterator<Item = &'a mut Found>) -> rusqlite::Result<()> {
+    let stored = stored(conn)?;
+    for f in all.filter(|f| !f.topics.is_empty()) {
+        f.topics = matching(&stored, &f.topics);
+    }
+    Ok(())
+}
+
+fn stored(conn: &Connection) -> rusqlite::Result<Vec<String>> {
+    conn.prepare("SELECT name FROM topic ORDER BY id")?.query_map([], |r| r.get::<_, String>(0))?.collect()
+}
+
+fn matching(stored: &[String], genres: &[String]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for genre in genres.iter().map(|g| g.trim()) {
         let key = genre.to_lowercase();
-        let names: Vec<&str> = ALIASES.iter().find(|(a, _)| *a == key).map_or(vec![genre], |(_, n)| n.to_vec());
+        let alias = |key: &str| ALIASES.iter().find(|(a, _)| *a == key).map(|(_, n)| n.to_vec());
+        let bare = KINDS.iter().find_map(|kind| key.strip_suffix(kind));
+        // A topic of the person may have the whole name: "Visual novel".
+        let whole = stored.iter().any(|s| s.to_lowercase() == key).then(|| vec![genre]);
+        let names: Vec<&str> = whole.or_else(|| alias(&key)).or_else(|| bare.map(|bare| alias(bare).unwrap_or(vec![bare]))).unwrap_or(vec![genre]);
         for name in names {
             // SQLite NOCASE folds ASCII only, so compare with Rust's lowercase.
             let name = name.to_lowercase();
@@ -80,7 +121,7 @@ pub fn from_genres(tx: &Transaction, genres: &[String]) -> rusqlite::Result<Vec<
             }
         }
     }
-    Ok(out)
+    out
 }
 
 #[cfg(test)]
@@ -97,6 +138,9 @@ mod tests {
         assert_eq!(from_genres(&tx, &g(&["Sci-Fi & Fantasy", "Slice of Life", "Fantasy", "Gourmet", "Super Power"])).unwrap(), ["Sci-fi", "Fantasy", "Slice of life", "Food", "Superheroes"]);
         tx.execute("INSERT INTO topic (name) VALUES ('Ação')", []).unwrap();
         assert_eq!(from_genres(&tx, &g(&["AÇÃO"])).unwrap(), ["Ação"]);
+        assert_eq!(from_genres(&tx, &g(&["social science fiction", "political fiction", "science fiction", "dystopian fiction", "horror film"])).unwrap(), ["Politics", "Sci-fi", "Dystopia", "Horror"]);
+        tx.execute("INSERT INTO topic (name) VALUES ('Visual novel')", []).unwrap();
+        assert_eq!(from_genres(&tx, &g(&["Visual Novel"])).unwrap(), ["Visual novel"]);
         assert_eq!(from_genres(&tx, &g(&["Action & Adventure", "War & Politics", "Historical", "Suspense", "Vampire"])).unwrap(), ["Action", "Adventure", "War", "Politics", "History", "Thriller", "Vampires"]);
     }
 }

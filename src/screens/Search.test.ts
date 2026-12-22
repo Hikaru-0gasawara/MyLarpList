@@ -37,7 +37,7 @@ const enter = () => { field().focus(); return fireEvent.keyDown(field(), { key: 
 const calls = () => vi.mocked(api.searchSources).mock.calls.filter(([, , skip]) => !skip?.length).map(([type]) => type).sort();
 const region = (type: MediaType) => screen.findByRole("region", { name: t.types[type].many });
 /** The covers of a row, without the buttons over them. */
-const covers = (row: HTMLElement) => [...row.querySelectorAll<HTMLElement>("[data-i]")];
+const covers = (row: HTMLElement) => [...row.querySelectorAll<HTMLElement>("[data-i]:not(.all)")];
 let view: ReturnType<typeof render>;
 
 beforeEach(async () => {
@@ -53,6 +53,18 @@ beforeEach(async () => {
   await start();
   render(TopBar);
   view = render(Search);
+});
+
+test("a_video_is_searched_by_its_link_and_a_link_only_among_videos", async () => {
+  app.settings = { ...app.settings, menu_types: app.settings.menu_types.map((x) => (x.key === "video" ? { ...x, shown: true } : x)) };
+  vi.mocked(api.sourcesState).mockResolvedValue([live("tmdb", ["movie"]), live("youtube", ["video"])]);
+  await typeText("hereditary");
+  await enter();
+  await vi.waitFor(() => expect(calls()).toEqual(["movie"]));
+  vi.mocked(api.searchSources).mockClear();
+  await typeText("https://youtu.be/jNQXAC9IVRw");
+  await enter();
+  await vi.waitFor(() => expect(calls()).toEqual(["video"]));
 });
 
 test("typing_alone_asks_no_source", async () => {
@@ -123,6 +135,52 @@ test("a_failing_source_shows_its_sentence_and_try_again_asks_only_that_type", as
   expect(await screen.findByText("Hereditary", { selector: "b" })).toBeTruthy();
   expect(calls()).toEqual(["series"]);
   expect(screen.queryByText(sentence)).toBeNull();
+});
+
+test("the next Source is asked after one that failed, and only the first failure is said", async () => {
+  const failed = (source: string): SearchReply => ({ ...reply(source), problem: `${source} did not answer.` });
+  const replies = [failed("musicbrainz"), failed("other"), reply("itunes", found("music", "itunes", "The Tide"))];
+  const next = async (skip: string[] = []) => replies.find((r) => !skip.includes(r.source!)) ?? NONE;
+  vi.mocked(api.searchSources).mockImplementation((_type, _text, skip) => next(skip));
+  app.search.type = "music";
+  await typeText("the tide");
+  await enter();
+  const music = await region("music");
+  await within(music).findByText("The Tide", { selector: "b" });
+  expect(within(music).getByText("musicbrainz did not answer.")).toBeTruthy();
+  expect(within(music).queryByText("other did not answer.")).toBeNull();
+  // Try again asks only the one that failed, and the rows after it stay.
+  vi.mocked(api.searchSources).mockClear();
+  replies[0] = reply("musicbrainz", found("music", "musicbrainz", "High Tide"));
+  let go!: () => void;
+  vi.mocked(api.searchSources).mockImplementationOnce((_type, _text, skip) => new Promise((done) => (go = () => done(next(skip)))));
+  await fireEvent.click(within(music).getByRole("button", { name: t.found.retry }));
+  expect(within(music).queryByText("other did not answer.")).toBeNull(); // not while the first is asked again
+  go();
+  await within(music).findByText("High Tide", { selector: "b" });
+  expect(api.searchSources).toHaveBeenCalledTimes(1);
+  expect(within(music).getByText("The Tide", { selector: "b" })).toBeTruthy();
+  expect(within(music).getByText("other did not answer.")).toBeTruthy();
+});
+
+test("a Source that another row asked is not asked again when the one that failed is off by now", async () => {
+  let refused = true;
+  const alone = reply("tvmaze", found("series", "tvmaze", "Hereditary"));
+  vi.mocked(api.searchSources).mockImplementation(async (_type, _text, skip = []) => {
+    if (refused && !skip.includes("tmdb")) return { ...reply("tmdb"), problem: "TMDB refused the saved key." };
+    return skip.includes("tvmaze") ? NONE : alone;
+  });
+  app.search.type = "series";
+  await typeText("hereditary");
+  await enter();
+  const series = await region("series");
+  await within(series).findByText("Hereditary", { selector: "b" });
+  refused = false; // its key is marked now, so the Rust side passes it over
+  await fireEvent.click(within(series).getByRole("button", { name: t.found.retry }));
+  await vi.waitFor(() => expect(within(series).queryByRole("button", { name: t.found.retry })).toBeNull());
+  await vi.waitFor(() => expect(document.querySelector(".found [aria-busy=true]")).toBeNull());
+  expect(within(series).getAllByText("Hereditary", { selector: "b" })).toHaveLength(1);
+  expect(within(series).queryByText(t.found.noSource("series"))).toBeNull(); // another row did answer
 });
 
 test("no_ready_source_offers_to_open_sources", async () => {
@@ -276,7 +334,7 @@ test("in_your_list_comes_first_with_status_badges", async () => {
   expect(row.compareDocumentPosition(await region("movie")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
-test("show_all_turns_in_your_list_into_a_grid", async () => {
+test("see_all_turns_in_your_list_into_a_grid", async () => {
   vi.mocked(api.listWorks).mockResolvedValue(Array.from({ length: 21 }, (_, i) => card(`Dune ${i}`)));
   await start();
   app.search.type = "movie";
@@ -286,19 +344,19 @@ test("show_all_turns_in_your_list_into_a_grid", async () => {
   await screen.findByText(t.found.nothing("TMDB"));
   expect(covers(screen.getByRole("list", { name: t.search.inList })).length).toBe(20);
   expect(document.querySelector(".posters")).toBeNull();
-  await fireEvent.click(screen.getByRole("button", { name: t.found.showAll(21) }));
+  await fireEvent.click(screen.getByRole("button", { name: "See all 21 works" }));
   expect(screen.queryByRole("list", { name: t.search.inList })).toBeNull();
   expect(document.querySelectorAll(".posters [data-work]").length).toBe(21);
 });
 
-test("Show all puts the focus on the list heading, not the body", async () => {
+test("See all puts the focus on the list heading, not the body", async () => {
   vi.mocked(api.listWorks).mockResolvedValue(Array.from({ length: 21 }, (_, i) => card(`Dune ${i}`)));
   await start();
   app.search.type = "movie";
   await typeText("dune");
   await enter();
   await screen.findByText(t.found.nothing("TMDB"));
-  await fireEvent.click(screen.getByRole("button", { name: t.found.showAll(21) }));
+  await fireEvent.click(screen.getByRole("button", { name: "See all 21 works" }));
   await vi.waitFor(() => expect(document.activeElement).toBe(document.getElementById("in-list")));
 });
 
@@ -474,7 +532,7 @@ test("a_long_list_groups_its_thousands", async () => {
   expect(screen.getByRole("heading", { level: 2, name: "In your list 1,001" })).toBeTruthy();
   await vi.waitFor(() => expect(app.said).toBe("1,001 in your list."));
   await enter();
-  expect(await screen.findByRole("button", { name: "Show all 1,001" })).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "See all 1,001 works" })).toBeTruthy();
 });
 
 // Bookmark and Add to list, on the covers of a row, with Undo.
@@ -929,12 +987,12 @@ test("the works that the Sources found are always in the row, so one that joins 
   await vi.waitFor(() => expect(names(inList()).slice(19)).toEqual(["Compulsion", "Obsession"]));
   expect(document.activeElement).toBe(last);
   expect(heading()).toBe("In your list 21");
-  expect(screen.queryByRole("button", { name: t.found.showAll(21) })).toBeNull(); // all 21 are in the row
-  // With more than a row that the text finds, Show all counts and shows every one.
+  expect(screen.queryByRole("button", { name: "See all 21 works" })).toBeNull(); // all 21 are in the row
+  // With more than a row that the text finds, See all counts and shows every one.
   await obsessao([compulsion, obsession, ...texts(21)], () => knows(reply("tmdb"), obsession.id));
   await vi.waitFor(() => expect(names(inList()).slice(19)).toEqual(["Obsessão 19", "Obsession"]));
   expect(heading()).toBe("In your list 22");
-  await fireEvent.click(screen.getByRole("button", { name: "Show all 22" }));
+  await fireEvent.click(screen.getByRole("button", { name: "See all 22 works" }));
   const all = [...document.querySelectorAll(".posters [data-work] b")].map((b) => b.textContent);
   expect([all.length, all[0], all[21]]).toEqual([22, "Obsessão 0", "Obsession"]); // the same order as the row
 });
@@ -960,7 +1018,7 @@ test("a status change that ends on another screen leaves the focus there alone",
   vi.mocked(api.setStatus).mockReturnValue(new Promise((r) => (saved = r)));
   await pick(actions("Obsession").change(), "Watched");
   await vi.waitFor(() => expect(api.setStatus).toHaveBeenCalled());
-  app.route = { screen: "home" };
+  app.route = { screen: "progress" };
   (document.activeElement as HTMLElement).blur();
   saved({} as Work);
   await vi.waitFor(() => expect(api.listWorks).toHaveBeenCalledTimes(3)); // the two starts, then after the change

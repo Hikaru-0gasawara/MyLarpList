@@ -20,6 +20,8 @@ export type SourceInfo = {
   gives?: Partial<Record<MediaType, Give[]>>;
   keyLink?: string;
   keySteps?: string[];
+  /** Its key has two halves, each with a field of its own: they are saved together, with ":" between them. */
+  secret?: true;
   /** logo: the Source's own approved file, shown unchanged, only where its terms ask for it. */
   credit?: { text: string; link?: string; logo?: string };
   /** It answers only from its downloaded Catalog, as order.rs says. */
@@ -44,12 +46,13 @@ const g = (what: Give["what"], key = false): Give => ({ what, key });
 const SCREEN: MediaType[] = ["movie", "series"];
 
 export const SOURCE_CATALOG: SourceInfo[] = [
-  // The ten the app uses in stage B.
-  data("tmdb", "TMDB", "Movies and series with posters, backdrops, logos and cast.", SCREEN, "key", {
+  // The first ones the app used.
+  data("tmdb", "TMDB", "Movies and series with posters, backdrops, logos and cast. For anime, the cast and where to watch.", [...SCREEN, "anime"], "key", {
     arrives: "B",
     gives: {
       movie: [g("search", true), g("details", true), g("cover", true), g("logo", true), g("backdrop", true), g("cast", true), g("releases", true)],
       series: [g("search", true), g("details", true), g("cover", true), g("logo", true), g("backdrop", true), g("cast", true), g("releases", true)],
+      anime: [g("details", true), g("cover", true), g("cast", true)],
     },
     keyLink: "https://www.themoviedb.org/settings/api",
     keySteps: [
@@ -96,12 +99,12 @@ export const SOURCE_CATALOG: SourceInfo[] = [
     ],
     credit: { text: "Anime and manga data from MyAnimeList.", link: "https://myanimelist.net" },
   }),
-  data("kitsu", "Kitsu", "Anime and manga with synopses, covers and ratings.", ["anime", "manga"], "none", {
+  data("kitsu", "Kitsu", "Anime and manga with synopses, covers, characters, voices and ratings.", ["anime", "manga"], "none", {
     roles: ["data", "import"],
     arrives: "B",
     gives: {
-      anime: [g("search"), g("details"), g("cover"), g("score"), g("releases")],
-      manga: [g("search"), g("details"), g("cover"), g("score")],
+      anime: [g("search"), g("details"), g("cover"), g("cast"), g("score"), g("releases")],
+      manga: [g("search"), g("details"), g("cover"), g("cast"), g("score")],
     },
     credit: { text: "Anime and manga data from Kitsu.", link: "https://kitsu.app" },
   }),
@@ -122,10 +125,31 @@ export const SOURCE_CATALOG: SourceInfo[] = [
     gives: { manga: [g("search"), g("details"), g("cover"), g("score"), g("releases")] },
     credit: { text: "Manga data from MangaUpdates.", link: "https://www.mangaupdates.com" },
   }),
-  data("openlibrary", "Open Library", "Books with search, covers, authors and ratings.", ["book"], "none", {
+  data("openlibrary", "Open Library", "Books with search, covers, authors with photos, chapters and ratings.", ["book"], "none", {
     arrives: "B",
-    gives: { book: [g("search"), g("details"), g("cover"), g("score")] },
+    gives: { book: [g("search"), g("details"), g("cover"), g("cast"), g("score"), g("releases")] },
     credit: { text: "Book data from Open Library.", link: "https://openlibrary.org" },
+  }),
+  data("wikipedia", "Wikipedia", "Synopses in Portuguese or English, posters, cast and crew with photos, and the scores of Rotten Tomatoes and Metacritic, for what the other Sources lack. It also finds games, comics and board games, and movies while TMDB has no key and the IMDb Catalog is not here.", ["movie", "series", "anime", "manga", "book", "comic", "music", "game", "podcast", "audiobook", "board_game"], "none", {
+    arrives: "C",
+    gives: {
+      movie: [g("search"), g("details"), g("cover"), g("cast"), g("score")],
+      series: [g("details"), g("cover"), g("cast"), g("score")],
+      anime: [g("details"), g("cover"), g("cast")],
+      manga: [g("details"), g("cover"), g("cast")],
+      book: [g("details"), g("cover"), g("cast")],
+      comic: [g("search"), g("details"), g("cover"), g("cast")],
+      music: [g("details"), g("cover"), g("cast"), g("score")],
+      game: [g("search"), g("details"), g("cover"), g("cast"), g("score")],
+      podcast: [g("details"), g("cover"), g("cast")],
+      audiobook: [g("details"), g("cover"), g("cast")],
+      board_game: [g("search"), g("details"), g("cover"), g("cast")],
+    },
+    credit: { text: "Text from Wikipedia, cut to its synopsis section or its first paragraphs, under the CC BY-SA 4.0 license.", link: "https://creativecommons.org/licenses/by-sa/4.0/" },
+  }),
+  data("wikidata", "Wikidata", "Links the codes of the Sources, names the people and keeps the scores of critics. Wikipedia uses it.", ["movie", "series", "anime", "manga", "book", "comic", "music", "game", "podcast", "board_game"], "none", {
+    creditVia: "wikipedia",
+    credit: { text: "People, codes and critics' scores from Wikidata. The photos of people are from Wikimedia Commons, each under its own license.", link: "https://www.wikidata.org" },
   }),
 
   // Other metadata Sources.
@@ -139,17 +163,60 @@ export const SOURCE_CATALOG: SourceInfo[] = [
     unavailable: "The service is down and has announced it is shutting down.",
   }),
   data("anidb", "AniDB", "Anime titles from a daily file.", ["anime"], "none", { unavailable: "Its API requires a registered app name and bans misuse." }),
-  data("mangabaka", "MangaBaka", "Manga, manhwa and manhua search.", ["manga"], "none"),
+  data("mangabaka", "MangaBaka", "Manga, manhwa and manhua with synopses, covers, authors, volumes and an average score.", ["manga"], "none", {
+    arrives: "C",
+    gives: { manga: [g("search"), g("details"), g("cover"), g("cast"), g("score")] },
+    credit: { text: "Manga data from MangaBaka, under the CC BY-NC-SA 4.0 license.", link: "https://creativecommons.org/licenses/by-nc-sa/4.0/" },
+  }),
+  data("neodb", "NeoDB", "Scores that people gave to books, albums, games and podcasts, and some synopses.", ["book", "music", "game", "podcast"], "none", {
+    arrives: "C",
+    gives: { book: [g("details"), g("score")], music: [g("details"), g("score")], game: [g("score")], podcast: [g("details"), g("score")] },
+    credit: { text: "Scores and some synopses come from the NeoDB API.", link: "https://neodb.social" },
+  }),
+  data("brasilapi", "BrasilAPI", "Synopses in Portuguese of books printed in Brazil, by their ISBN. Open Library uses it.", ["book"], "none", {
+    creditVia: "openlibrary",
+    credit: { text: "Some synopses in Portuguese come from the Câmara Brasileira do Livro, through BrasilAPI.", link: "https://brasilapi.com.br" },
+  }),
   data("hardcover", "Hardcover", "Book ratings from readers.", ["book"], "account"),
   data("google-books", "Google Books", "Book search used as a backup.", ["book"], "key"),
   data("bookbrainz", "BookBrainz", "A weekly archive of book data.", ["book"], "none"),
-  data("comicvine", "Comic Vine", "Comic covers, characters and creators.", ["comic"], "key", { arrives: "F" }),
-  data("gcd", "Grand Comics Database", "Comic issues, without covers.", ["comic"], "optional", { arrives: "F" }),
+  data("comicvine", "Comic Vine", "Comics with synopses, covers, characters, creators and issues.", ["comic"], "key", {
+    arrives: "C",
+    gives: { comic: [g("search", true), g("details", true), g("cover", true), g("cast", true)] },
+    keyLink: "https://comicvine.gamespot.com/api/",
+    keySteps: ["Create a free account at comicvine.gamespot.com, or log in.", "Open the API page.", "Copy the API key that the page shows and paste it here."],
+    credit: { text: "Comic data and pictures from Comic Vine.", link: "https://comicvine.gamespot.com/" },
+  }),
+  data("gcd", "Grand Comics Database", "Comics from all over the world, with covers, issues and creators. It allows about ten comics an hour.", ["comic"], "none", {
+    arrives: "C",
+    gives: { comic: [g("search"), g("details"), g("cover"), g("cast")] },
+    credit: { text: "Comic data from the Grand Comics Database, under the CC BY-SA 4.0 license.", link: "https://www.comics.org/" },
+  }),
   data("metron", "Metron", "Comic data, optional.", ["comic"], "account"),
   data("marvel", "Marvel API", "Marvel comics data.", ["comic"], "none", { unavailable: "The service has shut down." }),
-  data("igdb", "IGDB", "Game covers, screenshots, completion times and people.", ["game"], "key", { arrives: "F" }),
-  data("steam", "Steam", "Game details, screenshots and images from the Steam store.", ["game"], "none", { arrives: "F" }),
-  data("vndb", "VNDB", "Visual novel search, ratings and length.", ["game"], "none", { arrives: "F" }),
+  data("igdb", "IGDB", "Games of every platform, with covers, characters, trailers and ratings.", ["game"], "key", {
+    arrives: "C",
+    secret: true,
+    gives: { game: [g("search", true), g("details", true), g("cover", true), g("cast", true), g("score", true), g("releases", true)] },
+    keyLink: "https://dev.twitch.tv/console/apps",
+    keySteps: [
+      "Sign in to Twitch, which owns IGDB, and turn on two-factor authentication for the account.",
+      "Open the developer console and register an application: any name, http://localhost as the address, and Confidential as the client type.",
+      "Open the application, copy the Client ID, then press New Secret and copy that too.",
+      "Paste both here. Do not share the secret.",
+    ],
+    credit: { text: "Game data from IGDB.com.", link: "https://www.igdb.com" },
+  }),
+  data("steam", "Steam", "Games of the Steam store, with texts in Portuguese, covers, reviews and the Metacritic score.", ["game"], "none", {
+    arrives: "C",
+    gives: { game: [g("search"), g("details"), g("cover"), g("score"), g("releases")] },
+    credit: { text: "Game data and images from Steam. MyLarpList is not affiliated with or endorsed by Valve.", link: "https://store.steampowered.com/" },
+  }),
+  data("vndb", "VNDB", "Visual novels with covers, characters, voices, crew, ratings and length.", ["game"], "none", {
+    arrives: "C",
+    gives: { game: [g("search"), g("details"), g("cover"), g("cast"), g("score")] },
+    credit: { text: "Visual novel data from VNDB, under the Open Database License.", link: "https://vndb.org/" },
+  }),
   data("steamgriddb", "SteamGridDB", "Game logos, backdrops and grids.", ["game"], "key", { arrives: "F" }),
   data("thegamesdb", "TheGamesDB", "Game logos and fan art.", ["game"], "key"),
   data("screenscraper", "ScreenScraper", "Retro game logos, fan art and screenshots.", ["game"], "account", {
@@ -164,13 +231,39 @@ export const SOURCE_CATALOG: SourceInfo[] = [
     roles: ["data", "import"],
     unavailable: "No public API.",
   }),
-  data("boardgamegeek", "BoardGameGeek", "Board game covers, designers, ratings and rank.", ["board_game"], "key", { arrives: "F" }),
-  data("musicbrainz", "MusicBrainz", "Albums, tracks, genres and cover art for music.", ["music"], "none", { arrives: "F" }),
+  data("boardgamegeek", "BoardGameGeek", "Board games with covers, designers, players and ratings.", ["board_game"], "key", {
+    arrives: "C",
+    gives: { board_game: [g("search", true), g("details", true), g("cover", true), g("cast", true), g("score", true)] },
+    keyLink: "https://boardgamegeek.com/applications",
+    keySteps: [
+      "Log in at boardgamegeek.com, or create a free account.",
+      "Open the applications page and register a non-commercial application for your own use.",
+      "Wait for BoardGameGeek to approve it, which can take a week or more.",
+      "Create a token for it on the same page and paste it here.",
+    ],
+    credit: { text: "Board game data from BoardGameGeek. Powered by BGG.", link: "https://boardgamegeek.com/" },
+  }),
+  data("musicbrainz", "MusicBrainz", "Albums with tracks, genres, labels, covers and ratings.", ["music"], "none", {
+    arrives: "C",
+    gives: { music: [g("search"), g("details"), g("cover"), g("cast"), g("score"), g("releases")] },
+    credit: { text: "Album data from MusicBrainz. Its genres and scores are under the CC BY-NC-SA 3.0 license.", link: "https://musicbrainz.org" },
+  }),
   data("deezer", "Deezer", "Artist photos and album covers, with no guarantee of access.", ["music"], "none", { arrives: "F" }),
-  data("itunes", "iTunes", "Album and podcast covers, with no guarantee of access.", ["music", "podcast"], "none", { arrives: "F" }),
-  data("listenbrainz", "ListenBrainz", "Music popularity and listening history.", ["music"], "none", { roles: ["data", "import"] }),
+  data("itunes", "Apple", "Albums with their tracks, podcasts with every episode of their feed, and audiobooks.", ["music", "podcast", "audiobook"], "none", {
+    arrives: "C",
+    gives: { music: [g("search"), g("details"), g("cover")], podcast: [g("search"), g("details"), g("cover"), g("releases")], audiobook: [g("search"), g("details"), g("cover")] },
+    credit: { text: "Albums, podcasts and audiobooks from Apple. Listen on Apple Music and Apple Podcasts, or get them on Apple Books.", link: "https://music.apple.com" },
+  }),
+  data("listenbrainz", "ListenBrainz", "The popular albums, and listening history. MusicBrainz uses it.", ["music"], "none", {
+    roles: ["data", "import"],
+    creditVia: "musicbrainz",
+    credit: { text: "Popular albums from ListenBrainz.", link: "https://listenbrainz.org" },
+  }),
   data("discogs", "Discogs", "Album community ratings and images.", ["music"], "key", { arrives: "F" }),
-  data("cover-art-archive", "Cover Art Archive", "Album cover art for music.", ["music"], "none", { arrives: "F" }),
+  data("cover-art-archive", "Cover Art Archive", "Album covers. MusicBrainz uses it.", ["music"], "none", {
+    creditVia: "musicbrainz",
+    credit: { text: "Album covers from the Cover Art Archive.", link: "https://coverartarchive.org" },
+  }),
   data("steam-web-api", "Steam Web API", "Your Steam library, hours played and the full game list.", ["game"], "key", { arrives: "F" }),
   data("lastfm", "Last.fm", "Artist biographies and listening history.", ["music"], "key"),
   data("fanart", "fanart.tv", "Logos and backdrops for movies, series and music.", ["movie", "series", "music"], "key", { arrives: "F" }),
@@ -183,10 +276,16 @@ export const SOURCE_CATALOG: SourceInfo[] = [
   data("audiobookshelf", "Audiobookshelf", "Audiobooks and podcasts from your own server.", ["audiobook", "podcast"], "account", { roles: ["data", "import"], arrives: "E" }),
   data("audnexus", "Audnexus", "Audiobook data by Audible code; a community service.", ["audiobook"], "none", { arrives: "F" }),
   data("audible", "Audible", "Audiobook search.", ["audiobook"], "none"),
-  data("librivox", "LibriVox", "Public-domain audiobooks.", ["audiobook"], "none", { arrives: "F" }),
-  data("youtube", "YouTube", "Video title, channel and thumbnail; duration needs a key.", ["video"], "optional", { arrives: "F" }),
-  data("wikidata", "Wikidata", "Links ids between Sources.", ["movie", "series", "book"], "none"),
-  data("wikipedia", "Wikipedia", "Plain-text summaries.", ["movie", "series", "book"], "none"),
+  data("librivox", "LibriVox", "Public-domain audiobooks, with chapters and readers.", ["audiobook"], "none", {
+    arrives: "C",
+    gives: { audiobook: [g("search"), g("details"), g("cover"), g("cast")] },
+    credit: { text: "Public domain audiobooks from LibriVox.", link: "https://librivox.org" },
+  }),
+  data("youtube", "YouTube", "Videos by their link: title, channel and picture.", ["video"], "none", {
+    arrives: "C",
+    gives: { video: [g("search"), g("details"), g("cover")] },
+    credit: { text: "Video title, channel and picture from YouTube.", link: "https://www.youtube.com" },
+  }),
   data("imdb-api", "IMDb API", "The official IMDb service.", SCREEN, "paid", { unavailable: "Paid, and the terms have not been read." }),
   data("omdb", "OMDb", "The IMDb rating of a movie or series.", SCREEN, "key"),
   data("trakt", "Trakt", "Ratings and lists.", SCREEN, "key", { roles: ["data", "import"], arrives: "E" }),

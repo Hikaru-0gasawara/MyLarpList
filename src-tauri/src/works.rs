@@ -5,8 +5,9 @@ use rusqlite::{params, Connection, OptionalExtension, Row, Transaction};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-use crate::found::{Details, Extra, Fact, Person, Popularity, Release, Trailer, Watch};
+use crate::found::{shows, Details, Extra, Fact, Person, Popularity, Release, Trailer, Watch};
 use crate::parts::{self, Part};
+use crate::sources::synopsis::THIN;
 use crate::{settings, tags, topics};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -45,6 +46,11 @@ impl MediaType {
     /// Whether the type counts its progress in a unit: a film, a song, a video or a board game does not.
     pub fn has_progress(self) -> bool {
         !matches!(self, MediaType::Movie | MediaType::Music | MediaType::Video | MediaType::BoardGame)
+    }
+
+    /// Whether the total counts parts that come out one by one. In a book it is the pages, in a game the hours it takes: a new number is only a better one, not news.
+    pub fn comes_out(self) -> bool {
+        matches!(self, MediaType::Series | MediaType::Anime | MediaType::Manga | MediaType::Comic | MediaType::Podcast)
     }
 }
 
@@ -121,8 +127,16 @@ pub struct Work {
     pub passes: Vec<Pass>,
     pub added_on: NaiveDate,
     pub total: Option<u32>,
+    /// How many volumes a manga has, or has so far.
+    pub volumes: Option<u32>,
+    /// The page of Wikipedia the synopsis is from; `None` once the person writes another.
+    pub article: Option<String>,
+    /// How many Notes the person wrote on it.
+    pub notes: u32,
     /// The Source it came from; `None` when made by hand.
     pub source: Option<String>,
+    /// Its code at each Source that knows it: `("imdb", "tt0903747")`.
+    pub codes: Vec<(String, String)>,
     pub original_title: Option<String>,
     pub release: Option<Release>,
     pub latest: Option<String>,
@@ -181,6 +195,8 @@ pub struct WorkCard {
     pub total: Option<u32>,
     pub release: Option<Release>,
     pub latest: Option<String>,
+    /// Whose rating, and what it is out of 100.
+    pub rated: Vec<(String, u8)>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -205,6 +221,12 @@ pub enum Error {
     DoneOverTotal,
     #[error("This work has no part like that.")]
     BadPart,
+    #[error("That note could not be found. It may have been deleted.")]
+    NoNote,
+    #[error("{0}")]
+    BadSchedule(&'static str),
+    #[error("That schedule could not be found. It may have been deleted.")]
+    NoSchedule,
     #[error("The list could not be read or saved. Details: {0}.")]
     Sql(#[from] rusqlite::Error),
 }
@@ -285,6 +307,10 @@ pub fn preview_from_source(conn: &mut Connection, d: &Details, now: NaiveDateTim
     })
 }
 
+fn volumes_in(d: &Details) -> Option<u32> {
+    d.volumes.filter(|n| d.media_type == MediaType::Manga && (1..=parts::COUNT_MAX).contains(n))
+}
+
 fn insert_from_source(tx: &Transaction, d: &Details, now: NaiveDateTime) -> Result<Created, Error> {
     let title = check(&d.title, None)?;
     // One bad field from a Source is dropped; the rest is saved.
@@ -294,7 +320,8 @@ fn insert_from_source(tx: &Transaction, d: &Details, now: NaiveDateTime) -> Resu
         .map(|(s, c)| (s, c.trim().to_owned()))
         .filter(|(_, c)| !c.is_empty())
         .collect();
-    for (source, code) in &known {
+    // NeoDB is found by its title, and may be wrong: its code never says that a work is one of the list.
+    for (source, code) in known.iter().filter(|(source, _)| source != "neodb") {
         let id = tx.query_row("SELECT work_id FROM work_code WHERE source = ?1 AND code = ?2", [source, code], |r| r.get(0)).optional()?;
         if let Some(id) = id {
             return Ok(Created::Existing(id));
@@ -311,9 +338,9 @@ fn insert_from_source(tx: &Transaction, d: &Details, now: NaiveDateTime) -> Resu
     let total = d.total.filter(|n| d.media_type.has_progress() && (1..=1_000_000).contains(n));
     let latest = d.latest.as_deref().map(str::trim).filter(|l| !l.is_empty());
     tx.execute(
-        "INSERT INTO work (media_type, title, year, creator, synopsis, status, added_on, changed_at, total, source, original_title, fetched_at, release, latest, latest_from, latest_on, checked_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, 'planned', ?6, ?7, ?8, ?9, ?10, ?7, ?11, ?12, ?13, ?14, ?7)",
-        params![to_text(&d.media_type), title, year, d.creator, d.synopsis, today, stamp, total, d.source, d.original_title, d.release.as_ref().map(to_text), latest, latest.and(d.latest_from.as_ref()), latest.map(|_| &today)],
+        "INSERT INTO work (media_type, title, year, creator, synopsis, status, added_on, changed_at, total, source, original_title, fetched_at, release, latest, latest_from, latest_on, checked_at, volumes, article)
+         VALUES (?1, ?2, ?3, ?4, ?5, 'planned', ?6, ?7, ?8, ?9, ?10, ?7, ?11, ?12, ?13, ?14, ?7, ?15, ?16)",
+        params![to_text(&d.media_type), title, year, d.creator, d.synopsis, today, stamp, total, d.source, d.original_title, d.release.as_ref().map(to_text), latest, latest.and(d.latest_from.as_ref()), latest.map(|_| &today), volumes_in(d), d.article],
     )?;
     let id = tx.last_insert_rowid();
     tx.execute("INSERT INTO pass (work_id) VALUES (?1)", [id])?;
@@ -321,12 +348,12 @@ fn insert_from_source(tx: &Transaction, d: &Details, now: NaiveDateTime) -> Resu
     let names = topics::from_genres(tx, &d.genres)?;
     topics::set_for_work(tx, id, &names)?;
     for (source, code) in &codes {
-        tx.execute("INSERT INTO work_code (work_id, source, code) VALUES (?1, ?2, ?3)", params![id, source, code])?;
+        tx.execute("INSERT OR IGNORE INTO work_code (work_id, source, code) VALUES (?1, ?2, ?3)", params![id, source, code])?;
     }
     for r in d.ratings.iter().filter(|r| matches!(r.out_of, 5 | 10 | 100) && r.value.is_finite()) {
         tx.execute(
             "INSERT OR IGNORE INTO external_rating (work_id, origin, value, out_of, shown, votes, via, fetched_on) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-            params![id, r.origin, r.value, r.out_of, r.shown, r.votes, r.via, today],
+            params![id, r.origin, r.value, r.out_of, r.shown, r.votes, r.via, r.on.map_or_else(|| today.clone(), |d| d.to_string())],
         )?;
     }
     write_extras(tx, id, &d.extras, &[], now.date())?;
@@ -335,7 +362,7 @@ fn insert_from_source(tx: &Transaction, d: &Details, now: NaiveDateTime) -> Resu
 }
 
 /// Deletes the sections of the Sources in `answered`, then writes each section by kind, with its Source and `today`.
-/// A section of a Source that failed stays until another one of its kind comes, and a longer crew stays even then. A section with nothing to show
+/// A section of a Source that failed stays until another one of its kind comes, and a cast or a crew that shows more stays even then. A section with nothing to show
 /// writes nothing (see `Extra::row`), and where to watch keeps only the country of the settings.
 pub(crate) fn write_extras(tx: &Transaction, id: i64, extras: &[(String, Extra)], answered: &[&str], today: NaiveDate) -> rusqlite::Result<()> {
     for source in answered {
@@ -344,9 +371,12 @@ pub(crate) fn write_extras(tx: &Transaction, id: i64, extras: &[(String, Extra)]
     let country = settings::load(tx).map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?.watch_country;
     for (source, extra) in extras {
         let Some(json) = extra.row(&country) else { continue };
-        // The longer crew stays, as in `merge`: a row still here is of a Source that did not answer now.
-        if extra.kind() == "crew" && tx.query_row("SELECT EXISTS (SELECT 1 FROM work_extra WHERE work_id = ?1 AND kind = 'crew' AND json_array_length(json) > json_array_length(?2))", params![id, json], |r| r.get(0))? {
-            continue;
+        // The cast or crew that shows more stays, as in `merge`: a row still here is of a Source that did not answer now.
+        if let Extra::Cast(people) | Extra::Crew(people) = extra {
+            let kept: Option<String> = tx.query_row("SELECT json FROM work_extra WHERE work_id = ?1 AND kind = ?2", params![id, extra.kind()], |r| r.get(0)).optional()?;
+            if kept.and_then(|k| serde_json::from_str::<Vec<Person>>(&k).ok()).is_some_and(|k| shows(&k) > shows(people)) {
+                continue;
+            }
         }
         tx.execute(
             "INSERT OR REPLACE INTO work_extra (work_id, kind, source, json, fetched_on) VALUES (?1, ?2, ?3, ?4, ?5)",
@@ -362,8 +392,8 @@ pub fn purge_tmdb_extras(conn: &Connection, today: NaiveDate) -> rusqlite::Resul
 }
 
 /// What a Sync writes, inside the caller's transaction. Never touches what the person recorded, nor `changed_at`.
-/// Empty text is filled; release and latest (with its Source and today) when the record has them; a total not below the progress;
-/// each External Rating replaced by origin; new codes, skipping one another work owns; a missing cover; `fetched_at`;
+/// Empty text is filled, and a synopsis that is still, word for word, one a better one took the place of is replaced, or one from Wikipedia, once it answered or is not needed; release and latest (with its Source and today) when the record has them; a total not below the progress, and of a finished work only when its parts come out one by one;
+/// each External Rating replaced by origin, unless the one there is of a later day; new codes, skipping one another work owns; a missing cover; `fetched_at`;
 /// the sections, as `write_extras` says, `answered` being the Sources that answered.
 pub(crate) fn refresh_from_source(tx: &Transaction, id: i64, d: &Details, cover: Option<&str>, now: NaiveDateTime, answered: &[&str]) -> rusqlite::Result<()> {
     let today = now.date().to_string();
@@ -371,13 +401,18 @@ pub(crate) fn refresh_from_source(tx: &Transaction, id: i64, d: &Details, cover:
     let year = d.year.filter(|y| (1..=9999).contains(y));
     let total = d.total.filter(|n| d.media_type.has_progress() && (1..=1_000_000).contains(n));
     let latest = d.latest.as_deref().map(str::trim).filter(|l| !l.is_empty());
+    let (synopsis, article): (String, Option<String>) = tx.query_row("SELECT synopsis, article FROM work WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    let replaced = article.is_some() && (answered.contains(&"wikipedia") || d.synopsis.chars().count() >= THIN) || d.older.iter().any(|old| old.trim() == synopsis.trim());
+    let fill = synopsis.trim().is_empty() || !d.synopsis.is_empty() && replaced;
     tx.execute(
         "UPDATE work SET
            original_title = CASE WHEN trim(coalesce(original_title, '')) = '' THEN ?2 ELSE original_title END,
            year = coalesce(year, ?3),
            creator = CASE WHEN trim(creator) = '' THEN ?4 ELSE creator END,
-           synopsis = CASE WHEN trim(synopsis) = '' THEN ?5 ELSE synopsis END,
-           total = CASE WHEN ?6 >= coalesce((SELECT done FROM pass WHERE work_id = ?1 ORDER BY id DESC LIMIT 1), 0) THEN ?6 ELSE total END,
+           synopsis = CASE WHEN ?13 THEN ?5 ELSE synopsis END,
+           article = CASE WHEN ?13 THEN ?15 ELSE article END,
+           volumes = CASE WHEN volumes_own THEN volumes ELSE coalesce(?14, volumes) END,
+           total = CASE WHEN (?16 OR status <> 'finished' OR total IS NULL) AND ?6 >= coalesce((SELECT done FROM pass WHERE work_id = ?1 ORDER BY id DESC LIMIT 1), 0) THEN ?6 ELSE total END,
            release = coalesce(?7, release),
            latest = coalesce(?8, latest),
            latest_from = CASE WHEN ?8 IS NULL THEN latest_from ELSE ?9 END,
@@ -385,7 +420,7 @@ pub(crate) fn refresh_from_source(tx: &Transaction, id: i64, d: &Details, cover:
            cover = coalesce(?11, cover),
            fetched_at = ?12
          WHERE id = ?1",
-        params![id, d.original_title, year, d.creator, d.synopsis, total, d.release.as_ref().map(to_text), latest, d.latest_from, today, cover, stamp],
+        params![id, d.original_title, year, d.creator, d.synopsis, total, d.release.as_ref().map(to_text), latest, d.latest_from, today, cover, stamp, fill, volumes_in(d), d.article, d.media_type.comes_out()],
     )?;
     for (source, code) in std::iter::once((&d.source, &d.code)).chain(d.codes.iter().map(|(s, c)| (s, c))) {
         let code = code.trim();
@@ -396,8 +431,9 @@ pub(crate) fn refresh_from_source(tx: &Transaction, id: i64, d: &Details, cover:
     for r in d.ratings.iter().filter(|r| matches!(r.out_of, 5 | 10 | 100) && r.value.is_finite()) {
         tx.execute(
             "INSERT INTO external_rating (work_id, origin, value, out_of, shown, votes, via, fetched_on) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
-             ON CONFLICT (work_id, origin) DO UPDATE SET value = excluded.value, out_of = excluded.out_of, shown = excluded.shown, votes = excluded.votes, via = excluded.via, fetched_on = excluded.fetched_on",
-            params![id, r.origin, r.value, r.out_of, r.shown, r.votes, r.via, today],
+             ON CONFLICT (work_id, origin) DO UPDATE SET value = excluded.value, out_of = excluded.out_of, shown = excluded.shown, votes = excluded.votes, via = excluded.via, fetched_on = excluded.fetched_on
+             WHERE excluded.fetched_on >= external_rating.fetched_on",
+            params![id, r.origin, r.value, r.out_of, r.shown, r.votes, r.via, r.on.map_or_else(|| today.clone(), |d| d.to_string())],
         )?;
     }
     write_extras(tx, id, &d.extras, answered, now.date())?;
@@ -424,7 +460,7 @@ pub fn codes_in_list(conn: &Connection) -> Result<HashMap<(String, String), i64>
 pub fn get(conn: &Connection, id: i64) -> Result<Work, Error> {
     let mut work = conn
         .query_row(
-            "SELECT id, media_type, title, year, creator, synopsis, cover, status, score, review, added_on, total, source, original_title, release, latest, substr(fetched_at, 1, 10), banner
+            "SELECT id, media_type, title, year, creator, synopsis, cover, status, score, review, added_on, total, source, original_title, release, latest, substr(fetched_at, 1, 10), banner, volumes, (SELECT count(*) FROM note WHERE work_id = work.id), article
              FROM work WHERE id = ?1",
             [id],
             |r: &Row| {
@@ -445,7 +481,11 @@ pub fn get(conn: &Connection, id: i64) -> Result<Work, Error> {
                     passes: vec![],
                     added_on: date(r.get(10)?)?.unwrap_or_default(),
                     total: r.get(11)?,
+                    volumes: r.get(18)?,
+                    notes: r.get(19)?,
+                    article: r.get(20)?,
                     source: r.get(12)?,
+                    codes: vec![],
                     original_title: r.get(13)?,
                     release: r.get::<_, Option<String>>(14)?.map(from_text).transpose()?,
                     latest: r.get(15)?,
@@ -477,6 +517,7 @@ pub fn get(conn: &Connection, id: i64) -> Result<Work, Error> {
         .prepare("SELECT id, started_on, finished_on, done FROM pass WHERE work_id = ?1 ORDER BY id")?
         .query_map([id], |r| Ok(Pass { id: r.get(0)?, started_on: date(r.get(1)?)?, finished_on: date(r.get(2)?)?, done: r.get(3)? }))?
         .collect::<rusqlite::Result<_>>()?;
+    work.codes = conn.prepare("SELECT source, code FROM work_code WHERE work_id = ?1 ORDER BY source")?.query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
     work.ratings = conn
         .prepare("SELECT origin, value, out_of, shown, votes, via, fetched_on FROM external_rating WHERE work_id = ?1 ORDER BY rowid")?
         .query_map([id], |r| {
@@ -515,6 +556,13 @@ pub fn list(conn: &Connection) -> Result<Vec<WorkCard>, Error> {
         tags.entry(id).or_default().push(name);
     }
     tags.values_mut().for_each(|v| v.sort_by_cached_key(|t| t.to_lowercase()));
+    let mut rated: HashMap<i64, Vec<(String, u8)>> = HashMap::new();
+    // Under 50 votes say little of what most people think, as `fewVotes` in compare.ts.
+    let mut stmt = conn.prepare("SELECT work_id, origin, value * 100 / out_of FROM external_rating WHERE votes IS NULL OR votes >= 50")?;
+    for row in stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, f64>(2)?)))? {
+        let (id, origin, percent) = row?;
+        rated.entry(id).or_default().push((origin, percent.round() as u8)); // a cast stops at 0 and 255
+    }
     let cards = conn
         .prepare("SELECT w.id, w.media_type, w.title, w.year, w.creator, w.cover, w.status, w.score, w.changed_at, g.finished_on, coalesce(p.done, 0), w.total, w.release, w.latest, w.original_title
              FROM work w
@@ -541,6 +589,7 @@ pub fn list(conn: &Connection) -> Result<Vec<WorkCard>, Error> {
                 total: r.get(11)?,
                 release: r.get::<_, Option<String>>(12)?.map(from_text).transpose()?,
                 latest: r.get(13)?,
+                rated: rated.remove(&id).unwrap_or_default(),
             })
         })?
         .collect::<rusqlite::Result<_>>()?;
@@ -551,7 +600,7 @@ pub fn edit(conn: &mut Connection, id: i64, edit: &WorkEdit, now: NaiveDateTime)
     let title = check(&edit.title, edit.year)?;
     let tx = conn.transaction()?;
     let changed = tx.execute(
-        "UPDATE work SET title = ?2, year = ?3, creator = ?4, synopsis = ?5, changed_at = ?6 WHERE id = ?1",
+        "UPDATE work SET title = ?2, year = ?3, creator = ?4, article = CASE WHEN synopsis = ?5 THEN article END, synopsis = ?5, changed_at = ?6 WHERE id = ?1",
         params![id, title, edit.year, edit.creator, edit.synopsis, now.format(STAMP).to_string()],
     )?;
     if changed == 0 {
@@ -604,6 +653,12 @@ pub(crate) fn touch(tx: &rusqlite::Transaction, id: i64, now: NaiveDateTime) -> 
     Ok(())
 }
 
+/// Whoever goes back to a finished work gets to what is new in it: that is not told again when they finish.
+fn news_read(tx: &rusqlite::Transaction, id: i64) -> rusqlite::Result<()> {
+    tx.execute("UPDATE news SET closed = 1 WHERE work_id = ?1 AND found IS NULL", [id])?;
+    Ok(())
+}
+
 pub fn set_status(conn: &mut Connection, id: i64, status: Status, now: NaiveDateTime) -> Result<(), Error> {
     let today = now.date().to_string();
     let tx = conn.transaction()?;
@@ -612,6 +667,9 @@ pub fn set_status(conn: &mut Connection, id: i64, status: Status, now: NaiveDate
         return Ok(());
     }
     tx.execute("UPDATE work SET status = ?2 WHERE id = ?1", params![id, to_text(&status)])?;
+    if old == to_text(&Status::Finished) {
+        news_read(&tx, id)?;
+    }
     touch(&tx, id, now)?;
     // A date the person chose wins: an automatic one is skipped if it would put the dates in reverse.
     let newest = "(SELECT max(id) FROM pass WHERE work_id = ?1)";
@@ -626,6 +684,9 @@ pub fn set_status(conn: &mut Connection, id: i64, status: Status, now: NaiveDate
             )?;
             // A work with a known total is all done when it is finished.
             tx.execute(&format!("UPDATE pass SET done = (SELECT total FROM work WHERE id = ?1) WHERE id = {newest} AND (SELECT total FROM work WHERE id = ?1) IS NOT NULL"), [id])?;
+            // Who finishes it has seen the seasons that began meanwhile, also those that no screen told of yet.
+            crate::news::seasons_out(&tx, now.date())?;
+            news_read(&tx, id)?;
         }
         Status::Dropped | Status::Planned => {
             // Doing it again is news: the entry comes back if it was hidden.
@@ -668,6 +729,7 @@ pub fn set_pass_dates(conn: &mut Connection, work_id: i64, pass_id: i64, started
 pub fn start_again(conn: &mut Connection, id: i64, now: NaiveDateTime) -> Result<(), Error> {
     let tx = conn.transaction()?;
     tx.execute("UPDATE work SET status = 'in_progress' WHERE id = ?1", [id])?;
+    news_read(&tx, id)?;
     touch(&tx, id, now)?;
     tx.execute("INSERT INTO pass (work_id, started_on) VALUES (?1, ?2)", params![id, now.date().to_string()])?;
     tx.commit()?;
@@ -705,11 +767,27 @@ pub fn set_progress(conn: &mut Connection, id: i64, done: u32, now: NaiveDateTim
     let tx = conn.transaction()?;
     tx.execute("UPDATE pass SET done = ?2 WHERE id = (SELECT max(id) FROM pass WHERE work_id = ?1)", params![id, done])?;
     touch(&tx, id, now)?;
-    tx.execute(
-        "INSERT INTO event (work_id, kind, on_date, at_time, done) VALUES (?1, 'progress', ?2, ?3, ?4)
-         ON CONFLICT (work_id, kind, on_date) DO UPDATE SET done = excluded.done, at_time = excluded.at_time, in_journal = 1",
-        params![id, now.date().to_string(), now.format(TIME).to_string(), done],
-    )?;
+    let today = now.date().to_string();
+    // Back where the day began, as after an Undo: nothing happened on it. An earlier pass went over the same numbers, so only this one counts.
+    // shortcut: Finished chosen in the status fills `done` with no event, so an Undo right after that work goes on leaves one; keep the number of each day if it matters.
+    let before: Option<u32> = tx
+        .query_row(
+            "SELECT done FROM event WHERE work_id = ?1 AND kind = 'progress' AND on_date < ?2
+               AND on_date >= coalesce((SELECT started_on FROM pass WHERE work_id = ?1 ORDER BY id DESC LIMIT 1), '')
+             ORDER BY on_date DESC LIMIT 1",
+            params![id, today],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if done == before.unwrap_or(0) {
+        tx.execute("DELETE FROM event WHERE work_id = ?1 AND kind = 'progress' AND on_date = ?2", params![id, today])?;
+    } else {
+        tx.execute(
+            "INSERT INTO event (work_id, kind, on_date, at_time, done) VALUES (?1, 'progress', ?2, ?3, ?4)
+             ON CONFLICT (work_id, kind, on_date) DO UPDATE SET done = excluded.done, at_time = excluded.at_time, in_journal = 1",
+            params![id, today, now.format(TIME).to_string(), done],
+        )?;
+    }
     tx.commit()?;
     Ok(())
 }
@@ -791,9 +869,17 @@ pub fn set_picture(conn: &mut Connection, id: i64, which: Picture, name: Option<
     let tx = conn.transaction()?;
     let old: Option<String> = tx.query_row(&format!("SELECT {column} FROM work WHERE id = ?1"), [id], |r| r.get(0)).optional()?.ok_or(Error::NotFound)?;
     tx.execute(&format!("UPDATE work SET {column} = ?2 WHERE id = ?1"), params![id, name])?;
+    if which == Picture::Cover {
+        set_cover_small(&tx, id, false)?;
+    }
     touch(&tx, id, now)?;
     tx.commit()?;
     Ok(old)
+}
+
+/// Whether the cover is a small one, that another Source may replace. A cover the person chose never is.
+pub(crate) fn set_cover_small(conn: &Connection, id: i64, small: bool) -> rusqlite::Result<()> {
+    conn.execute("UPDATE work SET cover_small = ?2 WHERE id = ?1", params![id, small]).map(|_| ())
 }
 
 pub fn all_topics(conn: &Connection) -> Result<Vec<String>, Error> {
@@ -1315,6 +1401,26 @@ mod tests {
     }
 
     #[test]
+    fn an_older_score_never_takes_the_place_of_a_newer_one() {
+        let (_dir, mut c) = setup();
+        let on = |day: &str| NaiveDate::parse_from_str(day, "%Y-%m-%d").unwrap().and_hms_opt(10, 0, 0).unwrap();
+        let score = |value: f64, on: Option<&str>| crate::found::Rating { on: on.map(|d| d.parse().unwrap()), ..crate::sources::text::rating("rotten_tomatoes", value, 100, None, Some("wikidata")) };
+        let mut d = crate::sources::order::empty("tmdb", "movie/1", MediaType::Movie);
+        d.title = "Rated".into();
+        d.ratings = vec![score(87.0, Some("2022-11-29"))];
+        let Created::New(id) = create_from_source(&mut c, &d, on("2026-12-04")).unwrap() else { panic!("not new") };
+        let kept = |c: &Connection| get(c, id).unwrap().ratings.into_iter().map(|r| (r.shown, r.fetched_on.to_string())).collect::<Vec<_>>();
+        assert_eq!(kept(&c), [("87%".to_string(), "2022-11-29".to_string())], "with the day the score is from");
+        for (rating, want) in [(score(88.0, None), ("88%", "2026-12-05")), (score(80.0, Some("2020-01-01")), ("88%", "2026-12-05")), (score(89.0, Some("2026-12-06")), ("89%", "2026-12-06"))] {
+            d.ratings = vec![rating];
+            let tx = c.transaction().unwrap();
+            refresh_from_source(&tx, id, &d, None, on("2026-12-05"), &[]).unwrap();
+            tx.commit().unwrap();
+            assert_eq!(kept(&c), [(want.0.to_string(), want.1.to_string())]);
+        }
+    }
+
+    #[test]
     fn older_pass_is_left_alone() {
         let (_d, mut c) = setup();
         let id = create(&mut c, &new_work("A"), now()).unwrap();
@@ -1433,6 +1539,36 @@ mod tests {
     }
 
     #[test]
+    fn progress_put_back_where_the_day_began_leaves_nothing_on_it() {
+        let (_d, mut c) = setup();
+        let id = typed(MediaType::Series, Some(62), &mut c);
+        let rows = |c: &Connection| -> Vec<(String, i64)> {
+            c.prepare("SELECT on_date, done FROM event WHERE work_id = ?1 AND kind = 'progress' ORDER BY on_date").unwrap()
+                .query_map([id], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect()
+        };
+        set_progress(&mut c, id, 1, day(4)).unwrap();
+        set_progress(&mut c, id, 0, day(4)).unwrap();
+        assert_eq!(rows(&c), []);
+        set_progress(&mut c, id, 9, day(4)).unwrap();
+        set_progress(&mut c, id, 10, day(5)).unwrap();
+        set_progress(&mut c, id, 9, day(5)).unwrap();
+        assert_eq!(rows(&c), [("2026-12-04".to_string(), 9)]);
+        assert_eq!(get(&c, id).unwrap().passes[0].done, 9);
+
+        // Watched again: the ninth episode is news, although the first time stopped at the same number.
+        set_status(&mut c, id, Status::Finished, day(6)).unwrap();
+        start_again(&mut c, id, day(7)).unwrap();
+        for done in [1, 0] {
+            set_progress(&mut c, id, done, day(7)).unwrap();
+        }
+        assert_eq!(rows(&c).len(), 1);
+        for done in [8, 9] {
+            set_progress(&mut c, id, done, day(7)).unwrap();
+        }
+        assert_eq!(rows(&c), [("2026-12-04".to_string(), 9), ("2026-12-07".to_string(), 9)]);
+    }
+
+    #[test]
     fn progress_edges() {
         let (_d, mut c) = setup();
         let id = typed(MediaType::Series, Some(10), &mut c);
@@ -1476,14 +1612,18 @@ mod tests {
             creator: "Vince Gilligan".into(),
             synopsis: "A teacher cooks.".into(),
             synopsis_pt: false,
+            older: vec![],
+            article: None,
+            lead: false,
             cover: None,
             genres: vec!["Drama".into(), "Crime".into()],
             total: Some(62),
+            volumes: None,
             release: None, latest: None, latest_from: None,
             codes: vec![("imdb".into(), "tt0903747".into()), ("tmdb".into(), "9999".into())],
             ratings: vec![
-                crate::found::Rating { origin: "imdb".into(), value: 9.5, out_of: 10, shown: "9.5/10".into(), votes: Some(2_000_000), via: Some("mdblist".into()) },
-                crate::found::Rating { origin: "tmdb".into(), value: 89.0, out_of: 100, shown: "89%".into(), votes: None, via: None },
+                crate::found::Rating { origin: "imdb".into(), value: 9.5, out_of: 10, shown: "9.5/10".into(), votes: Some(2_000_000), via: Some("mdblist".into()), on: None },
+                crate::found::Rating { origin: "tmdb".into(), value: 89.0, out_of: 100, shown: "89%".into(), votes: None, via: None, on: None },
             ],
             extras: vec![],
             episodes: None,
@@ -1632,6 +1772,7 @@ mod tests {
         let mut codes: Vec<(String, String)> = c.prepare("SELECT source, code FROM work_code").unwrap().query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().collect::<Result<_, _>>().unwrap();
         codes.sort();
         assert_eq!(codes, [("imdb".to_string(), "tt0903747".to_string()), ("tmdb".to_string(), "1396".to_string())]); // the second tmdb code is dropped
+        assert_eq!(get(&c, id).unwrap().codes, codes);
         assert_eq!(w.ratings.iter().map(|r| (r.origin.as_str(), r.shown.as_str(), r.via.as_deref(), r.fetched_on)).collect::<Vec<_>>(), [("imdb", "9.5/10", Some("mdblist"), now().date()), ("tmdb", "89%", None, now().date())]);
         assert_eq!(codes_in_list(&c).unwrap().get(&("imdb".to_string(), "tt0903747".to_string())), Some(&id));
     }
@@ -1720,10 +1861,10 @@ mod tests {
         d.code = "  ".into();
         d.codes = vec![("imdb".into(), " tt5 ".into()), ("kitsu".into(), "".into())];
         d.ratings = vec![
-            crate::found::Rating { origin: "imdb".into(), value: 1.0, out_of: 7, shown: "1/7".into(), votes: None, via: None },
-            crate::found::Rating { origin: "tmdb".into(), value: f64::NAN, out_of: 10, shown: "?".into(), votes: None, via: None },
-            crate::found::Rating { origin: "tvmaze".into(), value: f64::INFINITY, out_of: 10, shown: "?".into(), votes: None, via: None },
-            crate::found::Rating { origin: "metacritic".into(), value: 81.0, out_of: 100, shown: "81/100".into(), votes: None, via: None },
+            crate::found::Rating { origin: "imdb".into(), value: 1.0, out_of: 7, shown: "1/7".into(), votes: None, via: None, on: None },
+            crate::found::Rating { origin: "tmdb".into(), value: f64::NAN, out_of: 10, shown: "?".into(), votes: None, via: None, on: None },
+            crate::found::Rating { origin: "tvmaze".into(), value: f64::INFINITY, out_of: 10, shown: "?".into(), votes: None, via: None, on: None },
+            crate::found::Rating { origin: "metacritic".into(), value: 81.0, out_of: 100, shown: "81/100".into(), votes: None, via: None, on: None },
         ];
         let Created::New(id) = create_from_source(&mut c, &d, now()).unwrap() else { panic!() };
         assert_eq!(get(&c, id).unwrap().ratings.iter().map(|r| r.origin.as_str()).collect::<Vec<_>>(), ["metacritic"]);

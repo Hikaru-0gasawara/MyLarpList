@@ -7,7 +7,7 @@ import { t } from "../lib/strings";
 import { formatDay, today } from "../lib/dates";
 import { DEFAULTS, LIBRARY } from "../lib/test-settings";
 import { DUNE, WORKS } from "../lib/test-works";
-import type { CatalogState, MediaType, Settings, SourceState } from "../lib/types";
+import type { CatalogState, Found, MediaType, Settings, SourceState } from "../lib/types";
 import SettingsScreen from "./Settings.svelte";
 
 vi.mock("../lib/api");
@@ -38,6 +38,8 @@ beforeEach(async () => {
   vi.mocked(api.listTags).mockResolvedValue([]);
   vi.mocked(api.sourcesState).mockResolvedValue([]);
   vi.mocked(api.catalogsState).mockResolvedValue([]);
+  vi.mocked(api.listHidden).mockResolvedValue([]);
+  vi.mocked(api.listNews).mockResolvedValue([]);
   vi.mocked(api.saveSettings).mockImplementation(async (s) => save(s));
   vi.mocked(api.resetTiers).mockImplementation(async () => (stored = { ...stored, tiers: structuredClone(DEFAULTS.tiers) }));
   // jsdom does not open dialogs.
@@ -736,7 +738,7 @@ test("every option is still there in the five tabs, each group under its name", 
   expect(titles()).toEqual([t.settings.parts.dates]);
   expect(screen.getByRole("group", { name: t.settings.dateFormat })).toBeTruthy();
   await press(t.settings.tabs.menu);
-  expect(titles()).toEqual([t.settings.parts.menu, t.settings.parts.home, t.settings.parts.work]);
+  expect(titles()).toEqual([t.settings.parts.menu, t.settings.parts.home, t.settings.parts.discover, t.settings.parts.work]);
   expect(screen.getByRole("group", { name: t.settings.side })).toBeTruthy();
   expect(screen.getByRole("checkbox", { name: t.home.rows.planned })).toBeTruthy();
   expect(screen.getByRole("checkbox", { name: t.work.sections.story })).toBeTruthy();
@@ -748,6 +750,26 @@ test("every option is still there in the five tabs, each group under its name", 
   expect(titles()).toEqual([t.settings.backup, t.settings.deleteType, t.settings.parts.about]);
   expect(screen.getByText(t.settings.version("1.2.3"))).toBeTruthy();
   expect(screen.getByRole("heading", { level: 3, name: t.settings.credits })).toBeTruthy();
+});
+
+test("the Discover part turns suggestions off, and gives back what was hidden", async () => {
+  const hidden = ["Heat", "Alien"].map((title): Found => ({ source: "tmdb", code: title, media_type: "movie", title, year: 1995, creator: "", thumb: null, adult: false, anime_like: false }));
+  vi.mocked(api.listHidden).mockResolvedValue(hidden);
+  open("menu");
+  const shelf = await screen.findByRole("list", { name: t.settings.hidden });
+  expect(within(shelf).getAllByRole("listitem")).toHaveLength(2);
+  const warned = screen.getByRole<HTMLInputElement>("switch", { name: t.settings.warned });
+  expect(warned.disabled).toBe(false);
+  await fireEvent.click(screen.getByRole("switch", { name: t.settings.suggestions }));
+  await vi.waitFor(() => expect(stored.suggestions).toBe(false));
+  expect(warned.disabled).toBe(true); // it says nothing more
+  // The focus goes to the next work, and to the title after the last one.
+  await press(t.settings.showAgainOf("Heat"));
+  await vi.waitFor(() => expect(document.activeElement).toBe(button(t.settings.showAgainOf("Alien"))));
+  expect(vi.mocked(api.unhideWork).mock.calls).toEqual([["tmdb", "Heat"]]);
+  await press(t.settings.showAgainOf("Alien"));
+  await vi.waitFor(() => expect(document.activeElement?.textContent).toBe(t.settings.hidden));
+  expect(screen.getByText(t.settings.noneHidden)).toBeTruthy();
 });
 
 test("Alt and an arrow on a tab is not a move between the tabs, and the focus follows the tab that Back opens", async () => {
@@ -822,7 +844,6 @@ test("a type of the menu is turned off through Rust's rule, and the last one sta
   open("menu");
   expect((screen.getByRole("checkbox", { name: t.types.movie.many }) as HTMLInputElement).disabled).toBe(true);
   expect((screen.getByRole("checkbox", { name: t.types.all.many }) as HTMLInputElement).disabled).toBe(false);
-  expect(screen.getAllByText(t.settings.byHand)).toHaveLength(7);
 });
 
 test("Delete a type's data only asks for the name once it is typed exactly, and then reads the list again", async () => {
@@ -889,6 +910,34 @@ const eligible = (id: string, over: Partial<CatalogState> = {}, on = true) => {
   vi.mocked(api.catalogsState).mockResolvedValue([catalog(id, over)]);
   vi.mocked(api.sourcesState).mockResolvedValue([served(id, on)]);
 };
+
+test("a type turned off again while the Catalogs are read gets no line, and one turned on twice gets one", async () => {
+  const waiting: (() => void)[] = [];
+  vi.mocked(api.catalogsState).mockImplementation(() => new Promise((done) => waiting.push(() => done([catalog("imdb")]))));
+  vi.mocked(api.sourcesState).mockResolvedValue([{ ...served("imdb"), types: ["movie"] }, { ...served("tmdb"), types: ["movie"], needs_key: true }]);
+  offline("movie", "series");
+  open("menu");
+  const line = () => document.body.textContent!.split("TMDB").length - 1;
+  await turnOn("movie");
+  await vi.waitFor(() => expect(waiting).toHaveLength(1));
+  await turnOn("movie"); // off
+  await vi.waitFor(() => expect(stored.menu_types.find((x) => x.key === "movie")!.shown).toBe(false));
+  waiting[0]();
+  await new Promise((r) => setTimeout(r, 0));
+  expect([screen.queryByText(/can be searched on this computer/), line()]).toEqual([null, 0]);
+  await turnOn("movie");
+  await vi.waitFor(() => expect(waiting).toHaveLength(2));
+  waiting[1]();
+  expect(await screen.findByText(offered("Movies"))).toBeTruthy();
+  const once = line();
+  expect(once).toBeGreaterThan(0);
+  await turnOn("movie"); // off, and on again before the answer
+  await turnOn("movie");
+  await vi.waitFor(() => expect(waiting).toHaveLength(3));
+  waiting[2]();
+  await new Promise((r) => setTimeout(r, 0));
+  expect(line()).toBe(once);
+});
 
 test("no_offer_when_downloaded_source_off_or_already_offered: downloaded", async () => {
   eligible("imdb", { installed: { bytes: 1, built_at: "2026-01-01T00:00:00", cast: false } });

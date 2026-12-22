@@ -6,20 +6,23 @@ A private, local tracker for 12 kinds of media: movies, series, anime, manga, bo
 
 - Add a Work by hand: its Media Type, title, year, creator, synopsis, Topics and Status. Its cover is chosen on its page.
 - Browse your list by Media Type as covers, a wall or a table; filter it by Status and Topic, sort it, and search it with Ctrl+K.
-- On a Work's page, set its Status and the dates of each Pass, give it a Score and write a Review. Everything saves as you type.
+- On a Work's page, set its Status and the dates of each Pass, give it a Score and write a short Review (500 characters). Everything saves as you type.
+- Keep as many Notes as you want on each Work: sheets with text, post-its, pen, highlighter, arrows, shapes and photos (chosen, pasted or dropped). The photos stay in the covers folder and go into the backups.
+- Mark the volumes of a manga that you own.
+- Mark the next episode, chapter or issue with the +1 that shows on a Work under the pointer, on Home and on Progress, or with − and + on its page. Choosing an episode there also marks everything up to it.
 - Show every Score in the Score Format you choose (0 to 10, 0 to 100, percentage, letters or stars), with its Tier. Tiers can be added and removed, and you choose the name, the color and where each one starts.
 - Make a backup copy at the first start of each day, or whenever you ask, and restore one from Settings.
 - Light and dark themes, and every screen works from the keyboard.
 
 ## What Stage A adds
 
-- A Home with rows of your Works, and a side menu in two islands that you can reorder, hide and move to the other side.
+- A Home that shows what you can continue, a row of what is in progress for each Media Type, what you finished last, and what you planned with the best public score first. A side menu in two islands that you can reorder, hide and move to the other side.
 - Progress (chapters, episodes, pages) on each Work, and a Progress page that shows how much is left.
 - Tags with colors, and Collections of Works in an order you choose.
-- A score and a short review for each episode, volume, act, chapter, issue or track, seen as a grid, wrapped, on a timeline or in a list.
+- A score and a short review for each episode, volume, act, chapter, issue or track (a manga switches between volumes and chapters, a book between acts and chapters), seen as a grid, wrapped, on a timeline or in a list.
 - A Journal of what you finished, dropped, scored and reviewed, day by day, and a Statistics page.
 - Settings in tabs, with themes: Dark, Light, Catppuccin, Dracula, Nord, Gruvbox, your own, and theme files to import and export.
-- Seven more types (such as games and board games) can be stored, and are added by hand for now.
+- Seven more types: comics, music, games, podcasts, audiobooks, board games and videos. They start turned off; turn them on in Settings, Menu. Each has its own Sources.
 
 ## What Stage B adds
 
@@ -27,6 +30,7 @@ Stage B1 adds the Sources tab in Settings: the list of every known Source, which
 
 - The search text is sent only when you press Enter or a button of the search, such as Show more, or go back to a search that was still waiting for an answer. It is never sent while you type.
 - When you open a search result or add a Work, the Work's codes (such as its TMDB or IMDb id) and the address of its cover are sent to the other ready Sources, to fill in what is missing. External ratings and the Source are shown on the Work's page.
+- A video is found by pasting its YouTube link in the search. Such a link is searched only among videos.
 - Adult works are hidden in search and in Discover by default. The switch is in Settings, Sources, "Show adult works in search and in Discover".
 - A list of 100 well-known Works (20 for each of movies, series, anime, manga and books) can be checked against the real Sources. It uses the internet, so it never runs with the normal tests. Run it on purpose, from the repository folder:
 
@@ -48,39 +52,73 @@ A Catalog is a file of titles kept on your computer, so that a search is also an
 
 - Nothing is downloaded until you press Download on the Source's card in Settings, Sources (or on the offer that appears when you turn a type on). The IMDb files are for personal, non-commercial use only.
 - Catalogs are kept in the `catalogs` folder of the data folder. They are not in a backup or an export, and each one can be deleted on its card.
-- With a Catalog, a search runs on your computer and the search text also goes to every ready Source of the type, in the order you set, each with a row of its own. A Source that fails stops the ones after it until you press Try again. The screen says after each search where its text went.
+- With a Catalog, a search runs on your computer and the search text also goes to every ready Source of the type, in the order you set, each with a row of its own. A Source that fails says why, with a Try again button, and the ones after it are still asked. The screen says after each search where its text went.
 - A live Source with more results than its first page has a Show more button under its row. Each press asks only that Source for the next page of the same text.
 - A Catalog you downloaded renews itself when the app opens: IMDb at most once a week, Open Library once a month, and manami never (it no longer changes). Turn this off in Settings, Sources, "Refresh downloaded Catalogs when the app opens". A Source that is turned off is never renewed. An IMDb renewal downloads its files whole again, about 825 MB a week (more with cast and crew names). An IMDb Catalog downloaded before it had the Brazilian and Portuguese titles gets them at its next renewal, or when you press Update on its card.
 
 ### Discover
 
-Discover is a page to look through movies, series, anime, manga and books, without typing anything.
+Discover is a page to look through the Works of each Media Type you use, without typing anything. It has three parts: Browse, Suggestions and New releases.
 
-- "All" has a row of popular covers for each type. A type on its own is a large grid that grows as you go down.
-- What is popular comes from the first ready Source that has such a list, in the order you set: TMDB (movies and series, with a key), Kitsu or MyAnimeList (anime and manga), and Open Library (books, which takes a few seconds). While TMDB is not ready, the IMDb Catalog gives the movies and the series from your computer, with its most voted Works.
+**Browse**
+
+- "All" opens with one Suggestion, and then has rows of covers: New for you, more Suggestions, "Because you liked" a Work, new releases, what is popular of each type, the best rated, and up to two genres you like. A row with nothing to show is left out.
+- A type on its own is a large grid that grows as you go down, by Popular or by Best rated, and of one genre or, with the IMDb Catalog, one decade. Only the genres the Source has are offered. Comics and videos have no such lists.
+- The best rated come from TMDB, MyAnimeList, Kitsu, Open Library, IGDB, Steam or the IMDb Catalog.
+- What is popular comes from the first ready Source that has such a list, in the order you set: TMDB (movies and series, with a key), Kitsu or MyAnimeList (anime and manga), Open Library (books, which takes a few seconds), IGDB, Steam or VNDB (games), MusicBrainz with ListenBrainz (music), Apple (music, podcasts and audiobooks) and BoardGameGeek (board games, with a key). While TMDB is not ready, the IMDb Catalog gives the movies and the series from your computer, with its most voted Works.
 - With the IMDb or the Open Library Catalog on your computer, movies, series and books can also be seen from A to Z: the 5,000 best known, with a bar of letters. "The" and "A" do not count, and a letter starts the list at it.
-- A Work already in your list stays in its place, with its status and score. The others have Bookmark (adds as Planned) and Add to list, both with Undo.
+- A Work already in your list stays in its place, with its status and score. The others have Bookmark (adds as Planned), Add to list and Hide from Discover, all with Undo. A hidden Work leaves Discover and the Home. Settings, Menu and pages, "Not interested" shows the hidden ones and brings them back.
 - The lists are asked for when you open the page, and kept until the program closes, you open Settings, or another Source or Catalog is ready to answer.
+
+**Suggestions**
+
+- They start when three Works have a score. Works finished in the last 90 days count twice. The order, the reasons and the Warnings are made on your computer, and a new score changes them at once.
+- Each Suggestion says why it is there, such as "You gave Salt Harbor 9.5 and Hollow Lantern 9.0."
+- A Warning says that you usually give low scores to one of its genres. Suggestions with a Warning come last, at most one in five. Both the Suggestions and the ones with a Warning can be turned off in Settings, Menu and pages.
+- Your Sources are asked for candidates once a day, or when you press Ask again now, with the codes of up to five Works of each type that you scored 8.0 or more and, for each type, the names of up to four genres you like, such as "horror". When one of them does not answer, they are asked again the next time the app opens. Only the genres of the app are sent, never a topic you made. Your scores are never sent.
+
+**New releases**
+
+- Movies in theaters and coming soon (TMDB), series premieres (TVmaze or TMDB) and new seasons (TVmaze), the anime of this season and the next (Kitsu or MyAnimeList), new manga and new chapters (MangaDex), games (Steam or IGDB) and the books people are reading this week (Open Library, which has no list of new ones). Comics, videos, podcasts, audiobooks and board games have no such list.
+- Music shows the new albums of the last 30 days by artists in your list. ListenBrainz sends the same list to everyone and the artists are looked up on your computer, so their names are not sent.
+
+**New for you**
+
+- When a Work you finished gets more since, such as a new season or the sequel of an anime, it shows in Discover and in the Home. Its status does not change by itself. The X removes the news, and it does not come back.
+- Sequels of anime come from Kitsu, which is asked about them once a week, in the check at open.
 
 ### Sync and the check at open
 
 - The Sync button on a Work's page fetches the Work again from its Source and says what changed, such as "2 new episodes" or "Nothing new". It brings the release state, the latest episode or chapter, the total and the external ratings up to date, fills in the original title, year, creator or synopsis only where they are empty, and brings back a missing cover ("Cover added"). It never changes your score, review, status, progress, dates, topics, tags or collections, and never replaces a cover you chose.
-- When the app opens, Works from a Source are checked in the background, one at a time, the most overdue first: series, anime, manga and podcasts still coming out every day, books, comics, music and audiobooks every 7 days, Works not out yet every 3 days, and finished Works, movies, games and videos every 30 days. Dropped Works are not checked, except to renew what came from TMDB once it is 150 days old. When a Source or a picture does not answer, the Work is checked again the next day the app opens. The first check after an update may fetch every Work that has a Source again, so a Source with a daily limit, such as MDBList, may run out for that day; the Works it left out are asked again the next day. Turn this off in Settings, Sources, "Check for news when the app opens".
+- When the app opens, Works from a Source are checked in the background, one at a time, the most overdue first: series, anime, manga and podcasts still coming out every day, books, comics, music and audiobooks every 7 days, Works not out yet every 3 days, and Works that ended, movies, games and videos every 30 days. A series you finished is checked every 7 days when it comes from TVmaze or TMDB, to tell you of a new season. Dropped Works are not checked, except to renew what came from TMDB once it is 150 days old. When a Source or a picture does not answer, the Work is checked again the next day the app opens. The first check after an update may fetch every Work that has a Source again, so a Source with a daily limit, such as MDBList, may run out for that day; the Works it left out are asked again the next day. Turn this off in Settings, Sources, "Check for news when the app opens".
 - When you save a key, the Works of the types its Source serves are checked again at once in the same way, so they get the covers, the cast and the ratings the key brings. TMDB is asked at most five times per second; you can go on using the app. With the check turned off, only the Sync button does this.
 - IMDb gives no pictures. While TMDB has no key, a search and the page of a movie that came from IMDb say so, with a button that opens the place for the key.
 - The check sends only the Works' codes, and only to the Sources that are on. It also asks TVmaze and TMDB for their lists of what changed lately, so a Work that did not change needs no call. Those lists carry nothing of yours. The check relies on them, so a show nobody edited since its last episode aired may wait for a later check; pressing Sync always fetches.
 
 What leaves your computer from stage B on:
 
-- Of what a Catalog finds, only the code of a result that shows on the screen leaves your computer, to bring its cover: one ready Source gets it (TMDB or TVmaze an IMDb id, Kitsu its own id, Open Library its own id). With none ready, nothing is sent and the cover is drawn. Downloading a Catalog talks only to that Catalog's own site.
-- Only the search text (when you press Enter or a button of the search, such as Show more, or go back to a search that was still waiting), Work codes (such as an IMDb or TMDB id), and the address of a cover or of a result's thumbnail, and only to the Sources that are on. A Sync and the check at open send only Work codes and the address of a missing cover; the TVmaze and TMDB lists of what changed are asked only for a span of days. Open Library covers come through archive.org. Topics are not sent. Your scores, reviews, statuses, dates, name and e-mail are never sent.
-- Discover asks for a page of popular Works, or gets a cover by its code or address. Nothing of yours goes with it.
-- The address of a photo of the cast or the crew, or of a service logo, goes to the Source that gave it (TMDB, TVmaze), only while that Source is on. The pictures are kept until the app opens again. A trailer opens in your browser.
+- Of what a Catalog finds, only the code of a result that shows on the screen leaves your computer, to bring its cover: one ready Source gets it (TMDB, TVmaze or Wikipedia an IMDb id, Kitsu its own id, Open Library its own id). With none ready, nothing is sent and the cover is drawn. Downloading a Catalog talks only to that Catalog's own site.
+- Only the search text (when you press Enter or a button of the search, such as Show more, or go back to a search that was still waiting), Work codes (such as an IMDb or TMDB id), and the address of a cover or of a result's thumbnail, and only to the Sources that are on. A Sync and the check at open send only Work codes, the address of a missing cover and what the next line tells; the TVmaze and TMDB lists of what changed are asked only for a span of days. Open Library covers come through archive.org. The topics of a Work are not sent, and the genres that Discover sends are told below. Your scores, reviews, statuses, dates, name and e-mail are never sent.
+- Some Sources have no code in common with the others. To complete a Work, they get its title, and NeoDB also who made it, as the first Source wrote them, never as you changed them: NeoDB (books, music, games and podcasts), Steam and IGDB (games), MangaDex (manga), and Wikidata (comics, books, audiobooks and music). A Work you added by hand is never sent.
+- When Sources give more than one synopsis, a Work keeps the one in Portuguese, unless it is under 500 characters and the one in English says at least twice as much.
+- Wikipedia gives a synopsis, a cover, the people and the scores of the critics to a Work that the other Sources left without them, or with a synopsis under 500 characters. It also answers a search for games, comics and board games, and for movies while TMDB has no key and the IMDb Catalog is not on this computer or found nothing. The text is the article's synopsis section, never its plot; how the article starts only fills an album, or a Work with no other synopsis. Wikidata gets the Work's code (such as its IMDb, Steam or MusicBrainz id) and answers with its article; only a search of those four types also sends its text. It needs no key and can be turned off like any Source. The page of the Work links the article the text came from (CC BY-SA 4.0).
+- Discover asks for pages of popular, best rated or new Works, or of the genre you pick in Browse, or gets a cover by its code or address. Nothing else goes with it. The Suggestions are the exception: they send the codes of some Works you liked and the names of some genres you like, as told above, and nothing else. Turn them off and neither is sent.
+- A few Sources ask others for part of a page: MusicBrainz takes the covers from the Cover Art Archive and the popular albums from ListenBrainz; Open Library asks BrasilAPI for a synopsis in Portuguese, with the ISBN; and the episodes of a podcast come from the feed of that podcast, on the server its makers chose. Turning the Source off turns these off too.
+- The address of a photo of the cast or the crew, or of a service logo, goes to the Source that serves it (TMDB, TVmaze, Kitsu, VNDB, IGDB, Comic Vine, Open Library, or Wikimedia Commons for Wikipedia), only while that Source is on. The pictures are kept until the app opens again. A trailer opens in your browser.
 - Only the Rust side of the app talks to the internet. The screen itself cannot.
-- No key is required. A key only unlocks a Source that asks for one.
+- No key is required. A key only unlocks a Source that asks for one, or makes a type better. When you turn a type on, Settings says which key helps it.
+- Keys can be pasted one by one, or read from a text file with one line for each Source, such as `TMDB_KEY=...`, `MDBLIST_KEY=...`, `MAL_CLIENT_ID=...`, `COMICVINE_KEY=...` or `BGG_TOKEN=...`. IGDB needs two lines, `IGDB_CLIENT_ID=...` and `IGDB_CLIENT_SECRET=...`. The file is only read, never copied or changed.
 - A key you add is kept in the Windows Credential Manager. It is never written to the database, the settings, a backup or an export, and once saved it is never shown again.
 
-The credits of the Sources in use are in Settings, Data.
+The credits of the Sources in use are in Settings, Data. The page of a Work links to its own page at each site that knows it, under "On the web". How the Sources were chosen, and which were left out, is in [docs/research/2026-12-22-sources-for-all-twelve-types.md](docs/research/2026-12-22-sources-for-all-twelve-types.md) (in Portuguese).
+
+## The Calendar
+
+- The Calendar page shows the dates of your list as a month or as a list, for all types or for one. A click on a date opens the Work.
+- A Schedule is a rule you make: some weekdays, every so many days, or one date, with an hour in any time zone, an end and a pause for a hiatus. It can belong to a Work or stand alone, such as a radio show. Its dates are worked out when they are shown, and daylight saving is respected in its zone and in yours.
+- Dates with a dashed outline come from your Sources and are only expected: the episodes of a series, the day and hour an anime airs in Japan (shown in your time), and releases. Your own Schedule for a Work takes their place.
+- The page of each Work says what comes next, and a Schedule can be made there too.
+- Export writes the dates of the next 12 months to an `.ics` file for Google Calendar or Outlook. It is a copy of that moment: the file does not change by itself later. Nothing is sent anywhere.
 
 ## Measurements
 

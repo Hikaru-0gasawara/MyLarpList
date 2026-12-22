@@ -293,7 +293,7 @@ test("Back skips the page of a work whose type was turned off", async () => {
 const place = () => (app.route.screen === "library" ? app.filters.type : app.route.screen === "settings" ? app.route.tab : app.route.screen);
 const hit: Found = { source: "tmdb", code: "1", media_type: "movie", title: "Alpha", year: 2020, creator: "", thumb: null, adult: false, anime_like: false };
 /** An answer of the Sources in the open search, that knew these works of the list. */
-const answered = (...in_list: number[]) => (app.search.answers = { ran: { text: app.search.text, type: "all" }, sections: [{ type: "movie", rows: [{ id: 1, state: "found", source: "tmdb", catalog: false, found: [hit], in_list, error: "", skip: [], page: 1, more: false, adding: false, said: "" }] }], showAll: false });
+const answered = (...in_list: number[]) => (app.search.answers = { ran: { text: app.search.text, type: "all" }, sections: [{ type: "movie", rows: [{ id: 1, state: "found", source: "tmdb", catalog: false, found: [hit], in_list, error: "", failed: false, skip: [], asked: ["tmdb"], page: 1, more: false, adding: false, said: "" }] }], showAll: false });
 
 test("Forward returns to the place that Back left, with its filters, scroll and number of works", () => {
   openType("movie");

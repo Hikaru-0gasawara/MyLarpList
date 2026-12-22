@@ -1,16 +1,18 @@
 //! MyAnimeList: anime and manga, with the person's client id.
-use serde_json::Value;
+use chrono::{Datelike, NaiveDate, NaiveTime, Weekday};
+use serde_json::{json, Value};
 
-use super::text::{encode, facts, get_json_with, minutes, offset, pretty, rating, schedule, year_of, PAGE};
+use super::lists::{is_number, next_season, whole_day, Wanted};
+use super::text::{encode, facts, get_json_with, minutes, offset, pretty, rating, schedule, take, weekly, year_of, PAGE};
 use crate::found::{Details, Extra, Found, Popularity, Release};
 use crate::net::{Fetch, NetError};
 use crate::works::MediaType;
 
 const API: &str = "https://api.myanimelist.net/v2";
 /// The `fields` a search and a popular list ask for.
-const FOUND_FIELDS: &str = "id,title,main_picture,alternative_titles,start_date,media_type,nsfw";
+const FOUND_FIELDS: &str = "id,title,main_picture,alternative_titles,start_date,media_type,nsfw,genres";
 /// The `fields` a work's details ask for.
-pub(crate) const DETAILS_FIELDS: &str = "id,title,main_picture,alternative_titles,start_date,synopsis,mean,num_scoring_users,genres,media_type,num_episodes,studios,num_chapters,status,authors{first_name,last_name},popularity,num_list_users,source,end_date,broadcast,average_episode_duration,rating";
+pub(crate) const DETAILS_FIELDS: &str = "id,title,main_picture,alternative_titles,start_date,synopsis,mean,num_scoring_users,genres,media_type,num_episodes,studios,num_chapters,num_volumes,status,authors{first_name,last_name},popularity,num_list_users,source,end_date,broadcast,average_episode_duration,rating";
 
 fn kind(t: MediaType) -> &'static str {
     if t == MediaType::Manga { "manga" } else { "anime" }
@@ -44,7 +46,37 @@ pub fn popular(f: &dyn Fetch, key: Option<&str>, t: MediaType, page: u32, adult:
     found_in(&get(f, key, &format!("{}/ranking?ranking_type=bypopularity&limit={PAGE}&offset={}&nsfw={adult}&fields={FOUND_FIELDS}", kind(t), offset(page, PAGE)))?, t, adult)
 }
 
-/// The works of a reply to `search` or `popular`, and whether there is another page.
+/// The address of a list, without its page. What it takes for alike comes with the work itself, in one page.
+fn path(t: MediaType, w: &Wanted) -> Option<String> {
+    if !matches!(t, MediaType::Anime | MediaType::Manga) {
+        return None;
+    }
+    let (k, anime) = (kind(t), t == MediaType::Anime);
+    let season = |(year, season): (i32, &str)| anime.then(|| format!("anime/season/{year}/{season}?sort=anime_num_list_users&fields={FOUND_FIELDS}"));
+    match w {
+        // Among the manga this leaves the novels out.
+        Wanted::Best => Some(format!("{k}/ranking?ranking_type={}&fields={FOUND_FIELDS}", if anime { "all" } else { "manga" })),
+        Wanted::Like(code) => code.strip_prefix(k)?.strip_prefix('/').filter(|id| is_number(id)).map(|id| format!("{k}/{id}?fields=recommendations%7B{FOUND_FIELDS}%7D")),
+        Wanted::New(day) => season(super::lists::season(*day)),
+        Wanted::Soon(day) => season(next_season(*day)),
+        Wanted::Topic(_) | Wanted::Chapters => None,
+    }
+}
+
+pub fn gives(t: MediaType, w: &Wanted) -> bool {
+    path(t, w).is_some()
+}
+
+pub fn listed(f: &dyn Fetch, key: Option<&str>, t: MediaType, w: &Wanted, page: u32, adult: bool) -> Result<(Vec<Found>, bool), NetError> {
+    let path = path(t, w).ok_or(NetError::Refused)?;
+    if let Wanted::Like(_) = w {
+        let mut work = get(f, key, &path)?;
+        return found_in(&json!({ "data": take(&mut work, "recommendations") }), t, adult);
+    }
+    found_in(&get(f, key, &format!("{path}&limit={PAGE}&offset={}&nsfw={adult}", offset(page, PAGE)))?, t, adult)
+}
+
+/// The works of a reply to `search`, `popular` or `listed`, and whether there is another page.
 fn found_in(reply: &Value, t: MediaType, adult: bool) -> Result<(Vec<Found>, bool), NetError> {
     let k = kind(t);
     let hits = reply["data"].as_array().ok_or(NetError::Unreadable)?;
@@ -68,6 +100,8 @@ fn found_in(reply: &Value, t: MediaType, adult: bool) -> Result<(Vec<Found>, boo
                 thumb: str_at(&n["main_picture"], "medium").map(str::to_string),
                 adult: is_adult,
                 anime_like: false,
+                topics: n["genres"].as_array().into_iter().flatten().filter_map(|g| str_at(g, "name")).map(str::to_string).collect(),
+                on: whole_day(&n["start_date"]),
             })
         })
         .take(PAGE)
@@ -85,6 +119,13 @@ fn extras(d: &Value, ended: bool) -> Vec<(String, Extra)> {
     let (broadcast, titles) = (&d["broadcast"], &d["alternative_titles"]);
     let synonyms = titles["synonyms"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|s| !s.is_empty());
     let others: Vec<&str> = str_at(titles, "ja").into_iter().chain(synonyms).take(3).collect();
+    let start = str_at(d, "start_date").and_then(|d| d.parse::<NaiveDate>().ok());
+    let hour = str_at(broadcast, "start_time").filter(|h| NaiveTime::parse_from_str(h, "%H:%M").is_ok()).map(|h| format!("T{h}")).unwrap_or_default();
+    // The first broadcast day from the start on. Without one, the start says the weekday only of what has an end or a count: something on the air for years has moved since.
+    let known = str_at(d, "end_date").is_some() || count("num_episodes").is_some();
+    let weekday = str_at(broadcast, "day_of_the_week").and_then(|d| d.parse::<Weekday>().ok());
+    let first = start.and_then(|start| weekday.and_then(|day| start.iter_days().take(7).find(|d| d.weekday() == day)).or(known.then_some(start)));
+    let airs = weekly(str_at(d, "media_type"), first.filter(|_| !ended).map(|on| format!("{on}{hour}")), first, str_at(d, "end_date"), d["num_episodes"].as_u64());
     let facts = facts([
         ("format", str_at(d, "media_type").filter(|m| *m != "unknown").map(pretty)),
         ("schedule", schedule(&[str_at(broadcast, "day_of_the_week").unwrap_or_default()], str_at(broadcast, "start_time").unwrap_or_default(), Some("JST"))),
@@ -95,7 +136,7 @@ fn extras(d: &Value, ended: bool) -> Vec<(String, Extra)> {
         ("based_on", str_at(d, "source").filter(|s| *s != "unknown").map(pretty)),
         ("age_rating", str_at(d, "rating").map(|r| r.to_uppercase().replace('_', "-"))),
         ("also_known_as", Some(others.join("; ")).filter(|s| !s.is_empty())),
-    ]);
+    ].into_iter().chain(airs));
     [popularity, facts].into_iter().flatten().map(|e| ("myanimelist".to_string(), e)).collect()
 }
 
@@ -130,10 +171,14 @@ pub fn details(f: &dyn Fetch, key: Option<&str>, t: MediaType, code: &str) -> Re
         creator: creators.join(", "),
         synopsis: str_at(&d, "synopsis").unwrap_or_default().replace("[Written by MAL Rewrite]", "").trim().to_string(),
         synopsis_pt: false,
+        older: vec![],
+        article: None,
+        lead: false,
         cover: str_at(&d["main_picture"], "large").or_else(|| str_at(&d["main_picture"], "medium")).map(str::to_string),
         genres: d["genres"].as_array().map(|g| g.iter().filter_map(|x| str_at(x, "name").map(str::to_string)).collect()).unwrap_or_default(),
         // The count of a running work is a guess, so it is a total only once the work is over.
         total: d["num_episodes"].as_u64().or_else(|| d["num_chapters"].as_u64()).filter(|n| *n > 0 && release == Some(Release::Ended)).map(|n| n as u32),
+        volumes: d["num_volumes"].as_u64().filter(|n| *n > 0 && release == Some(Release::Ended)).map(|n| n as u32),
         release,
         latest: None,
         latest_from: None,
@@ -159,7 +204,7 @@ mod tests {
     use crate::works::MediaType::{Anime, Manga};
     use serde_json::json;
 
-    const FIELDS: &str = "fields=id,title,main_picture,alternative_titles,start_date,media_type,nsfw";
+    const FIELDS: &str = "fields=id,title,main_picture,alternative_titles,start_date,media_type,nsfw,genres";
     const KEY: &str = "mal-test-client-id";
 
     fn url(kind: &str, q: &str, adult: bool) -> String {
@@ -305,6 +350,21 @@ mod tests {
     }
 
     #[test]
+    fn a_myanimelist_series_still_airing_says_the_hour_of_its_week_in_japan() {
+        let mut d = json!({ "media_type": "tv", "start_date": "2026-10-02", "num_episodes": 12, "broadcast": { "day_of_the_week": "sunday", "start_time": "00:30" } });
+        let airs = |d: &Value, ended: bool| facts_of(&extras(d, ended)).into_iter().filter(|f| f.starts_with("airs") || f.starts_with("until")).collect::<Vec<_>>();
+        assert_eq!(airs(&d, false), ["airs: 2026-10-04T00:30", "until: 2026-12-20"]);
+        assert!(airs(&d, true).is_empty());
+        // Neither a broadcast day, nor an end, nor a count: no guess.
+        let vague = json!({ "media_type": "ona", "start_date": "2027-01-05", "num_episodes": 0 });
+        assert!(airs(&vague, false).is_empty());
+        assert_eq!(airs(&json!({ "media_type": "ona", "start_date": "2027-01-05", "num_episodes": 2 }), false), ["airs: 2027-01-05", "until: 2027-01-12"]);
+        // Only a month: no day to count from.
+        d["start_date"] = "2026-10".into();
+        assert!(airs(&d, false).is_empty());
+    }
+
+    #[test]
     fn myanimelist_gives_three_other_titles_at_most_as_mangadex_does() {
         let titles = json!({ "alternative_titles": { "ja": "ワンピース", "synonyms": ["One Example", "Two Example", "Three Example"] } });
         assert_eq!(facts_of(&extras(&titles, false)), ["also_known_as: ワンピース; One Example; Two Example"]);
@@ -324,5 +384,28 @@ mod tests {
         // A rank or a count of 0 is none.
         assert!(extras(&json!({ "popularity": 0, "num_list_users": 0 }), true).is_empty());
         assert_eq!(extras(&json!({ "popularity": 0, "num_list_users": 7 }), true), [("myanimelist".to_string(), Extra::Popularity(Popularity { rank: None, members: Some(7) }))]);
+    }
+
+    #[test]
+    fn the_lists_of_my_anime_list_are_a_ranking_two_seasons_and_what_is_alike() {
+        let day = "2026-12-22".parse().unwrap();
+        let page = |path: &str| format!("{API}/{path}&fields={FOUND_FIELDS}&limit=50&offset=0&nsfw=false");
+        let lists = [
+            (Anime, Wanted::Best, "anime/ranking?ranking_type=all"),
+            (Manga, Wanted::Best, "manga/ranking?ranking_type=manga"),
+            (Anime, Wanted::New(day), "anime/season/2026/fall?sort=anime_num_list_users"),
+            (Anime, Wanted::Soon(day), "anime/season/2027/winter?sort=anime_num_list_users"),
+        ];
+        for (t, wanted, path) in lists {
+            let rec = Recorded::new(&[(&page(path), 200, Some("myanimelist-search-example.json"))]);
+            assert_eq!(listed(&rec, Some("mal-id"), t, &wanted, 1, false).unwrap().0.len(), 1, "{wanted:?}");
+        }
+        let alike = format!("{API}/anime/7?fields=recommendations%7B{FOUND_FIELDS}%7D");
+        let rec = Recorded::new(&[(&alike, 200, Some("myanimelist-alike-hand.json"))]);
+        let (found, more) = listed(&rec, Some("mal-id"), Anime, &Wanted::Like("anime/7".into()), 1, false).unwrap();
+        assert_eq!((found.len(), more, found[0].code.as_str()), (2, false, "anime/31"));
+        assert_eq!((&found[0].topics, found[0].on.as_deref()), (&vec!["Sci-Fi".to_string(), "Psychological".into()], Some("2026-10-01")));
+        assert_eq!((found[1].year, &found[1].on), (Some(1998), &None), "a year is no day");
+        assert!(!gives(Manga, &Wanted::New(day)) && !gives(Anime, &Wanted::Like("manga/7".into())) && !gives(Anime, &Wanted::Topic("Horror".into())));
     }
 }

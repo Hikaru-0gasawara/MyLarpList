@@ -6,8 +6,8 @@
   import StatusMenu from "./StatusMenu.svelte";
 
   // The round buttons over a cover in a row, beside its button in the row's item: Bookmark adds it as Planned, the other opens the status menu.
-  // `status` is null for a result that is not in the list. They take the cover's `tab`, and show on hover and with the focus in the item.
-  let { title, type, tab, status, onbookmark, onstatus }: { title: string; type: MediaType; tab: 0 | -1; status: Status | null; onbookmark: () => unknown; onstatus: (s: Status) => unknown } = $props();
+  // `status` is null for a result that is not in the list: then `onhide`, where there is one, takes it out of Discover. They take the cover's `tab`, and show on hover and with the focus in the item.
+  let { title, type, tab, status, onbookmark, onstatus, onhide }: { title: string; type: MediaType; tab: 0 | -1; status: Status | null; onbookmark: () => unknown; onstatus: (s: Status) => unknown; onhide?: () => unknown } = $props();
 
   let menu = $state(false);
   let change: HTMLButtonElement;
@@ -27,7 +27,7 @@
     await run(onbookmark);
     await tick();
     // The Bookmark went away with the add, and the focus with it, unless the person had moved it.
-    if (status !== null && document.activeElement === document.body) change.focus();
+    if (status !== null && document.activeElement === document.body) change?.focus(); // gone, when the person left the screen meanwhile
   }
 </script>
 
@@ -40,6 +40,9 @@
     }}>
     <Icon name={status ? "edit" : "plus"} />
   </button>
+  {#if onhide && status === null}
+    <button class="act" data-act="hide" tabindex={tab} aria-label={t.discover.hide(title)} title={t.discover.hideTip} onclick={() => run(onhide)}><Icon name="hide" /></button>
+  {/if}
   {#if menu}
     <StatusMenu
       label={status ? t.found.statusOf(title) : t.found.addAs(title)}

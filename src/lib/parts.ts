@@ -1,24 +1,46 @@
 import { KINDS } from "./library";
+import { numbersOf } from "./progress";
 import type { MediaType, Part, PartUnit, Settings, Work } from "./types";
 
-/** What a type is scored by, piece by piece; null when it has no pieces. Books and manga follow the settings. */
-export function partUnit(type: MediaType, s: Settings): PartUnit | null {
-  const chapters = s.read_by === "chapters";
-  return ({ series: "episode", anime: "episode", podcast: "episode", manga: chapters ? "chapter" : "volume", book: chapters ? "chapter" : "act", comic: "issue", music: "track", audiobook: "chapter" } as Partial<Record<MediaType, PartUnit>>)[type] ?? null;
+/** What a type can be scored by, piece by piece; empty when it has no pieces. A book and a manga have two, and the one of the settings is the first. */
+export function partUnits(type: MediaType, s: Settings): PartUnit[] {
+  const reads = (large: PartUnit): PartUnit[] => (s.read_by === "chapters" ? ["chapter", large] : [large, "chapter"]);
+  return ({ series: ["episode"], anime: ["episode"], podcast: ["episode"], manga: reads("volume"), book: reads("act"), comic: ["issue"], music: ["track"], audiobook: ["chapter"] } as Partial<Record<MediaType, PartUnit[]>>)[type] ?? [];
 }
 
-/** Whether the total of the work counts these same pieces. That of a series does, but across seasons, so it cannot tell them. */
-export const totalCounts = (w: Pick<Work, "media_type" | "total">, unit: PartUnit) => w.total !== null && w.media_type !== "series" && KINDS[w.media_type].unit === unit;
+/** The one of them to open a work with: what the person already wrote on, or what there is a list of. */
+export function firstUnit(w: Work, s: Settings): PartUnit | undefined {
+  const units = partUnits(w.media_type, s);
+  return units.find((u) => w.parts.some((p) => p.unit === u && (p.score !== null || p.review.trim()))) ?? units.find((u) => partsOf(w, u).length) ?? units[0];
+}
+
+/** How many of these pieces the work has, or has so far, when it says. That of a series, or of a podcast with seasons, counts across them, so it cannot tell them. */
+export function countOf(w: Work, unit: PartUnit): number | null {
+  if (unit === "volume") return w.volumes;
+  const seasons = w.media_type === "series" || (w.media_type === "podcast" && w.parts.some((p) => p.season > 1));
+  return !seasons && KINDS[w.media_type].unit === unit ? numbersOf({ ...w, done: 0 }).total : null;
+}
 
 const MOST = 5000; // more than this no page could draw
 
-/** The parts to show, in order. Without a Source that lists them, the total of the work says how many there are. */
+/** The parts to show, in order, with the specials at the end. Without a Source that lists them, the work says how many there are. */
 export function partsOf(w: Work, unit: PartUnit): Part[] {
-  const own = w.parts.filter((p) => p.unit === unit);
-  if (!totalCounts(w, unit) || own.some((p) => p.source)) return own;
+  const own = seasonsOf(w.parts.filter((p) => p.unit === unit)).flatMap((s) => s.parts);
+  const count = countOf(w, unit);
+  if (count === null || own.some((p) => p.source)) return own;
   const known = new Set(own.filter((p) => p.season === 1).map((p) => p.number));
-  const rest = Array.from({ length: Math.min(w.total!, MOST) }, (_, i) => i + 1).filter((n) => !known.has(n));
-  return [...own, ...rest.map((number): Part => ({ unit, season: 1, number, title: "", aired_on: null, rating: null, source: null, score: null, review: "" }))].sort((a, b) => a.season - b.season || a.number - b.number);
+  const rest = Array.from({ length: Math.min(count, MOST) }, (_, i) => i + 1).filter((n) => !known.has(n));
+  const all = [...own, ...rest.map((number): Part => ({ unit, season: 1, number, title: "", aired_on: null, rating: null, source: null, score: null, review: "", owned: false }))].sort((a, b) => a.number - b.number);
+  return seasonsOf(all).flatMap((s) => s.parts);
+}
+
+/** How many are done once each part is, as the progress of the work counts them: through the seasons, without the specials. Empty when the progress counts something else, like the chapters of a manga scored by volume, or when the person typed a season without the ones before it. */
+export function placesOf(w: Pick<Work, "media_type">, parts: Part[]): Map<string, number> {
+  const counted = parts.filter((p) => p.season && p.unit === KINDS[w.media_type].unit);
+  const seasons = [...new Set(counted.map((p) => p.season))];
+  if (seasons.some((s, i) => s !== i + 1) && !counted[0].source) return new Map();
+  const many = seasons.length > 1;
+  return new Map(counted.map((p, i) => [keyOfPart(p), many ? i + 1 : p.number]));
 }
 
 export const keyOfPart = (p: Pick<Part, "season" | "number">) => `${p.season}-${p.number}`;

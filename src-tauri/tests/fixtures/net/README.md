@@ -52,3 +52,79 @@ The fixtures below follow the official documentation of each keyed Source (TMDB:
 | `myanimelist-search-anime.json`, `myanimelist-search-manga.json`, `myanimelist-anime.json`, `myanimelist-manga.json` | Written by hand from the MyAnimeList API v2 documentation | 2026-12-07 |
 | `mdblist-imdb-movie.json` | Written by hand from the MDBList documentation (ratings by IMDb code) | 2026-12-07 |
 | `tmdb-tv-details-pt.json` | Written by hand from the TMDB documentation: a series with a Brazilian Portuguese overview, a title that differs from TVmaze's and votes, for the order tests | 2026-12-07 |
+| `openlibrary-editions-hand.json`, `wikidata-busy-hand.json` | Written by hand: the editions of a book in Portuguese, one with a prize at its end and one really in English, and an answer of Wikidata that is too busy | 2026-12-22 |
+
+The Sources of games, music, podcasts, audiobooks, videos, comics and board games, and what Wikipedia gives. No key was ever used.
+
+| File | Kind | Date |
+| --- | --- | --- |
+| `comicvine-search-hand.json`, `comicvine-volume-hand.json`, `comicvine-volume-bare-hand.json`, `comicvine-issues-hand.json`, `comicvine-issue-hand.json`, `comicvine-characters-hand.json` | Written by hand from the Comic Vine documentation, all works and people invented, no key ever used | 2026-12-22 |
+| `comicvine-invalid-key-hand.json` | Written by hand from the answer to a call without a key (HTTP 401, status_code 100) | 2026-12-22 |
+| `gcd-search-watchmen.json` | Fetched once from `https://www.comics.org/api/v2/series/?search=watchmen&page_size=50&format=json`, no key, cut to 3 results and the fields read (it stands for the address with page=1) | 2026-12-22 |
+| `gcd-series-watchmen.json` | Fetched once from `https://www.comics.org/api/v2/series/3172/?format=json`, no key, cut to the fields read | 2026-12-22 |
+| `gcd-issues-watchmen.json` | Fetched once from `https://www.comics.org/api/v2/issues/?series=3172&variant_of=false&page_size=200&format=json`, no key, cut to the fields read, the signature taken off each cover address | 2026-12-22 |
+| `gcd-issue-watchmen.json` | Fetched once from `https://www.comics.org/api/v2/issues/41815/?format=json`, no key, cut to three stories and the fields read, notes and first lines left out, cover signature taken off | 2026-12-22 |
+| `gcd-series-one-hand.json`, `gcd-issue-one-hand.json` | Written by hand, an invented Brazilian one-shot with no number, an unknown writer and a synopsis in Portuguese | 2026-12-22 |
+| `gcd-series-volumes-hand.json`, `gcd-issues-volumes-hand.json` | Written by hand, an invented series that counts from one again in its second volume, with a second printing and an annual | 2026-12-22 |
+| `boardgamegeek-search-hand.xml`, `boardgamegeek-things-hand.xml`, `boardgamegeek-thing-hand.xml`, `boardgamegeek-thing-bare-hand.xml`, `boardgamegeek-hot-hand.xml` | Written by hand in the shape of the XML API2, all games and people invented, never fetched, no token ever used | 2026-12-22 |
+| `steam-search-hades.json` | Cut from a real reply (Hades II and Hades); the soundtrack at the end was added by hand | 2026-12-22 |
+| `steam-search-adult-hand.json` | Written by hand in the shape of the real reply, one adult game with only a picture that lies down | 2026-12-22 |
+| `steam-search-many-hand.json` | Written by hand, 52 invented games to test the pages and two with the same name; the total is a real one | 2026-12-22 |
+| `steam-item-hades.json` | Cut from the real record of Hades; the description in Portuguese was replaced by an invented sentence | 2026-12-22 |
+| `steam-page-hades.json` | Cut from the real store page data of Hades; the description in English was replaced by an invented sentence | 2026-12-22 |
+| `steam-item-hand.json` | Written by hand, a game not out yet with almost nothing known | 2026-12-22 |
+| `steam-item-gone.json` | Written by hand in the shape of the real answer for a game that is not in the store | 2026-12-22 |
+| `igdb-token.json` | The example reply of the IGDB documentation, with its example token | 2026-12-22 |
+| `igdb-search-hand.json`, `igdb-game-hand.json`, `igdb-game-bare-hand.json`, `igdb-game-none.json`, `igdb-external-hand.json`, `igdb-external-two-hand.json` | Written by hand from the IGDB documentation, all games, people and texts invented | 2026-12-22 |
+| `vndb-search-ever17.json` | Cut from a real reply (two novels); two invented ones added by hand, one with an explicit picture and one with none, and `more` set to true | 2026-12-22 |
+| `vndb-vn-ever17.json` | Cut from the real record of v17; the description was replaced by an invented one with the same codes, and three tags were added by hand | 2026-12-22 |
+| `vndb-characters-ever17-hand.json` | Four characters cut from the real reply, put in another order, and one invented with a violent picture | 2026-12-22 |
+| `vndb-releases-ever17-hand.json` | Written by hand in the shape of the real reply, with a trial, a collection and invented Steam codes | 2026-12-22 |
+| `vndb-vn-hand.json` | Written by hand, a novel not out yet with an explicit cover | 2026-12-22 |
+| `vndb-none.json` | Written by hand, an answer with no result | 2026-12-22 |
+| `neodb-search-dune.json` | Three items from two searches at `https://neodb.social/api/catalog/search` (Dune, category book), cut to the fields read; every description replaced by an invented sentence | 2026-12-22 |
+| `neodb-search-elden-ring.json` | Two items from the same address (Elden Ring, category game), cut; descriptions invented | 2026-12-22 |
+| `neodb-book-dune.json` | The second item of neodb-search-dune.json on its own, standing for `https://neodb.social/api/book/3wi4lNRcX82hZWR1AterGw`; description invented | 2026-12-22 |
+| `mangabaka-series-attack-on-titan.json` | From `https://api.mangabaka.org/v1/series/4024`, cut; description invented, scores of other sites set to 1, and start_date_is_estimated set to true by hand | 2026-12-22 |
+| `mangabaka-source-one-piece.json` | From `https://api.mangabaka.org/v1/source/manga-updates/pb8uwds`, cut; also stands for the MyAnimeList and Kitsu addresses; description invented, scores of other sites set to 1 | 2026-12-22 |
+| `mangabaka-search-hand.json` | Put together by hand from the real entries of One Piece and Berserk, cut to the fields a search reads | 2026-12-22 |
+| `mangabaka-merged-hand.json` | Written by hand from the site's documentation of merged entries | 2026-12-22 |
+| `mangabaka-none.json` | The site's reply to a code it does not know | 2026-12-22 |
+| `brasilapi-isbn-1984.json` | From `https://brasilapi.com.br/api/isbn/v1/9788535914849?providers=cbl`, cut; synopsis replaced by an invented sentence | 2026-12-22 |
+| `brasilapi-isbn-bare.json` | From `https://brasilapi.com.br/api/isbn/v1/9788533613409?providers=cbl`, cut; it really has no synopsis | 2026-12-22 |
+| `openlibrary-editions-1984.json` | Real titles and ISBNs of editions of 1984, put together by hand; keys invented | 2026-12-22 |
+| `openlibrary-work-authors-hand.json`, `openlibrary-extra-authors-hand.json`, `openlibrary-authors-hand.json` | Written by hand; only Frank Herbert, his key and his photo number are real | 2026-12-22 |
+| `musicbrainz-search-dark-side.json` | Fetched from musicbrainz.org/ws/2/release-group (search), cut to the fields read; an audiobook row and a broadcast row added by hand | 2026-12-22 |
+| `musicbrainz-group-ok-computer.json` | Fetched from musicbrainz.org/ws/2/release-group/b1392450-e666-3926-a536-22c65f834433, cut; a promo release dated 1997-04 added by hand | 2026-12-22 |
+| `musicbrainz-release-ok-computer.json` | Fetched from musicbrainz.org/ws/2/release (the release of that album), cut to 3 tracks and the fields read | 2026-12-22 |
+| `musicbrainz-popular.json` | Fetched from api.listenbrainz.org/1/stats/sitewide/release-groups, cut; a "Single Example" added by hand | 2026-12-22 |
+| `musicbrainz-popular-years.json` | Fetched from api.listenbrainz.org/1/metadata/release_group, cut; the row of "Single Example" added by hand | 2026-12-22 |
+| `musicbrainz-group-bare-hand.json`, `musicbrainz-release-bare-hand.json` | Written by hand, an album that lacks almost everything | 2026-12-22 |
+| `itunes-search-podcast.json` | Fetched from itunes.apple.com/search?media=podcast (country BR), cut to 3 results and the fields read | 2026-12-22 |
+| `itunes-search-audiobook.json` | Fetched from itunes.apple.com/search?media=audiobook (country US), cut to 3 results | 2026-12-22 |
+| `itunes-podcast.json` | Fetched from itunes.apple.com/lookup?id=381816509&entity=podcastEpisode, cut to the show and 3 episodes; trackCount changed by hand from 1750 to 7 | 2026-12-22 |
+| `itunes-audiobook.json` | The record of Quincas Borba (1755177210) from an itunes.apple.com audiobook search, cut; the description replaced by an invented one with HTML | 2026-12-22 |
+| `itunes-none.json` | The empty answer of itunes.apple.com/lookup, written by hand | 2026-12-22 |
+| `itunes-popular-podcasts.json`, `itunes-popular-audiobooks.json` | Fetched from rss.marketingtools.apple.com (br/podcasts and us/audio-books), cut to 3 rows | 2026-12-22 |
+| `itunes-feed-hand.xml` | Written by hand in the shape of the NerdCast feed; description, hosts and guest invented, real episode titles and dates | 2026-12-22 |
+| `librivox-search-dracula.json` | Fetched from librivox.org/api/feed/audiobooks (title=^dracula), cut to 3 books and the fields read | 2026-12-22 |
+| `librivox-search-assis.json` | Fetched from the same address (author=assis), cut to 2 books | 2026-12-22 |
+| `librivox-audiobook.json` | Fetched from the same address (id=13988&extended=1), cut to 3 sections; description invented, the reader of section 3 changed by hand | 2026-12-22 |
+| `librivox-bare-hand.json` | Written by hand, a book that lacks almost everything | 2026-12-22 |
+| `youtube-video.json` | Written by hand in the shape of the real oEmbed answer for jNQXAC9IVRw, with its real title and channel | 2026-12-22 |
+| `kitsu-castings-hand.json`, `kitsu-staff-hand.json` | Written by hand in the shape of Kitsu's replies: voices with characters, and the people who made an anime, all invented | 2026-12-22 |
+| `mangadex-title-hand.json` | Written by hand: a manga whose titles come in several languages | 2026-12-22 |
+| `itunes-search-album-hand.json`, `itunes-album-hand.json` | Written by hand in the form of the replies of `https://itunes.apple.com/search` and `/lookup` for albums | 2026-12-22 |
+| `wikidata-album-hand.json`, `wikidata-namesakes-hand.json` | Written by hand in the form of `wbgetentities` of Wikidata: an album with its codes, and two works with one name and one maker | 2026-12-22 |
+| `wikipedia-wide-hand.json`, `json-list-hand.json` | Written by hand: a page whose picture lies down, and JSON that is a list where an object is due | 2026-12-22 |
+| `wikidata-item-hand.json`, `wikidata-names-hand.json`, `wikidata-search-hand.json`, `wikidata-search-empty-hand.json`, `wikidata-photos-hand.json`, `wikidata-anime-hand.json`, `wikidata-game-hand.json`, `wikidata-games-hand.json`, `wikidata-search-games-hand.json`, `wikidata-search-comic-hand.json`, `wikidata-comics-hand.json` | Written by hand in the shape of Wikidata's replies: a work with its codes, people, photos, facts and scores, the names of the items it points to, and searches with and without a result | 2026-12-22 |
+| `wikipedia-en-hand.json`, `wikipedia-pt-hand.json`, `wikipedia-pt-logo-hand.json`, `wikipedia-pictures-hand.json`, `wikipedia-boxes-hand.json` | Written by hand in the shape of Wikipedia's replies: invented articles in English and in Portuguese, one with only a logo as its picture, the pictures of a search, and the boxes of a game with the scores of the critics | 2026-12-22 |
+| `kitsu-season.json` | Fetched from kitsu.app/api/edge/anime (the season fall 2026, with the categories), cut to 3 anime and the fields read | 2026-12-22 |
+| `kitsu-sequels.json` | Fetched from kitsu.app/api/edge/anime (filter[id] of two anime, with mediaRelationships.destination), cut to a few relations | 2026-12-22 |
+| `mangadex-recommendation.json`, `mangadex-alike.json` | Fetched from api.mangadex.org/manga/801513ba-a712-498c-8f57-cae55b38cc92/recommendation and /manga (ids[]), cut to 2 manga; the rows of the first turned around by hand | 2026-12-22 |
+| `tvmaze-full.json` | Fetched from api.tvmaze.com/schedule/full, cut to 5 episodes and the fields read | 2026-12-22 |
+| `openlibrary-subject-hand.json` | Written by hand: books of a subject, one that has it only after four others, one without subjects | 2026-12-22 |
+| `openlibrary-trending.json` | Fetched from openlibrary.org/trending/weekly.json, cut to 2 books | 2026-12-22 |
+| `musicbrainz-fresh.json` | Fetched from api.listenbrainz.org/1/explore/fresh-releases, cut to 4 releases and the fields read | 2026-12-22 |
+| `steam-list.json` | Fetched from api.steampowered.com/IStoreQueryService/Query (with the tags), cut to 3 games and the fields read | 2026-12-22 |
+| `igdb-similar-hand.json`, `myanimelist-alike-hand.json` | Written by hand: the works that IGDB and MyAnimeList take for alike to one | 2026-12-22 |

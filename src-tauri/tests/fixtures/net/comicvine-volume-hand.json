@@ -1,0 +1,18 @@
+{
+  "error": "OK", "limit": 1, "offset": 0, "number_of_page_results": 1, "number_of_total_results": 1, "status_code": 1,
+  "results": {
+    "name": "Lantern Coast", "aliases": "Coast of Lanterns\r\nCosta das Lanternas\n", "deck": "A short line on the series.", "start_year": "2012", "count_of_issues": 4,
+    "description": "<h2>Overview</h2><p>A keeper who lives alone on an island finds a letter in <a href=\"/letter/4055-1/\">her own hand</a>.</p><p>She has until the next storm &mdash; four nights &mdash; to learn who sent it.</p><p><b>Collected Editions</b></p><ul><li>Lantern Coast (#1-4)</li></ul><h2>Notes</h2><p>Printed on heavy paper.</p>",
+    "publisher": {"id": 31, "name": "Example Comics"},
+    "image": {"small_url": "https://comicvine.gamespot.com/a/uploads/scale_small/1/7001-coast.jpg", "super_url": "https://comicvine.gamespot.com/a/uploads/scale_large/1/7001-coast.jpg"},
+    "first_issue": {"id": 8001, "name": "The Letter", "issue_number": "1"},
+    "issues": [
+      {"id": 8003, "name": null, "issue_number": "3"},
+      {"id": 8001, "name": "The Letter", "issue_number": "1"},
+      {"id": 8002, "name": "", "issue_number": "2"},
+      {"id": 8004, "name": "A Winter Tale", "issue_number": "Annual 1"}
+    ],
+    "characters": [{"id": 1, "name": "The Postman", "count": "1"}, {"id": 2, "name": "Mira Sample", "count": "4"}, {"id": 3, "name": "The Gull", "count": "2"}]
+  },
+  "version": "1.0"
+}

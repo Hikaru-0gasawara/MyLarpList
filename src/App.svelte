@@ -7,7 +7,9 @@
   import TopBar from "./lib/parts/TopBar.svelte";
   import { derive, resolve } from "./lib/themes";
   import { app, back, drafts, fail, forward, keyOf, landing, nearEnd, PAGE, refreshWorks, saveAll, start, type Route } from "./lib/state.svelte";
+  import { canCount } from "./lib/calendar";
   import { t } from "./lib/strings";
+  import Calendar from "./screens/Calendar.svelte";
   import Collection from "./screens/Collection.svelte";
   import Collections from "./screens/Collections.svelte";
   import Discover from "./screens/Discover.svelte";
@@ -85,7 +87,10 @@
     main.scrollTop = app.scroll;
     if (route === last) return;
     const from = last.screen === "work" ? `[data-work="${last.id}"]` : last.screen === "found" ? `[data-found=${JSON.stringify(keyOf(last.found))}]` : last.screen === "settings" && last.source ? `[data-source="${last.source}"]` : "";
-    const opened = from ? main.querySelector<HTMLElement>(from) : null;
+    // The Home has a work in progress in two rows: the one in view is the one that was used.
+    const all = from ? [...main.querySelectorAll<HTMLElement>(from)] : [];
+    const { top, bottom } = main.getBoundingClientRect();
+    const opened = all.map((x) => ({ x, at: x.getBoundingClientRect() })).find(({ at }) => at.bottom > top && at.top < bottom)?.x ?? all[0];
     last = route;
     // When the control that was used went away with its screen, the keyboard would start over from the top.
     if (document.activeElement !== document.body && document.activeElement !== main) return;
@@ -158,6 +163,8 @@
   const onMouse = (e: MouseEvent) => walk(e, { 3: back, 4: forward }[e.button]);
 </script>
 
+<!-- A file dropped anywhere else would open in the window, in place of the program. -->
+<svelte:document ondragover={(e) => e.dataTransfer?.types.includes("Files") && e.preventDefault()} ondrop={(e) => e.dataTransfer?.types.includes("Files") && e.preventDefault()} />
 <svelte:window onkeydown={onKey} onmouseup={onMouse} />
 
 {#snippet dismiss(action: () => void)}
@@ -194,11 +201,13 @@
             {#if app.route.screen === "home"}
               <Home />
             {:else if app.route.screen === "discover"}
-              <Discover type={app.route.type} />
+              <Discover type={app.route.type} view={app.route.view} />
             {:else if app.route.screen === "library"}
               <Library />
             {:else if app.route.screen === "progress"}
               <Progress />
+            {:else if app.route.screen === "calendar"}
+              {#if canCount()}<Calendar />{:else}<h1>{t.pages.calendar}</h1><p class="dim">{t.calendar.old}</p>{/if}
             {:else if app.route.screen === "statistics"}
               <Statistics />
             {:else if app.route.screen === "journal"}

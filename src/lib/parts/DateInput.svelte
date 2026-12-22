@@ -5,13 +5,15 @@
   import Icon from "./Icon.svelte";
 
   // A day typed in the order of the settings, or chosen in the calendar. `value` is the day to show (`YYYY-MM-DD` or "").
+  // `future`: a day after today is fine too.
   // oninput: each change of the text, as a day, "" when empty, or null when it cannot be read.
   // oncommit: Enter, leaving a changed field, or a day chosen in the calendar. With it, the field shows `value` again afterwards.
-  let { id, label, value, invalid = false, describedby, oninput, oncommit, oncancel }: {
+  let { id, label, value, invalid = false, future = false, describedby, oninput, oncommit, oncancel }: {
     id: string;
     label?: string;
     value: string;
     invalid?: boolean;
+    future?: boolean;
     describedby?: string;
     oninput?: (day: string | null) => void;
     oncommit?: (day: string | null) => unknown;
@@ -51,7 +53,7 @@
 
   function open() {
     if (!picker) return;
-    picker.max = today();
+    picker.max = future ? "" : today();
     picker.value = value;
     try {
       picker.showPicker?.();
@@ -88,7 +90,7 @@
     onblur={(e) => changed && commit(read(e.currentTarget.value))} />
   <button type="button" class="pick" aria-label={t.chooseDate(label ?? "")} title={t.chooseDate(label ?? "")} onclick={open}><Icon name="calendar" /></button>
   <!-- Rendered, so that it can open its calendar beside the button; out of sight, of the tab order and of the screen reader. -->
-  <input class="hidden" type="date" tabindex="-1" aria-hidden="true" min={FIRST_DAY} max={today()} bind:this={picker} onchange={picked} />
+  <input class="hidden" type="date" tabindex="-1" aria-hidden="true" min={FIRST_DAY} max={future ? undefined : today()} bind:this={picker} onchange={picked} />
 </span>
 
 <style>

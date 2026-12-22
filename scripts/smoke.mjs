@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { crc32 } from "node:zlib";
+import { crc32, deflateSync } from "node:zlib";
 
 const PORT = 9333;
 // Another copy can be named, as when the usual one is open and may not be replaced: it needs an identifier of its own to run beside it.
@@ -39,6 +39,7 @@ const adding = [];
 const killed = [];
 const closed = [];
 const pages = [];
+const suggesting = [];
 const damaged = [];
 const blocked = [];
 
@@ -175,7 +176,7 @@ const settings = async (evaluate, send, tab) => {
   return until(evaluate, `document.querySelector("[role=tab][aria-selected=true]")?.textContent === ${JSON.stringify(tab)}`);
 };
 const stub = "[...document.querySelectorAll('.stub > *')].map((e) => e.textContent).join()";
-const review = "document.querySelector('.story textarea')?.value";
+const review = "document.querySelector('.cols textarea')?.value";
 
 check(adding, "Hereditary is added by hand with the keyboard, and its page opens", async (evaluate, _dir, send) => {
   await click(evaluate, send, ".empty button", "Add");
@@ -197,7 +198,7 @@ check(adding, "a typed 9.2 is saved, and the stub says Awesome", async (evaluate
 });
 
 check(adding, "a review is typed, and the program is killed 700 ms later without leaving the field", async (evaluate, _dir, send, child) => {
-  await click(evaluate, send, ".story textarea");
+  await click(evaluate, send, ".cols textarea");
   await type(send, "The car scene.");
   await sleep(700);
   child.kill();
@@ -211,7 +212,7 @@ check(killed, "score, tier and review are there after the program was killed", a
 });
 
 check(killed, "the window closes the normal way right after a key", async (evaluate, _dir, send, child) => {
-  await click(evaluate, send, ".story textarea");
+  await click(evaluate, send, ".cols textarea");
   await press(send, "End", 35, CTRL);
   await type(send, " And the end.");
   const gone = new Promise((r) => child.once("exit", r));
@@ -299,7 +300,7 @@ check(pages, "a work moves through Progress", async (evaluate, _dir, send) => {
   await click(evaluate, send, "[data-work]");
   if (!(await until(evaluate, heading("Chapter Test")))) return false;
   for (const [label, n] of [["Total", "10"], ["Done", "3"]]) {
-    await click(evaluate, send, ".count label", label);
+    await click(evaluate, send, ".fields label", label);
     await type(send, n);
     await enter(send);
     await sleep(300);
@@ -332,14 +333,34 @@ check(pages, "typing in the search shows the hint and asks no Source", async (ev
 });
 
 // Only reads: no key is typed or saved.
+check(pages, "a schedule made on the Calendar shows its dates, survives a new start of the page and can be deleted", async (evaluate, _dir, send) => {
+  await click(evaluate, send, "nav button", "Calendar");
+  if (!(await until(evaluate, `${heading("Calendar")} && !!document.querySelector("main table")`))) return false;
+  await click(evaluate, send, "main button", "New schedule");
+  if (!(await until(evaluate, "document.activeElement?.closest('dialog[open]') && document.activeElement.tagName === 'INPUT'"))) return false;
+  await type(send, "Smoke Radio");
+  for (const day of ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]) if (!(await evaluate(`[...document.querySelectorAll("dialog .chip")].find((c) => c.textContent === "${day}").ariaPressed === "true"`))) await click(evaluate, send, "dialog .chip", day);
+  await click(evaluate, send, "dialog .btn.main", "Add schedule");
+  const row = `document.querySelector(".own")?.textContent`;
+  if (!(await until(evaluate, `!document.querySelector("dialog[open]") && ${row}?.includes("Every day") && document.querySelectorAll("main [data-date]").length > 0`))) return false;
+  await evaluate("location.reload()");
+  if (!(await until(evaluate, "!!document.querySelector('nav')"))) return false;
+  await click(evaluate, send, "nav button", "Calendar");
+  if (!(await until(evaluate, `${row}?.includes("Smoke Radio")`))) return false;
+  await click(evaluate, send, ".own .btn", "Edit");
+  await until(evaluate, "!!document.querySelector('dialog[open] .quiet')");
+  await click(evaluate, send, "dialog .quiet", "Delete schedule");
+  return until(evaluate, `!document.querySelector(".own") && document.activeElement?.tagName === "H1"`);
+});
+
 check(pages, "the volumes of a manga are counted, one gets a score and a review, and both are stored", async (evaluate, _dir, send) => {
   const { ok } = await call(evaluate, "create_work", fresh("manga", "Lantern Road"));
   await evaluate("location.reload()");
   await until(evaluate, "!!document.querySelector('nav')");
   await library(evaluate, send);
   await click(evaluate, send, "[data-work]", "Lantern Road");
-  if (!(await until(evaluate, "!!document.querySelector('[aria-label=\"Episodes and other parts\"] .count input')"))) return false;
-  await click(evaluate, send, '[aria-label="Episodes and other parts"] .count input');
+  if (!(await until(evaluate, "!!document.querySelector('[aria-label=\"Episodes and other parts\"] form input')"))) return false;
+  await click(evaluate, send, '[aria-label="Episodes and other parts"] form input');
   await type(send, "12");
   await enter(send);
   if (!(await until(evaluate, "document.querySelectorAll('.cell').length === 12"))) return false;
@@ -355,6 +376,53 @@ check(pages, "the volumes of a manga are counted, one gets a score and a review,
   const { parts, score } = (await call(evaluate, "get_work", { id: ok.id })).ok;
   const told = parts.filter((p) => p.score !== null || p.review).map((p) => `${p.unit} ${p.number}: ${p.score} ${p.review}`).join();
   return told === "volume 3: 87 The best one." && score === null;
+});
+
+const drag = async (send, ...points) => {
+  const [first, ...rest] = points;
+  const mouse = (type, [x, y], button) => send("Input.dispatchMouseEvent", { type, x, y, button, buttons: button === "none" ? 0 : 1, clickCount: 1 });
+  await mouse("mouseMoved", first, "none");
+  await mouse("mousePressed", first, "left");
+  for (const p of rest) await mouse("mouseMoved", p, "left");
+  await mouse("mouseReleased", points.at(-1), "left");
+};
+
+check(pages, "a note is drawn and written on, gets a photo, and all of it is stored and shown again", async (evaluate, dir, send) => {
+  await library(evaluate, send);
+  await click(evaluate, send, "[data-work]", "Lantern Road");
+  await until(evaluate, "!!document.querySelector('[role=tab]')");
+  await click(evaluate, send, "[role=tab]", "Notes");
+  await until(evaluate, "!!document.querySelector('.new')");
+  await click(evaluate, send, ".new");
+  if (!(await until(evaluate, "!!document.querySelector('.sheet')"))) return false;
+  await type(send, "Why it works");
+  const tool = (name) => click(evaluate, send, `.tools [aria-label="${name}"]`);
+  await tool("Pen");
+  const [x, y] = await evaluate("(() => { const r = document.querySelector('.sheet').getBoundingClientRect(); return [r.x, r.y]; })()");
+  await drag(send, [x + 40, y + 60], [x + 80, y + 90], [x + 120, y + 60], [x + 180, y + 100]);
+  await tool("Post-it");
+  await drag(send, [x + 260, y + 60]);
+  await type(send, "The harbor chapter.");
+  // A photo, as when it is pasted.
+  await evaluate(`(() => {
+    const bytes = Uint8Array.from(atob(${JSON.stringify(PNG.toString("base64"))}), (c) => c.charCodeAt(0));
+    const data = new DataTransfer();
+    data.items.add(new File([bytes], "a.png", { type: "image/png" }));
+    document.activeElement.blur();
+    document.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+  })()`);
+  if (!(await until(evaluate, "document.querySelector('.photo img')?.naturalWidth === 1"))) return false;
+  await sleep(900);
+  const id = (await call(evaluate, "list_works")).ok.find((w) => w.title === "Lantern Road").id;
+  const [note] = (await call(evaluate, "list_notes", { workId: id })).ok;
+  const { items } = JSON.parse(note.body);
+  const photo = items.find((i) => i.t === "photo")?.file;
+  console.log(`     ${note.title}: ${items.map((i) => i.t).join()} ${photo}`);
+  if (note.title !== "Why it works" || items.map((i) => i.t).join() !== "pen,sticky,photo" || items[1].text !== "The harbor chapter." || items[0].pts.length < 6) return false;
+  if (!existsSync(join(dir, "covers", photo))) return false;
+  await click(evaluate, send, "[role=tab]", "Overview");
+  await click(evaluate, send, "[role=tab]", "Notes");
+  return until(evaluate, "document.querySelectorAll('.piece').length === 2 && !!document.querySelector('g.pen') && document.querySelector('.sticky textarea').value === 'The harbor chapter.'");
 });
 
 check(pages, "Settings › Sources shows every known source with its state, opens TMDB, and Alt+Left returns to its card", async (evaluate, _dir, send) => {
@@ -383,9 +451,9 @@ check(pages, "Discover says why it has no covers, and shows the books of the Cat
   const planted = plantCatalog(dir);
   try {
     await click(evaluate, send, "nav button", "Discover");
-    if (!(await until(evaluate, `${heading("Discover")} && document.querySelectorAll("main section").length === 5 && document.querySelectorAll("main .box").length === 5 && document.querySelector("main").textContent.includes("Movies need a free TMDB key")`))) return false;
+    if (!(await until(evaluate, `${heading("Discover")} && document.querySelectorAll("main section").length === 5 && document.querySelectorAll("main .lack").length === 5 && document.querySelector("main").textContent.includes("Movies need a free TMDB key")`))) return false;
     await click(evaluate, send, "main .chip", "Books");
-    await until(evaluate, "!!document.querySelector('main .seg')");
+    await until(evaluate, "!!document.querySelector('main .tools .seg')");
     await click(evaluate, send, "main .seg button", "A to Z");
     const covers = `[...document.querySelectorAll("main .grid b")].map((b) => b.textContent)`;
     if (!(await until(evaluate, `${covers}.length === ${INVENTED_BOOKS.length + 1} && ${covers}[0] === "Cinza em Órbita"`))) return false;
@@ -399,6 +467,44 @@ check(pages, "Discover says why it has no covers, and shows the books of the Cat
   } finally {
     rmSync(planted);
   }
+});
+
+// What Discover kept of today is shown without a call: the reasons and the order are made from the scores of the list.
+check(suggesting, "Discover suggests from the scores, a hidden work leaves it, comes back with Undo, and can be put back from Settings", async (evaluate, _dir, send) => {
+  for (const [i, title] of ["Salt Harbor", "Hollow Lantern", "The Quiet Glass"].entries()) {
+    const { ok } = await call(evaluate, "create_work", fresh(i ? "book" : "movie", title, { topics: ["Horror"], status: "finished" }));
+    await call(evaluate, "set_score", { id: ok.id, score: 95 - i * 5 });
+  }
+  await evaluate("location.reload()");
+  if (!(await until(evaluate, "!!document.querySelector('nav')"))) return false;
+  await click(evaluate, send, "nav button", "Discover");
+  const first = `document.querySelector("article.big")?.textContent`;
+  if (!(await until(evaluate, `${first}?.includes("You gave Salt Harbor 9.5 and Hollow Lantern 9.0.")`))) return false;
+  await click(evaluate, send, "main .seg button", "Suggestions");
+  const cards = `[...document.querySelectorAll("article h2")].map((h) => h.textContent)`;
+  if (!(await until(evaluate, `${cards}.length > 4`))) return false;
+  const [hid] = await evaluate(cards);
+  const gone = `!${cards}.includes(${JSON.stringify(hid)})`;
+  await evaluate(`document.querySelector("article .quiet").focus()`);
+  await enter(send);
+  if (!(await until(evaluate, `${gone} && document.activeElement?.textContent === ${cards}[0]`))) return false;
+  if ((await call(evaluate, "list_hidden")).ok?.[0]?.title !== hid) return false;
+  await click(evaluate, send, ".toasts .btn", "Undo");
+  if (!(await until(evaluate, `${cards}[0] === ${JSON.stringify(hid)}`)) || (await call(evaluate, "list_hidden")).ok.length) return false;
+  await click(evaluate, send, "article .quiet");
+  await until(evaluate, gone);
+  if (!(await settings(evaluate, send, "Menu and pages"))) return false;
+  if (!(await until(evaluate, `document.querySelectorAll('ul[aria-label="Not interested"] li').length === 1`))) return false;
+  await click(evaluate, send, 'ul[aria-label="Not interested"] button', "Show again");
+  return (await until(evaluate, `!document.querySelector('ul[aria-label="Not interested"]')`)) && !(await call(evaluate, "list_hidden")).ok.length;
+});
+
+check(suggesting, "New releases shows the lists that were kept, each work with its day", async (evaluate, _dir, send) => {
+  await click(evaluate, send, "nav button", "Discover");
+  if (!(await until(evaluate, `${heading("Discover")} && !!document.querySelector("main .seg")`))) return false;
+  await click(evaluate, send, "main .seg button", "New releases");
+  const lists = `[...document.querySelectorAll("main section h2")].map((h) => h.textContent).join()`;
+  return until(evaluate, `${lists} === "Movies in theaters,Movies coming soon,Series: premieres and new seasons,Books people are reading this week" && document.querySelector("main").textContent.includes("New season, ")`);
 });
 
 check(damaged, "the window shows the problem and nothing else", async (evaluate, dir) => {
@@ -445,6 +551,24 @@ const chunk = (type, data) => {
 };
 // A real image with 200 kB of noise in a chunk that viewers skip: covers are photos, and photos do not shrink in a zip.
 const PHOTO = Buffer.concat([PNG.subarray(0, -12), chunk("noIs", randomBytes(200_000)), PNG.subarray(-12)]);
+// An invented picture: `paint(x, y)` gives the red, green and blue of a point, from 0 to 1 across and down.
+function picture(width, height, paint) {
+  const rows = Buffer.alloc((width * 3 + 1) * height);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) rows.set(paint(x / width, y / height).map((v) => Math.max(0, Math.min(255, Math.round(v)))), y * (width * 3 + 1) + 1 + x * 3);
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(width);
+  head.writeUInt32BE(height, 4);
+  head.set([8, 2], 8);
+  return Buffer.concat([PNG.subarray(0, 8), chunk("IHDR", head), chunk("IDAT", deflateSync(rows)), chunk("IEND", Buffer.alloc(0))]);
+}
+// A bright harbor at dusk with hard edges, so that the text over it is put to the test.
+const HARBOR = (x, y) => {
+  const hill = 0.55 + 0.12 * Math.sin(x * 9) + 0.05 * Math.sin(x * 31);
+  const sun = Math.hypot((x - 0.72) * 1.9, y - 0.36) < 0.13;
+  if (sun) return [255, 236, 190];
+  if (y > hill) return Math.sin(x * 140) > 0.93 && y < hill + 0.12 ? [255, 214, 120] : [22 + 40 * x, 34 + 30 * x, 60 + 40 * y];
+  return [250 - 90 * y, 130 + 90 * y, 110 + 130 * y];
+};
 
 function fill(dir) {
   const db = new DatabaseSync(join(dir, "mylarplist.db"));
@@ -566,6 +690,9 @@ function synced(dir) {
   rating.run(movie, "rotten_tomatoes", 91, 100, "91%", null, "mdblist", today);
   rating.run(movie, "metacritic", 74, 100, "74/100", null, "mdblist", today);
   db.prepare("UPDATE work SET release = 'ended' WHERE id = ?").run(movie);
+  writeFileSync(join(dir, "covers", "own-900-1.png"), picture(300, 450, HARBOR));
+  writeFileSync(join(dir, "covers", "own-900-2.png"), picture(1280, 720, HARBOR));
+  db.prepare("UPDATE work SET cover = 'own-900-1.png', banner = 'own-900-2.png', synopsis = ? WHERE id = ?").run("A keeper of the last oil lamp of a harbor town takes in a boy who says that the light calls to him at night. When a storm wrecks the bridge, both must hold the tower together until morning.", movie);
   section(movie, "facts", "tmdb", facts(["runtime", "112 min"], ["language", "en"], ["studio", "Invented Pictures, Sample Light"], ["start", "2019-10-04"]));
   const offer = (kind, name) => ({ kind, name, logo: invented(`logos/${name.toLowerCase().replace(/\W+/g, "-")}.png`) });
   section(movie, "watch", "tmdb", { country: "BR", offers: [offer("stream", "Harbor Plus"), offer("stream", "Vesper"), offer("free", "Lantern TV"), offer("rent", "Quayside Store"), offer("buy", "Quayside Store")] });
@@ -607,6 +734,43 @@ function plantCatalog(dir) {
   return at;
 }
 
+// What Discover would have kept of today, as src-tauri/src/discover.rs writes it: invented suggestions and releases, so that both show offline.
+function plantDiscover(dir) {
+  const code = (title) => title.toLowerCase().replace(/\W+/g, "-");
+  const found = (media_type, title, year, topics, more = {}) => ({ source: { book: "openlibrary", series: "tvmaze", anime: "kitsu", manga: "kitsu" }[media_type] ?? "tmdb", code: code(title), media_type, title, year, creator: "", thumb: null, adult: false, anime_like: false, topics, on: null, ...more });
+  const maybe = (...args) => ({ ...found(...args), because: [] });
+  const keep = (what, type, lists) => writeFileSync(join(dir, "discover", `${what}-${type}.json`), JSON.stringify({ asked_at: new Date().toLocaleString("sv").replace(" ", "T"), lists }));
+  mkdirSync(join(dir, "discover"), { recursive: true });
+  keep("suggested", "movie", [maybe("movie", "The Salt Room", 2021, ["Horror", "Grief"]), maybe("movie", "Lantern Tide", 2017, ["Horror"]), maybe("movie", "What the Harbor Keeps", 2023, ["Horror", "Mystery"]), maybe("movie", "Night Ferry", 2014, ["Horror", "Thriller"]), maybe("movie", "Bellwether", 2019, ["Horror"]), maybe("movie", "The Ninth Lamp", 2009, ["Horror"]), maybe("movie", "Cold Orchard", 2022, ["Horror"])]);
+  keep("suggested", "series", [maybe("series", "Low Water", 2020, ["Horror", "Mystery"]), maybe("series", "The Tenants of Vesper Street", 2024, ["Horror"]), maybe("series", "Two Weddings and a Ghost", 2021, ["Romance", "Horror"])]);
+  keep("suggested", "anime", [maybe("anime", "Paper Lantern Parade", 2022, ["Horror", "Folklore"]), maybe("anime", "Hours of Rain", 2018, ["Horror"])]);
+  keep("suggested", "manga", [maybe("manga", "The Well at Kirigaya", 2016, ["Horror"])]);
+  keep("suggested", "book", [maybe("book", "A Room Full of Moths", 2011, ["Horror"]), maybe("book", "Saltwater Hymns", 1998, ["Horror"])]);
+  const list = (kind, source, ...works) => ({ kind, source, found: works });
+  keep("releases", "movie", [
+    list("new", "tmdb", found("movie", "Harbor Lights", 2026, ["Drama"], { on: daysAgo(4) }), found("movie", "The Long Tide", 2026, ["Drama"], { on: daysAgo(11) }), found("movie", "Glass Cities", 2026, ["Sci-fi"], { on: daysAgo(18) })),
+    list("soon", "tmdb", found("movie", "Ash and Orbit", 2027, ["Sci-fi"], { on: daysAgo(-15) }), found("movie", "Iron Winter", 2027, ["War"], { on: daysAgo(-40) })),
+  ]);
+  keep("releases", "series", [list("soon", "tvmaze", found("series", "Second Watch", 2019, ["Crime"], { on: daysAgo(-3) }), found("series", "Open Water", 2027, ["Drama"], { on: daysAgo(-9) }))]);
+  keep("releases", "book", [list("new", "openlibrary", found("book", "The Cartographer's Winter", 2023, []), found("book", "Small Rooms by the Sea", 2020, []))]);
+}
+// "New for you": a season of one work and the sequel of another.
+function plantNews(dir, season, sequel) {
+  const db = new DatabaseSync(join(dir, "mylarplist.db"));
+  db.exec("PRAGMA busy_timeout = 5000"); // the program has the same file open
+  const add = (title, said, key, found) => db.prepare("INSERT INTO news (work_id, said, found_on, key, found) SELECT id, ?, ?, ?, ? FROM work WHERE title = ?").run(said, daysAgo(1), key, found, title);
+  // The seeded works have no topics, and the suggestions start from them.
+  const topic = (name, ...titles) => {
+    db.prepare("INSERT OR IGNORE INTO topic (name) VALUES (?)").run(name);
+    for (const title of titles) db.prepare("INSERT OR IGNORE INTO work_topic (work_id, topic_id, position) SELECT w.id, t.id, 9 FROM work w, topic t WHERE w.title = ? AND t.name = ?").run(title, name);
+  };
+  topic("Horror", "Salt Harbor", "Winter Moth");
+  topic("Romance", "Copper Ghost", "The Quiet Glass");
+  add(season, "Season 3 is out", "season-3", null);
+  add(sequel, "The sequel is out", "kitsu/anime/900000777", JSON.stringify({ source: "kitsu", code: "anime/900000777", media_type: "anime", title: `${sequel}: The Return`, year: 2026, creator: "", thumb: null, adult: false, anime_like: false, topics: [], on: daysAgo(6) }));
+  db.close();
+}
+
 // Two invented works in progress for the cards of the Home: one with a few left, one all done. The seed below adds one with no total.
 function progressing(dir) {
   const db = new DatabaseSync(join(dir, "mylarplist.db"));
@@ -618,6 +782,22 @@ function progressing(dir) {
   }
   db.close();
 }
+
+// What the Sources tell of dates, in works of the list: a season that comes out at once, the week of an anime and the day of a game.
+function dated(dir) {
+  const db = new DatabaseSync(join(dir, "mylarplist.db"));
+  db.exec("PRAGMA busy_timeout = 5000"); // the program has the same file open
+  const id = (title) => db.prepare("SELECT id FROM work WHERE title = ?").get(title).id;
+  for (const number of [1, 2, 3, 4]) db.prepare("INSERT INTO part (work_id, unit, season, number, aired_on, source) VALUES (?, 'episode', 2, ?, ?, 'tvmaze')").run(id("Winter Moth"), number, daysAgo(-2));
+  const facts = (title, ...pairs) => db.prepare("INSERT INTO work_extra (work_id, kind, source, json, fetched_on) VALUES (?, 'facts', 'kitsu', ?, ?)").run(id(title), JSON.stringify(pairs.map(([key, value]) => ({ key, value }))), isoDay(new Date()));
+  facts("Iron Garden", ["airs", `${daysAgo(20)}T00:30`], ["until", daysAgo(-60)]);
+  db.prepare("UPDATE work SET release = 'running' WHERE title = 'Iron Garden'").run();
+  facts("Moth Kingdom", ["start", daysAgo(-2)]);
+  db.close();
+}
+
+/** Every Sunday at midnight in Tokyo, unless told otherwise. */
+const schedule = (more) => ({ work_id: null, title: "", repeat: "weekly", weekdays: [0], every_days: null, time: "00:00", zone: "Asia/Tokyo", starts_on: daysAgo(30), ends_on: null, paused_on: null, paused_until: null, ...more });
 
 async function seed(evaluate) {
   const make = async (media_type, title, extra = {}, then = {}) => {
@@ -651,8 +831,36 @@ async function seed(evaluate) {
     await call(evaluate, "set_part_count", { id: ids.tide, unit: "episode", season, count: scores.length + 1 }); // the last one has no score
     for (const [i, score] of scores.entries()) await call(evaluate, "set_part_score", { id: ids.tide, at: { unit: "episode", season, number: i + 1 }, score });
   }
+  // A manga with volumes, some of them on the shelf, and a note with a piece of each kind.
+  await call(evaluate, "set_part_count", { id: ids.river, unit: "volume", season: 1, count: 14 });
+  for (const number of [1, 2, 3, 4, 7]) await call(evaluate, "set_owned", { id: ids.river, numbers: [number], owned: true });
+  const look = { color: "ink", size: 1 };
+  const wave = Array.from({ length: 60 }, (_, i) => [60 + i * 5, 470 + 26 * Math.sin(i / 4)]).flat();
+  const items = [
+    { t: "text", id: 1, x: 48, y: 36, w: 460, h: 60, text: "Why it got a 9", ...look, size: 3 },
+    { t: "sticky", id: 2, x: 60, y: 150, w: 230, h: 180, text: "The quiet chapters say more than the fights.", color: "yellow", size: 1 },
+    { t: "sticky", id: 3, x: 330, y: 170, w: 230, h: 180, text: "Did not like: the rushed end of volume 6.", color: "pink", size: 1 },
+    { t: "photo", id: 4, x: 700, y: 110, w: 420, h: 236, file: "own-900-2.png" },
+    { t: "arrow", id: 5, x: 570, y: 250, x2: 690, y2: 220, color: "red", size: 2 },
+    { t: "oval", id: 6, x: 930, y: 140, w: 150, h: 110, color: "red", size: 2 },
+    { t: "marker", id: 7, pts: [50, 80, 260, 82, 400, 78], color: "yellow", size: 1 },
+    { t: "pen", id: 8, pts: wave, color: "blue", size: 2 },
+    { t: "text", id: 9, x: 700, y: 380, w: 420, h: 60, text: "This page is the whole story in one drawing.", ...look },
+    { t: "rect", id: 10, x: 690, y: 370, w: 440, h: 70, color: "green", size: 1 },
+  ];
+  const noted = await call(evaluate, "add_note", { workId: ids.river, title: "What stayed with me", body: JSON.stringify({ v: 1, items }) });
+  if (noted.err) throw new Error(`seed a note: ${noted.err}`);
+  await call(evaluate, "add_note", { workId: ids.river, title: "Volume 6", body: "" });
   await call(evaluate, "set_tag_color", { name: "favorite", color: "#e5484d" });
   await call(evaluate, "set_tag_color", { name: "slow burn", color: "#3e9b6a" });
+  const rules = [
+    { work_id: ids.river }, { work_id: ids.garden2, repeat: "once", starts_on: daysAgo(-2), time: null }, { title: "Harbor Radio", weekdays: [1, 3], time: "21:30", zone: "America/Sao_Paulo" },
+    { work_id: ids.winter, repeat: "every", every_days: 10, paused_until: daysAgo(-40) },
+  ];
+  for (const rule of rules) {
+    const { err } = await call(evaluate, "add_schedule", { rule: schedule(rule) });
+    if (err) throw new Error(`seed a schedule: ${err}`);
+  }
   const made = await call(evaluate, "create_collection", { name: "Midnight Marathon", description: "Things to watch and read with the lights off, in this order." });
   for (const id of [ids.shining, ids.moth, ids.ghost, ids.glass]) await call(evaluate, "add_to_collection", { id: made.ok, workId: id });
 }
@@ -660,6 +868,9 @@ async function seed(evaluate) {
 async function shots(evaluate, send, out, dir) {
   mkdirSync(out, { recursive: true });
   await seed(evaluate);
+  dated(dir);
+  plantDiscover(dir);
+  plantNews(dir, "The Last Orbit", "Winter Moth");
   const frame = async (width, height) => send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
   const ready = () => until(evaluate, "!!document.querySelector('nav') && performance.getEntriesByType('paint').length > 0");
   const snap = async (name, theme, narrow = "") => {
@@ -681,9 +892,12 @@ async function shots(evaluate, send, out, dir) {
   const scores = async (label, narrow = "") => {
     for (const [title, name, more] of SYNCED) {
       await open("Everything");
-      await click(evaluate, send, "[data-work]", title);
-      if (!(await until(evaluate, `${heading(title)} && !!document.querySelector('section[aria-label="Score and ratings"] .nums')`))) throw new Error(`the scores of ${title} did not show`);
-      await evaluate(`document.querySelector('section[aria-label="Score and ratings"]').scrollIntoView({ block: "center" })`);
+      const { id } = (await call(evaluate, "list_works")).ok.find((w) => w.title === title); // with a cover, a poster does not start with its title
+      await click(evaluate, send, `[data-work="${id}"]`);
+      if (!(await until(evaluate, `${heading(title)} && !!document.querySelector('section[aria-label="Score, ratings and review"] .nums')`))) throw new Error(`the scores of ${title} did not show`);
+      await sleep(300); // the cover and the banner
+      await snap(name.replace("scores", "top"), label, narrow);
+      await evaluate(`document.querySelector('section[aria-label="Score, ratings and review"]').scrollIntoView({ block: "center" })`);
       await snap(name, label, narrow);
       for (const [region, shot] of more) {
         const at = `document.querySelector('section[aria-label=${JSON.stringify(region)}]')`;
@@ -705,6 +919,22 @@ async function shots(evaluate, send, out, dir) {
     await snap("work", label);
     await evaluate("document.querySelector('main').scrollTop = 1e6");
     await snap("work-more", label);
+    // Nothing has a score here: the timeline must still let one be chosen.
+    const parts = 'section[aria-label="Episodes and other parts"]';
+    for (const view of ["Timeline", "Grid"]) {
+      await click(evaluate, send, `${parts} .seg button`, view);
+      await evaluate(`document.querySelector('${parts}').scrollIntoView({ block: "start" })`);
+      await snap(`work-volumes-${view.toLowerCase()}`, label);
+    }
+    await click(evaluate, send, `${parts} .seg button`, "Chapters");
+    await evaluate(`document.querySelector('${parts}').scrollIntoView({ block: "start" })`);
+    await snap("work-chapters", label);
+    await click(evaluate, send, "[role=tab]", "Notes");
+    await until(evaluate, "!!document.querySelector('[data-note]')");
+    await click(evaluate, send, "[data-note]", "What stayed with me");
+    if (!(await until(evaluate, "document.querySelectorAll('.piece').length === 5"))) throw new Error("the note did not show");
+    await evaluate("document.querySelector('.board').scrollIntoView({ block: 'end' })");
+    await snap("work-notes", label);
     await scores(label);
 
     await frame(1280, 2300);
@@ -734,6 +964,8 @@ async function shots(evaluate, send, out, dir) {
     await snap("search-hint", label);
 
     // The program is offline here (MYLARPLIST_OFFLINE), so Enter in the search field sends nothing out: that is the only reason it is pressed.
+    // Without Wikipedia, the last resort of movies, no Source of movies is ready: TMDB has no key and there is no Catalog.
+    await reopen({ sources_off: ["wikipedia"] });
     for (const [kind, name, done] of [["movie", "search-no-ready", "No Source for movies is ready."], ["series", "search-no-answer", "could not be searched"]]) {
       await evaluate(`(() => { const s = document.querySelector("header select"); s.value = ${JSON.stringify(kind)}; s.dispatchEvent(new Event("change", { bubbles: true })); })()`);
       await press(send, "k", 75, CTRL);
@@ -742,6 +974,7 @@ async function shots(evaluate, send, out, dir) {
       if (!(await until(evaluate, `!document.querySelector(".found [aria-busy=true]") && document.querySelector(".found [role=status]")?.textContent.includes(${JSON.stringify(done)})`))) throw new Error(`${name} did not show`);
       await snap(name, label);
     }
+    await reopen({ sources_off: [] });
     const planted = plantCatalog(dir);
     await evaluate(`(() => { const s = document.querySelector("header select"); s.value = "book"; s.dispatchEvent(new Event("change", { bubbles: true })); })()`);
     // A book of the list that only the Catalog knows by the typed word: it shows in "In your list" with its status. The list has its code only during this search, so that the other shots stay as they were.
@@ -818,20 +1051,50 @@ async function shots(evaluate, send, out, dir) {
     await sleep(6500); // "Undone." goes by itself: no shot after this one shows it
     // Discover offline: what each type needs or why its Source failed, then the invented books from A to Z.
     await open("Discover");
-    if (!(await until(evaluate, `document.querySelectorAll("main .box").length === 5`))) throw new Error("Discover did not show");
+    if (!(await until(evaluate, `document.querySelectorAll("main .lack").length === 5`))) throw new Error("Discover did not show");
     await snap("discover", label);
+    await evaluate(`document.querySelector("#row-suggested, #row-new")?.scrollIntoView({ block: "start" })`);
+    await snap("discover-rows", label);
+    for (const [view, name] of [["Suggestions", "discover-suggestions"], ["New releases", "discover-new"]]) {
+      await click(evaluate, send, "main .seg button", view);
+      await snap(name, label);
+      if (theme === "dark") {
+        await frame(480, 900);
+        await snap(name, label, "-480");
+        await frame(1280, 800);
+      }
+    }
+    await click(evaluate, send, "main .seg button", "Browse");
+    if (theme === "dark") {
+      await frame(480, 900);
+      await snap("discover", label, "-480");
+      await frame(1280, 800);
+    }
     await click(evaluate, send, "main .chip", "Books");
-    await until(evaluate, "!!document.querySelector('main .seg')");
+    await until(evaluate, "!!document.querySelector('main .tools .seg')");
     await click(evaluate, send, "main .seg button", "A to Z");
     if (!(await until(evaluate, `document.querySelectorAll("main .grid li").length === ${INVENTED_BOOKS.length + 1}`))) throw new Error("the books from A to Z did not show");
     await snap("discover-az", label);
     rmSync(planted);
     await evaluate(`(() => { const s = document.querySelector("header select"); s.value = "all"; s.dispatchEvent(new Event("change", { bubbles: true })); })()`);
 
-    for (const page of ["Progress", "Statistics", "Journal", "Collections"]) {
+    for (const page of ["Progress", "Statistics", "Journal", "Collections", "Calendar"]) {
       await open(page);
       await snap(page.toLowerCase(), label);
     }
+    if (!(await until(evaluate, "document.querySelectorAll('main [data-date]').length > 4"))) throw new Error("the Calendar did not show its dates");
+    await snap("calendar", label);
+    await evaluate("document.querySelector('main').scrollTop = 1e6");
+    await snap("calendar-more", label);
+    await click(evaluate, send, "main button", "Edit");
+    if (!(await until(evaluate, "!!document.querySelector('dialog[open] form')"))) throw new Error("the form of a schedule did not open");
+    await snap("calendar-form", label);
+    await press(send, "Escape", 27);
+    await evaluate("document.querySelector('main').scrollTop = 0");
+    await click(evaluate, send, "main .seg button", "List");
+    await snap("calendar-list", label);
+    await click(evaluate, send, "main .seg button", "Month");
+    await open("Collections");
     await mark("main button", "Midnight Marathon");
     await click(evaluate, send, "[data-shot]");
     await until(evaluate, "document.querySelector('textarea')?.value.includes('Things to watch')");
@@ -840,12 +1103,20 @@ async function shots(evaluate, send, out, dir) {
     for (const tab of SETTINGS_TABS) {
       if (!(await settings(evaluate, send, tab))) throw new Error(`the ${tab} tab did not open`);
       await snap(`settings-${tab.split(" ")[0].toLowerCase()}`, label);
+      if (tab === "Menu and pages") {
+        await evaluate(`[...document.querySelectorAll("main h2")].find((h) => h.textContent === "Discover").scrollIntoView({ block: "start" })`);
+        await snap("settings-discover", label);
+      }
     }
 
     // Up to 900 px the menu is an icon rail.
     await frame(700, 900);
     await reopen({});
     await snap("home", label, "-narrow");
+    await open("Calendar");
+    await snap("calendar-list", label, "-narrow");
+    await click(evaluate, send, "main .seg button", "Month");
+    await snap("calendar", label, "-narrow");
     await open("Everything");
     await click(evaluate, send, "[data-work]", "Static River");
     await until(evaluate, heading("Static River"));
@@ -1063,7 +1334,11 @@ try {
 
     ok = (await run("progress, journal and themes", folder(), pages)) && ok;
 
-    // A work from a Source, checked long ago: offline, the check at open does not run, so nothing about it changes and no Source is asked.
+    const kept = folder();
+    plantDiscover(kept);
+    ok = (await run("what Discover kept of today", kept, suggesting)) && ok;
+
+    // A work from a Source, checked long ago: offline, the check at open does not run, so nothing about it changes and its Source is not asked. What Home asks for its popular row is of other types.
     const sourced = folder();
     ok = (await run("an empty list, to make the file", sourced, [])) && ok;
     const LONG_AGO = "2026-01-01 10:00:00";
@@ -1077,9 +1352,9 @@ try {
     ok = (await run("the same folder, with a work from a Source", sourced, [])) && ok;
     db = new DatabaseSync(join(sourced, "mylarplist.db"));
     const left = db.prepare("SELECT checked_at FROM work WHERE id = ?").get(id)?.checked_at === LONG_AGO;
-    const quiet = db.prepare("SELECT (SELECT count(*) FROM news) + (SELECT count(*) FROM source_status) AS n").get().n === 0;
+    const quiet = db.prepare("SELECT (SELECT count(*) FROM news) + (SELECT count(*) FROM source_status WHERE source = 'tvmaze') AS n").get().n === 0;
     db.close();
-    console.log(`${left && quiet ? "ok  " : "FAIL"} offline, the check at open changed no checked_at, wrote no news and asked no Source`);
+    console.log(`${left && quiet ? "ok  " : "FAIL"} offline, the check at open changed no checked_at, wrote no news and did not ask its Source`);
     ok = left && quiet && ok;
 
     const bad = folder();

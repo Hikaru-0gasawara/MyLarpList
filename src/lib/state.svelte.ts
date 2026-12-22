@@ -1,27 +1,31 @@
 import { tick } from "svelte";
 import * as api from "./api";
-import type { Popular } from "./discover.svelte";
+import type { Answer, Popular } from "./discover.svelte";
 import { firstPage } from "./home";
 import { noFilters, onTypes, type Filters } from "./library";
 import type { ThemeFile } from "./themes";
-import type { Found, MediaType, Settings, Status, Tag, WorkCard } from "./types";
+import type { Found, MediaType, Narrow, News, Releases, Settings, Status, Suggested, Tag, WorkCard } from "./types";
 
+/** The parts of Discover. Without one, the lists to browse. */
+export type DiscoverView = "suggestions" | "new";
 export type SettingsTab = "appearance" | "menu" | "scores" | "sources" | "data";
 export const SETTINGS_TABS: SettingsTab[] = ["appearance", "menu", "scores", "sources", "data"];
-export type Route = { screen: "home" } | { screen: "library" } | { screen: "work"; id: number } | { screen: "found"; found: Found } | { screen: "search" } | { screen: "settings"; tab: SettingsTab; source?: string } | { screen: "discover"; type: MediaType | "all" } | { screen: "progress" } | { screen: "statistics" } | { screen: "collections" } | { screen: "journal"; day: string | null } | { screen: "collection"; id: number };
+export type Route = { screen: "home" } | { screen: "library" } | { screen: "work"; id: number } | { screen: "found"; found: Found } | { screen: "search" } | { screen: "settings"; tab: SettingsTab; source?: string } | { screen: "discover"; type: MediaType | "all"; view?: DiscoverView } | { screen: "progress" } | { screen: "calendar" } | { screen: "statistics" } | { screen: "collections" } | { screen: "journal"; day: string | null } | { screen: "collection"; id: number };
 /** What the person wrote in the form to add a work. Without `title` or `type` the form follows the search. */
 export type AddFields = { title?: string; type?: MediaType; year: string; creator: string; synopsis: string; topics: string[]; status: Status; when: "unknown" | "today" | "another"; date: string };
 export const blankAdd = (): AddFields => ({ year: "", creator: "", synopsis: "", topics: [], status: "planned", when: "unknown", date: "" });
 /** One answer for a type. `skip`: what the rows before it asked, so that this one asks the next ready Source. `page`: the last one read; `more`: the Source has another; `adding`: it was asked for. */
-export type AnswerRow = { id: number; state: "busy" | "found" | "error" | "none"; source: string | null; catalog: boolean; found: Found[]; in_list: number[]; error: string; skip: string[]; page: number; more: boolean; adding: boolean; said: string };
+/** `skip`: the Sources asked before this row; `asked`: the ones it asked; `failed`: its last answer was a failure, also while it is asked again. */
+export type AnswerRow = { id: number; state: "busy" | "found" | "error" | "none"; source: string | null; catalog: boolean; found: Found[]; in_list: number[]; error: string; failed: boolean; skip: string[]; asked: string[]; page: number; more: boolean; adding: boolean; said: string };
 /** What the last search of the Sources found: for each type an answer from each ready Source, in the order they were asked. `ran`: what was searched. */
 export type Answers = { ran: { text: string; type: string } | null; sections: { type: MediaType; rows: AnswerRow[] }[]; showAll: boolean };
 export const blankAnswers = (): Answers => ({ ran: null, sections: [], showAll: false });
 // `adding`: the form to add a work stays open, whatever the search finds. `form` and `answers`: kept here, so that Back finds them.
 type Search = { text: string; type: MediaType | "all"; adding: boolean; form: AddFields; answers: Answers };
 const blankSearch = (): Search => ({ text: "", type: "all", adding: false, form: blankAdd(), answers: blankAnswers() });
-/** What Discover read for the session: the types that a Source serves, null until that is known, the Sources and Catalogs that were ready then, and the list of each type. */
-export const blankPopular = (): { types: MediaType[] | null; ready: string; of: Partial<Record<MediaType, Popular>> } => ({ types: null, ready: "", of: {} });
+/** What Discover read for the session: the types that a Source serves, null until that is known, the Sources and Catalogs that were ready then, and the lists of each type: the popular works, those narrowed (by `narrowKey`), what may be suggested, and what is new. */
+export const blankPopular = (): { types: MediaType[] | null; ready: string; of: Partial<Record<MediaType, Popular>>; narrowed: Record<string, Popular>; suggested: Partial<Record<MediaType, Answer<Suggested>>>; releases: Partial<Record<MediaType, Answer<Releases>>> } => ({ types: null, ready: "", of: {}, narrowed: {}, suggested: {}, releases: {} });
+export const anyWork = (): Narrow => ({ best: false, topic: null, decade: null });
 // `undo`: what the Undo button of a notice runs.
 type Toast = { kind: "error" | "notice"; text: string; undo?: () => unknown };
 
@@ -55,6 +59,12 @@ class App {
   /** The work of each code of the list, by `source/code`, as Discover read them last. */
   codes = $state.raw<Record<string, number>>({});
   popular = $state(blankPopular());
+  /** What the person hid from Discover, by `source/code`. */
+  hidden = $state.raw<ReadonlySet<string>>(new Set());
+  /** "New for you", as Rust sent it last. */
+  news = $state.raw<News[]>([]);
+  /** Where the person left the Calendar: a month as `YYYY-MM`, none for the one of today, and the view, none for the one that fits the window. */
+  calendar = $state<{ month: string | null; view: "month" | "list" | null; type: MediaType | "all"; whole: boolean }>({ month: null, view: null, type: "all", whole: false });
   toast = $state.raw<Toast | null>(null);
   /** Read out loud by a screen reader, never drawn. The region is always there, in App.svelte. */
   said = $state.raw("");
@@ -64,6 +74,8 @@ class App {
   limit = $state(PAGE);
   /** How Discover shows one type: null by popularity; from A to Z, the letter its grid starts at, "" until one is pressed. */
   letter = $state<string | null>(null);
+  /** What Discover narrows one type to. */
+  narrow = $state.raw(anyWork());
   /** How many times the person asked to search the Sources (Enter in the field): the search screen answers each. */
   asked = $state(0);
   /** How many times the check in the background said it wrote into works: the page of a work reads it again. */
@@ -95,7 +107,7 @@ function dropGone() {
 
 // The places the person left, as in a browser: `past` for Back and `future` for Forward, the nearest last in both.
 // The order and the view of the library are preferences, not places. What the person did is never undone by them.
-type Place = { route: Route; filters: Pick<Filters, "type" | "status" | "topics" | "tags" | "tier">; search: Search; scroll: number; limit: number; letter: string | null };
+type Place = { route: Route; filters: Pick<Filters, "type" | "status" | "topics" | "tags" | "tier">; search: Search; scroll: number; limit: number; letter: string | null; narrow: Narrow };
 let past: Place[] = [];
 let future: Place[] = [];
 
@@ -107,18 +119,40 @@ export const sentence = (error: unknown) => (error instanceof Error ? error.mess
 
 let asked = 0; // lists asked for
 let shown = 0; // which of them is on screen
+let patched = false; // a work on screen was changed by hand since the list was read
 
 /** Reads the list, and drops it when a newer one is already on screen. */
 async function readWorks() {
+  if (patched) await settled(); // without a change still on its way, it would bring the old number back
   const mine = ++asked;
   const works = await api.listWorks();
   if (mine < shown) return;
   shown = mine;
+  if (patched) {
+    const place = new Map(app.works.map((w, i) => [w.id, i]));
+    works.sort((a, b) => (place.get(a.id) ?? -1) - (place.get(b.id) ?? -1));
+  }
   app.works = works;
+}
+
+/** Shows a small change of a work without reading the list again: Rust puts what changed last first, and the work would move from under the pointer. A list read meanwhile keeps the places too, until `freshOrder`. */
+export function patchWork(id: number, change: Partial<WorkCard>) {
+  shown = ++asked; // a list asked for before this does not have the change
+  patched = true;
+  app.works = app.works.map((w) => (w.id === id ? { ...w, ...change } : w));
+}
+
+/** Gives the works their real order again, when `patchWork` held it. */
+export async function freshOrder() {
+  if (!patched) return;
+  patched = false;
+  await settled();
+  await refreshWorks();
 }
 
 /** Reads everything from Rust and shows the library, with nothing to go back to. */
 export async function start() {
+  patched = false;
   try {
     const { problem, backup_problem, version } = await api.boot();
     app.problem = problem;
@@ -133,6 +167,7 @@ export async function start() {
   past = [];
   future = [];
   drafts.clear();
+  unsaved.clear(); // no page with text is open here, and what one left behind is of the list before
   app.route = app.problem ? { screen: "library" } : firstPage(app.settings);
   app.filters = noFilters();
   app.search = blankSearch();
@@ -140,10 +175,13 @@ export async function start() {
   app.joined = {};
   app.codes = {};
   app.popular = blankPopular();
+  app.hidden = new Set();
+  app.news = [];
   app.toast = null;
   app.scroll = 0;
   app.limit = PAGE;
   app.letter = null;
+  app.narrow = anyWork();
   app.ready = true;
 }
 
@@ -166,7 +204,7 @@ export async function refreshTags() {
 
 function here(): Place {
   const { type, status, topics, tags, tier } = $state.snapshot(app.filters);
-  return { route: app.route, filters: { type, status, topics, tags, tier }, search: $state.snapshot(app.search), scroll: app.scroll, limit: app.limit, letter: app.letter };
+  return { route: app.route, filters: { type, status, topics, tags, tier }, search: $state.snapshot(app.search), scroll: app.scroll, limit: app.limit, letter: app.letter, narrow: app.narrow };
 }
 
 export function go(route: Route) {
@@ -181,6 +219,7 @@ const dropUndo = () => {
 
 function show(route: Route) {
   dropUndo();
+  void freshOrder();
   app.route = route;
   // The Sources and the types may change there, and a kept answer would then be wrong.
   if (route.screen !== "settings") return;
@@ -199,6 +238,7 @@ function open(route: Route) {
   app.scroll = 0;
   app.limit = PAGE;
   app.letter = null;
+  app.narrow = anyWork();
 }
 
 /** A work of a type that is off is hidden everywhere, so nothing lands on its page, nor on the page of such a result or of one that is in the list by now, nor on that type of Discover. */
@@ -226,6 +266,7 @@ function step(from: Place[], to: Place[]) {
   app.scroll = place.scroll;
   app.limit = place.limit; // the works above that scroll are drawn again, so it lands on the same place
   app.letter = place.letter;
+  app.narrow = place.narrow;
   dropGone();
 }
 
@@ -246,11 +287,14 @@ export function openType(type: Filters["type"]) {
   app.filters = { ...filters, type, status: "all", topics: [], tags: [], tier: null };
 }
 
-/** Opens the library for a row of the Home, for every type: on its status, or sorted by score for the highest. What is in progress or next opens everything. */
-export function openRow(key: string) {
-  const status = ({ recently_finished: "finished", planned: "planned" } as Record<string, Status>)[key] ?? "all";
+/** Opens the works of a row of the Home: the library on its type and status, or sorted by score for the highest. The last works marked open Progress, and what is not in the list opens Discover. */
+export function openRow(key: string, type: MediaType | null = null) {
+  if (key === "continue") return go({ screen: "progress" });
+  if (key === "popular" || key === "news") return go({ screen: "discover", type: "all" });
+  if (key === "suggested") return go({ screen: "discover", type: "all", view: "suggestions" });
+  const status = ({ in_progress: "in_progress", recently_finished: "finished", planned: "planned" } as Record<string, Status>)[key] ?? "all";
   go({ screen: "library" });
-  app.filters = { ...app.filters, type: "all", status, topics: [], tags: [], tier: null, sort: key === "highest" ? "score" : app.filters.sort };
+  app.filters = { ...app.filters, type: type ?? "all", status, topics: [], tags: [], tier: null, sort: key === "highest" ? "score" : app.filters.sort };
 }
 
 /** Opens the library on one topic, of every type. */

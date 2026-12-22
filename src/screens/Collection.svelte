@@ -332,8 +332,8 @@
 {/if}
 
 <style>
-  .ghost{margin:-8px 0 14px -10px;padding:5px 10px;border-color:transparent;background:none}
-  .ghost:hover{background:color-mix(in srgb,var(--raise) 70%,transparent)}
+  .ghost{margin:-8px 0 14px -10px;padding:5px 10px;background:none}
+  .ghost:hover{background:color-mix(in srgb,var(--ink) 8%,transparent)}
   .top{display:grid;gap:12px;max-width:640px;margin-bottom:22px}
   label{display:grid;gap:3px;font-size:.86em;color:var(--dim)}
   .title{font-size:1.3rem;font-weight:600}

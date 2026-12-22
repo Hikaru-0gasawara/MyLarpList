@@ -1,0 +1,6 @@
+{ "query": { "normalized": [{ "from": "avery Sample", "to": "Avery Sample" }], "redirects": [{ "from": "The Tide (video game)", "to": "The Tide (2024 video game)" }, { "from": "Avery Sample", "to": "Avery B. Sample" }],
+  "pages": [
+    { "title": "The Tide (2024 video game)", "thumbnail": { "source": "https://upload.wikimedia.org/wikipedia/en/2/2e/The_Tide.jpg?utm_source=en.wikipedia.org", "width": 212, "height": 300 } },
+    { "title": "Avery B. Sample", "thumbnail": { "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1a/Avery_Sample.jpg/330px-Avery_Sample.jpg?utm_source=en.wikipedia.org", "width": 220, "height": 300 } },
+    { "title": "Low Water" }
+  ] } }

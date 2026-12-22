@@ -51,8 +51,9 @@ test("a_mark_follows_the_card_state", () => {
 
 test("tmdb_serves_what_rust_serves", () => {
   const tmdb = SOURCE_CATALOG.find((c) => c.id === "tmdb")!;
-  expect(tmdb.types).toEqual(["movie", "series"]);
-  expect(Object.keys(tmdb.gives!)).toEqual(["movie", "series"]);
+  expect(tmdb.types).toEqual(["movie", "series", "anime"]);
+  expect(Object.keys(tmdb.gives!)).toEqual(["movie", "series", "anime"]);
+  expect(tmdb.gives!.anime!.some((x) => x.what === "search"), "it only fills gaps of an anime").toBe(false);
 });
 
 test("ids_are_unique_and_types_are_real", () => {
@@ -70,17 +71,19 @@ test("ids_are_unique_and_types_are_real", () => {
 
 test("every_source_the_app_uses_is_in_the_catalog", () => {
   const used = ["tmdb", "tvmaze", "imdb", "mdblist", "myanimelist", "kitsu", "manami", "mangadex", "mangaupdates", "openlibrary"];
-  for (const id of used) {
+  const since = ["wikipedia", "igdb", "steam", "vndb", "musicbrainz", "itunes", "librivox", "youtube", "comicvine", "gcd", "boardgamegeek", "neodb", "mangabaka"];
+  for (const id of [...used, ...since]) {
     const s = SOURCE_CATALOG.find((c) => c.id === id);
     expect(s, id).toBeDefined();
-    expect(s!.arrives, id).toBe("B");
+    expect(s!.arrives, id).toBe(used.includes(id) ? "B" : "C");
+    expect(s!.credit, id).toBeDefined();
     expect(s!.unavailable, id).toBeUndefined();
     for (const t of s!.types) expect(s!.gives?.[t]?.length, `${id} ${t}`).toBeGreaterThan(0);
   }
 });
 
 test("a_source_with_a_key_has_a_link_and_steps", () => {
-  for (const id of ["tmdb", "myanimelist", "mdblist"]) {
+  for (const id of ["tmdb", "myanimelist", "mdblist", "igdb", "comicvine", "boardgamegeek"]) {
     const s = SOURCE_CATALOG.find((c) => c.id === id)!;
     expect(s.connect).toBe("key");
     expect(s.keyLink).toMatch(/^https:\/\//);
@@ -92,7 +95,7 @@ test("arrives_follows_one_rule", () => {
   const arrives = (id: string) => SOURCE_CATALOG.find((c) => c.id === id)!.arrives;
   for (const id of ["plex", "kodi", "xbox", "kavita", "jellyfin", "wetrakr", "nuvio", "navidrome"]) expect(arrives(id), id).toBeNull();
   for (const id of ["letterboxd", "goodreads", "storygraph", "trakt", "audiobookshelf", "skoob"]) expect(arrives(id), id).toBe("E");
-  for (const id of ["steam", "igdb", "comicvine", "musicbrainz", "cover-art-archive", "boardgamegeek", "youtube", "podcastindex", "librivox"]) expect(arrives(id), id).toBe("F");
+  for (const id of ["steamgriddb", "podcastindex", "discogs", "fanart"]) expect(arrives(id), id).toBe("F");
   for (const id of ["shikimori", "thetvdb", "omdb", "google-books", "hardcover", "clz"]) expect(arrives(id), id).toBeNull();
   for (const id of ["imdb", "myanimelist", "kitsu", "mangadex"]) expect(SOURCE_CATALOG.find((c) => c.id === id)!.roles).toContain("import");
   expect(SOURCE_CATALOG.some((c) => /verified|first version/.test(c.blurb))).toBe(false);

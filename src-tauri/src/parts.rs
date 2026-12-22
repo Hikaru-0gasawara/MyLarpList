@@ -50,6 +50,8 @@ pub struct Part {
     pub source: Option<String>,
     pub score: Option<u8>,
     pub review: String,
+    /// The person has this volume on their shelf.
+    pub owned: bool,
 }
 
 const SEASON_MAX: u32 = 9_999;
@@ -58,7 +60,7 @@ const NUMBER_MAX: u32 = 1_000_000;
 pub const COUNT_MAX: u32 = 2_000;
 
 pub fn list(conn: &Connection, id: i64) -> rusqlite::Result<Vec<Part>> {
-    conn.prepare("SELECT unit, season, number, title, aired_on, rating, source, score, review FROM part WHERE work_id = ?1 ORDER BY unit, season, number")?
+    conn.prepare("SELECT unit, season, number, title, aired_on, rating, source, score, review, owned FROM part WHERE work_id = ?1 ORDER BY unit, season, number")?
         .query_map([id], |r| {
             Ok(Part {
                 place: Place { unit: from_text(r.get(0)?)?, season: r.get(1)?, number: r.get(2)? },
@@ -68,6 +70,7 @@ pub fn list(conn: &Connection, id: i64) -> rusqlite::Result<Vec<Part>> {
                 source: r.get(6)?,
                 score: r.get(7)?,
                 review: r.get(8)?,
+                owned: r.get(9)?,
             })
         })?
         .collect()
@@ -109,13 +112,36 @@ pub fn set_review(conn: &mut Connection, id: i64, at: Place, review: &str, now: 
     Ok(tx.commit()?)
 }
 
-/// How many parts a season has, said by the person. One with a score or a review never goes, nor does one from a Source.
+/// Marks the volumes with these numbers as owned, or not. Only a volume is a thing on a shelf.
+pub fn set_owned(conn: &mut Connection, id: i64, numbers: &[u32], owned: bool, now: NaiveDateTime) -> Result<(), Error> {
+    for &number in numbers {
+        check(conn, id, Place { unit: PartUnit::Volume, season: 1, number })?;
+    }
+    let tx = conn.transaction()?;
+    {
+        let mut put = tx.prepare(
+            "INSERT INTO part (work_id, unit, season, number, owned) VALUES (?1, 'volume', 1, ?2, ?3)
+             ON CONFLICT (work_id, unit, season, number) DO UPDATE SET owned = excluded.owned",
+        )?;
+        for number in numbers {
+            put.execute(params![id, number, owned])?;
+        }
+    }
+    touch(&tx, id, now)?;
+    Ok(tx.commit()?)
+}
+
+/// How many parts a season has, said by the person. One with a score or a review, or owned, never goes, nor does one from a Source.
 pub fn set_count(conn: &mut Connection, id: i64, unit: PartUnit, season: u32, count: u32, now: NaiveDateTime) -> Result<(), Error> {
     if count > COUNT_MAX {
         return Err(Error::BadPart);
     }
     check(conn, id, Place { unit, season, number: 1 })?;
     let tx = conn.transaction()?;
+    if unit == PartUnit::Volume {
+        // From now on no Source changes it, until the person takes it away with 0.
+        tx.execute("UPDATE work SET volumes = ?2, volumes_own = ?2 IS NOT NULL WHERE id = ?1", params![id, Some(count).filter(|n| *n > 0)])?;
+    }
     let unit = to_text(&unit);
     {
         let mut add = tx.prepare("INSERT OR IGNORE INTO part (work_id, unit, season, number) VALUES (?1, ?2, ?3, ?4)")?;
@@ -123,7 +149,7 @@ pub fn set_count(conn: &mut Connection, id: i64, unit: PartUnit, season: u32, co
             add.execute(params![id, unit, season, number])?;
         }
     }
-    tx.execute("DELETE FROM part WHERE work_id = ?1 AND unit = ?2 AND season = ?3 AND number > ?4 AND source IS NULL AND score IS NULL AND trim(review) = ''", params![id, unit, season, count])?;
+    tx.execute("DELETE FROM part WHERE work_id = ?1 AND unit = ?2 AND season = ?3 AND number > ?4 AND source IS NULL AND score IS NULL AND trim(review) = '' AND owned = 0", params![id, unit, season, count])?;
     touch(&tx, id, now)?;
     Ok(tx.commit()?)
 }
@@ -131,17 +157,20 @@ pub fn set_count(conn: &mut Connection, id: i64, unit: PartUnit, season: u32, co
 /// What a Source says of the episodes, inside the caller's transaction. It never touches a score or a review,
 /// and an episode the Source no longer has stays only when it has one of them.
 pub(crate) fn write(tx: &Transaction, id: i64, t: MediaType, source: &str, episodes: &[Episode]) -> rusqlite::Result<()> {
-    if !PartUnit::Episode.fits(t) || episodes.is_empty() {
+    // What the type calls the pieces it is listened to, watched or read by.
+    let Some(unit) = [PartUnit::Episode, PartUnit::Track, PartUnit::Issue].into_iter().find(|u| u.fits(t)).or((t == MediaType::Audiobook).then_some(PartUnit::Chapter)) else { return Ok(()) };
+    if episodes.is_empty() {
         return Ok(());
     }
-    tx.execute("DELETE FROM part WHERE work_id = ?1 AND unit = 'episode' AND source IS NOT NULL AND score IS NULL AND trim(review) = ''", [id])?;
+    let unit = to_text(&unit);
+    tx.execute("DELETE FROM part WHERE work_id = ?1 AND unit = ?2 AND source IS NOT NULL AND score IS NULL AND trim(review) = ''", params![id, unit])?;
     let mut put = tx.prepare(
-        "INSERT INTO part (work_id, unit, season, number, title, aired_on, rating, source) VALUES (?1, 'episode', ?2, ?3, ?4, ?5, ?6, ?7)
-         ON CONFLICT (work_id, unit, season, number) DO UPDATE SET title = excluded.title, aired_on = excluded.aired_on, rating = excluded.rating, source = excluded.source",
+        "INSERT INTO part (work_id, unit, season, number, title, aired_on, rating, source, airs_at) VALUES (?1, ?8, ?2, ?3, ?4, ?5, ?6, ?7, ?9)
+         ON CONFLICT (work_id, unit, season, number) DO UPDATE SET title = excluded.title, aired_on = excluded.aired_on, airs_at = excluded.airs_at, rating = excluded.rating, source = excluded.source",
     )?;
     for e in episodes.iter().filter(|e| e.season <= SEASON_MAX && (1..=NUMBER_MAX).contains(&e.number)) {
         let rating = e.rating.filter(|r| (0.0..=10.0).contains(r));
-        put.execute(params![id, e.season, e.number, e.title, e.aired_on.map(|d| d.to_string()), rating, source])?;
+        put.execute(params![id, e.season, e.number, e.title, e.aired_on.map(|d| d.to_string()), rating, source, unit, e.airs_at.map(|t| t.format("%Y-%m-%dT%H:%M:%SZ").to_string())])?;
     }
     Ok(())
 }
@@ -164,7 +193,7 @@ mod tests {
     }
 
     fn episode(season: u32, number: u32, title: &str) -> Episode {
-        Episode { season, number, title: title.into(), aired_on: "2010-05-23".parse().ok(), rating: Some(7.8) }
+        Episode { season, number, title: title.into(), aired_on: "2010-05-23".parse().ok(), airs_at: None, rating: Some(7.8) }
     }
 
     const FLY: Place = Place { unit: PartUnit::Episode, season: 3, number: 10 };
@@ -205,6 +234,35 @@ mod tests {
         set_review(&mut c, id, at(5), "Good.", now()).unwrap();
         set_count(&mut c, id, PartUnit::Volume, 1, 3, now()).unwrap();
         assert_eq!(list(&c, id).unwrap().iter().map(|p| p.place.number).collect::<Vec<_>>(), [1, 2, 3, 5, 7]);
+    }
+
+    #[test]
+    fn the_volumes_the_person_has_are_marked_many_at_once_and_stay() {
+        let (_d, mut c, id) = setup(MediaType::Manga);
+        set_count(&mut c, id, PartUnit::Volume, 1, 3, now()).unwrap();
+        assert_eq!(works::get(&c, id).unwrap().volumes, Some(3), "the work says how many there are");
+        // A Source that knows of another edition does not change it, until the person takes it away.
+        let from_source = |c: &mut Connection| {
+            let d = crate::found::Details { volumes: Some(27), ..crate::sources::order::empty("mangadex", "x", MediaType::Manga) };
+            let tx = c.transaction().unwrap();
+            works::refresh_from_source(&tx, id, &d, None, now(), &[]).unwrap();
+            tx.commit().unwrap();
+            works::get(c, id).unwrap().volumes
+        };
+        assert_eq!(from_source(&mut c), Some(3));
+        set_count(&mut c, id, PartUnit::Volume, 1, 0, now()).unwrap();
+        assert_eq!(from_source(&mut c), Some(27));
+        set_count(&mut c, id, PartUnit::Volume, 1, 3, now()).unwrap();
+        set_owned(&mut c, id, &[1, 3, 9], true, now()).unwrap();
+        set_owned(&mut c, id, &[3], false, now()).unwrap();
+        set_count(&mut c, id, PartUnit::Volume, 1, 1, now()).unwrap();
+        let owned = |c: &Connection| list(c, id).unwrap().iter().map(|p| (p.place.number, p.owned)).collect::<Vec<_>>();
+        assert_eq!(owned(&c), [(1, true), (9, true)]);
+        // One that does not fit refuses them all.
+        assert!(matches!(set_owned(&mut c, id, &[1, 0], false, now()), Err(Error::BadPart)));
+        assert_eq!(owned(&c), [(1, true), (9, true)]);
+        let (_d, mut c, id) = setup(MediaType::Book);
+        assert!(matches!(set_owned(&mut c, id, &[1], true, now()), Err(Error::BadPart)));
     }
 
     #[test]

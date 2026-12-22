@@ -1,0 +1,4 @@
+{ "entities": {
+  "Q9004": { "labels": { "en": { "value": "The Tide Returns" } }, "claims": {} },
+  "Q9005": { "labels": { "en": { "value": "The Tide" }, "pt": { "value": "A Maré" } }, "claims": { "P5905": [{ "rank": "normal", "mainsnak": { "datavalue": { "value": "4060-26934" } } }, { "rank": "normal", "mainsnak": { "datavalue": { "value": "4050-7001" } } }], "P50": [{ "rank": "normal", "mainsnak": { "datavalue": { "value": { "id": "Q1" } } } }], "P674": [{ "rank": "normal", "mainsnak": { "datavalue": { "value": { "id": "Q2" } } } }, { "rank": "normal", "mainsnak": { "datavalue": { "value": { "id": "Q4" } } } }] } }
+} }

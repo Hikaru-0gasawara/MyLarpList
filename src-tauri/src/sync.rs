@@ -42,6 +42,8 @@ pub struct SyncPlan {
     pub plan: AddPlan,
     /// The work has no cover, or its `src-…` file is gone.
     pub need_cover: bool,
+    /// Its cover came from Wikipedia: one from another Source takes its place.
+    small_cover: bool,
     /// As the list had it: a key saved during the calls changes it, and then the work stays due.
     checked_at: Option<String>,
 }
@@ -71,8 +73,8 @@ pub(crate) fn missing(data_dir: &Path, cover: Option<&str>) -> bool {
 /// `catalog` is what `plan_catalog` answered for the work's type (see `works::media_type_of`), worked out with no list lock.
 /// The Catalog is the base when it is downloaded, or when the Source only exists as a Catalog.
 pub fn plan_sync(conn: &Connection, vault: &dyn Vault, settings: &Settings, catalog: Option<&'static CatalogDef>, data_dir: &Path, work_id: i64, today: NaiveDate) -> Result<SyncPlan, SyncError> {
-    let (kind, source, cover, checked_at): (String, Option<String>, Option<String>, Option<String>) =
-        conn.query_row("SELECT media_type, source, cover, checked_at FROM work WHERE id = ?1", [work_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).optional()?.ok_or(SyncError::Gone)?;
+    let (kind, source, cover, checked_at, small_cover): (String, Option<String>, Option<String>, Option<String>, bool) =
+        conn.query_row("SELECT media_type, source, cover, checked_at, cover_small FROM work WHERE id = ?1", [work_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))).optional()?.ok_or(SyncError::Gone)?;
     let t: MediaType = works::from_text(kind)?;
     let source = source.ok_or(SyncError::HandMade)?;
     let code: String = conn.query_row("SELECT code FROM work_code WHERE work_id = ?1 AND source = ?2", params![work_id, source], |r| r.get(0)).optional()?.ok_or(SyncError::HandMade)?;
@@ -90,12 +92,12 @@ pub fn plan_sync(conn: &Connection, vault: &dyn Vault, settings: &Settings, cata
     let mut plan = order::plan_fetch(conn, vault, settings, catalog, t, &source, &code, None, today)?;
     // Without its Catalog on disk, a manami work is still asked for by its Kitsu and MyAnimeList codes.
     plan.known = conn.prepare("SELECT source, code FROM work_code WHERE work_id = ?1 AND source <> ?2")?.query_map(params![work_id, source], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?;
-    Ok(SyncPlan { work_id, plan, need_cover: missing(data_dir, cover.as_deref()), checked_at })
+    Ok(SyncPlan { work_id, plan, need_cover: missing(data_dir, cover.as_deref()), small_cover, checked_at })
 }
 
 /// The calls of a Sync. Needs no lock.
 pub fn run_sync(f: &dyn Fetch, catalogs: &Catalogs, p: &SyncPlan) -> Fetched {
-    order::run_fetch(f, catalogs, &p.plan, p.need_cover)
+    order::run_fetch(f, catalogs, &p.plan, |from| p.need_cover || p.small_cover && !order::small(from))
 }
 
 fn snapshot(conn: &Connection, id: i64) -> rusqlite::Result<Option<(MediaType, Status, Option<String>, Snapshot)>> {
@@ -111,8 +113,8 @@ fn snapshot(conn: &Connection, id: i64) -> rusqlite::Result<Option<(MediaType, S
 /// A finished work that comes back (Ended → Running or Upcoming) or whose total grows gets a line in "New for you".
 /// It counts as checked only when nothing is left to ask again (see `Fetched::later`), and otherwise as never checked but fetched today (see `check::due`).
 pub fn finish_sync(conn: &mut Connection, data_dir: &Path, p: &SyncPlan, fetched: Fetched, now: NaiveDateTime) -> Result<Synced, SyncError> {
-    // Read before the failures are used up: the sections of a Source that failed are kept.
-    let answered: Vec<&str> = p.plan.sources().into_iter().filter(|s| !fetched.failed.iter().any(|(def, _)| def.id == *s)).collect();
+    // Read before the failures are used up: the sections of a Source that failed, or was not asked, are kept.
+    let answered: Vec<&str> = p.plan.sources().into_iter().filter(|s| !fetched.skipped.contains(s) && !fetched.failed.iter().any(|(def, _)| def.id == *s)).collect();
     for (def, e) in fetched.failed {
         // Only a refused key is written; the Sync goes on without this Source.
         let _ = order::failure(conn, def, e, now);
@@ -129,16 +131,21 @@ pub fn finish_sync(conn: &mut Connection, data_dir: &Path, p: &SyncPlan, fetched
             return Err(e.into());
         }
     };
-    // The person may have chosen a cover since the plan: only a cover still missing is replaced.
-    let saved = fetched.cover.filter(|_| missing(data_dir, cover.as_deref())).and_then(|(bytes, ext)| covers::save_source_cover(data_dir, p.work_id, &bytes, ext, now).ok());
+    // The person may have chosen a cover since the plan: only a cover still missing, or still small, is replaced.
+    let still_small: bool = tx.query_row("SELECT cover_small FROM work WHERE id = ?1", [p.work_id], |r| r.get(0))?;
+    let small = order::small(fetched.cover_from);
+    let saved = fetched.cover.filter(|_| missing(data_dir, cover.as_deref()) || still_small && !small).and_then(|(bytes, ext)| covers::save_source_cover(data_dir, p.work_id, &bytes, ext, now).ok());
     let written = (|| {
         works::refresh_from_source(&tx, p.work_id, &d, saved.as_deref(), now, &answered)?;
+        if saved.is_some() {
+            works::set_cover_small(&tx, p.work_id, small)?;
+        }
         let checked = (!fetched.later).then(|| now.format(works::STAMP).to_string());
         tx.execute("UPDATE work SET checked_at = ?1 WHERE id = ?2 AND checked_at IS ?3", params![checked, p.work_id, p.checked_at])?;
         let (.., after) = snapshot(&tx, p.work_id)?.ok_or(SyncError::Gone)?;
         let said = sentence(t, &before, &after, saved.is_some());
         let came_back = before.release == Some(Release::Ended) && matches!(after.release, Some(Release::Running | Release::Upcoming));
-        let grew = matches!((before.total, after.total), (Some(b), Some(a)) if a > b);
+        let grew = t.comes_out() && matches!((before.total, after.total), (Some(b), Some(a)) if a > b);
         if status == Status::Finished && (came_back || grew) {
             tx.execute("INSERT INTO news (work_id, said, found_on) VALUES (?1, ?2, ?3)", params![p.work_id, said, now.date().to_string()])?;
         }
@@ -148,10 +155,10 @@ pub fn finish_sync(conn: &mut Connection, data_dir: &Path, p: &SyncPlan, fetched
         tx.commit()?;
         Ok(synced)
     });
-    if done.is_err() {
-        if let Some(name) = &saved {
-            covers::remove(data_dir, name);
-        }
+    // The file of the cover that lost: the new one when nothing was written, else the old one.
+    let lost = if done.is_err() { saved } else { cover.filter(|old| saved.as_ref().is_some_and(|new| new != old)) };
+    if let Some(name) = lost {
+        covers::remove(data_dir, &name);
     }
     done
 }
@@ -182,7 +189,7 @@ fn growth(before: Option<&str>, after: Option<&str>) -> Option<Option<u64>> {
 
 /// What changed, in one sentence: new episodes or chapters, the release, the total, then the cover. "Nothing new" when nothing did.
 pub fn sentence(t: MediaType, before: &Snapshot, after: &Snapshot, cover_came: bool) -> String {
-    let aired = matches!(t, MediaType::Series | MediaType::Anime);
+    let aired = matches!(t, MediaType::Series | MediaType::Anime | MediaType::Podcast);
     let mut parts = vec![];
     let grew = growth(before.latest.as_deref(), after.latest.as_deref());
     if let Some(n) = grew {
@@ -204,6 +211,8 @@ pub fn sentence(t: MediaType, before: &Snapshot, after: &Snapshot, cover_came: b
                 match (r, aired) {
                     (Release::Upcoming, _) => "not out yet",
                     (Release::Running, true) => "airing",
+                    (Release::Running, false) if t == MediaType::Game => "in early access",
+                    (Release::Ended, false) if !matches!(t, MediaType::Manga | MediaType::Comic | MediaType::Book) => "out",
                     (Release::Running, false) => "publishing",
                     (Release::Ended, true) => "finished airing",
                     (Release::Ended, false) => "finished",
@@ -212,7 +221,7 @@ pub fn sentence(t: MediaType, before: &Snapshot, after: &Snapshot, cover_came: b
         }
     }
     // A new episode or chapter says enough: the new total is not named with it.
-    if let Some(n) = after.total.filter(|n| grew.is_none() && before.total != Some(*n)) {
+    if let Some(n) = after.total.filter(|n| t.comes_out() && grew.is_none() && before.total != Some(*n)) {
         parts.push(format!("Now {} in total", grouped(n.into())));
     }
     if cover_came {
@@ -501,6 +510,41 @@ mod tests {
     }
 
     #[test]
+    fn a_better_synopsis_and_cover_take_the_place_of_what_a_source_gave_and_never_of_the_persons() {
+        let (d, mut conn, vault, cat) = setup();
+        let id = breaking_bad(&mut conn, d.path(), &vault, &cat);
+        let old = works::get(&conn, id).unwrap();
+        // A Sync that brings a text over the one of the add, and a cover from this Source.
+        let mut minute = 0;
+        let mut bring = |conn: &mut Connection, synopsis: &str, cover_from: &'static str| {
+            minute += 1;
+            let p = plan(conn, d.path(), &vault, &cat, id).unwrap();
+            let article = (synopsis == "A better text.").then(|| "https://en.wikipedia.org/wiki/Show".to_string());
+            let details = Details { title: "Show".into(), synopsis: synopsis.into(), older: vec![old.synopsis.clone()], article, ..order::empty("tvmaze", "169", Series) };
+            let cover = Some((std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/net/image-example.png")).unwrap(), "png"));
+            finish_sync(conn, d.path(), &p, Fetched { details: Ok(details), later: false, failed: vec![], skipped: vec![], cover, cover_from }, now() + chrono::Duration::minutes(minute)).unwrap();
+            works::get(conn, id).unwrap()
+        };
+        let first = bring(&mut conn, "A better text.", "tvmaze");
+        assert_eq!((first.synopsis.as_str(), &first.cover), ("A better text.", &old.cover), "a cover that is there stays");
+        // The cover is a small one from Wikipedia: another Source replaces it, once, and its file goes.
+        works::set_cover_small(&conn, id, true).unwrap();
+        let small = bring(&mut conn, "Another text.", "wikipedia");
+        assert_eq!((small.cover, small.synopsis.as_str(), small.article), (old.cover.clone(), "Another text.", None), "no one wrote the one from Wikipedia here");
+        let large = bring(&mut conn, "A third text.", "tmdb");
+        assert_eq!(large.synopsis, "Another text.", "it is no longer the text of the add");
+        assert!(large.cover != old.cover && covers(d.path()) == [large.cover.clone().unwrap()]);
+        assert_eq!(bring(&mut conn, "", "tmdb").cover, large.cover);
+        // What the person wrote or chose stays.
+        works::set_cover_small(&conn, id, true).unwrap();
+        works::set_cover(&mut conn, id, Some("own-1-1.png"), now()).unwrap();
+        works::edit(&mut conn, id, &works::WorkEdit { title: "Show".into(), year: None, creator: String::new(), synopsis: "Mine.".into(), topics: vec![] }, now()).unwrap();
+        let mine = bring(&mut conn, "A better text.", "tmdb");
+        assert_eq!((mine.synopsis.as_str(), mine.cover.as_deref()), ("Mine.", Some("own-1-1.png")));
+        assert_eq!((first.article.as_deref(), mine.article), (Some("https://en.wikipedia.org/wiki/Show"), None), "the link goes with the text");
+    }
+
+    #[test]
     fn sync_of_a_work_whose_source_is_off_calls_nothing_and_says_so() {
         let (d, mut conn, vault, cat) = setup();
         let none = Recorded::new(&[]); // panics on any call
@@ -533,7 +577,7 @@ mod tests {
     #[test]
     fn the_sentence_names_each_change() {
         use Release::*;
-        let cases: [(MediaType, Snapshot, Snapshot, &str); 14] = [
+        let cases: [(MediaType, Snapshot, Snapshot, &str); 21] = [
             (Manga, snap(Some(Running), Some("1129"), None), snap(Some(Running), Some("1131"), None), "2 new chapters, latest is 1,131"),
             (Manga, snap(Some(Running), Some("1130"), None), snap(Some(Running), Some("1131"), None), "1 new chapter, latest is 1,131"),
             (Manga, snap(Some(Running), Some("12"), None), snap(Some(Running), Some("12.5"), None), "New chapters, latest is 12.5"),
@@ -548,6 +592,14 @@ mod tests {
             (Manga, snap(Some(Upcoming), None, None), snap(Some(Running), None, None), "Status: publishing"),
             (Book, snap(Some(Running), None, None), snap(Some(Ended), None, None), "Status: finished"),
             (Anime, snap(None, None, None), snap(Some(Running), None, Some(1200)), "Status: airing; Now 1,200 in total"),
+            (Podcast, snap(None, Some("2100"), Some(2100)), snap(None, Some("2103"), Some(2103)), "3 new episodes"),
+            (Podcast, snap(None, None, None), snap(Some(Ended), None, None), "Status: finished airing"),
+            (Game, snap(Some(Upcoming), None, None), snap(Some(Running), None, None), "Status: in early access"),
+            (Game, snap(Some(Running), None, None), snap(Some(Ended), None, None), "Status: out"),
+            (Comic, snap(Some(Running), None, Some(50)), snap(Some(Running), None, Some(52)), "Now 52 in total"),
+            // Hours and pages do not come out one by one.
+            (Game, snap(Some(Ended), None, Some(40)), snap(Some(Ended), None, Some(45)), "Nothing new"),
+            (Book, snap(None, None, Some(300)), snap(None, None, Some(320)), "Nothing new"),
             // A latest first known, or one that went back, is not news.
             (Manga, snap(Some(Running), None, None), snap(Some(Running), Some("50"), None), "Nothing new"),
         ];
@@ -569,6 +621,42 @@ mod tests {
         works::set_cover(conn, id, Some("own-1-1.png"), now()).unwrap();
         works::set_status(conn, id, status, now()).unwrap();
         id
+    }
+
+    #[test]
+    fn a_finished_book_keeps_its_pages_and_a_finished_series_gets_its_new_episodes() {
+        for (t, source, kept) in [(MediaType::Book, "openlibrary", 412), (Series, "tvmaze", 416)] {
+            let (_d, mut conn, ..) = setup();
+            let mut d = Details { title: "Whole".into(), total: Some(412), ..order::empty(source, "1", t) };
+            let works::Created::New(id) = works::create_from_source(&mut conn, &d, now()).unwrap() else { panic!() };
+            works::set_status(&mut conn, id, Status::Finished, now()).unwrap();
+            d.total = Some(416);
+            let tx = conn.transaction().unwrap();
+            works::refresh_from_source(&tx, id, &d, None, now(), &[]).unwrap();
+            tx.commit().unwrap();
+            assert_eq!(works::get(&conn, id).unwrap().total, Some(kept), "{t:?}");
+        }
+    }
+
+    #[test]
+    fn the_codes_saved_with_a_work_are_asked_too() {
+        let (d, mut conn, vault, cat) = setup();
+        let comic = Details { title: "Watchmen".into(), codes: vec![("comicvine".into(), "7001".into())], ..order::empty("gcd", "3172", MediaType::Comic) };
+        let works::Created::New(id) = works::create_from_source(&mut conn, &comic, now()).unwrap() else { panic!() };
+        works::set_cover(&mut conn, id, Some("own-1-1.png"), now()).unwrap();
+        vault.set("comicvine", "example").unwrap();
+        // Its key came after the work, and the GCD never gives its code.
+        let gcd = |path: &str| format!("https://www.comics.org/api/v2/{path}format=json");
+        let vine = |path: &str| format!("https://comicvine.gamespot.com/api/{path}&format=json&api_key=");
+        let rec = Recorded::new(&[
+            (&gcd("series/3172/?"), 200, Some("gcd-series-watchmen.json")),
+            (&gcd("issues/?series=3172&variant_of=false&page_size=200&"), 200, Some("gcd-issues-watchmen.json")),
+            (&gcd("issues/41815/?"), 200, Some("gcd-issue-watchmen.json")),
+            (&vine("volume/4050-7001/?field_list=name,aliases,deck,description,publisher,start_year,count_of_issues,image,first_issue,issues,characters"), 200, Some("comicvine-volume-bare-hand.json")),
+            (&vine("issues/?filter=volume%3A7001&sort=cover_date:asc&field_list=id,cover_date"), 404, Some("comicvine-issues-hand.json")),
+        ]);
+        sync(&mut conn, d.path(), &vault, &cat, &rec, id).unwrap();
+        assert_eq!(works::get(&conn, id).unwrap().synopsis, "Only a deck.");
     }
 
     /// (kind, source, fetched_on) of the work's sections, by kind.
@@ -595,9 +683,9 @@ mod tests {
         // What the Sources brought, by hand: no call is made.
         let sync_with = |conn: &mut Connection, extras: Vec<(String, Extra)>, failed: Vec<(_, crate::net::NetError)>| {
             let p = plan(conn, d.path(), &vault, &cat, id).unwrap();
-            assert_eq!(p.plan.sources(), ["tvmaze", "tmdb"]);
+            assert_eq!(p.plan.sources(), ["tvmaze", "tmdb", "wikipedia"]);
             let details = Details { title: "Show".into(), extras, ..order::empty("tvmaze", "169", Series) };
-            finish_sync(conn, d.path(), &p, Fetched { details: Ok(details), later: !failed.is_empty(), failed, cover: None }, now()).unwrap();
+            finish_sync(conn, d.path(), &p, Fetched { details: Ok(details), later: !failed.is_empty(), failed, skipped: vec![], cover: None, cover_from: "tvmaze" }, now()).unwrap();
         };
         let section = |kind: &str, source: &str, on: &str| [kind.to_string(), source.to_string(), on.to_string()];
         // TMDB is down; TVmaze answered with no cast, and with facts where TMDB's were.

@@ -1,0 +1,31 @@
+{
+ "response": {
+  "store_items": [
+   {
+    "appid": 7,
+    "success": 1,
+    "type": 0,
+    "name": "Example Quest®",
+    "reviews": {
+     "summary_filtered": {
+      "review_count": 0,
+      "percent_positive": 0
+     }
+    },
+    "basic_info": {
+     "short_description": "Catch a Pokémon in a café.",
+     "developers": []
+    },
+    "assets": {
+     "asset_url_format": "steam/apps/7/${FILENAME}?t=1",
+     "header": "header.jpg"
+    },
+    "release": {
+     "steam_release_date": 1829300400,
+     "is_coming_soon": true,
+     "coming_soon_display": "date_year"
+    }
+   }
+  ]
+ }
+}

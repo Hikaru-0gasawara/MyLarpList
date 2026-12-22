@@ -1,0 +1,19 @@
+{
+  "count": 13,
+  "next": null,
+  "results": [
+    {"id": 41815, "number": "1", "volume": "", "descriptor": "1", "title": "", "key_date": "1986-09-00", "on_sale_date": "1986-05-13", "variant_of": null, "cover_url": "https://files1.comics.org/img/gcd/covers_by_id/17/w400/17183.jpg"},
+    {"id": 647784, "number": "1 [2nd Printing]", "volume": "", "descriptor": "1 [2nd Printing]", "title": "", "key_date": "2009-02-00", "on_sale_date": "2008-12-10", "variant_of": null, "cover_url": "https://files1.comics.org/img/gcd/covers_by_id/631/w400/631728.jpg"},
+    {"id": 41914, "number": "2", "volume": "", "descriptor": "2", "title": "", "key_date": "1986-10-00", "on_sale_date": "1986-06-10", "variant_of": null, "cover_url": "https://files1.comics.org/img/gcd/covers_by_id/17/w400/17184.jpg"},
+    {"id": 42032, "number": "3", "volume": "", "descriptor": "3", "title": "", "key_date": "1986-11-00", "on_sale_date": "1986-07-08", "variant_of": null, "cover_url": "https://files1.comics.org/img/gcd/covers_by_id/17/w400/17185.jpg"},
+    {"id": 42144, "number": "4", "volume": "", "descriptor": "4", "title": "", "key_date": "1986-12-00", "on_sale_date": "1986-08-12", "variant_of": null, "cover_url": "https://files1.comics.org/img/gcd/covers_by_id/17/w400/17186.jpg"},
+    {"id": 42357, "number": "5", "volume": "", "descriptor": "5", "title": "", "key_date": "1987-01-00", "on_sale_date": "1986-09-09", "variant_of": null, "cover_url": "https://files1.comics.org/img/gcd/covers_by_id/17/w400/17187.jpg"},
+    {"id": 42475, "number": "6", "volume": "", "descriptor": "6", "title": "", "key_date": "1987-02-00", "on_sale_date": "1986-10-14", "variant_of": null, "cover_url": "https://files1.comics.org/img/gcd/covers_by_id/17/w400/17188.jpg"},
+    {"id": 42595, "number": "7", "volume": "", "descriptor": "7", "title": "", "key_date": "1987-03-00", "on_sale_date": "1986-11-11", "variant_of": null, "cover_url": "https://files1.comics.org/img/gcd/covers_by_id/17/w400/17189.jpg"},
+    {"id": 42714, "number": "8", "volume": "", "descriptor": "8", "title": "", "key_date": "1987-04-00", "on_sale_date": "1986-12-09", "variant_of": null, "cover_url": "https://files1.comics.org/img/gcd/covers_by_id/17/w400/17190.jpg"},
+    {"id": 42835, "number": "9", "volume": "", "descriptor": "9", "title": "", "key_date": "1987-05-00", "on_sale_date": "1987-01-13", "variant_of": null, "cover_url": "https://files1.comics.org/img/gcd/covers_by_id/17/w400/17191.jpg"},
+    {"id": 43067, "number": "10", "volume": "", "descriptor": "10", "title": "", "key_date": "1987-07-00", "on_sale_date": "1987-03-17", "variant_of": null, "cover_url": "https://files1.comics.org/img/gcd/covers_by_id/17/w400/17192.jpg"},
+    {"id": 43201, "number": "11", "volume": "", "descriptor": "11", "title": "", "key_date": "1987-08-00", "on_sale_date": "1987-05-19", "variant_of": null, "cover_url": "https://files1.comics.org/img/gcd/covers_by_id/17/w400/17193.jpg"},
+    {"id": 43445, "number": "12", "volume": "", "descriptor": "12", "title": "", "key_date": "1987-10-00", "on_sale_date": "1987-07-28", "variant_of": null, "cover_url": "https://files1.comics.org/img/gcd/covers_by_id/17/w400/17194.jpg"}
+  ]
+}

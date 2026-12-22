@@ -1,0 +1,3 @@
+{ "more": false, "results": [
+  {"id": "v2", "title": "Example Night", "titles": [], "aliases": [], "olang": "zh-Hans", "devstatus": 1, "released": "2099-05", "platforms": [], "image": {"url": "https://t.vndb.org/cv/01/1.jpg", "sexual": 2, "violence": 0}, "length_minutes": null, "description": null, "rating": null, "votecount": 0, "tags": [], "developers": [], "staff": [], "va": [{"staff": {"name": "Casey Mock"}, "character": {"id": "c1", "name": "The Keeper", "image": null}}]}
+] }

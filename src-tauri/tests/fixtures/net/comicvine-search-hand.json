@@ -1,0 +1,9 @@
+{
+  "error": "OK", "limit": 10, "offset": 0, "number_of_page_results": 3, "number_of_total_results": 12, "status_code": 1,
+  "results": [
+    {"id": 7001, "name": "Lantern Coast", "start_year": "2012", "publisher": {"id": 31, "name": "Example Comics"}, "image": {"small_url": "https://comicvine.gamespot.com/a/uploads/scale_small/1/7001-coast.jpg"}, "resource_type": "volume"},
+    {"id": 7002, "name": "Lantern Coast: Low Tide", "start_year": null, "publisher": null, "image": {"small_url": "https://comicvine.gamespot.com/a/uploads/scale_small/1/6373148-blank.png"}, "resource_type": "volume"},
+    {"id": 7003, "name": null, "start_year": "1999", "publisher": null, "image": null, "resource_type": "volume"}
+  ],
+  "version": "1.0"
+}

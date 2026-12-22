@@ -3,7 +3,7 @@ import type { Work, WorkCard } from "./types";
 // Test data only: the program always gets its works from Rust.
 let id = 0;
 export const card = (title: string, over: Partial<WorkCard> = {}): WorkCard => ({
-  id: ++id, media_type: "movie", title, year: null, creator: "", original_title: null, cover: null, status: "finished", score: null, topics: [], tags: [], changed_at: "2026-12-04T10:00:00", finished_on: null, done: 0, total: null, release: null, latest: null, ...over,
+  id: ++id, media_type: "movie", title, year: null, creator: "", original_title: null, cover: null, status: "finished", score: null, topics: [], tags: [], changed_at: "2026-12-04T10:00:00", finished_on: null, done: 0, total: null, release: null, latest: null, rated: [], ...over,
 });
 
 export const POKEMON = card("Pokémon", { media_type: "anime", topics: ["Adventure"], year: 1997 });
@@ -14,5 +14,5 @@ export const WORKS = [POKEMON, HEREDITARY, SHINING, DUNE];
 
 /** The whole work, as its page reads it. */
 export const work = (over: Partial<Work> = {}): Work => ({
-  id: 1, media_type: "movie", title: "Dune", year: null, creator: "", synopsis: "", cover: null, banner: null, status: "planned", score: null, review: "", topics: [], tags: [], total: null, passes: [{ id: 1, started_on: null, finished_on: null, done: 0 }], added_on: "2026-12-04", source: null, original_title: null, release: null, latest: null, ratings: [], fetched_on: null, cast: null, crew: null, watch: null, trailer: null, facts: null, popularity: null, parts: [], ...over,
+  id: 1, media_type: "movie", title: "Dune", year: null, creator: "", synopsis: "", cover: null, banner: null, status: "planned", score: null, review: "", topics: [], tags: [], total: null, volumes: null, article: null, notes: 0, passes: [{ id: 1, started_on: null, finished_on: null, done: 0 }], added_on: "2026-12-04", source: null, codes: [], original_title: null, release: null, latest: null, ratings: [], fetched_on: null, cast: null, crew: null, watch: null, trailer: null, facts: null, popularity: null, parts: [], ...over,
 });

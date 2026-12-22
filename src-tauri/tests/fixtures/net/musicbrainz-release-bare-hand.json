@@ -1,0 +1,51 @@
+{
+ "id": "00000000-0000-4000-8000-000000000011",
+ "cover-art-archive": {
+  "front": false
+ },
+ "label-info": [
+  {
+   "label": {
+    "name": "[no label]"
+   }
+  },
+  {
+   "label": null
+  }
+ ],
+ "media": [
+  {
+   "position": 1,
+   "tracks": [
+    {
+     "position": 1,
+     "title": "First",
+     "length": 60000,
+     "recording": {
+      "rating": {
+       "value": null,
+       "votes-count": 0
+      }
+     }
+    },
+    {
+     "position": 2,
+     "title": "Second",
+     "length": null,
+     "recording": {}
+    }
+   ]
+  },
+  {
+   "position": 2,
+   "tracks": [
+    {
+     "position": 1,
+     "title": "Third",
+     "length": 60000,
+     "recording": {}
+    }
+   ]
+  }
+ ]
+}

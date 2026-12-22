@@ -1,6 +1,8 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import * as api from "../lib/api";
+import { plus } from "../lib/calendar";
+import { formatDay, today } from "../lib/dates";
 import { app, drafts, go, saveAll, start } from "../lib/state.svelte";
 import { t } from "../lib/strings";
 import { DEFAULTS, LIBRARY } from "../lib/test-settings";
@@ -85,7 +87,7 @@ test("the page shows the work", async () => {
   await open();
   expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Hereditary");
   expect(screen.getByText("Movie · 2018 · Ari Aster")).toBeTruthy();
-  expect(document.querySelector(".syn")!.textContent).toBe("A family.\nA house.");
+  expect([...document.querySelectorAll(".syn p")].map((p) => p.textContent)).toEqual(["A family.", "A house."]);
   expect(stub()).toBe("9.2 Awesome");
   expect(label(t.work.status).value).toBe("finished");
   expect(label(t.work.started).value).toBe("20/11/2026");
@@ -125,20 +127,21 @@ test("sections_follow_the_order_in_settings", async () => {
   expect(sections()).toEqual([t.work.sections.mine, t.work.sections.story, t.work.sections.scores]);
 });
 
-test("the_review_sits_beside_the_synopsis_and_still_saves_on_blur", async () => {
+test("the_review_sits_beside_the_ratings_and_still_saves_on_blur", async () => {
+  put({ ratings: [IMDB] });
   const first = await open();
-  const story = within(screen.getByRole("region", { name: t.work.sections.story }));
-  expect(story.getAllByRole("heading").map((h) => h.textContent)).toEqual([t.form.synopsis, t.work.review]);
-  expect(story.getByText(/^A family\./)).toBe(document.querySelector(".syn"));
-  expect(story.getByLabelText(t.work.review)).toBe(review());
+  const headings = (name: string) => within(screen.getByRole("region", { name })).getAllByRole("heading").map((h) => h.textContent);
+  expect(headings(t.work.sections.scores)).toEqual([t.work.scores.title, t.work.review]);
+  expect(headings(t.work.sections.story)).toEqual([t.form.synopsis]);
   await write("Beside it");
   await fireEvent.blur(review());
   await settle();
   expect(texts()).toEqual(["Beside it"]);
   first.unmount();
-  put({ synopsis: "" });
+  put({ ratings: [], synopsis: "" });
   await open();
-  expect(within(screen.getByRole("region", { name: t.work.sections.story })).getAllByRole("heading").map((h) => h.textContent)).toEqual([t.work.review]);
+  expect(headings(t.work.sections.scores)).toEqual([t.work.review]);
+  expect(screen.queryByRole("region", { name: t.work.sections.story })).toBeNull();
 });
 
 test("tags_and_collections_are_at_the_bottom", async () => {
@@ -323,7 +326,7 @@ test("removing the score empties the stub", async () => {
 
 // Review
 
-const note = () => document.querySelector(".note")!.textContent!.trim();
+const note = () => document.querySelector(".brief [role=status]")!.textContent!.trim();
 
 test("the review is saved a little after the last key, and says so", async () => {
   await open();
@@ -861,15 +864,200 @@ test("each episode has a cell, and the chosen one gets a score and a review", as
   await press(x.myScores);
 });
 
+test("the chosen episode marks the work up to it, across the seasons, and takes it back", async () => {
+  put({ media_type: "series", status: "in_progress", total: 3, parts: EPISODES, passes: [{ id: 1, started_on: null, finished_on: null, done: 1 }] });
+  await open();
+  const cells = () => [...document.querySelectorAll<HTMLElement>(".cell")];
+  const done = () => cells().map((c) => c.classList.contains("done"));
+  expect(done()).toEqual([true, false, false]);
+  expect(cells()[0].getAttribute("aria-label")).toMatch(/Watched$/);
+  await fireEvent.click(cells()[2]);
+  await fireEvent.click(button("Watched up to here"), { detail: 1 });
+  await vi.waitFor(() => expect(done()).toEqual([true, true, true]));
+  await fireEvent.click(button(t.work.part.notFrom), { detail: 2 }); // the rest of a double-click
+  await settle();
+  expect(vi.mocked(api.setProgress).mock.calls).toEqual([[ID, 3]]);
+  await fireEvent.click(cells()[1]);
+  await press(t.work.part.notFrom);
+  await vi.waitFor(() => expect(done()).toEqual([true, false, false]));
+  expect(api.setProgress).toHaveBeenLastCalledWith(ID, 1);
+});
+
+test("a manga scored by volume has nothing to mark there: its progress counts chapters", async () => {
+  put({ media_type: "manga", total: 40, parts: [{ ...EPISODES[0], unit: "volume" }] });
+  await open();
+  await fireEvent.click(document.querySelector(".cell")!);
+  expect(screen.getByRole("heading", { name: "Pilot" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Read up to here" })).toBeNull();
+});
+
 test("a manga says how many volumes it has, and gets a cell for each", async () => {
   put({ media_type: "manga", total: 120 });
   vi.mocked(api.setPartCount).mockImplementation(async (_id, unit, season, count) =>
-    put({ parts: Array.from({ length: count }, (_, i) => ({ unit, season, number: i + 1, title: "", aired_on: null, rating: null, source: null, score: null, review: "" })) }));
+    put({ parts: Array.from({ length: count }, (_, i) => ({ unit, season, number: i + 1, title: "", aired_on: null, rating: null, source: null, score: null, review: "", owned: false })) }));
   await open();
+  // Its chapters are known, so they are what it opens with.
+  expect(screen.getByRole("group", { name: t.work.part.views.grid }).querySelectorAll("[data-i]")).toHaveLength(120);
+  await press(t.work.part.title.volume);
+  expect(screen.queryByRole("region", { name: t.work.owned.title })).toBeNull(); // one question at a time
   await fireEvent.input(screen.getByRole("spinbutton", { name: t.work.part.howMany.volume }), { target: { value: "14" } });
+  screen.getByRole("button", { name: t.work.part.save }).focus();
   await press(t.work.part.save);
   await vi.waitFor(() => expect(api.setPartCount).toHaveBeenCalledWith(expect.anything(), "volume", 1, 14));
   await vi.waitFor(() => expect(screen.getByRole("group", { name: t.work.part.views.grid }).querySelectorAll("[data-i]")).toHaveLength(14));
+  // The form is gone, and the focus is on the first volume.
+  await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole("group", { name: t.work.part.views.grid }).querySelector("[data-i]")));
+});
+
+test("a manga and a book change between the large pieces and the chapters, and a text goes with the one it was typed in", async () => {
+  put({ media_type: "manga", total: 40, volumes: 3 });
+  vi.mocked(api.setPartReview).mockImplementation(async () => stored);
+  const view = await open();
+  const cells = () => screen.getByRole("group", { name: t.work.part.views.grid }).querySelectorAll("[data-i]").length;
+  expect(cells()).toBe(3);
+  await fireEvent.input(screen.getByRole("textbox", { name: t.work.part.reviewOf("Volume 1") }), { target: { value: "The start." } });
+  await press(t.work.part.title.chapter);
+  expect(cells()).toBe(40);
+  await vi.waitFor(() => expect(api.setPartReview).toHaveBeenCalledWith(ID, { unit: "volume", season: 1, number: 1 }, "The start."));
+  await press(t.work.part.title.volume);
+  expect(cells()).toBe(3);
+  view.unmount();
+  put({ media_type: "book", volumes: null, total: 300 });
+  await open();
+  expect(button(t.work.part.title.act).getAttribute("aria-pressed")).toBe("true");
+  await press(t.work.part.title.chapter);
+  expect(screen.getByRole("spinbutton", { name: t.work.part.howMany.chapter })).toBeTruthy();
+});
+
+test("the timeline chooses an episode even when none has a score", async () => {
+  put({ media_type: "series", parts: EPISODES.map((p) => ({ ...p, score: null, rating: null })) });
+  vi.mocked(api.setPartScore).mockImplementation(async (_id, at, score) => put({ parts: stored.parts.map((p) => (p.season === at.season && p.number === at.number ? { ...p, score } : p)) }));
+  await open();
+  const x = t.work.part;
+  await press(x.views.timeline);
+  expect(screen.getByText(x.noScores)).toBeTruthy();
+  const line = () => screen.getByRole("slider", { name: x.choose.episode }) as HTMLInputElement;
+  const list = () => screen.getByRole("combobox", { name: x.choose.episode }) as HTMLSelectElement;
+  const shown = () => list().selectedOptions[0].textContent;
+  expect([line().value, shown()]).toEqual(["0", "Season 1, episode 1"]);
+  await fireEvent.input(line(), { target: { value: "2" } });
+  expect(shown()).toBe("Season 2, episode 1");
+  const next = button("Next episode");
+  next.focus();
+  await fireEvent.click(next); // the last one: nowhere to go, and the focus stays
+  expect([shown(), document.activeElement]).toEqual(["Season 2, episode 1", next]);
+  await press("Previous episode");
+  expect(shown()).toBe("Season 1, episode 2");
+  await fireEvent.change(list(), { target: { value: "0" } });
+  // The one with the score stays chosen, though it is no longer the first without one.
+  await fireEvent.change(within(screen.getByRole("region", { name: t.work.sections.parts })).getByRole("slider", { name: t.score.label }), { target: { value: "9.1" } });
+  await vi.waitFor(() => expect(screen.queryByText(x.noScores)).toBeNull());
+  expect(shown()).toBe("Season 1, episode 1");
+});
+
+test("the volumes of a manga are marked as owned one by one or all at once, which can be undone", async () => {
+  put({ media_type: "manga", volumes: 3 });
+  vi.mocked(api.setOwned).mockImplementation(async (_id, numbers, owned) => {
+    const had = new Set(stored.parts.filter((p) => p.owned).map((p) => p.number));
+    for (const n of numbers) owned ? had.add(n) : had.delete(n);
+    return put({ parts: [...had].map((number) => ({ unit: "volume", season: 1, number, title: "", aired_on: null, rating: null, source: null, score: null, review: "", owned: true })) });
+  });
+  await open();
+  const boxes = () => screen.getAllByRole("checkbox").map((b) => b.getAttribute("aria-checked"));
+  await fireEvent.click(screen.getByRole("checkbox", { name: "Volume 2" }));
+  await vi.waitFor(() => expect(boxes()).toEqual(["false", "true", "false"]));
+  expect(screen.getByText("1 of 3")).toBeTruthy();
+  await press(t.work.owned.all);
+  await vi.waitFor(() => expect(boxes()).toEqual(["true", "true", "true"]));
+  expect(api.setOwned).toHaveBeenLastCalledWith(ID, [1, 3], true);
+  await act(() => void app.toast!.undo!());
+  await vi.waitFor(() => expect(boxes()).toEqual(["false", "true", "false"]));
+});
+
+test("the review is a short one, and one from before the limit stays whole", async () => {
+  put({ review: "Good." });
+  await open();
+  expect(review().maxLength).toBe(500);
+  cleanup();
+  put({ review: "x".repeat(700) });
+  await open();
+  expect(review().maxLength).toBe(700); // a word in it can still be replaced
+  expect(review().value).toHaveLength(700);
+  expect(document.querySelector(".brief")!.textContent).toContain("700/500");
+});
+
+test("the notes have a tab of their own, with how many there are", async () => {
+  put({ notes: 1 });
+  vi.mocked(api.listNotes).mockResolvedValue([{ id: 4, title: "The ending", body: "It was the house.", changed_at: "2026-12-04T10:00:00" }]);
+  vi.mocked(api.addNote).mockImplementation(async () => (put({ notes: 2 }), { id: 5, title: "", body: "", changed_at: "2026-12-05T10:00:00" }));
+  await open();
+  await fireEvent.click(screen.getByRole("tab", { name: "Notes (1)" }));
+  await vi.waitFor(() => expect(label(t.notes.titleField).value).toBe("The ending"));
+  expect(screen.queryByRole("button", { name: t.work.remove })).toBeNull();
+  await press(t.notes.new);
+  await vi.waitFor(() => expect(screen.getByRole("tab", { name: "Notes (2)" })).toBeTruthy());
+  await fireEvent.click(screen.getByRole("tab", { name: t.work.tabs.overview }));
+  expect(review()).toBeTruthy();
+});
+
+test("the page says when more comes out, and a schedule is set for this work", async () => {
+  put({ media_type: "anime", status: "in_progress" });
+  const nothing = { schedules: [], parts: [], releases: [], airing: [] };
+  vi.mocked(api.getCalendar).mockResolvedValue({ ...nothing, releases: [{ work_id: ID, on: plus(today(), 3), source: "kitsu" }] });
+  HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  HTMLDialogElement.prototype.close = function () { this.open = false; };
+  await open();
+  const box = (await screen.findByRole("heading", { name: t.calendar.ofWork })).parentElement!;
+  expect(vi.mocked(api.getCalendar).mock.lastCall).toEqual([today(), plus(today(), 366), ID]);
+  expect(box.querySelector("p")!.textContent).toBe(`${t.calendar.next(formatDay(plus(today(), 3), app.settings))} Release, expected, from Kitsu`);
+  await press(t.calendar.add);
+  const dialog = await vi.waitFor(() => [...document.querySelectorAll("dialog")].find((d) => d.open)!);
+  expect(dialog.textContent).toContain(stored.title);
+  await press(t.calendar.form.add);
+  await vi.waitFor(() => expect(api.addSchedule).toHaveBeenCalled());
+  expect(vi.mocked(api.addSchedule).mock.lastCall![0]).toMatchObject({ work_id: ID, title: "", repeat: "weekly", time: null });
+});
+
+test("the next date is one that has not passed, and a Status that takes the dates away is seen", async () => {
+  put({ media_type: "series", status: "in_progress" });
+  const at = (ms: number) => new Date(Date.now() + ms);
+  const episode = (number: number, when: Date) => ({ work_id: ID, unit: "episode" as const, season: 1, number, on: today(), at: when.toISOString(), source: "tvmaze" });
+  let parts = [episode(5, at(-60_000)), episode(6, at(7 * 86_400_000))];
+  vi.mocked(api.getCalendar).mockImplementation(async () => ({ schedules: [], parts, releases: [], airing: [] }));
+  await open();
+  const box = (await screen.findByRole("heading", { name: t.calendar.ofWork })).parentElement!;
+  expect(box.querySelector("p")!.textContent).toContain("episode 6,");
+  // Rust answers without the dates of a dropped work.
+  parts = [];
+  await fireEvent.change(label(t.work.status), { target: { value: "dropped" } });
+  await vi.waitFor(() => expect(box.querySelector("p")).toBeNull());
+});
+
+test("the last schedule of a finished work takes the calendar away with it, and the focus stays on the page", async () => {
+  put({ status: "finished" });
+  let schedules = [{ id: 3, work_id: ID, title: "", repeat: "weekly" as const, weekdays: [0], every_days: null, time: null, zone: "Asia/Tokyo", starts_on: "2026-12-01", ends_on: null, paused_on: null, paused_until: null }];
+  vi.mocked(api.getCalendar).mockImplementation(async () => ({ schedules, parts: [], releases: [], airing: [] }));
+  vi.mocked(api.deleteSchedule).mockImplementation(async () => void (schedules = []));
+  HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  HTMLDialogElement.prototype.close = function () { this.open = false; };
+  const main = document.body.appendChild(document.createElement("main")); // the one of App
+  main.tabIndex = -1;
+  onTestFinished(() => main.remove());
+  await open();
+  const edit = await screen.findByRole("button", { name: t.calendar.edit(stored.title) });
+  edit.focus();
+  await fireEvent.click(edit);
+  await fireEvent.click(await screen.findByRole("button", { name: t.calendar.form.remove }));
+  await vi.waitFor(() => expect(screen.queryByRole("heading", { name: t.calendar.ofWork })).toBeNull());
+  await vi.waitFor(() => expect(document.activeElement).toBe(main));
+});
+
+test("a finished work with nothing to come has no calendar on its page", async () => {
+  put({ status: "finished" });
+  vi.mocked(api.getCalendar).mockResolvedValue({ schedules: [], parts: [], releases: [], airing: [] });
+  await open();
+  await vi.waitFor(() => expect(api.getCalendar).toHaveBeenCalled());
+  expect(screen.queryByRole("heading", { name: t.calendar.ofWork })).toBeNull();
 });
 
 test("a banner takes the place of the blurred cover, and Remove banner brings that back", async () => {
@@ -897,20 +1085,46 @@ test("progress: two fields, only for a type with a unit, saved on change, with R
   first.unmount();
   put({ media_type: "manga", status: "in_progress", total: 120, passes: [{ id: 1, started_on: "2026-11-20", finished_on: null, done: 45 }] });
   await open();
-  expect(document.querySelector(".count .dim")!.textContent).toBe("45 of 120 chapters");
+  expect(document.querySelector(".line p:not(.err)")!.textContent).toBe("45 of 120 chapters");
   await fireEvent.change(label(t.work.done), { target: { value: "50" } });
-  await vi.waitFor(() => expect(document.querySelector(".count .dim")!.textContent).toBe("50 of 120 chapters"));
+  await vi.waitFor(() => expect(document.querySelector(".line p:not(.err)")!.textContent).toBe("50 of 120 chapters"));
   expect(api.setProgress).toHaveBeenCalledWith(ID, 50);
   await fireEvent.change(label(t.work.done), { target: { value: "500" } });
-  await vi.waitFor(() => expect(document.querySelector(".count .err")!.textContent).toContain("more than the total"));
+  await vi.waitFor(() => expect(document.querySelector(".line .err")!.textContent).toContain("more than the total"));
   expect(label(t.work.done).value).toBe("50");
   await fireEvent.change(label(t.work.total), { target: { value: "" } });
   await vi.waitFor(() => expect(api.setTotal).toHaveBeenCalledWith(ID, null));
 });
 
+test("the buttons beside Done count every fast press, and stop at the ends without losing the focus", async () => {
+  put({ media_type: "manga", status: "in_progress", total: 47, passes: [{ id: 1, started_on: "2026-11-20", finished_on: null, done: 45 }] });
+  await open();
+  const plus = button("Mark chapter 46 as read");
+  plus.focus();
+  for (let i = 0; i < 3; i++) await fireEvent.click(plus);
+  await vi.waitFor(() => expect(label(t.work.done).value).toBe("47"));
+  await settle();
+  expect(vi.mocked(api.setProgress).mock.calls).toEqual([[ID, 46], [ID, 47]]);
+  expect(plus.getAttribute("aria-disabled")).toBe("true");
+  expect(document.activeElement).toBe(plus);
+  expect(document.querySelector(".line .err")!.textContent).toBe("");
+  await press("Unmark chapter 47");
+  await vi.waitFor(() => expect(label(t.work.done).value).toBe("46"));
+});
+
+test("a press on + does not hide why the typed number was refused", async () => {
+  put({ media_type: "manga", status: "in_progress", total: 47, passes: [{ id: 1, started_on: "2026-11-20", finished_on: null, done: 45 }] });
+  await open();
+  await fireEvent.change(label(t.work.done), { target: { value: "-5" } });
+  await press("Mark chapter 46 as read");
+  await vi.waitFor(() => expect(api.setProgress).toHaveBeenCalledWith(ID, 46));
+  await settle();
+  expect(document.querySelector(".line .err")!.textContent).toBe(t.work.badProgress);
+});
+
 test("the_progress_line_says_left_all_or_no_total_yet_and_never_0_left", async () => {
   const series = (done: number, total: number | null) => put({ media_type: "series", status: "in_progress", total, passes: [{ id: 1, started_on: "2026-11-20", finished_on: null, done }] });
-  const count = () => document.querySelector(".count")!.textContent!;
+  const count = () => document.querySelector(".line")!.textContent!;
   for (const [done, total, line] of [[40, 44, "4 episodes left"], [13, 13, "All 13 episodes"], [40, null, "40 episodes, no total yet"]] as const) {
     series(done, total);
     const view = await open();
@@ -936,7 +1150,7 @@ test("a blank Done changes nothing and an unreadable one is refused, Total too",
   await settle();
   expect(api.setProgress).not.toHaveBeenCalled();
   expect(api.setTotal).not.toHaveBeenCalled();
-  expect(document.querySelector(".count .err")!.textContent).toBe(t.work.badProgress);
+  expect(document.querySelector(".line .err")!.textContent).toBe(t.work.badProgress);
 });
 
 test("a number typed in Done or Total is sent when the window closes", async () => {
@@ -970,7 +1184,7 @@ test("the_scores_show_yours_the_public_rating_and_the_comparison", async () => {
   put({ source: "tmdb", ratings: [IMDB] });
   await open();
   const region = within(screen.getByRole("region", { name: t.work.sections.scores }));
-  expect(region.getByRole("heading", { level: 2 }).textContent).toBe(t.work.sections.scores);
+  expect(region.getAllByRole("heading", { level: 2 })[0].textContent).toBe(t.work.scores.title);
   expect(cards()).toEqual(["Your score 9.2 Awesome", "IMDb rating 7.9/10", "Popularity 61,204 votes via IMDb"]);
   expect(region.getByText("You loved it. Most people like it.")).toBeTruthy();
   expect(flat(document.querySelector(".key"))).toBe("You 9.2 IMDb 7.9/10, you gave 1.3 more");
@@ -1075,6 +1289,24 @@ test("a_movie_without_popularity_shows_its_imdb_votes_there_and_not_in_the_ratin
   expect(cards().slice(1)).toEqual(["MyAnimeList rating 7.5/10 98,412 votes"]);
 });
 
+test("an_old_score_says_the_day_it_is_from", async () => {
+  put({ ratings: [IMDB, { ...RT, via: "wikidata", fetched_on: "2022-11-29" }] });
+  await open();
+  expect(line("Critics")).toContain("Rotten Tomatoes 91% as of 29 Nov 2022 via Wikidata");
+});
+
+test("a_free_photo_opens_the_page_that_names_its_author", async () => {
+  const photo = "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1a/Avery_Sample.jpg/330px-Avery_Sample.jpg";
+  vi.mocked(api.openLink).mockResolvedValue(undefined);
+  vi.mocked(api.searchThumb).mockResolvedValue("a.jpg");
+  put({ media_type: "manga", cast: extra("kitsu", [{ name: "Guts", role: "", photo: null }]), crew: extra("mangabaka", [{ name: "Avery Sample", role: "Author", photo }]) });
+  await open();
+  expect(screen.getByRole("heading", { name: "Characters" })).toBeTruthy();
+  expect(screen.getByText(/^Photos from Wikimedia Commons/)).toBeTruthy();
+  await fireEvent.click(screen.getByRole("button", { name: "Avery Sample, Author. Open the photo on Wikimedia Commons" }));
+  expect(api.openLink).toHaveBeenCalledWith("https://commons.wikimedia.org/wiki/File:Avery_Sample.jpg");
+});
+
 test("a_rating_from_mdblist_says_via_mdblist", async () => {
   put({ ratings: [{ ...IMDB, via: "mdblist" }] });
   await open();
@@ -1109,7 +1341,7 @@ test("external_ratings_show_in_their_own_format_with_via", async () => {
 
 test("a_work_made_by_hand_shows_no_ratings_and_no_source_line", async () => {
   await open();
-  expect(screen.queryByRole("region", { name: t.work.sections.scores })).toBeNull();
+  expect(screen.queryByRole("heading", { name: t.work.scores.title })).toBeNull();
   expect(screen.queryByText(/Last synced/)).toBeNull();
 });
 

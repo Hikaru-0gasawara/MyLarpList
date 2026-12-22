@@ -1,0 +1,20 @@
+[
+  { "name": "game", "result": [ {
+    "id": 11, "name": "Example Quest", "summary": "A hero climbs out of the underworld.", "storyline": "The hero has a long story.",
+    "first_release_date": 1600300800, "release_dates": [ { "id": 1, "date": 1600300800, "date_format": 0 }, { "id": 2, "date": 1628812800, "date_format": 2 } ],
+    "cover": { "id": 1, "image_id": "co1abc" }, "genres": [ { "id": 12, "name": "Role-playing (RPG)" }, { "id": 31, "name": "Adventure" } ],
+    "platforms": [ { "id": 6, "name": "PC (Microsoft Windows)" }, { "id": 130, "name": "Nintendo Switch" } ],
+    "involved_companies": [
+      { "id": 1, "company": { "id": 1, "name": "Example Studio" }, "developer": true, "publisher": true },
+      { "id": 2, "company": { "id": 2, "name": "Example Press" }, "developer": false, "publisher": true }
+    ],
+    "rating": 87.5, "rating_count": 1234,
+    "external_games": [ { "id": 1, "uid": "1145361", "external_game_source": 1 }, { "id": 2, "uid": "1145360", "external_game_source": 1 }, { "id": 3, "uid": "7", "external_game_source": 5 } ],
+    "videos": [ { "id": 1, "name": "Gameplay video", "video_id": "aaaaaaaaaaa" }, { "id": 2, "name": "Launch Trailer", "video_id": "bbbbbbbbbbb" } ],
+    "game_modes": [ { "id": 1, "name": "Single player" }, { "id": 3, "name": "Co-operative" } ], "multiplayer_modes": [ { "id": 1, "onlinemax": 4 }, { "id": 2, "offlinemax": 2, "onlinemax": 0 } ],
+    "alternative_names": [ { "id": 1, "name": "Example Quest" }, { "id": 2, "name": "例のクエスト" }, { "id": 3, "name": "EQ" } ],
+    "age_ratings": [ { "id": 1, "organization": 1, "rating_category": { "id": 5, "rating": "T" } }, { "id": 2, "organization": 6, "rating_category": { "id": 30, "rating": "14" } } ]
+  } ] },
+  { "name": "time", "result": [ { "id": 1, "hastily": 79200, "normally": 172800 } ] },
+  { "name": "cast", "result": [ { "id": 1, "name": "The Keeper", "mug_shot": { "id": 1, "image_id": "ch1abc" } }, { "id": 2, "name": "The Tide" } ] }
+]

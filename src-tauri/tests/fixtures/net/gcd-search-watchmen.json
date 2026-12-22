@@ -1,0 +1,9 @@
+{
+  "count": 113,
+  "next": "https://www.comics.org/api/v2/series/?format=json&page=2&page_size=50&search=watchmen",
+  "results": [
+    {"id": 3172, "name": "Watchmen", "year_began": 1986, "year_ended": 1987, "country": "us", "language": "en", "publisher": {"id": 54, "name": "DC"}, "publishing_format": "limited series", "issue_count": 13},
+    {"id": 3392, "name": "Watchmen", "year_began": 1987, "year_ended": 1987, "country": "us", "language": "en", "publisher": {"id": 54, "name": "DC"}, "publishing_format": "collected edition", "issue_count": 1},
+    {"id": 10403, "name": "Watchmen", "year_began": 1987, "year_ended": 1988, "country": "se", "language": "sv", "publisher": {"id": 1197, "name": "Semic"}, "publishing_format": "", "issue_count": 6}
+  ]
+}

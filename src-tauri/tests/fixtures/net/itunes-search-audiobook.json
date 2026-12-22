@@ -1,0 +1,35 @@
+{
+ "resultCount": 3,
+ "results": [
+  {
+   "wrapperType": "audiobook",
+   "collectionId": 6806999735,
+   "collectionName": "Dom Casmurro",
+   "artistName": "Machado de Assis",
+   "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/85/a7/26/85a72667-70a9-3aa3-9909-8aa1d712de39/9798240184970.jpg/100x100bb.jpg",
+   "releaseDate": "2026-07-11T07:00:00Z",
+   "trackCount": 1,
+   "primaryGenreName": "Fiction"
+  },
+  {
+   "wrapperType": "audiobook",
+   "collectionId": 1708732581,
+   "collectionName": "Dom Casmurro (Unabridged)",
+   "artistName": "Machado de Assis",
+   "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/Music116/v4/bd/54/b4/bd54b4fc-babc-acca-fe74-bfa33c2afd3b/rm_image.jpg/100x100bb.jpg",
+   "releaseDate": "2023-10-02T07:00:00Z",
+   "trackCount": 1,
+   "primaryGenreName": "Fiction"
+  },
+  {
+   "wrapperType": "audiobook",
+   "collectionId": 1755177210,
+   "collectionName": "Quincas Borba: A Novel (Unabridged)",
+   "artistName": "Machado de Assis, Margaret Jull Costa (translator) & Robin Patterson - translator",
+   "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/1a/75/0f/1a750f5f-29f3-2378-d7f3-76f73f3bda17/rm_image.jpg/100x100bb.jpg",
+   "releaseDate": "2024-07-09T07:00:00Z",
+   "trackCount": 2,
+   "primaryGenreName": "Fiction"
+  }
+ ]
+}

@@ -7,14 +7,15 @@
   import { t } from "../../lib/strings";
   import type { Shown, Trailer } from "../../lib/types";
 
-  const { trailer }: { trailer: Shown<Trailer> } = $props();
+  // `title`: a video is itself what opens, and has no trailer.
+  const { trailer, title = t.work.trailer }: { trailer: Shown<Trailer>; title?: string } = $props();
 </script>
 
 <div>
-  <SectionHead title={t.work.trailer} via={t.work.via(sourceName(trailer.source))} />
+  <SectionHead {title} via={t.work.via(sourceName(trailer.source))} />
   <button class="trailer" onclick={() => api.openLink(trailer.data.url).catch(fail)}>
     <span class="play" aria-hidden="true"><Icon name="play" /></span>
-    <span><b>{trailer.data.name || t.work.trailer}</b> <span class="dim">{t.work.inBrowser}</span></span>
+    <span><b>{trailer.data.name || title}</b> <span class="dim">{t.work.inBrowser}</span></span>
   </button>
 </div>
 

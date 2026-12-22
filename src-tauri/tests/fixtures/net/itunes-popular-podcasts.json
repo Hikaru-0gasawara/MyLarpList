@@ -1,0 +1,29 @@
+{
+ "feed": {
+  "title": "Principais podcasts",
+  "country": "br",
+  "results": [
+   {
+    "id": "1498261768",
+    "name": "Não Inviabilize",
+    "artistName": "Déia Freitas",
+    "kind": "podcasts",
+    "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts116/v4/75/d3/76/75d376e6-3695-afe6-e1e7-722094849d7d/mza_13789298122083723167.jpg/100x100bb.png"
+   },
+   {
+    "id": "1477406521",
+    "name": "O Assunto",
+    "artistName": "G1",
+    "kind": "podcasts",
+    "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts122/v4/1a/07/7b/1a077b7a-9897-08fd-0b34-ca126757736b/mza_659742744913709222.jpg/100x100bb.png"
+   },
+   {
+    "id": "381816509",
+    "name": "NerdCast",
+    "artistName": "Jovem Nerd",
+    "kind": "podcasts",
+    "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/4c/7a/65/4c7a6515-85e9-cf2a-5342-5f11cfce9a0f/mza_17837230665868506995.jpg/100x100bb.png"
+   }
+  ]
+ }
+}

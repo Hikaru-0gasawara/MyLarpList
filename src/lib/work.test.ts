@@ -2,44 +2,62 @@ import { expect, test } from "vitest";
 import { DEFAULTS } from "./test-settings";
 import { work } from "./test-works";
 import type { ExternalRating, Settings, Work } from "./types";
-import { factRows, sectionsOf, type SectionKey } from "./work";
+import { factRows, hasRatings, pagesOf, photoPage, sectionsOf, type SectionKey } from "./work";
 
 const ALL: SectionKey[] = ["scores", "story", "facts", "watch", "parts", "people", "links", "mine"];
 const order = (keys: SectionKey[], off: SectionKey[] = []): Settings => ({ ...DEFAULTS, work_sections: keys.map((key) => ({ key, shown: !off.includes(key) })) });
 const shown = <T>(data: T) => ({ source: "tmdb", fetched_on: "2026-12-04", data });
 const rating: ExternalRating = { origin: "imdb", value: 8.1, out_of: 10, shown: "8.1/10", votes: 2000, via: null, fetched_on: "2026-12-04" };
 const pass = (id: number) => ({ id, started_on: null, finished_on: null, done: 0 });
-const hand = work({ title: "Dune" });
+const hand = work({ title: "Dune", synopsis: "Sand." });
 // Every section that can have data has it.
-const full = work({ media_type: "series", ratings: [rating], passes: [pass(1), pass(2)], total: 10, watch: shown({ country: "BR", offers: [{ kind: "stream" as const, name: "Netflix", logo: null }] }) });
+const full = work({ media_type: "series", synopsis: "A test.", ratings: [rating], passes: [pass(1), pass(2)], total: 10, watch: shown({ country: "BR", offers: [{ kind: "stream" as const, name: "Netflix", logo: null }] }) });
 
 test("sections_follow_the_saved_order_and_leave_out_the_hidden", () => {
   expect(sectionsOf(full, order(["mine", "people", "story", "scores", "facts", "watch", "parts", "links"], ["story", "watch"]))).toEqual(["mine", "people", "scores", "facts", "parts"]);
   expect(sectionsOf(full, order(ALL))).toEqual(["scores", "story", "facts", "watch", "parts", "people", "mine"]);
 });
 
+test("a_photo_of_wikimedia_commons_leads_to_the_page_that_names_its_author", () => {
+  const page = "https://commons.wikimedia.org/wiki/File:Avery_Sample_%28crop%29.jpg";
+  expect(photoPage("https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1a/Avery_Sample_%28crop%29.jpg/330px-Avery_Sample_%28crop%29.jpg")).toBe(page);
+  expect(photoPage("https://upload.wikimedia.org/wikipedia/commons/1/1a/Avery_Sample_%28crop%29.jpg")).toBe(page);
+  for (const other of [null, "https://image.tmdb.org/t/p/w185/ana.jpg", "https://upload.wikimedia.org/wikipedia/en/2/2e/The_Tide.jpg"]) expect(photoPage(other)).toBeNull();
+});
+
+test("a_work_leads_to_its_page_at_each_site_that_knows_it", () => {
+  const pages = (media_type: Work["media_type"], ...codes: [string, string][]) => pagesOf({ media_type, codes }).map((x) => x.url);
+  expect(pages("manga", ["mangaupdates", "55099564912"], ["myanimelist", "manga/13"])).toEqual(["https://www.mangaupdates.com/series/pb8uwds", "https://myanimelist.net/manga/13"]);
+  expect(pages("book", ["neodb", "book/4NiRUWu5WvDdgJvZgZKzRX"])).toEqual(["https://neodb.social/book/4NiRUWu5WvDdgJvZgZKzRX"]);
+  expect([...pages("podcast", ["itunes", "1200361736"]), ...pages("audiobook", ["itunes", "7"]), ...pages("music", ["itunes", "8"])]).toEqual(["https://podcasts.apple.com/podcast/id1200361736", "https://books.apple.com/us/audiobook/id7", "https://music.apple.com/br/album/8"]);
+  // A site the app has no address of, and a code that is none.
+  expect(pages("game", ["igdb", "1"], ["steam", "../x"], ["steam", "1?a=b"], ["toString", "1"])).toEqual([]);
+  expect(sectionsOf({ ...hand, codes: [["imdb", "tt1"]] }, order(ALL))).toContain("facts");
+});
+
 test("a_section_without_data_is_left_out", () => {
   const s = order(ALL);
-  expect(sectionsOf(hand, s)).toEqual(["story", "mine"]);
-  expect(sectionsOf({ ...hand, passes: [pass(1), pass(2)] }, s)).toEqual(["story", "people", "mine"]);
-  expect(sectionsOf({ ...hand, ratings: [rating] }, s)).toEqual(["scores", "story", "mine"]);
-  expect(sectionsOf({ ...hand, popularity: shown({ rank: 3, members: null }) }, s)).toEqual(["scores", "story", "mine"]);
+  expect(sectionsOf(hand, s)).toEqual(["scores", "story", "mine"]);
+  expect(sectionsOf({ ...hand, passes: [pass(1), pass(2)] }, s)).toEqual(["scores", "story", "people", "mine"]);
+  // The review is in `scores`, with or without ratings.
+  expect(sectionsOf({ ...hand, synopsis: "" }, s)).toEqual(["scores", "mine"]);
+  expect([hand, { ...hand, ratings: [rating] }, { ...hand, popularity: shown({ rank: 3, members: null }) }].map(hasRatings)).toEqual([false, true, true]);
   // Details: any row of `factRows`.
   for (const more of [{ facts: shown([{ key: "studio", value: "A24" }]) }, { release: "ended" as const }, { topics: ["A", "B", "C", "D"] }, { original_title: "Dyuna" }]) {
-    expect(sectionsOf({ ...hand, ...more }, s)).toEqual(["story", "facts", "mine"]);
+    expect(sectionsOf({ ...hand, ...more }, s)).toEqual(["scores", "story", "facts", "mine"]);
   }
   // A movie has no unit to count a total in, and a key Rust does not give is not a row.
   for (const less of [{ topics: ["A", "B", "C"] }, { original_title: "Dune" }, { facts: shown([]) }, { total: 120 }, { facts: shown([{ key: "budget", value: "x" }]) }]) {
-    expect(sectionsOf({ ...hand, ...less }, s)).toEqual(["story", "mine"]);
+    expect(sectionsOf({ ...hand, ...less }, s)).toEqual(["scores", "story", "mine"]);
   }
-  expect(sectionsOf({ ...hand, watch: shown({ country: "BR", offers: [] }) }, s)).toEqual(["story", "mine"]);
-  expect(sectionsOf({ ...hand, cast: shown([{ name: "Toni Collette", role: "Annie", photo: null }]) }, s)).toEqual(["story", "people", "mine"]);
-  expect(sectionsOf({ ...hand, trailer: shown({ url: "https://www.youtube.com/watch?v=x", name: "Trailer" }) }, s)).toEqual(["story", "people", "mine"]);
+  expect(sectionsOf({ ...hand, watch: shown({ country: "BR", offers: [] }) }, s)).toEqual(["scores", "story", "mine"]);
+  expect(sectionsOf({ ...hand, cast: shown([{ name: "Toni Collette", role: "Annie", photo: null }]) }, s)).toEqual(["scores", "story", "people", "mine"]);
+  expect(sectionsOf({ ...hand, trailer: shown({ url: "https://www.youtube.com/watch?v=x", name: "Trailer" }) }, s)).toEqual(["scores", "story", "people", "mine"]);
 });
 
 test("parts_show_for_a_type_that_has_them_and_links_never_yet", () => {
   expect(sectionsOf(full, order(ALL))).not.toContain("links");
-  expect(sectionsOf({ ...hand, media_type: "book", total: 120 }, order(ALL))).toEqual(["story", "facts", "parts", "mine"]);
+  expect(sectionsOf({ ...hand, media_type: "book", total: 120 }, order(ALL))).toEqual(["scores", "story", "facts", "parts", "mine"]);
   expect(sectionsOf({ ...hand, media_type: "game" }, order(ALL))).not.toContain("parts");
 });
 
@@ -56,6 +74,11 @@ test("fact_rows_are_labelled_by_type_and_dates_follow_the_settings", () => {
     "Format: Scripted", "Episodes: 44", "Status: Finished airing", "Premiered: 20/01/2008", "Ended: 29/09/2013", "Schedule: Sundays at 21:00",
     "Network: AMC", "Studio: Sony", "Runtime: 47 min", "Language: English", "Based on: Original", "Age rating: TV-MA",
   ]);
+  const game = work({ media_type: "game", release: "ended", facts: facts(["players", "1–4"], ["platforms", "PlayStation 5, Windows"], ["publisher", "Low Water"], ["start", "2024-02-20"], ["developer", "Low Water"]) });
+  expect(rows(game)).toEqual(["Released: 20 Feb 2024", "Developer: Low Water", "Publisher: Low Water", "Platforms: PlayStation 5, Windows", "Players: 1–4"]);
+  const board = work({ media_type: "board_game", facts: facts(["playtime", "1 h 15 min"], ["start", "1995"], ["players", "3–4"]) });
+  expect(rows(board)).toEqual(["First published: 1995", "Players: 3–4", "Playing time: 1 h 15 min"]);
+  expect(rows(work({ media_type: "music", facts: facts(["genres", "Alternative rock, art rock"], ["format", "Album"]) }))).toEqual(["Format: Album", "Genres: Alternative rock, art rock"]);
   // A code of two letters is a language name; a word is already one.
   // A movie out with its release day does not say "Released" twice; one with no day keeps its status.
   expect(rows(work({ release: "ended", facts: facts(["start", "1999-03-30"], ["language", "ja"]) }))).toEqual(["Released: 30 Mar 1999", "Language: Japanese"]);

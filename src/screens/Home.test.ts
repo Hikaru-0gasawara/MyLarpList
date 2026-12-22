@@ -1,12 +1,12 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
 import { beforeEach, expect, test, vi } from "vitest";
 import * as api from "../lib/api";
 import source from "../lib/parts/NowCard.svelte?raw";
-import { app, start } from "../lib/state.svelte";
+import { app, refreshWorks, start } from "../lib/state.svelte";
 import { t } from "../lib/strings";
 import { DEFAULTS } from "../lib/test-settings";
 import { card } from "../lib/test-works";
-import type { Settings, WorkCard } from "../lib/types";
+import type { Found, Settings, WorkCard } from "../lib/types";
 import Home from "./Home.svelte";
 
 vi.mock("../lib/api");
@@ -16,6 +16,12 @@ beforeEach(() => {
   vi.mocked(api.boot).mockResolvedValue({ problem: null, backup_problem: null, covers_dir: "C:\\covers", version: "0.1.0" });
   vi.mocked(api.getSettings).mockResolvedValue(DEFAULTS);
   vi.mocked(api.listTags).mockResolvedValue([]);
+  vi.mocked(api.sourcesState).mockResolvedValue([]);
+  vi.mocked(api.catalogsState).mockResolvedValue([]);
+  vi.mocked(api.listCodes).mockResolvedValue([]);
+  vi.mocked(api.listHidden).mockResolvedValue([]);
+  vi.mocked(api.listNews).mockResolvedValue([]);
+  app.added = {};
 });
 
 async function open(works: WorkCard[], settings: Partial<Settings> = {}) {
@@ -28,6 +34,31 @@ async function open(works: WorkCard[], settings: Partial<Settings> = {}) {
 const planned = (n: number) => Array.from({ length: n }, (_, i) => card(`P${i}`, { status: "planned" }));
 const cardOf = (title: string) => screen.getByRole("button", { name: title }).closest("li") as HTMLElement;
 const row = (name: string) => screen.getByRole("list", { name });
+
+test("New for you and the suggestions have rows at home, in their place, and the settings turn them off", async () => {
+  vi.mocked(api.sourcesState).mockResolvedValue([{ id: "tmdb", types: ["movie"], needs_key: false, key_saved: false, on: true, checked_at: null, problem: null, auth_failed: false }]);
+  vi.mocked(api.discover).mockResolvedValue({ source: "tmdb", catalog: false, found: [], more: false, titles: null, problem: null });
+  const works = [90, 80, 85].map((score, i) => card(`Horror ${i}`, { topics: ["Horror"], score, status: "finished", finished_on: "2026-01-02" }));
+  const found = (title: string): Found => ({ source: "tmdb", code: title, media_type: "movie", title, year: 2024, creator: "", thumb: null, adult: false, anime_like: false, topics: ["Horror"] });
+  vi.mocked(api.listNews).mockResolvedValue([{ id: 1, work_id: works[0].id, said: "The sequel is out", found_on: "2026-12-20", found: found("Horror 0, part 2") }]);
+  vi.mocked(api.suggested).mockResolvedValue({ asked_at: "2026-12-22T09:00:00", found: [{ ...found("Smile"), because: [] }], problem: null });
+  await open(works);
+  await vi.waitFor(() => expect(row(t.home.rows.suggested)).toBeTruthy());
+  expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([t.home.rows.continue, t.home.rows.news, t.home.rows.suggested, "Recently finished 3"]);
+  expect(within(row(t.home.rows.news)).getByText("Sequel of Horror 0")).toBeTruthy();
+  expect(within(row(t.home.rows.suggested)).getByText("You gave Horror 0 9.0.")).toBeTruthy();
+  expect(vi.mocked(api.suggested).mock.calls).toEqual([["movie", works.map((w) => w.id).filter((_, i) => i !== 1).concat(works[1].id), ["Horror"], false]]);
+  await act(() => (app.settings = { ...app.settings, suggestions: false }));
+  expect(screen.queryByRole("list", { name: t.home.rows.suggested })).toBeNull();
+});
+
+test("a home without works, or with these rows hidden, asks for nothing", async () => {
+  const hide = (...keys: string[]) => ({ home_rows: DEFAULTS.home_rows.map((x) => ({ ...x, shown: !keys.includes(x.key) })) });
+  await open([]);
+  cleanup();
+  await open([card("A", { score: 90 }), card("B", { score: 90 }), card("C", { score: 90 })], hide("news", "suggested", "popular"));
+  for (const ask of [api.sourcesState, api.listNews, api.suggested, api.discover]) expect(ask).not.toHaveBeenCalled();
+});
 
 test("in_progress_cards_say_how_far_and_how_much_is_left", async () => {
   await open([
@@ -140,10 +171,94 @@ test("a_row_arrow_scrolls_nine_tenths_of_its_width_smoothly_unless_motion_is_red
 });
 
 test("row_titles_show_how_many_there_are", async () => {
-  await open([...planned(25), card("Now", { media_type: "series", status: "in_progress", done: 1, total: 2 })]);
-  expect(screen.getByRole("heading", { level: 2, name: "Planned 25" }).querySelector(".n")?.textContent).toBe("25");
-  expect(screen.getByRole("heading", { level: 2, name: "In progress 1" })).toBeTruthy();
-  expect(within(row(t.home.rows.planned)).getAllByRole("button")).toHaveLength(20);
+  await open([...planned(35), card("Now", { media_type: "series", status: "in_progress", done: 1, total: 2 })]);
+  expect(screen.getByRole("heading", { level: 2, name: "Planned 35" }).querySelector(".n")?.textContent).toBe("35");
+  expect(screen.getByRole("heading", { level: 2, name: "Continue 1" })).toBeTruthy();
+  expect(screen.getByRole("heading", { level: 2, name: "Series in progress 1" })).toBeTruthy();
+  expect(within(row(t.home.rows.planned)).getAllByRole("button")).toHaveLength(31); // 30 covers and See all
+});
+
+test("what_is_in_progress_has_a_row_for_each_type_with_how_far_and_the_plus_one", async () => {
+  const anime = card("Frieren", { media_type: "anime", status: "in_progress", done: 7, total: 28 });
+  await open([card("Heat", { media_type: "movie", status: "in_progress", year: 1995 }), anime, card("Berserk", { media_type: "manga", status: "in_progress", done: 12 })]);
+  expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Continue 3", "Movies in progress 1", "Anime in progress 1", "Manga in progress 1"]);
+  const list = within(row("Anime in progress"));
+  expect(list.getByText("7 of 28 episodes")).toBeTruthy();
+  expect(list.getByRole("button", { name: /^Frieren,.*7 of 28 episodes/ }).querySelector<HTMLElement>(".meter i")!.style.width).toBe("25%");
+  expect(row("Anime in progress").querySelector<HTMLElement>(`[data-plus="${anime.id}"]`)!.tabIndex).toBe(0);
+  // A movie has nothing to count: its type and year stay.
+  expect(within(row("Movies in progress")).getByText("Movie, 1995")).toBeTruthy();
+  expect(row("Movies in progress").querySelector("[data-plus]")).toBeNull();
+  await fireEvent.click(screen.getByRole("button", { name: "Manga in progress 1" }));
+  expect(app.route).toEqual({ screen: "library" });
+  expect(app.filters).toMatchObject({ type: "manga", status: "in_progress" });
+});
+
+test("undo_gives_the_focus_back_to_the_plus_one_that_was_pressed", async () => {
+  await open([card("Frieren", { media_type: "anime", status: "in_progress", done: 7, total: 28 })]);
+  vi.mocked(api.setProgress).mockResolvedValue({} as never);
+  const plus = row("Anime in progress").querySelector<HTMLElement>("[data-plus]")!;
+  plus.focus();
+  await fireEvent.click(plus);
+  await vi.waitFor(() => expect(app.toast?.undo).toBeTruthy());
+  plus.blur();
+  await app.toast!.undo!();
+  expect(document.activeElement).toBe(plus);
+});
+
+test("planned_shows_what_most_people_think_until_you_give_a_score", async () => {
+  await open([card("Heat", { media_type: "movie", status: "planned", rated: [["imdb", 83]] }), card("Alien", { media_type: "movie", status: "planned", score: 90, rated: [["imdb", 85]] })]);
+  const [alien, heat] = within(row(t.home.rows.planned)).getAllByRole("button");
+  expect(heat.getAttribute("aria-label")).toContain("Public score 8.3");
+  expect(heat.querySelector(".most")?.textContent).toContain("8.3");
+  expect(alien.getAttribute("aria-label")).not.toContain("Public score");
+  expect(alien.querySelector(".most")).toBeNull();
+});
+
+test("popular_now_mixes_the_types_without_what_is_in_the_list_and_is_gone_when_nobody_answers", async () => {
+  const found = (media_type: Found["media_type"], title: string) => ({ source: "tmdb", code: title, media_type, title, year: 2020, creator: "", cover: null, original_title: null }) as unknown as Found;
+  const reply = (...list: Found[]) => ({ source: "tmdb", catalog: false, found: list, more: false, titles: null, problem: null });
+  vi.mocked(api.sourcesState).mockResolvedValue([{ id: "tmdb", on: true, types: ["movie", "series"] }] as never);
+  vi.mocked(api.listCodes).mockResolvedValue([["tmdb", "Heat", 1]]);
+  vi.mocked(api.discover).mockImplementation(async (type) => (type === "movie" ? reply(found("movie", "Heat"), found("movie", "Alien"), found("movie", "Jaws")) : reply(found("series", "Dark"))));
+  await open(planned(1));
+  await vi.waitFor(() => expect([...row(t.home.rows.popular).querySelectorAll("[data-found] b")].map((b) => b.textContent)).toEqual(["Alien", "Dark", "Jaws"]));
+  // One that the list turns out to have, by another code, stays in its place as that work.
+  const heat = app.works[0];
+  vi.mocked(api.addFromSource).mockResolvedValue({ id: heat.id, existing: true, missed: [] });
+  vi.mocked(api.listCodes).mockResolvedValue([["tmdb", "Heat", 1], ["tmdb", "Alien", heat.id]]);
+  const alien = () => row(t.home.rows.popular).querySelector("[data-act]")!.closest("li")!;
+  await fireEvent.click(alien().querySelector("[data-act=bookmark]")!);
+  await vi.waitFor(() => expect(alien().querySelector("[data-act=status]")).toBeTruthy());
+  expect(alien().querySelector("b")!.textContent).toBe(heat.title);
+  await fireEvent.click(screen.getByRole("button", { name: t.home.rows.popular }));
+  expect(app.route).toEqual({ screen: "discover", type: "all" });
+  cleanup();
+  vi.mocked(api.discover).mockRejectedValue("No connection.");
+  await open(planned(1));
+  await vi.waitFor(() => expect(app.popular.of.series?.reply.problem).toBe("No connection."));
+  expect(screen.queryByRole("heading", { name: t.home.rows.popular })).toBeNull();
+});
+
+test("see_all_stands_at_the_end_of_a_row_that_is_cut_and_the_arrows_reach_it", async () => {
+  await open(planned(35));
+  const end = within(row(t.home.rows.planned)).getByRole("button", { name: "See all 35 works" });
+  const covers = within(row(t.home.rows.planned)).getAllByRole("button");
+  covers[0].focus();
+  await fireEvent.keyDown(covers[0], { key: "End" });
+  expect(document.activeElement).toBe(end);
+  expect(covers.filter((c) => c.tabIndex === 0)).toEqual([end]);
+  // A window where the whole row fits takes that button away, and the row keeps a Tab stop.
+  vi.mocked(api.listWorks).mockResolvedValue(planned(4));
+  await act(() => refreshWorks());
+  expect(within(row(t.home.rows.planned)).getAllByRole("button").map((b) => b.tabIndex)).toEqual([0, -1, -1, -1]);
+  vi.mocked(api.listWorks).mockResolvedValue(planned(35));
+  await act(() => refreshWorks());
+  await fireEvent.click(within(row(t.home.rows.planned)).getByRole("button", { name: "See all 35 works" }));
+  expect(app.filters).toMatchObject({ type: "all", status: "planned" });
+  cleanup();
+  await open(planned(4)); // all of them, and they fit
+  expect(within(row(t.home.rows.planned)).queryByRole("button", { name: /^See all/ })).toBeNull();
 });
 
 test("a_row_count_groups_its_thousands", async () => {
@@ -161,22 +276,22 @@ test("alt_and_ctrl_arrows_on_a_cover_leave_the_focus_where_it_is", async () => {
   }
 });
 
-test("see_all_on_in_progress_and_up_next_opens_everything_with_no_filter", async () => {
-  for (const key of ["in_progress", "up_next"]) {
-    await open([card("Now", { media_type: "series", status: "in_progress", done: 1, total: 2 })], { home_rows: [{ key, shown: true }] });
-    app.filters = { ...app.filters, type: "movie", status: "planned", topics: ["Horror"], tags: ["DVD"], tier: "great" };
-    await fireEvent.click(screen.getByRole("button", { name: t.home.seeEverything }));
-    expect(app.route).toEqual({ screen: "library" });
-    expect(app.filters).toMatchObject({ type: "all", status: "all", topics: [], tags: [], tier: null });
-    cleanup();
-  }
+test("the_title_of_the_first_row_opens_progress", async () => {
+  await open([card("Now", { media_type: "series", status: "in_progress", done: 1, total: 2 })]);
+  await fireEvent.click(screen.getByRole("button", { name: "Continue 1" }));
+  expect(app.route).toEqual({ screen: "progress" });
+  cleanup();
+  await open([card("Later", { status: "planned" })]);
+  expect(screen.getByText(t.home.nothingInProgress)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /^Continue/ })).toBeNull(); // nothing to open
 });
 
-test("see_all_on_the_other_rows_opens_their_works", async () => {
+test("the_title_of_a_row_opens_its_works_without_the_filters_of_before", async () => {
   for (const [key, filters] of [["recently_finished", { status: "finished" }], ["planned", { status: "planned" }], ["highest", { status: "all", sort: "score" }]] as const) {
     await open([card("One", { status: key === "planned" ? "planned" : "finished", score: key === "planned" ? null : 90, finished_on: key === "planned" ? null : "2026-12-01" })], { home_rows: [{ key, shown: true }] });
-    await fireEvent.click(screen.getByRole("button", { name: t.home.seeAll(t.home.rows[key]) }));
-    expect(app.filters).toMatchObject({ type: "all", ...filters });
+    app.filters = { ...app.filters, type: "movie", topics: ["Horror"], tags: ["DVD"], tier: "great" };
+    await fireEvent.click(screen.getByRole("button", { name: `${t.home.rows[key]} 1` }));
+    expect(app.filters).toMatchObject({ type: "all", topics: [], tags: [], tier: null, ...filters });
     cleanup();
   }
 });

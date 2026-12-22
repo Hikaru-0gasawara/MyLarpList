@@ -31,6 +31,11 @@ beforeEach(() => {
   vi.mocked(api.collectionsOfWork).mockResolvedValue([]);
   vi.mocked(api.listCollections).mockResolvedValue([]);
   vi.mocked(api.listTopics).mockResolvedValue(["Grief", "Horror"]);
+  vi.mocked(api.sourcesState).mockResolvedValue([]);
+  vi.mocked(api.catalogsState).mockResolvedValue([]);
+  vi.mocked(api.listCodes).mockResolvedValue([]);
+  vi.mocked(api.listHidden).mockResolvedValue([]);
+  vi.mocked(api.listNews).mockResolvedValue([]);
   vi.mocked(api.getWork).mockImplementation(async (id) => work(WORKS.find((w) => w.id === id) as Partial<Work>));
   vi.mocked(api.createWork).mockReset();
   vi.mocked(api.coverUrl).mockImplementation((name) => `asset://${name}`);
@@ -333,7 +338,7 @@ test("a search draws a page of what it finds, and another text starts again from
   expect(cards()).toHaveLength(PAGE);
 });
 
-test("after a Bookmark, Show all still brings its next page", async () => {
+test("after a Bookmark, See all still brings its next page", async () => {
   const zama = { source: "tmdb", code: "tmdb-zama", media_type: "movie", title: "Zama", year: 2017, creator: "", thumb: null, adult: false, anime_like: false } as const;
   vi.mocked(api.sourcesState).mockResolvedValue([{ id: "tmdb", types: ["movie"], needs_key: false, key_saved: false, on: true, checked_at: null, problem: null, auth_failed: false }]);
   vi.mocked(api.searchSources).mockImplementation(async (_type, _text, skip = []) => ({ source: skip.length ? null : "tmdb", catalog: false, found: skip.length ? [] : [zama], in_list: [], more: false, asked: ["tmdb"] }));
@@ -348,7 +353,7 @@ test("after a Bookmark, Show all still brings its next page", async () => {
   vi.mocked(api.listWorks).mockResolvedValue([card("Zama", { id: 900, status: "planned", year: 2017 }), ...many(PAGE + 50)]);
   await fireEvent.click(bookmark);
   await screen.findByRole("button", { name: t.found.changeOf("Zama") });
-  await press(t.found.showAll(PAGE + 50));
+  await press(`${t.home.seeAll} ${t.home.works(PAGE + 50)}`);
   const grid = () => document.querySelectorAll(".posters [data-work]");
   expect(grid()).toHaveLength(PAGE); // and Zama's cover in its row has a `data-work` too
   await scrollTo(8900);
@@ -729,9 +734,9 @@ test("a restored backup starts with no work added from a result", async () => {
   expect(app.added).toEqual({});
 });
 
-test("Show all is still open on Back", async () => {
+test("See all is still open on Back", async () => {
   await obsessao(() => imdb([]), Array.from({ length: 22 }, (_, i) => card(`Obsessão ${i + 1}`, { media_type: "movie" })));
-  await fireEvent.click(await screen.findByRole("button", { name: t.found.showAll(22) }));
+  await fireEvent.click(await screen.findByRole("button", { name: "See all 22 works" }));
   await click(button(/^Obsessão 22, Movie/));
   await heading("Obsessão 22");
   await press(t.back);
@@ -1194,20 +1199,17 @@ test("the app opens on the Home, with the rows of the list", async () => {
   expect(button(t.pages.home).getAttribute("aria-current")).toBe("page");
   await heading(t.pages.home);
   expect(screen.getByRole("heading", { level: 2, name: new RegExp("^" + t.home.rows.planned) })).toBeTruthy();
-  expect(screen.getByRole("heading", { level: 2, name: new RegExp("^" + t.home.rows.in_progress) })).toBeTruthy();
+  expect(screen.getByRole("heading", { level: 2, name: t.home.rows.continue })).toBeTruthy();
   expect(screen.getByText(t.home.nothingInProgress)).toBeTruthy();
   expect(screen.queryByRole("heading", { name: new RegExp("^" + t.home.rows.highest) })).toBeNull();
 });
 
-test("on the Home, See all opens the library on that status, and Pick one opens a planned work", async () => {
+test("on the Home, the title of a row opens the library on that status", async () => {
   vi.mocked(api.getSettings).mockResolvedValue(DEFAULTS);
   await open();
-  await press(t.home.seeAll(t.home.rows.planned));
+  await press(new RegExp("^" + t.home.rows.planned));
   expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Everything");
   expect(app.filters.status).toBe("planned");
-  await press(t.pages.home);
-  await fireEvent.click(screen.getAllByRole("button", { name: t.home.pick })[0]);
-  expect(app.route).toEqual({ screen: "work", id: WORKS[3].id });
 });
 
 test("Back to the Home brings the cover into view in its row, and the page keeps its scroll", async () => {
@@ -1234,25 +1236,6 @@ test("Back to the Home brings the cover into view in its row, and the page keeps
   expect(main().scrollTop).toBe(120);
 });
 
-test("an empty In progress row says so and offers Pick one for me, which opens a planned work", async () => {
-  vi.mocked(api.getSettings).mockResolvedValue(DEFAULTS);
-  await open();
-  const row = screen.getByRole("heading", { level: 2, name: new RegExp("^" + t.home.rows.in_progress) }).closest("section") as HTMLElement;
-  expect(within(row).getByText(t.home.nothingInProgress)).toBeTruthy();
-  expect(screen.getAllByRole("button", { name: t.home.pick })).toHaveLength(1);
-  await fireEvent.click(within(row).getByRole("button", { name: t.home.pick }));
-  expect(app.route).toEqual({ screen: "work", id: WORKS[3].id });
-});
-
-test("with works in progress, the one Pick one for me is in the header", async () => {
-  vi.mocked(api.getSettings).mockResolvedValue(DEFAULTS);
-  vi.mocked(api.listWorks).mockResolvedValue(WORKS.map((w, i) => (i === 0 ? { ...w, status: "in_progress" as const } : w)));
-  await open();
-  const row = screen.getByRole("heading", { level: 2, name: new RegExp("^" + t.home.rows.in_progress) }).closest("section") as HTMLElement;
-  expect(screen.getAllByRole("button", { name: t.home.pick })).toHaveLength(1);
-  expect(within(row).queryByRole("button", { name: t.home.pick })).toBeNull();
-});
-
 test("an empty list shows the Home with only the sentence and the button to add", async () => {
   vi.mocked(api.getSettings).mockResolvedValue(DEFAULTS);
   vi.mocked(api.listWorks).mockResolvedValue([]);
@@ -1260,7 +1243,6 @@ test("an empty list shows the Home with only the sentence and the button to add"
   expect(screen.getByText(t.library.empty)).toBeTruthy();
   expect(button(t.library.addFirst)).toBeTruthy();
   expect(screen.queryByRole("heading", { level: 2 })).toBeNull();
-  expect(screen.queryByRole("button", { name: t.home.pick })).toBeNull();
 });
 
 test("the side of the menu goes to the layout, and the brand can be turned off", async () => {

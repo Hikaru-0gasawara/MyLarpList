@@ -109,26 +109,27 @@ fn content_range(v: &str) -> Option<(u64, Option<u64>)> {
 struct Answer {
     status: u16,
     retry_after: Option<String>,
+    location: Option<String>,
     body: Vec<u8>,
 }
 
 /// A 429 waits for `Retry-After` (up to 10 s; 2 s without it) and tries once more. A longer wait or a second 429 is `Busy`.
+/// So does a 503 that says how long to wait, as MusicBrainz answers when it is full; a second one stays a 503.
 fn retry_on_429(mut once: impl FnMut() -> Result<Answer, NetError>, sleep: &dyn Fn(Duration)) -> Result<Answer, NetError> {
     let first = once()?;
-    if first.status != 429 {
-        return Ok(first);
-    }
-    let wait = match first.retry_after.as_deref().map(|v| v.trim().parse::<u64>()) {
-        None => 2,
-        Some(Ok(s)) if s <= 10 => s,
-        _ => return Err(NetError::Busy),
+    let asked = first.retry_after.as_deref().map(|v| v.trim().parse::<u64>());
+    let wait = match (first.status, asked) {
+        (429, None) => 2,
+        (429 | 503, Some(Ok(s))) if s <= 10 => s,
+        (429, _) => return Err(NetError::Busy),
+        _ => return Ok(first),
     };
     sleep(Duration::from_secs(wait));
     let second = once()?;
     if second.status == 429 { Err(NetError::Busy) } else { Ok(second) }
 }
 
-/// Who may serve the images of a Source. Nothing else is ever downloaded for it.
+/// Who may serve the images of a Source. No image comes from any other site.
 pub fn image_hosts(source: &str) -> &'static [&'static str] {
     match source {
         "tmdb" => &["image.tmdb.org"],
@@ -138,14 +139,31 @@ pub fn image_hosts(source: &str) -> &'static [&'static str] {
         "mangadex" => &["uploads.mangadex.org"],
         "mangaupdates" => &["cdn.mangaupdates.com"],
         "openlibrary" => &["covers.openlibrary.org"],
+        "wikipedia" => &["upload.wikimedia.org", "thumb.wikimedia.org"],
+        "steam" => &["shared.akamai.steamstatic.com", "shared.fastly.steamstatic.com", "shared.cloudflare.steamstatic.com"],
+        "igdb" => &["images.igdb.com"],
+        "vndb" => &["t.vndb.org", "s.vndb.org"],
+        "musicbrainz" => &["coverartarchive.org"],
+        "comicvine" => &["comicvine.gamespot.com"],
+        "gcd" => &["files1.comics.org"],
+        "itunes" => &["is1-ssl.mzstatic.com", "is2-ssl.mzstatic.com", "is3-ssl.mzstatic.com", "is4-ssl.mzstatic.com", "is5-ssl.mzstatic.com"],
+        "librivox" => &["archive.org"],
+        "boardgamegeek" => &["cf.geekdo-images.com"],
+        "youtube" => &["i.ytimg.com"],
+        "mangabaka" => &["cdn.mangabaka.org"],
         _ => &[],
     }
 }
 
+/// Whether this address is on a site of the Source.
+pub fn serves(source: &str, url: &str) -> bool {
+    image_hosts(source).iter().any(|h| h.eq_ignore_ascii_case(host_of(url)))
+}
+
 /// Downloads a cover or a thumbnail: only from a site of the Source, never with a header, only PNG, JPEG or WebP up to 10 MB.
 pub fn fetch_image(f: &dyn Fetch, source: &str, url: &str) -> Result<(Vec<u8>, &'static str), NetError> {
-    require_https(url)?;
-    if !image_hosts(source).iter().any(|h| h.eq_ignore_ascii_case(host_of(url))) {
+    require_public(url)?;
+    if !serves(source, url) {
         return Err(NetError::Refused);
     }
     let body = f.get(url, &[])?.body;
@@ -178,8 +196,22 @@ pub fn redact(url: &str) -> String {
     out
 }
 
-fn require_https(url: &str) -> Result<(), NetError> {
-    if url.starts_with("https://") { Ok(()) } else { Err(NetError::Refused) }
+/// Only https, and never this computer or the network of the house: an address may come from a reply, such as that of the feed of a podcast.
+/// shortcut: a public name that leads to a private address still passes, look at the address itself if a Source ever needs it.
+fn require_public(url: &str) -> Result<(), NetError> {
+    let host = host_of(url).trim_end_matches('.').to_ascii_lowercase();
+    let public = host.rsplit_once('.').is_some_and(|(_, last)| last.bytes().any(|b| b.is_ascii_alphabetic()) && !last.starts_with("0x") && !["local", "localhost", "internal", "lan", "home", "arpa"].contains(&last));
+    if url.starts_with("https://") && public { Ok(()) } else { Err(NetError::Refused) }
+}
+
+/// Where a redirect of a plain call goes: any public site, always by https.
+fn moved(current: &str, location: &str) -> Result<String, NetError> {
+    let next = match location.strip_prefix("http://") {
+        Some(rest) => format!("https://{rest}"),
+        None if location.starts_with("https://") => location.to_owned(),
+        None => next_hop(current, location, &[])?,
+    };
+    require_public(&next).map(|()| next)
 }
 
 /// A call that carries a key (in a header or in the address) never follows a redirect, so the key cannot reach another host.
@@ -217,10 +249,23 @@ impl Gate {
     fn rule(host: &str) -> (usize, Duration) {
         match host {
             "api.tvmaze.com" => (20, Duration::from_secs(10)),
+            // Wikimedia allows 200 a minute: the few calls of one work go at once, and a long check stays near one a second.
+            "www.wikidata.org" | "pt.wikipedia.org" | "en.wikipedia.org" => (10, Duration::from_secs(10)),
+            // IGDB allows 4 a second, and Steam 100,000 a day.
+            "api.igdb.com" | "api.steampowered.com" => (4, Duration::from_secs(1)),
+            // The store of Steam has no written limit, and is known to refuse after about 200 in 5 minutes.
+            "store.steampowered.com" => (3, Duration::from_secs(5)),
+            // VNDB allows 200 in 5 minutes.
+            "api.vndb.org" => (6, Duration::from_secs(10)),
+            // MangaBaka allows 30 searches a minute, five at once.
+            "api.mangabaka.org" => (5, Duration::from_secs(10)),
+            // Apple allows about 20 a minute.
+            "itunes.apple.com" => (10, Duration::from_secs(30)),
             // TMDB allows about 40 a second.
             "api.mangadex.org" | "api.themoviedb.org" => (5, Duration::from_secs(1)),
             "image.tmdb.org" | "static.tvmaze.com" | "media.kitsu.app" | "cdn.myanimelist.net" | "api-cdn.myanimelist.net" | "uploads.mangadex.org" | "cdn.mangaupdates.com"
-            | "covers.openlibrary.org" => (5, Duration::from_secs(1)),
+            | "covers.openlibrary.org" | "upload.wikimedia.org" | "thumb.wikimedia.org" | "images.igdb.com" | "t.vndb.org" | "coverartarchive.org" | "archive.org" | "cdn.mangabaka.org" | "i.ytimg.com" | "cf.geekdo-images.com" => (5, Duration::from_secs(1)),
+            _ if host.ends_with(".steamstatic.com") || host.ends_with(".mzstatic.com") => (5, Duration::from_secs(1)),
             _ => (1, Duration::from_secs(1)),
         }
     }
@@ -273,57 +318,63 @@ impl Web {
         Web { agent: config.into(), gate: Gate::new(), offline }
     }
 
-    /// One paced call. `post` is the body of a POST, `None` for a GET.
+    /// One paced call. `post` is the body of a POST, `None` for a GET. Each place a redirect leads to is looked at before it is asked.
     fn call(&self, url: &str, headers: &[(&str, &str)], post: Option<&str>) -> Result<Reply, NetError> {
         if self.offline {
             return Err(NetError::NoAnswer);
         }
-        require_https(url)?;
+        require_public(url)?;
         let follow = post.is_none() && may_follow_redirects(url, headers);
-        let once = || {
-            self.gate.wait(host_of(url));
-            // Every ureq error is dropped here on purpose: its text may hold the address.
-            let mut response = match post {
-                None => {
-                    let mut request = self.agent.get(url);
-                    if !follow {
-                        // A 3xx comes back as an answer (Status), not as an error.
-                        request = request.config().max_redirects(0).max_redirects_will_error(false).build();
-                    }
-                    for (name, value) in headers {
-                        request = request.header(*name, *value);
-                    }
-                    request.call()
-                }
-                Some(body) => {
-                    let mut request = self.agent.post(url).config().max_redirects(0).max_redirects_will_error(false).build();
-                    request = request.header("Content-Type", "application/json");
-                    for (name, value) in headers {
-                        request = request.header(*name, *value);
-                    }
-                    request.send(body)
-                }
+        let mut at = url.to_owned();
+        for _ in 0..=5 {
+            let Answer { status, location, body, .. } = retry_on_429(|| self.once(&at, headers, post), &std::thread::sleep)?;
+            match location.filter(|_| follow && matches!(status, 301 | 302 | 303 | 307 | 308)) {
+                Some(next) => at = moved(&at, &next)?,
+                None if (200..300).contains(&status) => return Ok(Reply { status, body }),
+                None => return Err(NetError::Status(status)),
             }
-            .map_err(|_| NetError::NoAnswer)?;
-            let status = response.status().as_u16();
-            let retry_after = response.headers().get("retry-after").and_then(|v| v.to_str().ok()).map(str::to_owned);
-            let body = if (200..300).contains(&status) {
-                response
-                    .body_mut()
-                    .with_config()
-                    .limit(MAX_BYTES)
-                    .read_to_vec()
-                    .map_err(broken)?
-            } else {
-                Vec::new()
-            };
-            Ok(Answer { status, retry_after, body })
-        };
-        let Answer { status, body, .. } = retry_on_429(once, &std::thread::sleep)?;
-        if !(200..300).contains(&status) {
-            return Err(NetError::Status(status));
         }
-        Ok(Reply { status, body })
+        Err(NetError::Refused)
+    }
+
+    fn once(&self, url: &str, headers: &[(&str, &str)], post: Option<&str>) -> Result<Answer, NetError> {
+        self.gate.wait(host_of(url));
+        // Every ureq error is dropped here on purpose: its text may hold the address.
+        // A 3xx comes back as an answer, not as an error.
+        let mut response = match post {
+            None => {
+                let mut request = self.agent.get(url).config().max_redirects(0).max_redirects_will_error(false).build();
+                for (name, value) in headers {
+                    request = request.header(*name, *value);
+                }
+                request.call()
+            }
+            Some(body) => {
+                let mut request = self.agent.post(url).config().max_redirects(0).max_redirects_will_error(false).build();
+                if !headers.iter().any(|(name, _)| name.eq_ignore_ascii_case("content-type")) {
+                    request = request.header("Content-Type", "application/json");
+                }
+                for (name, value) in headers {
+                    request = request.header(*name, *value);
+                }
+                request.send(body)
+            }
+        }
+        .map_err(|_| NetError::NoAnswer)?;
+        let status = response.status().as_u16();
+        let header = |name: &str| response.headers().get(name).and_then(|v| v.to_str().ok()).map(str::to_owned);
+        let (retry_after, location) = (header("retry-after"), header("location"));
+        let body = if (200..300).contains(&status) {
+            response
+                .body_mut()
+                .with_config()
+                .limit(MAX_BYTES)
+                .read_to_vec()
+                .map_err(broken)?
+        } else {
+            Vec::new()
+        };
+        Ok(Answer { status, retry_after, location, body })
     }
 }
 
@@ -371,7 +422,7 @@ impl Web {
         if self.offline {
             return Err(NetError::NoAnswer);
         }
-        require_https(url)?;
+        require_public(url)?;
         let mut url = url.to_string();
         for _ in 0..=5 {
             if !host_allowed(host_of(&url), hosts) {
@@ -468,12 +519,32 @@ impl Recorded {
     }
 
     fn answer(&self, key: String) -> Result<Reply, NetError> {
+        // Wikipedia fills gaps of most works: a test that says nothing of it means that it does not know the work.
+        if key.starts_with("https://www.wikidata.org/") && !self.answers.keys().any(|k| k.starts_with("https://www.wikidata.org/")) {
+            return Ok(Reply { status: 200, body: br#"{"query":{"search":[]}}"#.to_vec() });
+        }
+        // The same for the photos of the people it names, and for the people of Kitsu.
+        if key.contains("&prop=pageimages&piprop=thumbnail&pithumbsize=300") && !self.answers.contains_key(&key) || key.starts_with("https://kitsu.app/") && (key.contains("/castings?") || key.contains("/staff?")) && !self.answers.contains_key(&key) {
+            return Ok(Reply { status: 200, body: br#"{"data":[]}"#.to_vec() });
+        }
+        // The same for the scores of NeoDB, and for a code that MangaBaka may not know.
+        if key.starts_with("https://neodb.social/api/catalog/search?") && !self.answers.contains_key(&key) {
+            return Ok(Reply { status: 200, body: br#"{"data":[]}"#.to_vec() });
+        }
+        if key.starts_with("https://api.mangabaka.org/v1/source/") && !self.answers.contains_key(&key) {
+            return Err(NetError::Status(404));
+        }
+        // The same for the editions of a book in Portuguese.
+        if key.starts_with("https://openlibrary.org/query.json") && !self.answers.contains_key(&key) {
+            return Ok(Reply { status: 200, body: b"[]".to_vec() });
+        }
         let (status, body) = self.answers.get(&key).unwrap_or_else(|| panic!("no recorded reply for {key}"));
         let body = body.clone().ok_or(NetError::NoAnswer)?;
-        if !(200..300).contains(status) {
-            return Err(NetError::Status(*status));
+        match status {
+            200..300 => Ok(Reply { status: *status, body }),
+            429 => Err(NetError::Busy),
+            _ => Err(NetError::Status(*status)),
         }
-        Ok(Reply { status: *status, body })
     }
 
     /// Entries are (address without key, status, fixture file). `None` means no answer.
@@ -523,7 +594,7 @@ impl Recorded {
 #[cfg(test)]
 impl Fetch for Recorded {
     fn stream(&self, url: &str, hosts: &[&str], from: u64, tag: Option<&str>) -> Result<Opened, NetError> {
-        require_https(url)?;
+        require_public(url)?;
         if !host_allowed(host_of(url), hosts) {
             return Err(NetError::Refused);
         }
@@ -553,12 +624,12 @@ impl Fetch for Recorded {
     }
 
     fn get(&self, url: &str, _headers: &[(&str, &str)]) -> Result<Reply, NetError> {
-        require_https(url)?;
+        require_public(url)?;
         self.answer(redact(url))
     }
 
     fn post_json(&self, url: &str, _headers: &[(&str, &str)], body: &str) -> Result<Reply, NetError> {
-        require_https(url)?;
+        require_public(url)?;
         self.answer(format!("POST {} {body}", redact(url)))
     }
 }
@@ -588,6 +659,22 @@ mod tests {
             }),
         );
         (gate, pauses)
+    }
+
+    #[test]
+    fn this_computer_and_the_network_of_the_house_are_never_asked() {
+        for good in ["https://feeds.example.com/a", "https://user@feeds.example.com:8443/a?b=http://localhost"] {
+            assert!(require_public(good).is_ok(), "{good}");
+        }
+        for bad in ["http://feeds.example.com/a", "https://localhost/a", "https://app.localhost", "https://127.0.0.1:8443/a", "https://192.168.0.1", "https://a:b@10.0.0.1/", "https://[::1]/a", "https://nas.local/a", "https://router.lan./", "https://nas/", "https://0x7f.0x1", "https:///a"] {
+            assert_eq!(require_public(bad), Err(NetError::Refused), "{bad}");
+        }
+        let from = "https://feeds.example.com/a/b";
+        assert_eq!(moved(from, "/c"), Ok("https://feeds.example.com/c".to_owned()));
+        assert_eq!(moved(from, "http://other.example.org/c"), Ok("https://other.example.org/c".to_owned()));
+        for bad in ["https://192.168.0.1/reboot", "http://localhost/", "//localhost/a", "file:///c:/a"] {
+            assert_eq!(moved(from, bad), Err(NetError::Refused), "{bad}");
+        }
     }
 
     #[test]
@@ -675,7 +762,7 @@ mod tests {
     }
 
     fn answer(status: u16, retry_after: Option<&str>) -> Result<Answer, NetError> {
-        Ok(Answer { status, retry_after: retry_after.map(str::to_owned), body: vec![] })
+        Ok(Answer { status, retry_after: retry_after.map(str::to_owned), location: None, body: vec![] })
     }
 
     #[test]
@@ -699,6 +786,10 @@ mod tests {
         assert_eq!((out.unwrap_err(), n, pauses.len()), (NetError::Busy, 1, 0));
         let (out, n, _) = run(vec![answer(503, None)]);
         assert_eq!((out.unwrap().status, n), (503, 1));
+        let (out, n, _) = run(vec![answer(503, Some("900"))]);
+        assert_eq!((out.unwrap().status, n), (503, 1));
+        let (out, n, _) = run(vec![answer(503, Some("1")), answer(200, None)]);
+        assert_eq!((out.unwrap().status, n), (200, 2));
     }
 
     #[test]

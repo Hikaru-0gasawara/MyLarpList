@@ -1,0 +1,30 @@
+{
+ "b1392450-e666-3926-a536-22c65f834433": {
+  "release_group": {
+   "date": "1997-05-21",
+   "name": "OK Computer",
+   "type": "Album"
+  }
+ },
+ "1b022e01-4da6-387b-8658-8678046e4cef": {
+  "release_group": {
+   "date": "1991-09-24",
+   "name": "Nevermind",
+   "type": "Album"
+  }
+ },
+ "09474d62-17dd-3a4f-98fb-04c65f38a479": {
+  "release_group": {
+   "date": "2003-03-24",
+   "name": "Meteora",
+   "type": "Album"
+  }
+ },
+ "00000000-0000-4000-8000-000000000020": {
+  "release_group": {
+   "date": "2020-01-01",
+   "name": "A Lone Song",
+   "type": "Single"
+  }
+ }
+}

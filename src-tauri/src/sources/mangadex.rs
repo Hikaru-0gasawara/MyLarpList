@@ -1,7 +1,11 @@
 //! MangaDex: manga, no key.
+use chrono::Days;
 use serde_json::Value;
 
-use super::text::{encode, facts, get_json, offset, rating, PAGE};
+use super::lists::Wanted;
+use super::order::TITLE;
+use super::synopsis::{better, tidy};
+use super::text::{credits, encode, exact_first, facts, get_json, offset, rating, PAGE};
 use crate::found::{Details, Extra, Found, Popularity, Release};
 use crate::net::{Fetch, NetError};
 use crate::works::MediaType;
@@ -39,16 +43,22 @@ fn number(text: Option<&str>) -> Option<&str> {
     text.filter(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
+/// The API answers an object keyed by number, or an array when the keys happen to run 0, 1, 2...
+fn items(v: &Value) -> Vec<&Value> {
+    match v {
+        Value::Object(o) => o.values().collect(),
+        Value::Array(a) => a.iter().collect(),
+        _ => vec![],
+    }
+}
+
+/// The highest volume in the aggregate. The chapters without a volume yet come under "none".
+fn highest_volume(aggregate: &Value) -> Option<u32> {
+    items(&aggregate["volumes"]).into_iter().filter_map(|v| str_at(v, "volume")?.parse().ok()).max()
+}
+
 /// The highest chapter number in the aggregate, as written; text that is not a number is ignored.
 fn highest_chapter(aggregate: &Value) -> Option<String> {
-    // The API answers an object keyed by number, or an array when the keys happen to run 0, 1, 2...
-    fn items(v: &Value) -> Vec<&Value> {
-        match v {
-            Value::Object(o) => o.values().collect(),
-            Value::Array(a) => a.iter().collect(),
-            _ => vec![],
-        }
-    }
     items(&aggregate["volumes"])
         .into_iter()
         .flat_map(|volume| items(&volume["chapters"]))
@@ -67,10 +77,53 @@ fn extras(attrs: &Value, follows: Option<u64>) -> Vec<(String, Extra)> {
 }
 
 pub fn search(f: &dyn Fetch, _key: Option<&str>, t: MediaType, text: &str, page: u32, adult: bool) -> Result<(Vec<Found>, bool), NetError> {
+    let (found, more) = list(f, t, &format!("title={}", encode(text)), "&order%5Brelevance%5D=desc", page, adult)?;
+    Ok((exact_first(found, text), more))
+}
+
+/// What a list asks for: what to look for, and in which order.
+fn query(t: MediaType, w: &Wanted) -> Option<(String, &'static str)> {
+    if t != MediaType::Manga {
+        return None;
+    }
+    match w {
+        // Only those that people follow already: hundreds come in every day.
+        Wanted::New(day) => Some((format!("createdAtSince={}T00%3A00%3A00", *day - Days::new(90)), "&order%5BfollowedCount%5D=desc")),
+        Wanted::Chapters => Some(("hasAvailableChapters=true".into(), "&order%5BlatestUploadedChapter%5D=desc")),
+        // `listed` first asks which ones they are.
+        Wanted::Like(code) => (code.len() == 36 && code.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')).then(|| (code.clone(), "")),
+        Wanted::Best | Wanted::Topic(_) | Wanted::Soon(_) => None,
+    }
+}
+
+pub fn gives(t: MediaType, w: &Wanted) -> bool {
+    query(t, w).is_some()
+}
+
+pub fn listed(f: &dyn Fetch, _key: Option<&str>, t: MediaType, w: &Wanted, page: u32, adult: bool) -> Result<(Vec<Found>, bool), NetError> {
+    let (what, order) = query(t, w).ok_or(NetError::Refused)?;
+    let Wanted::Like(_) = w else { return list(f, t, &what, order, page, adult) };
+    let reply = get_json(f, &format!("{API}/manga/{what}/recommendation"))?;
+    let mut alike: Vec<(f64, &str)> = vec![];
+    for row in reply["data"].as_array().ok_or(NetError::Unreadable)? {
+        let other = row["relationships"].as_array().into_iter().flatten().filter_map(|r| r["id"].as_str()).find(|id| *id != what);
+        alike.extend(other.map(|id| (row["attributes"]["score"].as_f64().unwrap_or(0.0), id)));
+    }
+    alike.sort_by(|a, b| b.0.total_cmp(&a.0));
+    if alike.is_empty() {
+        return Ok((vec![], false));
+    }
+    let ids: Vec<String> = alike.iter().take(PAGE).map(|(_, id)| format!("ids%5B%5D={}", encode(id))).collect();
+    let (mut found, _) = list(f, t, &ids.join("&"), "", 1, adult)?;
+    found.sort_by_key(|f| alike.iter().position(|(_, id)| *id == f.code));
+    Ok((found, false))
+}
+
+/// A page of manga, and whether there is another.
+fn list(f: &dyn Fetch, t: MediaType, what: &str, order: &str, page: u32, adult: bool) -> Result<(Vec<Found>, bool), NetError> {
     let extra = if adult { "&contentRating%5B%5D=erotica&contentRating%5B%5D=pornographic" } else { "" };
     let url = format!(
-        "{API}/manga?title={}&limit={PAGE}&offset={}&order%5Brelevance%5D=desc&includes%5B%5D=cover_art&includes%5B%5D=author&contentRating%5B%5D=safe&contentRating%5B%5D=suggestive{extra}",
-        encode(text),
+        "{API}/manga?{what}&limit={PAGE}&offset={}{order}&includes%5B%5D=cover_art&includes%5B%5D=author&contentRating%5B%5D=safe&contentRating%5B%5D=suggestive{extra}",
         offset(page, PAGE)
     );
     let reply = get_json(f, &url)?;
@@ -94,6 +147,8 @@ pub fn search(f: &dyn Fetch, _key: Option<&str>, t: MediaType, text: &str, page:
                 thumb: cover(hit, 256),
                 adult: is_adult,
                 anime_like: false,
+                topics: attrs["tags"].as_array().into_iter().flatten().filter_map(|g| str_at(&g["attributes"]["name"], "en")).map(str::to_string).collect(),
+                on: None,
             })
         })
         .take(PAGE)
@@ -110,18 +165,22 @@ pub fn details(f: &dyn Fetch, _key: Option<&str>, t: MediaType, code: &str) -> R
     }
     let attrs = &manga["attributes"];
     let stats = get_json(f, &format!("{API}/statistics/manga/{id}"))?;
-    // A chapter list that fails to load costs only `latest`.
-    let latest = get_json(f, &format!("{API}/manga/{id}/aggregate")).ok().and_then(|a| highest_chapter(&a));
+    // A chapter list that fails to load costs only `latest` and the volumes of a work still coming out.
+    let aggregate = get_json(f, &format!("{API}/manga/{id}/aggregate")).unwrap_or_default();
+    let latest = highest_chapter(&aggregate);
+    // A list that lost its chapters to a licence may stop before the last volume.
+    let volumes = number(str_at(attrs, "lastVolume")).and_then(|n| n.parse().ok()).max(highest_volume(&aggregate)).filter(|n| *n > 0);
     let release = match str_at(attrs, "status") {
         Some("ongoing" | "hiatus") => Some(Release::Running),
         Some("completed" | "cancelled") => Some(Release::Ended),
         _ => None,
     };
     let bayesian = stats["statistics"][code]["rating"]["bayesian"].as_f64();
-    let (synopsis, synopsis_pt) = match str_at(&attrs["description"], "pt-br") {
-        Some(pt) => (pt, true),
-        None => (str_at(&attrs["description"], "en").unwrap_or_default(), false),
-    };
+    let raw = |lang| str_at(&attrs["description"], lang).unwrap_or_default().trim().to_string();
+    let texts = [("en", false), ("pt-br", true)].map(|(lang, pt)| (tidy(&raw(lang)), pt));
+    let synopsis_pt = better((&texts[0].0, false), (&texts[1].0, true));
+    let [en, pt] = texts.map(|(text, _)| text);
+    let (synopsis, other) = if synopsis_pt { (pt, en) } else { (en, pt) };
     let authors: Vec<&str> = manga["relationships"].as_array().map(|r| r.iter().filter(|r| r["type"] == "author").filter_map(|r| str_at(&r["attributes"], "name")).collect()).unwrap_or_default();
     let mut codes = Vec::new();
     if let Some(n) = number(str_at(&attrs["links"], "mal")) {
@@ -138,22 +197,45 @@ pub fn details(f: &dyn Fetch, _key: Option<&str>, t: MediaType, code: &str) -> R
         original_title: original_of(attrs),
         year: attrs["year"].as_i64().map(|y| y as i32),
         creator: authors.join(", "),
-        synopsis: synopsis.trim().to_string(),
+        synopsis,
         synopsis_pt,
+        older: vec![raw("en"), raw("pt-br"), other],
+        article: None,
+        lead: false,
         cover: cover(manga, 512),
         genres: attrs["tags"]
             .as_array()
             .map(|tags| tags.iter().filter(|g| matches!(g["attributes"]["group"].as_str(), Some("genre" | "theme"))).filter_map(|g| str_at(&g["attributes"]["name"], "en").map(str::to_string)).collect())
             .unwrap_or_default(),
         total: number(str_at(attrs, "lastChapter")).and_then(|n| n.parse().ok()),
+        volumes,
         release,
         latest_from: latest.as_ref().map(|_| "mangadex".to_string()),
         latest,
         codes,
         ratings: bayesian.map(|v| rating("mangadex", v, 10, None, None)).into_iter().collect(),
-        extras: extras(attrs, stats["statistics"][code]["follows"].as_u64()),
+        extras: extras(attrs, stats["statistics"][code]["follows"].as_u64()).into_iter().chain(credits(authors.iter().map(|n| ("Author", *n))).map(|e| ("mangadex".to_string(), e))).collect(),
         episodes: None,
     })
+}
+
+/// MangaDex answers no search by another Source's code, so it is asked for the title, and its answer counts only when it links to the same work of MyAnimeList or Kitsu.
+pub fn lookup(f: &dyn Fetch, key: Option<&str>, t: MediaType, codes: &[(String, String)]) -> Result<Option<Details>, NetError> {
+    let code = |source: &str| codes.iter().find(|(s, _)| s == source).map(|(_, code)| code.rsplit('/').next().unwrap_or(code));
+    if let Some((_, own)) = codes.iter().find(|(s, _)| s == "mangadex") {
+        return details(f, key, t, own).map(Some);
+    }
+    let (Some(title), mal, kitsu) = (codes.iter().find(|(s, _)| s == TITLE).map(|(_, title)| title), code("myanimelist"), code("kitsu")) else { return Ok(None) };
+    if mal.or(kitsu).is_none() {
+        return Ok(None);
+    }
+    let reply = get_json(f, &format!("{API}/manga?title={}&limit=10&order%5Brelevance%5D=desc", encode(title)))?;
+    let same = |link: &str, code: Option<&str>, m: &Value| code.is_some() && str_at(&m["attributes"]["links"], link) == code;
+    let hit = reply["data"].as_array().ok_or(NetError::Unreadable)?.iter().find(|m| same("mal", mal, m) || same("kt", kitsu, m));
+    match hit.and_then(|m| m["id"].as_str()) {
+        Some(id) => details(f, key, t, id).map(Some),
+        None => Ok(None),
+    }
 }
 
 #[cfg(test)]
@@ -281,6 +363,7 @@ mod tests {
         ]);
         let op = details(&rec, None, Manga, ONE_PIECE).unwrap();
         assert_eq!(op.extras[0], ("mangadex".to_string(), Extra::Popularity(Popularity { rank: None, members: Some(142766) })));
+        assert!(matches!(&op.extras.last().unwrap().1, Extra::Crew(all) if all[0].name.starts_with("Oda Eiichirou") && all[0].role == "Author"), "{:?}", op.extras);
         // No statistics for the hand work, and 0 follows is none.
         assert!(details(&rec, None, Manga, hand).unwrap().extras.iter().all(|(_, e)| e.kind() != "popularity"));
         assert!(extras(&json!({}), Some(0)).is_empty());
@@ -293,6 +376,33 @@ mod tests {
         // An empty aggregate is an array, and a chapter list may be one too.
         assert_eq!(agg(r#"{"volumes":[]}"#), None);
         assert_eq!(agg(r#"{"volumes":{"1":{"chapters":[{"chapter":"3"},{"chapter":"3.5"}]}}}"#).as_deref(), Some("3.5"));
+    }
+
+    #[test]
+    fn a_work_of_another_source_is_found_by_its_title_only_with_the_same_code() {
+        let id = "00000000-0000-0000-0000-000000000002";
+        let title = format!("{API}/manga?title=The%20Work&limit=10&order%5Brelevance%5D=desc");
+        let rec = Recorded::new(&[
+            (&title, 200, Some("mangadex-title-hand.json")),
+            (&manga_url(id), 200, Some("mangadex-manga-hand.json")),
+            (&format!("{API}/statistics/manga/{id}"), 200, Some("mangadex-stats-hand.json")),
+            (&aggregate_url(id), 200, Some("mangadex-aggregate-hand.json")),
+        ]);
+        let codes = |list: &[(&str, &str)]| list.iter().map(|(s, c)| (s.to_string(), c.to_string())).collect::<Vec<_>>();
+        let find = |list: &[(&str, &str)]| lookup(&rec, None, Manga, &codes(list)).unwrap().map(|d| (d.code, d.volumes, d.latest));
+        let found = Some((id.to_string(), Some(3), Some("100".to_string())));
+        assert_eq!(find(&[("myanimelist", "manga/55"), (TITLE, "The Work")]), found);
+        assert_eq!(find(&[("kitsu", "manga/123"), (TITLE, "The Work")]), found);
+        assert_eq!(find(&[("mangadex", id)]), found, "its own code needs no search");
+        assert_eq!(find(&[("myanimelist", "manga/7"), (TITLE, "The Work")]), None, "another work of the same name");
+        assert_eq!(find(&[(TITLE, "The Work")]), None);
+    }
+
+    #[test]
+    fn the_volumes_are_the_last_one_named_or_listed() {
+        let agg = |s: &str| highest_volume(&serde_json::from_str(s).unwrap());
+        assert_eq!(agg(r#"{"volumes":{"none":{"volume":"none"},"9":{"volume":"9"},"10":{"volume":"10"}}}"#), Some(10));
+        assert_eq!(agg(r#"{"volumes":[]}"#), None);
     }
 
     #[test]
@@ -309,5 +419,22 @@ mod tests {
     fn a_reply_that_is_not_json_is_unreadable() {
         let rec = Recorded::new(&[(&search_url("x", false), 200, Some("not-json-example.html"))]);
         assert_eq!(search(&rec, None, Manga, "x", false).unwrap_err(), NetError::Unreadable);
+    }
+
+    #[test]
+    fn what_is_alike_comes_in_the_order_of_the_first_answer_and_the_other_lists_in_theirs() {
+        const OF: &str = "801513ba-a712-498c-8f57-cae55b38cc92";
+        const TAIL: &str = "&includes%5B%5D=cover_art&includes%5B%5D=author&contentRating%5B%5D=safe&contentRating%5B%5D=suggestive";
+        let alike = format!("{API}/manga?ids%5B%5D=0164b90d-860e-45b0-876c-0ba89bb29200&ids%5B%5D=14846783-dc71-4b23-90ae-d442c7f3dcb8&limit=50&offset=0{TAIL}");
+        let rec = Recorded::new(&[(&format!("{API}/manga/{OF}/recommendation"), 200, Some("mangadex-recommendation.json")), (&alike, 200, Some("mangadex-alike.json"))]);
+        let (found, more) = listed(&rec, None, Manga, &Wanted::Like(OF.into()), 1, false).unwrap();
+        assert_eq!((found.iter().map(|f| f.code.as_str()).collect::<Vec<_>>(), more), (vec!["0164b90d-860e-45b0-876c-0ba89bb29200", "14846783-dc71-4b23-90ae-d442c7f3dcb8"], false));
+        assert!(!found[0].topics.is_empty());
+        let day = "2026-12-22".parse().unwrap();
+        for (wanted, asks) in [(Wanted::New(day), "createdAtSince=2026-09-23T00%3A00%3A00&limit=50&offset=50&order%5BfollowedCount%5D=desc"), (Wanted::Chapters, "hasAvailableChapters=true&limit=50&offset=50&order%5BlatestUploadedChapter%5D=desc")] {
+            let rec = Recorded::new(&[(&format!("{API}/manga?{asks}{TAIL}"), 200, Some("mangadex-alike.json"))]);
+            assert_eq!(listed(&rec, None, Manga, &wanted, 2, false).unwrap().0.len(), 2, "{wanted:?}");
+        }
+        assert!(!gives(Manga, &Wanted::Like("../account/me".into())) && !gives(Manga, &Wanted::Best));
     }
 }

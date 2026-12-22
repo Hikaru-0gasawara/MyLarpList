@@ -1,0 +1,143 @@
+[
+ {
+  "id": 3835089,
+  "name": "TBA",
+  "season": 3,
+  "number": 1,
+  "airdate": "2027-01-07",
+  "_embedded": {
+   "show": {
+    "id": 75632,
+    "name": "The Pitt",
+    "type": "Scripted",
+    "language": "English",
+    "genres": [
+     "Drama",
+     "Medical"
+    ],
+    "premiered": "2025-01-09",
+    "weight": 100,
+    "image": {
+     "medium": "https://static.tvmaze.com/uploads/images/medium_portrait/606/1516776.jpg"
+    },
+    "network": null,
+    "webChannel": {
+     "country": null
+    }
+   }
+  }
+ },
+ {
+  "id": 3581384,
+  "name": "TBA",
+  "season": 1,
+  "number": 1,
+  "airdate": "2026-12-25",
+  "_embedded": {
+   "show": {
+    "id": 68803,
+    "name": "Harry Potter",
+    "type": "Scripted",
+    "language": "English",
+    "genres": [
+     "Fantasy",
+     "Supernatural"
+    ],
+    "premiered": "2026-12-25",
+    "weight": 100,
+    "image": {
+     "medium": "https://static.tvmaze.com/uploads/images/medium_portrait/648/1621498.jpg"
+    },
+    "network": null,
+    "webChannel": {
+     "country": null
+    }
+   }
+  }
+ },
+ {
+  "id": 3842044,
+  "name": "TBA",
+  "season": 1,
+  "number": 2,
+  "airdate": "2026-12-25",
+  "_embedded": {
+   "show": {
+    "id": 68803,
+    "name": "Harry Potter",
+    "type": "Scripted",
+    "language": "English",
+    "genres": [
+     "Fantasy",
+     "Supernatural"
+    ],
+    "premiered": "2026-12-25",
+    "weight": 100,
+    "image": {
+     "medium": "https://static.tvmaze.com/uploads/images/medium_portrait/648/1621498.jpg"
+    },
+    "network": null,
+    "webChannel": {
+     "country": null
+    }
+   }
+  }
+ },
+ {
+  "id": 3684047,
+  "name": "TBA",
+  "season": 1,
+  "number": 1,
+  "airdate": "2027-01-22",
+  "_embedded": {
+   "show": {
+    "id": 75029,
+    "name": "Neuromancer",
+    "type": "Scripted",
+    "language": "English",
+    "genres": [
+     "Drama",
+     "Science-Fiction"
+    ],
+    "premiered": "2027-01-22",
+    "weight": 100,
+    "image": {
+     "medium": "https://static.tvmaze.com/uploads/images/medium_portrait/633/1584736.jpg"
+    },
+    "network": null,
+    "webChannel": {
+     "country": null
+    }
+   }
+  }
+ },
+ {
+  "id": 3849108,
+  "name": "TBA",
+  "season": 1,
+  "number": 1,
+  "airdate": "2027-03-03",
+  "_embedded": {
+   "show": {
+    "id": 78642,
+    "name": "Vought Rising",
+    "type": "Scripted",
+    "language": "English",
+    "genres": [
+     "Action",
+     "Science-Fiction",
+     "Mystery"
+    ],
+    "premiered": "2027-03-03",
+    "weight": 99,
+    "image": {
+     "medium": "https://static.tvmaze.com/uploads/images/medium_portrait/655/1639712.jpg"
+    },
+    "network": null,
+    "webChannel": {
+     "country": null
+    }
+   }
+  }
+ }
+]

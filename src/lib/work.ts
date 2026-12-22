@@ -1,8 +1,8 @@
 import { formatDay } from "./dates";
 import { KINDS } from "./library";
-import { partUnit } from "./parts";
+import { partUnits } from "./parts";
 import { t } from "./strings";
-import type { Settings, Work } from "./types";
+import type { MediaType, Settings, Work } from "./types";
 
 /** The sections of the work page below the cover and the ticket, as `Settings.work_sections` names them. */
 export type SectionKey = "scores" | "story" | "facts" | "watch" | "parts" | "people" | "links" | "mine";
@@ -10,6 +10,9 @@ export type SectionKey = "scores" | "story" | "facts" | "watch" | "parts" | "peo
 // No name for a code Intl does not know, like TMDB's "xx" (No Language) or "cn".
 const LANGUAGES = new Intl.DisplayNames(["en"], { type: "language", fallback: "none" });
 const MONTH = new Intl.DateTimeFormat("en", { month: "short", year: "numeric", timeZone: "UTC" });
+
+/** The types that come out whole, on one day. */
+const WHOLE: MediaType[] = ["movie", "game", "music", "audiobook", "video", "board_game"];
 
 /** The rows of Details, in their order: the facts of its Sources (the keys of Rust's `FACT_KEYS`), and what the work itself holds. */
 export function factRows(w: Work, s: Settings): { label: string; value: string }[] {
@@ -26,16 +29,24 @@ export function factRows(w: Work, s: Settings): { label: string; value: string }
   // MangaDex's "es-la" is Latin American Spanish, and its "-ro" is romanized, so "ja-ro" is Japanese.
   const language = fact("language")?.replace(/^es-la$/, "es-419").replace(/-ro$/, "");
   const airs = type === "series" || type === "anime";
+  const whole = WHOLE.includes(type);
   const rows: [string, string | false | null | undefined][] = [
     [f.format, fact("format")],
+    [f.genres, fact("genres")],
     [unit ? f.units[unit](w.total ?? 0) : "", unit && w.total?.toLocaleString("en-US")],
     // A movie that is out says so in its release day, so "Released" is not said twice.
-    [t.work.status, w.release && !(type === "movie" && w.release !== "upcoming" && fact("start")) && f.release[type === "movie" ? "movie" : airs ? "airs" : "other"][w.release]],
+    [t.work.status, w.release && !(whole && w.release !== "upcoming" && fact("start")) && f.release[whole ? "whole" : airs ? "airs" : "other"][w.release]],
     [f.start[type] ?? f.start.other, fact("start")],
     [f.end[type] ?? f.end.other, fact("end")],
     [f.schedule, fact("schedule")],
     [f.network, fact("network")],
     [f.studio, fact("studio")],
+    [f.developer, fact("developer")],
+    [f.publisher, fact("publisher")],
+    [f.label, fact("label")],
+    [f.platforms, fact("platforms")],
+    [f.players, fact("players")],
+    [f.playtime, fact("playtime")],
     [f.runtime, fact("runtime")],
     [f.language, language && /^[a-z]{2}(-([a-z]{2}|419))?$/.test(language) ? LANGUAGES.of(language) : language],
     [f.based_on, fact("based_on")],
@@ -47,13 +58,53 @@ export function factRows(w: Work, s: Settings): { label: string; value: string }
   return rows.flatMap(([label, value]) => (value ? [{ label, value }] : []));
 }
 
-// Whether a section has something to show. `links` arrives in stage D.
+/** The page of a photo on Wikimedia Commons, which names its author and license. `null`: the photo is not from there. */
+export function photoPage(url: string | null): string | null {
+  const file = url?.match(/^https:\/\/(?:thumb|upload)\.wikimedia\.org\/wikipedia\/commons\/(?:thumb\/)?[0-9a-f]\/[0-9a-f]{2}\/([^/?]+)/)?.[1];
+  return file ? `https://commons.wikimedia.org/wiki/File:${file}` : null;
+}
+
+/** The page of a work at each site that has one, by its code there. Some of them ask for this link in exchange for their data. */
+const PAGES: Record<string, (code: string, type: MediaType) => string> = {
+  imdb: (c) => `https://www.imdb.com/title/${c}/`,
+  tmdb: (c) => `https://www.themoviedb.org/${c}`,
+  tvmaze: (c) => `https://www.tvmaze.com/shows/${c}`,
+  myanimelist: (c) => `https://myanimelist.net/${c}`,
+  kitsu: (c) => `https://kitsu.app/${c}`,
+  mangadex: (c) => `https://mangadex.org/title/${c}`,
+  // The site writes its numbers in base 36.
+  mangaupdates: (c) => `https://www.mangaupdates.com/series/${Number(c).toString(36)}`,
+  mangabaka: (c) => `https://mangabaka.org/${c}`,
+  openlibrary: (c) => `https://openlibrary.org/works/${c}`,
+  steam: (c) => `https://store.steampowered.com/app/${c}`,
+  vndb: (c) => `https://vndb.org/${c}`,
+  musicbrainz: (c) => `https://musicbrainz.org/release-group/${c}`,
+  itunes: (c, type) => (type === "music" ? `https://music.apple.com/br/album/${c}` : type === "podcast" ? `https://podcasts.apple.com/podcast/id${c}` : `https://books.apple.com/us/audiobook/id${c}`),
+  youtube: (c) => `https://www.youtube.com/watch?v=${c}`,
+  comicvine: (c) => `https://comicvine.gamespot.com/volume/4050-${c}/`,
+  gcd: (c) => `https://www.comics.org/series/${c}/`,
+  boardgamegeek: (c) => `https://boardgamegeek.com/boardgame/${c}`,
+  neodb: (c) => `https://neodb.social/${c}`,
+};
+export const pagesOf = (w: Pick<Work, "codes" | "media_type">) =>
+  w.codes.flatMap(([source, code]) => (Object.hasOwn(PAGES, source) && /^[\w-]+(\/[\w-]+)?$/.test(code) ? [{ source, url: PAGES[source](code, w.media_type) }] : []));
+
+/** What is read, or read aloud, has characters, and no one plays them. */
+export const castTitle = (type: MediaType) => (["manga", "comic", "book", "audiobook"].includes(type) ? t.work.characters : t.work.cast);
+
+/** A video is itself what opens. */
+export const trailerTitle = (type: MediaType) => (type === "video" ? t.types.video.one : t.work.trailer);
+
+/** Whether anyone else told what they think of the work. */
+export const hasRatings = (w: Work) => w.ratings.length > 0 || !!w.popularity;
+
+// Whether a section has something to show. The review is in `scores`, so a work of the list always has it. `links` arrives in stage D.
 const HAS: Record<SectionKey, (w: Work, s: Settings) => boolean> = {
-  scores: (w) => w.ratings.length > 0 || !!w.popularity,
-  story: () => true,
-  facts: (w, s) => factRows(w, s).length > 0,
+  scores: () => true,
+  story: (w) => !!w.synopsis,
+  facts: (w, s) => factRows(w, s).length > 0 || pagesOf(w).length > 0,
   watch: (w) => !!w.watch?.data.offers.length,
-  parts: (w, s) => partUnit(w.media_type, s) !== null,
+  parts: (w, s) => partUnits(w.media_type, s).length > 0,
   people: (w) => !!w.cast?.data.length || !!w.crew?.data.length || !!w.trailer || w.passes.length > 1,
   links: () => false,
   mine: () => true,

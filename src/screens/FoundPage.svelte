@@ -8,11 +8,12 @@
   import { addResult, app, fail, joinListed, keyOf, landing, notify, openAdded, refreshWorks, sentence } from "../lib/state.svelte";
   import { t } from "../lib/strings";
   import type { Found, Preview, Status, Work } from "../lib/types";
-  import { sectionsOf, type SectionKey } from "../lib/work";
+  import { castTitle, hasRatings, sectionsOf, trailerTitle, type SectionKey } from "../lib/work";
   import People from "./work/People.svelte";
   import Facts from "./work/Facts.svelte";
   import Frame from "./work/Frame.svelte";
   import Scores from "./work/Scores.svelte";
+  import Synopsis from "./work/Synopsis.svelte";
   import Trailer from "./work/Trailer.svelte";
   import Watch from "./work/Watch.svelte";
 
@@ -92,17 +93,14 @@
 </script>
 
 {#snippet scores(w: Work)}<Scores work={w} />{/snippet}
-{#snippet story(w: Work)}
-  <h2>{t.form.synopsis}</h2>
-  <p class="syn">{w.synopsis}</p>
-{/snippet}
+{#snippet story(w: Work)}<Synopsis text={w.synopsis} article={w.article} />{/snippet}
 {#snippet facts(w: Work)}<Facts work={w} />{/snippet}
 {#snippet watch(w: Work)}<Watch watch={w.watch!} />{/snippet}
 {#snippet people(w: Work)}
   <div class="people">
-    {#if w.cast?.data.length}<People title={t.work.cast} people={w.cast} said={t.work.as} />{/if}
+    {#if w.cast?.data.length}<People title={castTitle(w.media_type)} people={w.cast} said={t.work.as} />{/if}
     {#if w.crew?.data.length}<People title={t.work.crew} people={w.crew} />{/if}
-    {#if w.trailer}<Trailer trailer={w.trailer} />{/if}
+    {#if w.trailer}<Trailer trailer={w.trailer} title={trailerTitle(w.media_type)} />{/if}
   </div>
 {/snippet}
 
@@ -132,7 +130,7 @@
   {#if error}<button class="btn" onclick={() => (told.focus(), load())}>{t.found.retry}</button>{/if}
   {#if seen?.work}
     {@const w = seen.work}
-    {#each sectionsOf(w, app.settings).filter((key) => key !== "story" || w.synopsis) as key (key)}
+    {#each sectionsOf(w, app.settings).filter((key) => key !== "scores" || hasRatings(w)) as key (key)}
       {@const draw = DRAWN[key]}
       {#if draw}<div class="sec">{@render draw(w)}</div>{/if}
     {/each}
@@ -146,7 +144,6 @@
   .state:not(:empty){margin-top:22px}
   .state+.btn{margin-top:10px}
   .sec{border-top:1px solid var(--line);padding-top:20px;margin-top:28px}
-  .syn{max-width:68ch;white-space:pre-line;overflow-wrap:anywhere}
   .people{display:grid;grid-template-columns:minmax(0,1fr);gap:26px}
   @media (max-width:1100px){
     .add{grid-column:1/-1}

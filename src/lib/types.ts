@@ -63,8 +63,16 @@ export interface Work {
   added_on: string;
   /** How many there are, when known. */
   total: number | null;
+  /** How many volumes a manga has, or has so far. */
+  volumes: number | null;
+  /** The page of Wikipedia the synopsis is from. */
+  article: string | null;
+  /** How many Notes the person wrote on it. */
+  notes: number;
   /** The Source it came from; null when made by hand. */
   source: string | null;
+  /** Its code at each Source that knows it. */
+  codes: [string, string][];
   original_title: string | null;
   release: Release | null;
   /** The latest aired episode or available chapter, as the Source wrote it. */
@@ -97,6 +105,61 @@ export interface Part {
   source: string | null;
   score: number | null;
   review: string;
+  /** The person has this volume on the shelf. */
+  owned: boolean;
+}
+
+/** When more of a work comes out, as the person knows it. The days and the hour are those of `zone`. */
+export interface Rule {
+  work_id: number | null;
+  /** Empty with a work, which has its own. */
+  title: string;
+  repeat: "weekly" | "every" | "once";
+  /** 0 is Sunday. */
+  weekdays: number[];
+  every_days: number | null;
+  /** HH:MM; null is the whole day. */
+  time: string | null;
+  zone: string;
+  starts_on: string;
+  ends_on: string | null;
+  /** What came before this day stays. Rust writes today in a new pause. */
+  paused_on: string | null;
+  /** The day it comes back, which counts. */
+  paused_until: string | null;
+}
+
+export interface Schedule extends Rule {
+  id: number;
+}
+
+/** An episode or an issue with a day. `at`: the exact moment in UTC, when the Source told it. */
+export interface PartDate {
+  work_id: number;
+  unit: PartUnit;
+  season: number;
+  number: number;
+  on: string;
+  at: string | null;
+  source: string;
+}
+
+/** The Schedules, and the dates the Sources gave. */
+export interface CalendarDates {
+  schedules: Schedule[];
+  parts: PartDate[];
+  releases: { work_id: number; on: string; source: string }[];
+  /** The anime on the air: one episode a week after `airs` ("2026-10-04" or "2026-10-04T00:30", in Japan), until `until` when it is known. */
+  airing: { work_id: number; airs: string; until: string | null; source: string }[];
+}
+
+export interface Note {
+  id: number;
+  title: string;
+  /** Its board, as `board.ts` writes it. */
+  body: string;
+  /** `YYYY-MM-DDTHH:MM:SS`. */
+  changed_at: string;
 }
 
 /** A section from a Source, with the Source that gave it and the day. */
@@ -174,6 +237,8 @@ export interface WorkCard {
   total: number | null;
   release: Release | null;
   latest: string | null;
+  /** Whose rating, and what it is out of 100. Those with few votes are left out. */
+  rated: [origin: string, percent: number][];
 }
 
 /** `color` is "#rrggbb" in lowercase, or null. */
@@ -263,6 +328,9 @@ export interface Settings {
   catalogs_offered: string[];
   /** Whether works from a Source are checked in the background when the app opens. */
   check_at_open: boolean;
+  /** Whether Discover and the Home suggest works, and whether those with a warning are among them. */
+  suggestions: boolean;
+  warned: boolean;
   /** The country whose places to watch a work keeps: two capital letters, like "BR". */
   watch_country: string;
 }
@@ -362,6 +430,12 @@ export interface SourceState {
 
 /** How a saved key's test call went: `Odd` carries the code the Source answered with. */
 export type Saved = "Ok" | "NoAnswer" | { Odd: number };
+/** What came of one key of a file: how it was saved, or why it was not. */
+export interface KeyRead {
+  source: string;
+  saved: Saved | null;
+  problem: string | null;
+}
 
 /** A search result of a Source. Only Rust downloads `thumb` (see `searchThumb`). */
 export interface Found {
@@ -375,6 +449,46 @@ export interface Found {
   adult: boolean;
   /** Japanese animation that came from a film or a series. */
   anime_like: boolean;
+  /** The topics of the app it has, when its Source says them in a list. */
+  topics?: string[];
+  /** The day it came out, or comes out: `YYYY-MM-DD`. */
+  on?: string | null;
+}
+
+/** A work that may be suggested. `because`: the liked works that a Source takes it for alike to. */
+export type Candidate = Found & { because: number[] };
+
+/** What Rust keeps for a day of a type. `asked_at`: null when no Source could be asked yet. */
+export interface Suggested {
+  asked_at: string | null;
+  found: Candidate[];
+  problem: string | null;
+}
+export interface ReleaseList {
+  kind: "new" | "soon" | "chapters";
+  source: string;
+  found: Found[];
+}
+export interface Releases {
+  asked_at: string | null;
+  lists: ReleaseList[];
+  problem: string | null;
+}
+
+/** "New for you": what came of a work after the person finished it. `found`: the sequel, which is not in the list. */
+export interface News {
+  id: number;
+  work_id: number;
+  said: string;
+  found_on: string;
+  found: Found | null;
+}
+
+/** What the list of a type is narrowed to. `decade` is its first year. */
+export interface Narrow {
+  best: boolean;
+  topic: string | null;
+  decade: number | null;
 }
 
 /** `source` is the Source that answered; null when no Source of the type is ready. */
@@ -389,6 +503,8 @@ export interface SearchReply {
   more: boolean;
   /** Every Source this answer asked, in order: a Catalog as `catalog:<id>`, a live Source as `<id>`. The next ask skips them. */
   asked: string[];
+  /** Why the Source did not answer. */
+  problem?: string;
 }
 
 /** The popular works of a type. `source`: who gave `found`, or who failed; null when no Source of the type has a list and no Catalog can give one. */
@@ -402,6 +518,9 @@ export interface DiscoverReply {
   more: boolean;
   /** The Source whose Catalog knows the works of the type by votes, for `bestKnown`. */
   titles: string | null;
+  /** What the list may be narrowed to, said with the first page of what is popular. */
+  topics?: string[];
+  best?: boolean;
   /** Why the Source gave nothing, in a sentence. */
   problem: string | null;
 }

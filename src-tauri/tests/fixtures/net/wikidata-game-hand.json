@@ -1,0 +1,18 @@
+{ "entities": { "Q9001": {
+  "labels": { "en": { "language": "en", "value": "The Tide" } },
+  "sitelinks": { "enwiki": { "site": "enwiki", "title": "The Tide (video game)" } },
+  "claims": {
+    "P57": [{ "rank": "normal", "mainsnak": { "datavalue": { "value": { "id": "Q1" } } } }],
+    "P178": [{ "rank": "normal", "mainsnak": { "datavalue": { "value": { "id": "Q2" } } } }],
+    "P136": [{ "rank": "normal", "mainsnak": { "datavalue": { "value": { "id": "Q4" } } } }],
+    "P444": [
+      { "rank": "normal", "mainsnak": { "datavalue": { "value": "92/100" } }, "qualifiers": { "P447": [{ "datavalue": { "value": { "id": "Q21039459" } } }], "P459": [{ "datavalue": { "value": { "id": "Q114712322" } } }], "P585": [{ "datavalue": { "value": { "time": "+2025-01-03T00:00:00Z" } } }], "P7887": [{ "datavalue": { "value": { "amount": "+62" } } }] } },
+      { "rank": "normal", "mainsnak": { "datavalue": { "value": "100%" } }, "qualifiers": { "P447": [{ "datavalue": { "value": { "id": "Q21039459" } } }], "P459": [{ "datavalue": { "value": { "id": "Q119576498" } } }] } }
+    ],
+    "P577": [{ "rank": "normal", "mainsnak": { "datavalue": { "value": { "time": "+2024-02-20T00:00:00Z", "precision": 11 } } } }],
+    "P1872": [{ "rank": "normal", "mainsnak": { "datavalue": { "value": { "amount": "+1", "unit": "1" } } } }],
+    "P1873": [{ "rank": "normal", "mainsnak": { "datavalue": { "value": { "amount": "+4", "unit": "1" } } } }],
+    "P9043": [{ "rank": "normal", "mainsnak": { "datavalue": { "value": "4242" } } }],
+    "P1733": [{ "rank": "normal", "mainsnak": { "datavalue": { "value": "2424" } } }]
+  }
+} } }

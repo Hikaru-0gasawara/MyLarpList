@@ -22,7 +22,7 @@ const state = (): SourceState[] =>
   used().map((id) => ({
     id,
     types: (Object.keys(stored.source_order) as MediaType[]).filter((x) => stored.source_order[x].includes(id)),
-    needs_key: ["tmdb", "mdblist", "myanimelist"].includes(id),
+    needs_key: ["tmdb", "mdblist", "myanimelist", "igdb"].includes(id),
     key_saved: keys.has(id),
     on: !stored.sources_off.includes(id),
     checked_at: null,
@@ -94,13 +94,13 @@ test("filters_by_type_and_role_and_searches_names", async () => {
   // TMDB serves only what Rust asks it for.
   await choose(t.sources.role, "all");
   await choose(t.sources.type, "anime");
-  expect(shown()).not.toContain("tmdb");
+  expect(shown()).not.toContain("tvmaze");
   await choose(t.sources.type, "all");
   // The search reads names and blurbs, whatever the case.
   await fireEvent.input(screen.getByLabelText(t.sources.search), { target: { value: "ANIDB" } });
   expect(shown()).toEqual(["anidb"]);
   await fireEvent.input(screen.getByLabelText(t.sources.search), { target: { value: "posters" } });
-  expect(shown()).toEqual(["tmdb"]);
+  expect(shown()).toEqual(["tmdb", "wikipedia"]);
   await fireEvent.input(screen.getByLabelText(t.sources.search), { target: { value: "nothing like it" } });
   expect(shown()).toEqual([]);
   expect(screen.getByText(t.sources.none)).toBeTruthy();
@@ -202,16 +202,33 @@ test("a_saved_key_turns_the_card_ready_and_clears_the_field", async () => {
   await vi.waitFor(() => expect(said()).toBe(t.sources.noAnswer("TMDB")));
 });
 
+test("a_key_with_two_halves_has_two_fields_and_is_saved_as_one", async () => {
+  stored.source_order.game = ["igdb"];
+  vi.mocked(api.saveKey).mockResolvedValue("Ok");
+  await open("igdb");
+  const [id, secret] = [t.sources.clientId, t.sources.clientSecret].map((x) => screen.getByLabelText(x) as HTMLInputElement);
+  expect([id.type, secret.type]).toEqual(["password", "password"]);
+  await fireEvent.input(id, { target: { value: "one " } });
+  await fireEvent.submit(id.form!);
+  // Half a key is never sent.
+  expect(document.getElementById(id.getAttribute("aria-describedby")!)!.textContent!.trim()).toBe(t.sources.bothHalves);
+  expect(vi.mocked(api.saveKey)).not.toHaveBeenCalled();
+  await fireEvent.input(secret, { target: { value: "two" } });
+  await fireEvent.submit(id.form!);
+  await vi.waitFor(() => expect(vi.mocked(api.saveKey)).toHaveBeenCalledWith("igdb", "one:two"));
+  await vi.waitFor(() => expect([id.value, secret.value]).toEqual(["", ""]));
+});
+
 test("a_failed_key_reads_key_failed_on_what_needs_it", async () => {
   keys.add("tmdb");
   failed.add("tmdb");
   await open("tmdb");
   expect(badge()).toBe(t.sources.states.attention);
-  expect(screen.getByText("Movie, Series")).toBeTruthy();
-  expect(columns()).toEqual([t.types.movie.one, t.types.series.one]);
+  expect(screen.getByText("Movie, Series, Anime")).toBeTruthy();
+  expect(columns()).toEqual([t.types.movie.one, t.types.series.one, t.types.anime.one]);
   const { failed: bad, none } = t.sources.marks;
-  // Every item TMDB gives needs the key; it gives no score.
-  expect(marks()).toEqual([bad, bad, bad, bad, bad, bad, none, bad, bad, bad, bad, bad, bad, bad, none, bad]);
+  // Every item TMDB gives needs the key; it gives no score, and of an anime only what the others lack.
+  expect(marks()).toEqual([bad, bad, bad, bad, bad, bad, none, bad, bad, bad, bad, bad, bad, bad, none, bad, none, bad, bad, none, none, bad, none, none]);
 });
 
 test("remove_asks_first", async () => {
@@ -329,7 +346,7 @@ test("the_check_at_open_switch_saves_the_setting", async () => {
   expect(box.checked).toBe(true);
   expect(box.getAttribute("aria-describedby")).toBeTruthy();
   expect(document.getElementById(box.getAttribute("aria-describedby")!)!.textContent).toBe(
-    "Works from a Source are checked in the background: shows and manga airing now every day, finished works every month.",
+    "Works from a Source are checked in the background: shows and manga airing now every day, a series you finished every week, and what has ended every month.",
   );
   await fireEvent.click(box);
   await vi.waitFor(() => expect(stored.check_at_open).toBe(false));
@@ -396,4 +413,25 @@ test("leaving_the_screen_stops_the_poll", async () => {
   unmount();
   await vi.advanceTimersByTimeAsync(5000);
   expect(api.catalogsState).toHaveBeenCalledTimes(2);
+});
+
+test("keys read from a file are saved and each Source says how it went", async () => {
+  vi.mocked(api.importKeys).mockImplementation(async () => {
+    keys.add("tmdb");
+    return [{ source: "tmdb", saved: "Ok", problem: null }, { source: "mdblist", saved: null, problem: REFUSED }];
+  });
+  await open();
+  expect(card("tmdb").textContent).toContain(t.sources.states.needs_key);
+  const button = screen.getByRole("button", { name: t.sources.keys.read });
+  await fireEvent.click(button);
+  const lines = () => [...document.querySelectorAll(".keys li")].map((e) => e.textContent!.replace(/\s+/g, " ").trim());
+  await vi.waitFor(() => expect(lines()).toEqual([`TMDB ${t.sources.saved}`, `MDBList ${REFUSED}`]));
+  expect(card("tmdb").textContent).toContain(t.sources.states.ready);
+  // Cancelled: what was said stays. A file with none says so.
+  vi.mocked(api.importKeys).mockResolvedValue(null);
+  await fireEvent.click(button);
+  await vi.waitFor(() => expect(lines().length).toBe(2));
+  vi.mocked(api.importKeys).mockResolvedValue([]);
+  await fireEvent.click(button);
+  expect(await screen.findByText(t.sources.keys.none)).toBeTruthy();
 });

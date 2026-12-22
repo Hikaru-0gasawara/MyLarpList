@@ -76,24 +76,24 @@ Os cinco da versão 1 começam ligados. Os sete novos começam desligados; ao li
 | Filme | um filme | nenhuma | nada | Watching / Watched |
 | Série | uma série | temporadas e episódios | episódios vistos | Watching / Watched |
 | Anime | uma entrada do MyAnimeList ([ADR 0002](../../adr/0002-anime-follow-myanimelist-entries.md)) | episódios | episódios vistos | Watching / Watched |
-| Mangá | uma série | volumes | capítulos lidos | Reading / Read |
-| Livro | um livro | nenhuma | páginas lidas | Reading / Read |
+| Mangá | uma série | volumes ou capítulos | capítulos lidos | Reading / Read |
+| Livro | um livro | atos ou capítulos | páginas lidas | Reading / Read |
 | Quadrinho | uma série, ou uma graphic novel avulsa (obra de uma parte só) | edições **(minha)** | edições lidas | Reading / Read |
 | Música | um álbum, EP ou single; o artista é o criador | faixas | nenhum | Listening / Listened |
 | Jogo | um jogo; DLC e expansões ficam em Related **(minha)** | nenhuma | horas jogadas, ao lado do tempo médio para zerar | Playing / Played |
 | Podcast | o programa | episódios | episódios ouvidos | Listening / Listened |
-| Audiolivro | uma edição em áudio, ligada ao livro impresso em Related | nenhuma | minutos ouvidos | Listening / Listened |
+| Audiolivro | uma edição em áudio, ligada ao livro impresso em Related | capítulos | minutos ouvidos | Listening / Listened |
 | Jogo de tabuleiro | um jogo | nenhuma | partidas jogadas; cada partida é uma passada com data **(minha)** | Playing / Played |
 | Vídeo | um vídeo do YouTube, adicionado colando o link | nenhuma | nada | Watching / Watched |
 
 - As quatro situações da versão 1 valem para todos os tipos.
 - Um quadrinho, um mangá ou um podcast em publicação podem não ter total. O progresso então aparece sem total, nunca como "0 restantes".
-- A migração 002, na etapa A, já aceita os doze tipos, para a lista mudar uma vez só. Antes da etapa F, um tipo novo que a pessoa ligar só aceita cadastro manual **(minha)**.
+- A migração 002, na etapa A, já aceita os doze tipos, para a lista mudar uma vez só. A busca dos tipos novos, planejada para a etapa F, foi adiantada em 2026-12-22 **(você)**.
 - O vídeo é o único tipo sem busca: a pessoa cola o link, e o app lê título, canal e miniatura pelo oEmbed do YouTube, que não pede chave **(minha)**.
 
 ## Fontes e provedores
 
-Substitui a tabela de fontes da versão 1. Limites, termos e passo a passo de cada fonte estão no [relatório de dados sem chave](../../research/2026-12-05-keyless-metadata-and-providers.md) e no [relatório de fontes](../../research/2026-12-05-providers-and-settings.md).
+Substitui a tabela de fontes da versão 1. As escolhas mais novas, os termos lidos e o que ficou de fora estão no [estudo das fontes dos doze tipos](../../research/2026-12-22-sources-for-all-twelve-types.md). Limites e passo a passo de cada fonte estão no [relatório de dados sem chave](../../research/2026-12-05-keyless-metadata-and-providers.md) e no [relatório de fontes](../../research/2026-12-05-providers-and-settings.md).
 
 **A regra (você):** o máximo possível funciona sem chave. Para cada caso, o app usa o melhor caminho:
 
@@ -105,25 +105,29 @@ Substitui a tabela de fontes da versão 1. Limites, termos e passo a passo de ca
 
 | Tipo | Sem chave | O que uma chave acrescenta | Catálogo baixado | Semana e lançamentos | Nota do público |
 |---|---|---|---|---|---|
-| Filme | arquivos do IMDb: título, ano, duração, gêneros, elenco por nome, nota. Sem imagem nem sinopse | **TMDB**: pôster, fundo, logo, elenco com foto, sinopse em português, onde assistir. **MDBList**: Rotten Tomatoes, Metacritic, Letterboxd | IMDb | TMDB: em breve e em cartaz (chave) | IMDb; crítica pelo MDBList |
+| Filme | arquivos do IMDb: título, ano, duração, gêneros, elenco por nome, nota. A sinopse e a capa vêm da **Wikipedia**, com o crédito e o link; da **Wikidata**, o elenco com foto e as notas do Rotten Tomatoes e do Metacritic | **TMDB**: pôster, fundo, logo, elenco com foto, sinopse em português, onde assistir. **MDBList**: Rotten Tomatoes, Metacritic, Letterboxd | IMDb | TMDB: em breve e em cartaz (chave) | IMDb; crítica pela Wikidata ou pelo MDBList |
 | Série | **TVmaze**: episódios com resumo, elenco com foto, pôster, fundo, agenda. IMDb: nota por título e por episódio | TMDB: logo e sinopse em português. MDBList | IMDb | TVmaze: agenda e lista do que mudou | IMDb |
 | Anime | **Kitsu**: busca, sinopse, capa, personagens, dubladores, temporadas. Arquivo do manami, parado desde julho de 2026: busca de títulos antigos e códigos cruzados | **MyAnimeList**: nota oficial, relações, recomendações, dia e hora de exibição | manami | Kitsu; MyAnimeList com chave | MyAnimeList com chave; sem ela, a do Kitsu, marcada como tal |
-| Mangá | **MangaDex**: capa, autores, últimos capítulos, nota. **MangaUpdates**: busca, nota, lançamentos | MyAnimeList: nota oficial e relações | nenhum existe | MangaDex e MangaUpdates | MyAnimeList com chave; sem ela, a do MangaUpdates |
-| Livro | **Open Library**: busca, capa, autores, nota | Google Books e Hardcover, opcionais | Open Library | Open Library "em alta"; não existe lista de livros futuros | Open Library |
-| Quadrinho | GCD: edições, sem capas, poucas consultas por hora | **Comic Vine**: capas, personagens, criadores | nenhum | nenhuma lista | nenhuma |
-| Música | **MusicBrainz** e **Cover Art Archive**: álbum, faixas, gêneros, capa. **Deezer**: foto do artista e discos novos de um artista | fanart.tv (logo do artista), Discogs (nota) | nenhum: o do MusicBrainz exige um banco de 7 GB | Deezer, pelos artistas da lista | Discogs com chave |
-| Jogo | **Steam**: tudo dos jogos da Steam, com capa, logo, fundo e capturas. **VNDB** para visual novels | **IGDB**: jogos fora da Steam, pessoas, tempo para zerar. SteamGridDB: logos fora da Steam. Steam Web API: biblioteca, horas jogadas, lista completa | VNDB | Steam: novos e "em breve"; IGDB com chave | avaliações da Steam; IGDB com chave |
-| Podcast | iTunes Search e o feed RSS do programa | Podcast Index (opcional) | Podcast Index | o RSS de cada programa | nenhuma |
-| Audiolivro | Audnexus (por código da Audible), LibriVox, Open Library | nenhuma | nenhum | LibriVox; os comerciais não têm lista | nenhuma |
-| Jogo de tabuleiro | só cadastro manual | **BoardGameGeek** (token): tudo | nenhum | nenhuma lista | BoardGameGeek |
-| Vídeo | oEmbed do YouTube: título, canal, miniatura | YouTube Data API: duração e data | nenhum | não se aplica | nenhuma |
+| Mangá | **MangaDex**: capa, autores, últimos capítulos, nota. **MangaUpdates**: busca, nota, lançamentos. **MangaBaka**: busca, sinopse, volumes, nota | MyAnimeList: nota oficial e relações | nenhum; o MangaBaka tem um arquivo diário | MangaDex e MangaUpdates | MyAnimeList com chave; sem ela, a do MangaUpdates |
+| Livro | **Open Library**: busca, capa, autores com foto, nota. **BrasilAPI**: sinopse em português pelo ISBN. **NeoDB**: nota | Hardcover, opcional | Open Library | Open Library "em alta"; não existe lista de livros futuros | Open Library, depois NeoDB |
+| Quadrinho | **Grand Comics Database**: séries, edições, capas e criadores, cerca de dez obras por hora. Wikipedia: busca e sinopse | **Comic Vine**: sinopses, capas, personagens, criadores | nenhum | nenhuma lista | nenhuma |
+| Música | **MusicBrainz** e **Cover Art Archive**: álbum, faixas, gêneros, gravadora, capa. **ListenBrainz**: discos em alta. **Apple Music**: a segunda busca, com faixas e gravadora. Wikipedia: sinopse, produtores e Metacritic. **NeoDB**: nota | fanart.tv (logo do artista), Discogs (nota) | nenhum: o do MusicBrainz exige um banco de 7 GB | ListenBrainz | Metacritic, depois NeoDB e MusicBrainz |
+| Jogo | **Steam**: busca, texto em português, capa, avaliações e Metacritic. **VNDB** para visual novels. Wikipedia e Wikidata: jogos fora da Steam, direção, produção, Metacritic e OpenCritic. **NeoDB**: nota | **IGDB**: jogos de console e antigos, personagens, trailer, tempo para zerar. SteamGridDB: logos fora da Steam. Steam Web API: biblioteca e horas jogadas | VNDB | Steam: novos e "em breve"; IGDB com chave | Metacritic, depois OpenCritic, VNDB, IGDB, Steam e NeoDB |
+| Podcast | **Apple Podcasts** e o feed RSS do programa, com todos os episódios. **NeoDB**: nota | Podcast Index (opcional) | Podcast Index | o RSS de cada programa | NeoDB, quando tem |
+| Audiolivro | **LibriVox**: domínio público, com capítulos e leitores. **Apple Books**: os comerciais. Wikipedia: o livro que é lido, com sinopse, autor e personagens | nenhuma | nenhum | os mais ouvidos da Apple; os futuros não têm lista | nenhuma |
+| Jogo de tabuleiro | Wikipedia e Wikidata: os mais conhecidos | **BoardGameGeek** (token): tudo | nenhum | nenhuma lista | BoardGameGeek |
+| Vídeo | **YouTube**, colando o link na busca: título, canal, miniatura | YouTube Data API: duração e data | nenhum | não se aplica | nenhuma |
 
-- **Sem chave nenhuma** já funcionam série (sem logo), anime, mangá, livro, música, jogo da Steam, visual novel, podcast, audiolivro e vídeo. Filme funciona com o esqueleto do IMDb, sem imagem, e a tela diz que uma chave do TMDB traz o pôster e o elenco. Tabuleiro só por cadastro manual.
-- Cada tipo tem uma **ordem de fontes** que a pessoa pode mudar arrastando. A primeira que estiver pronta responde à busca, e a próxima pronta responde numa fileira própria **(decisão do dono, 2026-12-11)**; as outras só completam o que faltar, como o logo do TMDB sobre os dados do TVmaze **(minha)**.
-- Onde não existe lista de lançamentos (livros futuros, quadrinhos, audiolivros comerciais, tabuleiro), a pessoa digita a data de lançamento na obra, e a data vai para o calendário.
-- Audiolivro ainda não tem busca por título sem chave: o Audnexus só acha pelo código da Audible, e os termos da busca da Audible não foram lidos. Isso se resolve na etapa F.
-- O app não usa endereço não oficial que os termos proíbem: a busca escondida do IMDb, a raspagem do Rotten Tomatoes e do HowLongToBeat. A busca da Audible também fica de fora até os termos dela serem lidos.
-- **Sinopses em português** quando a fonte tiver (TMDB tem); senão, em inglês **(você)**.
+- **Sem chave nenhuma** os doze tipos têm busca **(2026-12-22)**. Filme é achado pela Wikidata quando não há chave do TMDB nem catálogo do IMDb; com o catálogo, funciona com o esqueleto do IMDb mais a sinopse, a capa e o elenco da Wikipedia e da Wikidata; a tela diz que uma chave do TMDB traz o pôster. Jogo de tabuleiro acha só os mais conhecidos.
+- Cada tipo tem uma **ordem de fontes** que a pessoa pode mudar arrastando. Todas as que estiverem prontas respondem à busca, uma depois da outra, cada uma numa fileira própria, mesmo quando uma falha **(2026-12-22; antes eram duas, decisão do dono de 2026-12-11)**. Quando a obra é adicionada, a escolhida é a base e as outras completam o que faltar, como o logo do TMDB sobre os dados do TVmaze **(minha)**.
+- Onde não existe lista de lançamentos (livros futuros, quadrinhos, audiolivros comerciais, tabuleiro), a pessoa põe a data na página da obra, como uma agenda de uma data só, e ela vai para o calendário.
+- **A nota do público** é a do site que as pessoas de cada tipo olham **(você, 2026-12-22)**; sem ela, vale a próxima da coluna. Quadrinho e audiolivro não têm nenhuma, porque nenhuma fonte permitida dá.
+- **Ligar um tipo** que tem fonte com chave mostra, nos ajustes, qual chave melhora aquele tipo e um botão que abre o cartão dela **(você)**.
+- **On the web:** a página da obra leva à página dela em cada site que a conhece. O NeoDB e o Comic Vine pedem esse link em troca dos dados **(minha, 2026-12-22)**.
+- O app não usa endereço não oficial que os termos proíbem: a busca escondida do IMDb, a raspagem do Rotten Tomatoes e do HowLongToBeat, a Audible e o Audnexus.
+- **Sinopses em português** quando a fonte tiver (TMDB, Wikipedia e as edições em português da Open Library têm); senão, em inglês **(você)**. O português só cede quando tem menos de 500 caracteres e o inglês tem pelo menos o dobro **(minha, 2026-12-22)**: assim uma linha solta não substitui uma sinopse inteira.
+- **Da Wikipedia entra só a seção de sinopse** (Premise, Overview, Sinopse), cortada antes de falar de temporadas seguintes; nunca a seção do enredo, que conta o final. Um filme sem essa seção fica com a sinopse curta do TMDB, nunca com o começo do enredo **(você, 2026-12-22)**. O começo do artigo só preenche uma obra sem nenhuma outra sinopse **(minha, 2026-12-22)**.
+- **O título público de uma obra pode sair do computador** para NeoDB (com quem a fez), Steam, IGDB, MangaDex e Wikidata, só quando a fonte não conhece nenhum código dela **(você, 2026-12-22)**. É o título como a primeira fonte o escreveu, nunca como a pessoa o mudou, e nunca o de uma obra feita à mão.
 - Toda nota externa guarda a fonte e a data, e mostra "via MDBList" quando vier de lá.
 - Toda consulta se identifica com o nome e a versão do app e, como contato, o endereço do repositório, nunca o e-mail da pessoa. Cada fonte tem seu freio: 1 por segundo no MusicBrainz, 20 a cada 10 segundos no TVmaze, 4 por segundo no IGDB, e controle diário no MDBList e na OMDb.
 - Chaves e segredos ficam no cofre de credenciais do Windows **(minha)**. Nenhuma chave aparece em cópia de segurança, exportação ou registro de erro, como na versão 1.
@@ -131,7 +135,7 @@ Substitui a tabela de fontes da versão 1. Limites, termos e passo a passo de ca
 
 ### Catálogos baixados
 
-Um catálogo é a cópia de uma fonte guardada no computador. Com ele, a busca daquele tipo também roda na máquina; o texto ainda vai à próxima fonte pronta, numa fileira própria (ver abaixo).
+Um catálogo é a cópia de uma fonte guardada no computador. Com ele, a busca daquele tipo também roda na máquina; o texto ainda vai às fontes prontas, cada uma numa fileira própria (ver abaixo).
 
 | Catálogo | Serve para | Tamanho baixado | A fonte renova |
 |---|---|---|---|
@@ -139,11 +143,11 @@ Um catálogo é a cópia de uma fonte guardada no computador. Com ele, a busca d
 | Open Library | livro: obras, autores, notas | cerca de 3,4 GB | todo mês |
 | VNDB | visual novel | a medir | todo dia |
 | Podcast Index | podcast | cerca de 1,85 GB | toda semana |
-| manami | anime antigo | cerca de 6 MB | parado desde julho de 2026 |
+| manami | anime antigo | cerca de 60 MB | parado desde julho de 2026 |
 
 - **Nada é baixado sem a pessoa pedir.** O cartão da fonte mostra o tamanho e um botão de baixar. Ao ligar um tipo pela primeira vez, o app oferece o catálogo daquele tipo **(minha)**. O IMDb permite a cópia para uso pessoal; baixar só quando a pessoa pede é a leitura mais prudente dos termos dele.
 - O app guarda só os campos que usa, num arquivo SQLite próprio dentro da pasta de dados. Esse arquivo fica **fora da cópia de segurança**, porque dá para baixar de novo **(minha)**.
-- A busca olha primeiro o catálogo e também a próxima fonte pronta, numa fileira própria **(decisão do dono, 2026-12-11)**. A fonte ao vivo também é chamada para os detalhes da obra escolhida (imagens, sinopse).
+- A busca olha primeiro o catálogo e depois cada fonte pronta, cada uma numa fileira própria **(2026-12-22)**. A fonte ao vivo também é chamada para os detalhes da obra escolhida (imagens, sinopse).
 - Renovação ao abrir o app, em segundo plano, com o andamento visível no cartão: no máximo uma vez por semana para IMDb, VNDB e Podcast Index, e uma vez por mês para a Open Library. A pessoa pode desligar a renovação **(minha)**.
 - Nada tirado de um catálogo sai do computador ou entra no repositório.
 
@@ -153,7 +157,7 @@ O app confere as obras que a pessoa acompanha **ao abrir**, em segundo plano; na
 
 - **1 dia** para o que sai toda semana: anime e mangá em andamento, série em exibição, podcast;
 - **3 dias** para filme e jogo que ainda não saíram;
-- **7 dias** para livro, quadrinho, música e audiolivro;
+- **7 dias** para livro, quadrinho, música e audiolivro, e para a série que a pessoa terminou, vinda do TVmaze ou do TMDB, para avisar da temporada nova;
 - **30 dias** para obra terminada e para jogo de tabuleiro.
 
 Mais regras:
@@ -219,21 +223,25 @@ O Comic Vine pede ainda "Data: Comic Vine", com link, em cada página de quadrin
 
 Substitui a página da versão 1, que lembrava demais o Floppy **(você)**. Mistura IMDb, Metacritic, Letterboxd e MyAnimeList. De cima para baixo:
 
-1. **Faixa de topo:** a capa desfocada ao fundo ou, quando a pessoa escolheu um banner, a imagem dela nítida, com o texto todo abaixo **(você)**; a capa à esquerda, o título, o tipo, o ano, o criador e até 3 temas.
+1. **Faixa de topo:** a capa desfocada ao fundo ou, quando a pessoa escolheu um banner, a imagem dela atrás de todo o cabeçalho (capa, título e bilhete), sumindo num degradê na parte de baixo **(você, 2026-12-22)**; a capa à esquerda, o título, o tipo, o ano, o criador e até 3 temas.
 2. **A sua parte:** situação, progresso, nota e o botão de sincronizar. Fica sempre aqui.
 3. **Três números lado a lado**, como no IMDb: a sua nota, a nota do público e a popularidade na fonte (posição ou número de membros). Abaixo, a frase de comparação da versão 1. A crítica (Rotten Tomatoes, Metacritic) fica numa linha própria, como no Metacritic.
-4. Sinopse, com a sua resenha ao lado.
+4. **Sinopse na largura toda** **(você)**, em duas colunas quando é longa. A sua resenha fica ao lado das notas, no bloco 3: uma caixa de tamanho fixo, com até 500 caracteres. Uma resenha antiga mais longa fica inteira **(você, 2026-12-22)**.
 5. **Ficha de fatos**, como no MyAnimeList: formato (TV, filme, OVA, capa dura…), episódios ou páginas, situação de publicação, datas, estúdio ou editora, **obra de origem** (mangá, light novel, original…), gêneros e títulos alternativos.
 6. Onde assistir.
 7. O bloco do tipo: grade de episódios, quadrados de capítulos, faixas do álbum, partidas do jogo de tabuleiro. Na série, o bloco tem duas partes **(você)**:
-   - **Episódios vistos:** uma grade por temporada, um quadrado por episódio, que mostra de longe o que já foi visto e o que falta.
+   - **Episódios vistos:** uma grade por temporada, um quadrado por episódio, que mostra de longe o que já foi visto e o que falta. Escolher um episódio deixa marcar tudo até ele, ou desmarcar dele em diante.
    - **Notas dos episódios**, como no SeriesGraph, em quatro visões **(você)**: Grid (temporadas em colunas, episódios em linhas), Wrapped (cada temporada num bloco), Timeline (as notas na ordem dos episódios, com uma linha por temporada) e List. Cada uma mostra as suas notas, as do público ou as duas lado a lado, com a cor da faixa de nota. Escolher um episódio abre um painel com a nota e uma resenha curta.
-   - Vale para tudo que tem partes **(você)**: episódios, volumes de mangá, atos de livro, edições de quadrinho, faixas de música e capítulos de audiolivro. Mangá e livro podem ir por capítulos, nos ajustes.
+   - Vale para tudo que tem partes **(você)**: episódios, volumes de mangá, atos de livro, edições de quadrinho, faixas de música e capítulos de audiolivro. Mangá alterna entre volumes e capítulos, e livro entre atos e capítulos, na própria página; os ajustes dizem qual abre primeiro **(você, 2026-12-22)**.
+   - Sempre há uma parte escolhida, e a Timeline deixa escolher qualquer uma, mesmo sem nenhuma nota **(você, 2026-12-22)**.
+   - **Volumes que você tem**, só no mangá: um quadrado por volume, para marcar os da estante **(você, 2026-12-22)**.
    - As notas do público vêm do TVmaze, na mesma resposta que já trazia a ficha: nenhum pedido novo sai **(minha)**. As do IMDb por episódio pediriam baixar o catálogo dele de novo, então ficam para depois.
    - Quando nenhuma fonte lista as partes, o total da obra diz quantas são; sem isso, a pessoa diz. A nota de uma parte nunca muda a nota da obra.
 8. Pessoas, trailer (abre no navegador) e histórico de passadas. O elenco e a equipe são duas fileiras de retratos altos, do tamanho das capas, com o nome em negrito e o papel embaixo, sem rosto redondo **(você)**. Da equipe entram criação, direção, roteiro, música, fotografia e arte; produtores não, porque são muitos.
 9. **Related** e **Recommendations**, em blocos separados.
 10. Suas tags e coleções.
+
+**Aba Notes** **(você, 2026-12-22)**: quantas notas a pessoa quiser em cada obra. Cada nota é uma folha livre, no espírito do Paint e do OneNote: texto em qualquer lugar, post-its, caneta, marca-texto, linhas, setas, formas, borracha e fotos (escolhidas, coladas ou soltas na folha), com desfazer e refazer. A folha tem largura fixa e cresce para baixo; as cores são da pessoa e não mudam com o tema. As fotos vão para as cópias de segurança **(minha)**.
 
 - As partes 1 e 2 são fixas. As outras podem ser escondidas e reordenadas nos ajustes, numa lista só, que vale para todos os tipos **(minha)**.
 - Seção sem dado não aparece.
@@ -268,10 +276,12 @@ Exemplo: "One Piece, todo domingo, 00:00 de Tóquio". As datas seguintes são ca
 **Datas das fontes.** As obras da lista ganham datas automáticas, que aparecem como "esperadas":
 
 - próximos episódios de série, pelo TMDB ou TVmaze;
-- dia e hora de exibição de anime, pelo MyAnimeList (com chave) ou pelo calendário do Shikimori (sem chave, que pode atrasar), convertidos do horário do Japão para o fuso da pessoa **(minha)**;
-- lançamento de filmes, jogos e livros planejados, e as datas que a pessoa digitou nas obras.
+- dia e hora de exibição de anime, pelo Kitsu (sem chave) ou pelo MyAnimeList (com chave), convertidos do horário do Japão para o fuso da pessoa; o Shikimori ficou de fora, porque a API dele pede um aplicativo registrado com conta **(minha, 2026-12-22)**;
+- lançamento de filmes, jogos e livros planejados. Onde nenhuma fonte dá a data, a pessoa põe uma agenda de uma data só na obra **(minha, 2026-12-22)**.
 
-**Tela.** Visão de mês e visão em lista, filtro por tipo. Clicar numa data abre a obra. A pessoa pode exportar um arquivo `.ics` para o Google Calendar ou o Outlook; é um arquivo salvo uma vez, não um endereço que fica no ar. Aviso do Windows na hora de um lançamento fica para depois **(minha)**.
+**Quando as duas falam da mesma obra (minha, 2026-12-22).** A agenda da pessoa vale mais: enquanto ela repete, as datas das fontes para aquela obra somem. O dia de um anime só é estimado de hoje em diante, por até 90 dias ou até o fim conhecido, e só quando a fonte dá o próximo episódio, o fim ou o total; sem isso, o app não chuta. Episódios que saem juntos aparecem numa linha só. Obras largadas não entram.
+
+**Tela.** Visão de mês e visão em lista, filtro por tipo. Clicar numa data abre a obra. A página da obra mostra a próxima data e as agendas dela **(minha, 2026-12-22)**. A pessoa pode exportar os próximos 12 meses num arquivo `.ics` para o Google Calendar ou o Outlook; é um arquivo salvo uma vez, não um endereço que fica no ar. Aviso do Windows na hora de um lançamento fica para depois **(minha)**.
 
 ## Sincronizar
 
@@ -343,20 +353,30 @@ Estimativas iniciais. São suposições, editáveis nos ajustes **(minha, aceita
   - **Hide from Discover:** a obra vai para a prateleira "Not interested", com Undo.
 - Uma obra que já está na lista mostra a situação dela no lugar do Bookmark.
 - Os dados:
-  - As listas de populares e de lançamentos vêm das Sources ao vivo que estiverem ligadas: TMDB com chave para filmes, e TVmaze, Kitsu, MangaDex e Open Library para os outros tipos. Essas chamadas não levam nada da pessoa.
+  - As listas de populares e de lançamentos vêm das Sources ao vivo que estiverem ligadas: TMDB com chave para filmes e séries, IGDB e BoardGameGeek com chave, e Kitsu, MyAnimeList, Open Library, Steam, VNDB, MusicBrainz e Apple para os outros tipos. Essas chamadas não levam nada da pessoa.
   - Um catálogo baixado preenche no computador as fileiras de mais bem avaliados, por gênero e por ano. Ele não tem imagens; a capa vem pelo código, de uma Source ligada, ou é desenhada.
 - Uma maquete é mostrada antes de construir.
 
 **O que já está construído (maquete aprovada em 2026-12-21, você).** A primeira parte do Discover veio antes da etapa D ([maquete](../../mockups/2026-12-07-discover.html)):
 
 - "All" tem uma fileira de populares por tipo, com "See all"; cada tipo tem uma grade grande que cresce conforme a pessoa desce.
-- Os populares vêm da primeira fonte pronta que tem essa lista, na ordem da pessoa: TMDB, Kitsu, MyAnimeList ou Open Library. O TVmaze e o MangaDex não entram: não têm lista de populares que sirva. Sem o TMDB pronto, o catálogo do IMDb responde por filmes e séries, com os mais votados.
+- Os populares vêm da primeira fonte pronta que tem essa lista, na ordem da pessoa: TMDB, Kitsu, MyAnimeList, Open Library, IGDB, Steam, VNDB, MusicBrainz, Apple ou BoardGameGeek. O TVmaze e o MangaDex não entram: não têm lista de populares que sirva. Quadrinhos e vídeos não têm lista em fonte nenhuma, por isso o Discover não os mostra. Sem o TMDB pronto, o catálogo do IMDb responde por filmes e séries, com os mais votados.
 - Com o catálogo do IMDb ou da Open Library no computador, filmes, séries e livros também aparecem **de A a Z**: os 5.000 mais conhecidos, com uma barra de letras. "The", "A" e "An" não contam. Uma letra faz a lista começar nela, em vez de rolar até ela: desenhar milhares de capas acima travaria a tela **(minha)**.
 - Uma obra que já está na lista fica no lugar dela, com a situação e a nota.
 - As listas ficam na memória até o programa fechar, os ajustes abrirem ou outra fonte ou catálogo ficar pronto, para o Voltar ser imediato **(minha)**.
-- Ainda não tem: destaque no alto, "Hide from Discover", mais bem avaliados, lançamentos, "Because you liked" e gêneros. Ficam para a etapa D.
 
-**A busca no mesmo estilo (você).** O resultado da barra de busca também vira fileiras de capas, com as mesmas três ações. "In your list" vem primeiro, e depois até duas fileiras por tipo: a primeira fonte pronta (ou o catálogo) e a próxima. Quando a fonte ao vivo tem mais resultados, "Show more" pede a página seguinte só a ela. Um resultado que já está na lista aparece em "In your list", mesmo quando só a Source reconheceu o título digitado. Clicar na capa de um resultado abre a página dele só para olhar: nada entra na lista até a pessoa escolher a situação ali, ou usar o Bookmark ou o "Add as" da capa **(você)**. Abrir uma página e voltar mantém os resultados **(você)**. Capa vem antes do texto; o texto fica curto: título, ano e o tipo.
+**O resto do Discover (etapa D, construída em 2026-12-22; [plano](../plans/2026-12-22-stage-d-discover.md)):**
+
+- Três partes: **Browse**, **Suggestions** e **New releases**. "All" abre com um destaque e as fileiras "New for you", sugeridas, "Because you liked", lançamentos, populares por tipo, mais bem avaliados e um gênero de que a pessoa gosta. Fileira sem nada não aparece.
+- Um tipo mostra Popular, Best rated e A to Z, com gênero e, no catálogo do IMDb, década.
+- O motor das sugestões roda na tela, com as notas da pessoa; o Rust só busca as candidatas, uma vez por dia (de novo na abertura seguinte se alguma fonte não respondeu), e as guarda em arquivo por até 30 dias **(minha)**.
+- **O que passa a sair do computador:** os códigos de até 5 obras de cada tipo com nota 80 ou mais e, para cada tipo, o nome de até 4 gêneros do app. O gênero escolhido em Browse também vai para a fonte. Um tema criado pela pessoa nunca sai. Nota nenhuma sai. Desligar as sugestões para o envio **(minha)**.
+- Uma temporada seguinte de anime não é sugerida a quem não tem a primeira na lista **(minha)**.
+- Livros não têm lista de lançamentos em fonte nenhuma: a Open Library diz o que está sendo lido na semana. Isso aparece em New releases com esse nome, e não na fileira "New releases" de "All" **(minha)**.
+- Discos novos vêm do ListenBrainz, e não do Deezer da versão 1 **(minha)**.
+- "Hide from Discover" em toda capa, com Undo, e a prateleira "Not interested" em Settings, Menu and pages.
+
+**A busca no mesmo estilo (você).** O resultado da barra de busca também vira fileiras de capas, com as mesmas três ações. "In your list" vem primeiro, e depois uma fileira por fonte pronta de cada tipo, com o catálogo primeiro. Quando a fonte ao vivo tem mais resultados, "Show more" pede a página seguinte só a ela. Um resultado que já está na lista aparece em "In your list", mesmo quando só a Source reconheceu o título digitado. Clicar na capa de um resultado abre a página dele só para olhar: nada entra na lista até a pessoa escolher a situação ali, ou usar o Bookmark ou o "Add as" da capa **(você)**. Abrir uma página e voltar mantém os resultados **(você)**. Capa vem antes do texto; o texto fica curto: título, ano e o tipo.
 
 ## Importar
 
@@ -441,8 +461,14 @@ Tudo vale na hora, sem botão de salvar, como na versão 1. Cada aba mostra só 
 
 ## Home, Journal e Statistics
 
-- **Home** continua como na versão 1, com uma fileira nova, "Up next", que mostra as obras da Progress que estão mais perto do fim **(minha)**.
-- A Home fica mais perto da maquete inicial (`docs/mockups/2026-12-04-prototype.html`) **(você)**. "In progress" vira uma grade de cartões baixos **(decisão do dono 6)**, cada um com capa pequena, título e progresso; o "+1" entra na etapa C. Abaixo vêm "New for you" e "Suggested from your ratings" (etapa D) e "Recently finished" em capas. Uma maquete da Home nova é mostrada antes de construir. O "See all" de "In progress" e de "Up next" abre Everything sem filtro **(você)**.
+- **Home** responde a três perguntas, nesta ordem: o que está em andamento, o que acabou há pouco e o que vem a seguir **(você, 2026-12-22)**.
+  - **Continue**: a barra de cartões baixos no alto, com as 6 obras em andamento mexidas por último **(você)**.
+  - **[Tipo] in progress**: uma fileira de capas para cada tipo com obra em andamento, com a barra de progresso e o +1 **(você)**. As fileiras curtas dividem a linha **(minha)**.
+  - **Recently finished** e **Planned**, com todos os tipos juntos **(você)**. A Planned começa pelas de melhor nota do público **(você)**, mostrada em cada capa **(minha)**.
+  - **Popular now**, com o que está em alta e ainda não está na lista **(você)**. Sem internet ou sem Source pronta, a fileira não aparece.
+  - Cada fileira tem uma seta discreta ao lado do título, até 30 obras e, no fim, um cartão "See all" **(você)**. O botão "Pick one for me" saiu **(você)**.
+  - **New for you** e **Suggested from your scores** entraram na etapa D, entre as obras em andamento e as terminadas. Sem nada para mostrar, não aparecem **(minha)**.
+- **Botões** **(você, 2026-12-22)**: sem borda, com um tom leve da cor do texto que escurece sob o ponteiro, e a mesma forma em todo o app. O botão principal de uma tela continua cheio **(minha)**.
 - **Journal** continua como na versão 1.
 - **Statistics** ganha os blocos de tempo gasto: o total, por tipo e por tema, com o selo de estimativa, e quanto do total é medido e quanto é estimado. Os outros blocos da versão 1 continuam, aplicados aos tipos novos quando fizer sentido.
 - Na etapa A, essas três páginas funcionam com o que o app já guarda: situação, nota, passadas e eventos. Os blocos que dependem de partes ou de fontes aparecem quando elas chegam.
@@ -486,7 +512,7 @@ O polimento visual acontece em cada tela à medida que ela é feita, com as skil
 - o estado de cada cartão de provedor, e a consulta de prova ao salvar uma chave (com respostas gravadas, sem internet);
 - a busca local num catálogo pequeno de exemplo;
 - a regra de checagem ao abrir: 1, 3, 7 e 30 dias, e conferir tudo quando o app ficou fechado demais;
-- a ordem de fontes: a primeira pronta responde, a próxima responde numa fileira própria, e as outras só completam.
+- a ordem de fontes: cada fonte pronta responde numa fileira própria, também depois de uma que falhou, e na obra adicionada as outras só completam.
 
 ## Fica com quem constrói
 
@@ -500,7 +526,7 @@ O polimento visual acontece em cada tela à medida que ela é feita, com as skil
 ## O que a pessoa precisa fazer
 
 - Nenhuma chave é obrigatória. Antes da etapa B, vale criar a do **TMDB**, a única que dá imagens a filmes. A do MyAnimeList (nota oficial de anime e mangá) e a do MDBList (Rotten Tomatoes e Metacritic) melhoram o que já funciona.
-- Antes da etapa F, só para os tipos que for ligar: IGDB pela Twitch (jogos fora da Steam), token do BoardGameGeek (tabuleiro), Comic Vine (capas de quadrinho). YouTube, Steam Web API, fanart.tv, SteamGridDB, Discogs, Google Books e OMDb são opcionais.
+- Só para os tipos que for ligar: IGDB pela Twitch (jogos de console), token do BoardGameGeek (tabuleiro, com aprovação que pode levar uma semana ou mais) e Comic Vine (sinopses e capas de quadrinho). YouTube, Steam Web API, fanart.tv, SteamGridDB e Discogs são opcionais e ainda não têm uso.
 - O passo a passo de cada chave, na ordem sugerida, está no [relatório de dados sem chave](../../research/2026-12-05-keyless-metadata-and-providers.md); a página de provedores do app repete cada um.
 - Exportar os arquivos dos serviços de que quiser importar, quando a etapa E chegar.
-- Colar as chaves direto nos ajustes do app, nunca no chat.
+- Colar as chaves direto nos ajustes do app, ou ler todas de um arquivo de texto com uma linha `NOME=chave` por fonte **(você, 2026-12-22)**. Nunca no chat, e nenhuma chave vai dentro do programa nem do repositório, que é público **(minha)**.

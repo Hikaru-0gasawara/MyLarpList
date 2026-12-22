@@ -1,0 +1,7 @@
+{ "more": false, "results": [
+  {"id": "c28", "image": {"sexual": 0, "url": "https://t.vndb.org/ch/92/119992.jpg", "violence": 0}, "name": "Tanaka Yubiseiharukana", "vns": [{"id": "v17", "role": "primary", "spoiler": 0}, {"id": "v19373", "role": "primary", "spoiler": 0}]},
+  {"id": "c23", "image": {"sexual": 0, "url": "https://t.vndb.org/ch/87/119987.jpg", "violence": 0}, "name": "Shounen", "vns": [{"id": "v17", "role": "main", "spoiler": 0}, {"id": "v19373", "role": "main", "spoiler": 0}]},
+  {"id": "c24", "image": {"sexual": 0, "url": "https://t.vndb.org/ch/86/119986.jpg", "violence": 0}, "name": "Kuranari Takeshi", "vns": [{"id": "v17", "role": "main", "spoiler": 0}, {"id": "v19373", "role": "main", "spoiler": 0}]},
+  {"id": "c25", "image": {"sexual": 0, "url": "https://t.vndb.org/ch/84/119984.jpg", "violence": 0}, "name": "Hokuto", "vns": [{"id": "v17", "role": "main", "spoiler": 2}, {"id": "v19373", "role": "main", "spoiler": 2}]},
+  {"id": "c1", "name": "Example Guest", "image": {"url": "https://t.vndb.org/ch/01/1.jpg", "sexual": 0, "violence": 2}, "vns": [{"id": "v17", "role": "appears", "spoiler": 0}]}
+] }

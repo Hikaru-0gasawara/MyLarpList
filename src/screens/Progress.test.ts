@@ -4,7 +4,7 @@ import * as api from "../lib/api";
 import { app, start } from "../lib/state.svelte";
 import { t } from "../lib/strings";
 import { LIBRARY } from "../lib/test-settings";
-import { card } from "../lib/test-works";
+import { card, work } from "../lib/test-works";
 import type { Settings } from "../lib/types";
 import Progress from "./Progress.svelte";
 
@@ -31,23 +31,27 @@ async function open(settings: Settings = LIBRARY) {
 
 beforeEach(() => void (app.works = []));
 
+const line = (title: string) => screen.getByText(title).closest("button")!;
+const titles = () => [...document.querySelectorAll("li b")].map((b) => b.textContent);
+const plus = (title: string) => line(title).parentElement!.querySelector<HTMLElement>("[data-plus]");
+
 test("a line shows the numbers, the percent and what is left, or that there is no total yet", async () => {
   await open();
-  const berserk = screen.getByRole("button", { name: /Berserk/ });
+  const berserk = line("Berserk");
   expect(berserk.textContent).toContain("45 / 120");
   expect(berserk.textContent).toContain("37%");
   expect(berserk.textContent).toContain("75 chapters left");
-  const vagabond = screen.getByRole("button", { name: /Vagabond/ });
+  const vagabond = line("Vagabond");
   expect(vagabond.textContent).toContain(t.progress.noTotal);
   expect(vagabond.textContent).not.toContain("%");
 });
 
 test("the latest chapter stands in for a total, and caught up with it nothing is left", async () => {
   await open();
-  const vinland = screen.getByRole("button", { name: /Vinland/ });
+  const vinland = line("Vinland");
   expect(vinland.textContent).toContain("12 of 1,131 so far");
   expect(vinland.textContent).toContain("1%");
-  const caughtUp = screen.getByRole("button", { name: /One Piece/ }).textContent;
+  const caughtUp = line("One Piece").textContent;
   expect(caughtUp).toContain("1,131 of 1,131 so far");
   expect(caughtUp).not.toContain("%");
   expect(caughtUp).not.toContain("left");
@@ -55,16 +59,52 @@ test("the latest chapter stands in for a total, and caught up with it nothing is
 
 test("a type that is off never shows, and the filter lists only the types that are on", async () => {
   await open();
-  expect(screen.queryByRole("button", { name: /Akira/ })).toBeNull(); // comic is off in the defaults
+  expect(screen.queryByText("Akira")).toBeNull(); // comic is off in the defaults
   const options = [...screen.getByLabelText(t.progress.type).querySelectorAll("option")].map((o) => o.value);
   expect(options).not.toContain("comic");
   await fireEvent.change(screen.getByLabelText(t.progress.type), { target: { value: "book" } });
-  expect(screen.queryByRole("button", { name: /Berserk/ })).toBeNull();
-  expect(screen.getByRole("button", { name: /Dune/ })).toBeTruthy();
+  expect(screen.queryByText("Berserk")).toBeNull();
+  expect(line("Dune")).toBeTruthy();
 });
 
 test("a line opens its work", async () => {
   await open();
-  await fireEvent.click(screen.getByRole("button", { name: /Berserk/ }));
+  await fireEvent.click(line("Berserk"));
   expect(app.route).toEqual({ screen: "work", id: WORKS[0].id });
+});
+
+test("plus one counts the next chapter, and the line stays where it is until the order is chosen again", async () => {
+  await open();
+  await fireEvent.change(screen.getByLabelText(t.progress.order), { target: { value: "left" } });
+  const before = titles();
+  vi.mocked(api.setProgress).mockResolvedValue(work());
+  for (let i = 0; i < 3; i++) await fireEvent.click(plus("Berserk")!);
+  expect(vi.mocked(api.setProgress).mock.calls).toEqual([46, 47, 48].map((n) => [WORKS[0].id, n]));
+  expect(line("Berserk").textContent).toContain("48 / 120");
+  expect(titles()).toEqual(before);
+  expect(api.listWorks).toHaveBeenCalledTimes(1); // Rust would send it first now
+});
+
+test("Most recent, chosen after a plus one, has the work just marked first", async () => {
+  await open();
+  vi.mocked(api.setProgress).mockResolvedValue(work());
+  await fireEvent.click(plus("Vagabond")!);
+  const marked = WORKS.find((w) => w.title === "Vagabond")!;
+  vi.mocked(api.listWorks).mockResolvedValue([{ ...marked, done: marked.done + 1 }, ...WORKS.filter((w) => w !== marked)]);
+  await fireEvent.change(screen.getByLabelText(t.progress.order), { target: { value: "recent" } });
+  await vi.waitFor(() => expect(titles()[0]).toBe("Vagabond"));
+});
+
+test("a line goes to its new place when another order is chosen", async () => {
+  await open();
+  app.works = WORKS.map((w) => (w.title === "Vinland" ? { ...w, done: 1100 } : w));
+  await fireEvent.change(screen.getByLabelText(t.progress.order), { target: { value: "left" } });
+  expect(titles()[0]).toBe("Vinland");
+});
+
+test("only what goes one by one has a plus one: a book is read by the page", async () => {
+  await open();
+  expect(plus("Dune")).toBeNull();
+  expect(plus("Vagabond")!.title).toBe("Mark chapter 8 as read");
+  expect(plus("Vagabond")!.getAttribute("aria-label")).toBe("Vagabond: mark chapter 8 as read");
 });

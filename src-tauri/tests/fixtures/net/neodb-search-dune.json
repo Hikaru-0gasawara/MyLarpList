@@ -1,0 +1,114 @@
+{
+ "data": [
+  {
+   "url": "/book/0DLDQWwINFQmXGfVrd2ihw",
+   "title": "Dune",
+   "orig_title": null,
+   "localized_title": [
+    {
+     "lang": "en",
+     "text": "Dune"
+    }
+   ],
+   "localized_description": [
+    {
+     "lang": "en",
+     "text": "An example of another book."
+    }
+   ],
+   "rating": null,
+   "rating_count": 1,
+   "credits": [
+    {
+     "role": "author",
+     "name": "布萊恩·帕特里克·赫伯特"
+    },
+    {
+     "role": "author",
+     "name": "Kevin J. Anderson"
+    },
+    {
+     "role": "publisher",
+     "name": "Tor Books"
+    }
+   ],
+   "external_resources": []
+  },
+  {
+   "url": "/book/3wi4lNRcX82hZWR1AterGw",
+   "title": "Dune",
+   "orig_title": "",
+   "localized_title": [
+    {
+     "lang": "en",
+     "text": "Dune"
+    }
+   ],
+   "localized_description": [
+    {
+     "lang": "en",
+     "text": "A boy goes to live on a planet of sand, where the only water is what people carry."
+    }
+   ],
+   "rating": 7.8,
+   "rating_count": 19,
+   "credits": [
+    {
+     "role": "author",
+     "name": "Frank Herbert"
+    },
+    {
+     "role": "publisher",
+     "name": "ACE Charter; 25th Anniv edition"
+    }
+   ],
+   "external_resources": []
+  },
+  {
+   "url": "/book/4NiRUWu5WvDdgJvZgZKzRX",
+   "title": "沙丘",
+   "orig_title": "Dune",
+   "localized_title": [
+    {
+     "lang": "zh-cn",
+     "text": "沙丘"
+    }
+   ],
+   "localized_description": [
+    {
+     "lang": "zh-cn",
+     "text": "这是一个例子。"
+    }
+   ],
+   "rating": 8.5,
+   "rating_count": 24,
+   "credits": [
+    {
+     "role": "author",
+     "name": "Frank Herbert"
+    },
+    {
+     "role": "author",
+     "name": "弗兰克·赫伯特"
+    },
+    {
+     "role": "publisher",
+     "name": "江苏凤凰文艺出版社"
+    }
+   ],
+   "external_resources": [
+    {
+     "url": "https://www.goodreads.com/book/show/34203805"
+    },
+    {
+     "url": "https://www.goodreads.com/book/show/44767458"
+    },
+    {
+     "url": "https://bridge.neodb.net/catalog/book/isbn13-9780593099322"
+    }
+   ]
+  }
+ ],
+ "pages": 1,
+ "count": 3
+}

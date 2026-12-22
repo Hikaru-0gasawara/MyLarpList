@@ -1,8 +1,11 @@
 //! Kitsu: anime and manga, no key.
+use chrono::{DateTime, FixedOffset, NaiveDate};
 use serde_json::Value;
 
-use super::text::{encode, facts, get_json_with, minutes, offset, pretty, rating, without_year, year_of, youtube};
-use crate::found::{Details, Extra, Found, Release, Trailer};
+use super::lists::{is_number, next_season, whole_day, word, Wanted};
+use super::synopsis::tidy;
+use super::text::{crew, encode, facts, get_json_with, minutes, offset, pretty, rating, weekly, without_year, year_of, youtube};
+use crate::found::{Details, Extra, Found, Person, Release, Trailer, PEOPLE_MAX};
 use crate::net::{Fetch, NetError};
 use crate::works::MediaType;
 
@@ -29,43 +32,117 @@ pub fn search(f: &dyn Fetch, _key: Option<&str>, t: MediaType, text: &str, page:
 
 /// The works most people have in their lists, best known first.
 pub fn popular(f: &dyn Fetch, _key: Option<&str>, t: MediaType, page: u32, adult: bool) -> Result<(Vec<Found>, bool), NetError> {
-    found_in(&get_json_with(f, &format!("{API}/{}?sort=popularityRank&page%5Blimit%5D=20&page%5Boffset%5D={}", kind(t), offset(page, 20)), &ACCEPT)?, t, adult)
+    list(f, t, "sort=popularityRank", page, adult)
 }
 
-/// The works of a reply to `search` or `popular`, and whether there is another page.
+/// Its categories, by the topic each one is. It has two hundred more, most of them of no use here.
+const CATEGORIES: [(&str, &str); 42] = [
+    ("Action", "action"), ("Adventure", "adventure"), ("Comedy", "comedy"), ("Drama", "drama"), ("Fantasy", "fantasy"), ("Horror", "horror"), ("Mystery", "mystery"), ("Romance", "romance"),
+    ("Sci-fi", "science-fiction"), ("Thriller", "thriller"), ("Crime", "crime"), ("History", "historical"), ("War", "war"), ("Family", "family"), ("Sports", "sports"), ("Slice of life", "slice-of-life"),
+    ("Supernatural", "supernatural"), ("Psychological", "psychological"), ("Satire", "satire"), ("Dark fantasy", "dark-fantasy"), ("Dystopia", "dystopia"), ("Post-apocalyptic", "post-apocalypse"),
+    ("Cyberpunk", "cyberpunk"), ("Space", "space"), ("Time travel", "time-travel"), ("Superheroes", "superhero"), ("Martial arts", "martial-arts"), ("Samurai", "samurai"), ("Pirates", "pirate"),
+    ("Magic", "magic"), ("Vampires", "vampire"), ("Zombies", "zombie"), ("Ghosts", "ghost"), ("Detective", "detective"), ("Politics", "politics"), ("Religion", "religion"), ("Revenge", "revenge"),
+    ("Friendship", "friendship"), ("Coming of age", "coming-of-age"), ("School", "school-life"), ("Music", "music"), ("Food", "cooking"),
+];
+
+/// What a list asks for, without its page.
+fn query(t: MediaType, w: &Wanted) -> Option<String> {
+    if !matches!(t, MediaType::Anime | MediaType::Manga) {
+        return None;
+    }
+    let season = |(year, season): (i32, &str)| (t == MediaType::Anime).then(|| format!("filter%5Bseason%5D={season}&filter%5BseasonYear%5D={year}&sort=popularityRank"));
+    match w {
+        Wanted::Best => Some("sort=ratingRank".into()),
+        Wanted::Topic(topic) => word(&CATEGORIES, topic).map(|slug| format!("filter%5Bcategories%5D={slug}&sort=popularityRank")),
+        Wanted::New(day) => season(super::lists::season(*day)),
+        Wanted::Soon(day) => season(next_season(*day)),
+        Wanted::Like(_) | Wanted::Chapters => None,
+    }
+}
+
+pub fn gives(t: MediaType, w: &Wanted) -> bool {
+    query(t, w).is_some()
+}
+
+pub fn listed(f: &dyn Fetch, _key: Option<&str>, t: MediaType, w: &Wanted, page: u32, adult: bool) -> Result<(Vec<Found>, bool), NetError> {
+    list(f, t, &query(t, w).ok_or(NetError::Refused)?, page, adult)
+}
+
+/// A page of a list, each work with its categories.
+fn list(f: &dyn Fetch, t: MediaType, query: &str, page: u32, adult: bool) -> Result<(Vec<Found>, bool), NetError> {
+    let url = format!("{API}/{}?{query}&include=categories&fields%5Bcategories%5D=title&page%5Blimit%5D=20&page%5Boffset%5D={}", kind(t), offset(page, 20));
+    found_in(&get_json_with(f, &url, &ACCEPT)?, t, adult)
+}
+
+/// How many anime one call may ask the sequels of.
+pub const SEQUELS: usize = 20;
+
+/// The anime that go on from each of these, by its code: only those with a day to come out, which `on` has.
+pub fn sequels(f: &dyn Fetch, codes: &[String], adult: bool) -> Result<Vec<(String, Found)>, NetError> {
+    let ids: Vec<&str> = codes.iter().filter_map(|c| c.strip_prefix("anime/")).filter(|id| is_number(id)).take(SEQUELS).collect();
+    if ids.is_empty() {
+        return Ok(vec![]);
+    }
+    let url = format!("{API}/anime?filter%5Bid%5D={}&page%5Blimit%5D={SEQUELS}&include=mediaRelationships.destination&fields%5BmediaRelationships%5D=role,destination", ids.join(","));
+    let reply = get_json_with(f, &url, &ACCEPT)?;
+    let included = reply["included"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let named = |to: &Value| included.iter().find(|i| i["id"] == to["id"] && i["type"] == to["type"]);
+    let mut out = vec![];
+    for row in reply["data"].as_array().ok_or(NetError::Unreadable)? {
+        let Some(id) = row["id"].as_str() else { continue };
+        for relation in row["relationships"]["mediaRelationships"]["data"].as_array().into_iter().flatten().filter_map(named).filter(|r| r["attributes"]["role"] == "sequel") {
+            let Some(next) = named(&relation["relationships"]["destination"]["data"]).filter(|n| n["type"] == "anime") else { continue };
+            if let Some(found) = one(next, &[], MediaType::Anime, adult).filter(|f| f.on.is_some()) {
+                out.push((format!("anime/{id}"), found));
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// The works of a reply to `search` or to a list, and whether there is another page.
 fn found_in(reply: &Value, t: MediaType, adult: bool) -> Result<(Vec<Found>, bool), NetError> {
     let hits = reply["data"].as_array().ok_or(NetError::Unreadable)?;
     let more = reply["links"]["next"].is_string();
-    let found = hits
-        .iter()
-        .filter_map(|hit| {
-            let attrs = &hit["attributes"];
-            if attrs["subtype"] == "novel" {
-                return None;
-            }
-            let is_adult = attrs["nsfw"] == true || attrs["ageRating"] == "R18";
-            (adult || !is_adult).then_some(())?;
-            Some(Found {
-                source: "kitsu".into(),
-                code: format!("{}/{}", kind(t), hit["id"].as_str()?),
-                media_type: t,
-                title: title_of(attrs)?,
-                year: str_at(attrs, "startDate").and_then(year_of),
-                creator: String::new(),
-                thumb: str_at(&attrs["posterImage"], "small").map(str::to_string),
-                adult: is_adult,
-                anime_like: false,
-            })
-        })
-        .take(20)
-        .collect();
-    Ok((found, more))
+    let included = reply["included"].as_array().map(Vec::as_slice).unwrap_or_default();
+    Ok((hits.iter().filter_map(|hit| one(hit, included, t, adult)).take(20).collect(), more))
+}
+
+/// One work. `included`: where the names of its categories are.
+fn one(hit: &Value, included: &[Value], t: MediaType, adult: bool) -> Option<Found> {
+    let attrs = &hit["attributes"];
+    if attrs["subtype"] == "novel" {
+        return None;
+    }
+    let is_adult = attrs["nsfw"] == true || attrs["ageRating"] == "R18";
+    (adult || !is_adult).then_some(())?;
+    let categories = hit["relationships"]["categories"]["data"].as_array().into_iter().flatten();
+    Some(Found {
+        source: "kitsu".into(),
+        code: format!("{}/{}", kind(t), hit["id"].as_str()?),
+        media_type: t,
+        title: title_of(attrs)?,
+        year: str_at(attrs, "startDate").and_then(year_of),
+        creator: String::new(),
+        thumb: str_at(&attrs["posterImage"], "small").map(str::to_string),
+        adult: is_adult,
+        anime_like: false,
+        topics: categories.filter_map(|c| included.iter().find(|i| i["id"] == c["id"] && i["type"] == "categories")).filter_map(|c| str_at(&c["attributes"], "title")).map(str::to_string).collect(),
+        on: whole_day(&attrs["startDate"]),
+    })
 }
 
 /// The sections of the work's page: the trailer and the facts. One with nothing in it is left out.
 fn extras(attrs: &Value) -> Vec<(String, Extra)> {
     let trailer = str_at(attrs, "youtubeVideoId").and_then(youtube).map(|url| Trailer { url, name: "Trailer".into() });
     let text = |key: &str| str_at(attrs, key).map(str::to_string);
+    let start = str_at(attrs, "startDate").and_then(|d| d.parse::<NaiveDate>().ok());
+    // Kitsu tells the hour of the next episode only for a few long ones.
+    let next = str_at(attrs, "nextRelease").and_then(|d| DateTime::parse_from_rfc3339(d).ok()).map(|d| d.with_timezone(&FixedOffset::east_opt(9 * 3600).unwrap()).format("%Y-%m-%dT%H:%M").to_string());
+    let (end, count) = (str_at(attrs, "endDate"), attrs["episodeCount"].as_u64());
+    // One with no end in sight may have changed its weekday since it began: One Piece did.
+    let one = next.or(start.filter(|_| end.is_some() || count.is_some()).map(|d| d.to_string())).filter(|_| str_at(attrs, "status") != Some("finished"));
+    let airs = weekly(str_at(attrs, "subtype"), one, start, end, count);
     let facts = facts([
         ("format", str_at(attrs, "subtype").map(pretty)),
         ("start", text("startDate")),
@@ -73,8 +150,46 @@ fn extras(attrs: &Value) -> Vec<(String, Extra)> {
         ("end", text("endDate").filter(|_| str_at(attrs, "status") == Some("finished"))),
         ("runtime", minutes(attrs["episodeLength"].as_u64())),
         ("age_rating", text("ageRating")),
-    ]);
+    ].into_iter().chain(airs));
     [trailer.map(Extra::Trailer), facts].into_iter().flatten().map(|e| ("kitsu".to_string(), e)).collect()
+}
+
+/// The attributes of what a row of a reply points to under this name.
+fn linked<'a>(reply: &'a Value, row: &Value, name: &str) -> Option<&'a Value> {
+    let to = &row["relationships"][name]["data"];
+    reply["included"].as_array()?.iter().find(|i| i["id"] == to["id"] && i["type"] == to["type"]).map(|i| &i["attributes"])
+}
+
+/// Who gives the voices of an anime, each with their character, or the characters of a manga, the main ones first; and who made the work.
+/// Two more calls, never worth losing the work: one that fails gives none.
+fn people(f: &dyn Fetch, t: MediaType, id: &str) -> Vec<(String, Extra)> {
+    const FIELDS: &str = "page%5Blimit%5D=20&fields%5Bcharacters%5D=canonicalName,image&fields%5Bpeople%5D=name,image";
+    let ask = |path: String| get_json_with(f, &format!("{API}/{path}&{FIELDS}"), &ACCEPT).unwrap_or_default();
+    let rows = |reply: &'_ Value| reply["data"].as_array().cloned().unwrap_or_default();
+    let photo = |who: &Value| str_at(&who["image"], "medium").or_else(|| str_at(&who["image"], "original")).map(str::to_string);
+    let (media, voices) = if t == MediaType::Manga { ("Manga", "") } else { ("Anime", "&filter%5Blanguage%5D=Japanese") };
+    let reply = ask(format!("castings?filter%5BmediaType%5D={media}&filter%5BmediaId%5D={id}&filter%5BisCharacter%5D=true{voices}&include=character,person&sort=-featured"));
+    let mut cast: Vec<Person> = vec![];
+    for row in rows(&reply) {
+        let Some(character) = linked(&reply, &row, "character") else { continue };
+        let part = str_at(character, "canonicalName").unwrap_or_default().to_string();
+        let one = match linked(&reply, &row, "person") {
+            Some(voice) => Person { name: str_at(voice, "name").unwrap_or_default().to_string(), role: part, photo: photo(voice) },
+            None if t == MediaType::Manga => Person { name: part, role: String::new(), photo: photo(character) },
+            None => continue,
+        };
+        if !one.name.is_empty() && cast.len() < PEOPLE_MAX && !cast.iter().any(|p| p.name == one.name) {
+            cast.push(one);
+        }
+    }
+    let reply = ask(format!("{}/{id}/staff?include=person", kind(t)));
+    let staff: Vec<(String, String, Option<String>)> = rows(&reply)
+        .iter()
+        .filter_map(|row| Some((str_at(&row["attributes"], "role")?.to_string(), linked(&reply, row, "person")?)))
+        .flat_map(|(roles, who)| roles.split(", ").map(|job| (job.to_string(), str_at(who, "name").unwrap_or_default().to_string(), photo(who))).collect::<Vec<_>>())
+        .collect();
+    let made: Vec<(&str, &str, Option<String>)> = staff.iter().map(|(job, name, photo)| (job.as_str(), name.as_str(), photo.clone())).collect();
+    [(!cast.is_empty()).then_some(Extra::Cast(cast)), crew(&made)].into_iter().flatten().map(|e| ("kitsu".to_string(), e)).collect()
 }
 
 pub fn details(f: &dyn Fetch, _key: Option<&str>, t: MediaType, code: &str) -> Result<Details, NetError> {
@@ -99,6 +214,7 @@ pub fn details(f: &dyn Fetch, _key: Option<&str>, t: MediaType, code: &str) -> R
         _ => None,
     };
     let average = str_at(attrs, "averageRating").and_then(|v| v.parse::<f64>().ok());
+    let raw = str_at(attrs, "synopsis").unwrap_or_default().trim();
     Ok(Details {
         source: "kitsu".into(),
         code: code.to_string(),
@@ -107,17 +223,21 @@ pub fn details(f: &dyn Fetch, _key: Option<&str>, t: MediaType, code: &str) -> R
         original_title: str_at(attrs, "canonicalTitle").map(str::to_string),
         year: str_at(attrs, "startDate").and_then(year_of),
         creator: String::new(),
-        synopsis: str_at(attrs, "synopsis").unwrap_or_default().trim().to_string(),
+        synopsis: tidy(raw),
         synopsis_pt: false,
+        older: vec![raw.to_string()],
+        article: None,
+        lead: false,
         cover: str_at(&attrs["posterImage"], "large").map(str::to_string),
         genres: of_type("categories").filter_map(|c| str_at(c, "title").map(str::to_string)).collect(),
         total: attrs["episodeCount"].as_u64().or_else(|| attrs["chapterCount"].as_u64()).map(|n| n as u32),
+        volumes: attrs["volumeCount"].as_u64().filter(|n| *n > 0).map(|n| n as u32),
         release,
         latest: None,
         latest_from: None,
         codes,
         ratings: average.map(|v| rating("kitsu", v, 100, None, None)).into_iter().collect(),
-        extras: extras(attrs),
+        extras: people(f, t, &encode(id)).into_iter().chain(extras(attrs)).collect(),
         episodes: None,
     })
 }
@@ -152,7 +272,11 @@ mod tests {
     }
 
     fn popular_url(kind: &str, offset: u32) -> String {
-        format!("{SEARCH}/{kind}?sort=popularityRank&page%5Blimit%5D=20&page%5Boffset%5D={offset}")
+        list_url(kind, "sort=popularityRank", offset)
+    }
+
+    fn list_url(kind: &str, query: &str, offset: u32) -> String {
+        format!("{SEARCH}/{kind}?{query}&include=categories&fields%5Bcategories%5D=title&page%5Blimit%5D=20&page%5Boffset%5D={offset}")
     }
 
     /// The works of the first page.
@@ -245,7 +369,7 @@ mod tests {
         popular(&spy, None, Anime, 1, false).unwrap();
         details(&spy, None, Anime, "anime/12").unwrap();
         let seen = spy.1.lock().unwrap();
-        assert_eq!(seen.len(), 3);
+        assert_eq!(seen.len(), 5, "the voices and the staff are two more");
         assert!(seen.iter().all(|h| *h == vec![("Accept".to_string(), "application/vnd.api+json".to_string())]));
     }
 
@@ -292,9 +416,48 @@ mod tests {
     }
 
     #[test]
+    fn kitsu_reads_the_voices_the_characters_and_the_staff() {
+        const FIELDS: &str = "page%5Blimit%5D=20&fields%5Bcharacters%5D=canonicalName,image&fields%5Bpeople%5D=name,image";
+        let castings = |media: &str, voices: &str| format!("{SEARCH}/castings?filter%5BmediaType%5D={media}&filter%5BmediaId%5D=12&filter%5BisCharacter%5D=true{voices}&include=character,person&sort=-featured&{FIELDS}");
+        let rec = Recorded::new(&[
+            (&castings("Anime", "&filter%5Blanguage%5D=Japanese"), 200, Some("kitsu-castings-hand.json")),
+            (&castings("Manga", ""), 200, Some("kitsu-castings-hand.json")),
+            (&format!("{SEARCH}/anime/12/staff?include=person&{FIELDS}"), 200, Some("kitsu-staff-hand.json")),
+        ]);
+        let row = |e: &(String, Extra)| match &e.1 {
+            Extra::Cast(p) | Extra::Crew(p) => p.iter().map(|p| (p.name.clone(), p.role.clone(), p.photo.clone())).collect::<Vec<_>>(),
+            _ => panic!("no people"),
+        };
+        let one = |name: &str, role: &str, photo: Option<&str>| (name.to_string(), role.to_string(), photo.map(|p| format!("https://media.kitsu.app/{p}.jpeg")));
+        let anime = people(&rec, Anime, "12");
+        assert_eq!(anime.iter().map(|(s, e)| (s.as_str(), e.kind())).collect::<Vec<_>>(), [("kitsu", "cast"), ("kitsu", "crew")]);
+        // A voice with two characters comes once, and a character with no voice does not.
+        assert_eq!(row(&anime[0]), [one("Casey Mock", "The Keeper", Some("person/1/original"))]);
+        assert_eq!(row(&anime[1]), [one("Avery Sample", "Director, Writer", Some("person/2/medium"))]);
+        // A manga has characters, and here one of them has a voice too.
+        assert_eq!(row(&people(&rec, Manga, "12")[0])[1], one("The Tide", "", None));
+    }
+
+    #[test]
     fn a_kitsu_work_still_airing_has_no_end_though_it_says_when() {
         let airing = json!({ "status": "current", "startDate": "2026-10-04", "endDate": "2026-12-20" });
         assert_eq!(facts_of(&extras(&airing)), ["start: 2026-10-04"]);
+    }
+
+    #[test]
+    fn a_kitsu_series_still_airing_says_one_day_of_its_week_and_the_last() {
+        let airs = |more: Value| {
+            let mut attrs = json!({ "status": "current", "subtype": "TV", "startDate": "2026-10-04" });
+            attrs.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            facts_of(&extras(&attrs))[2..].to_vec()
+        };
+        assert!(airs(json!({})).is_empty());
+        assert_eq!(airs(json!({ "nextRelease": "2026-12-27T09:30:00.000+09:00" })), ["airs: 2026-12-27T09:30"]);
+        assert_eq!(airs(json!({ "episodeCount": 12 })), ["airs: 2026-10-04", "until: 2026-12-20"]);
+        // The planned end wins over the count, and the next episode, in any zone, over the first.
+        assert_eq!(airs(json!({ "episodeCount": 12, "endDate": "2026-12-27", "nextRelease": "2026-12-27T00:30:00.000+00:00" })), ["airs: 2026-12-27T09:30", "until: 2026-12-27"]);
+        assert_eq!(airs(json!({ "status": "finished" })), [""; 0]);
+        assert!(airs(json!({ "subtype": "movie", "endDate": "2026-10-04" })).is_empty());
     }
 
     #[test]
@@ -308,5 +471,34 @@ mod tests {
     fn a_reply_that_is_not_json_is_unreadable() {
         let rec = Recorded::new(&[(&url("anime", "x"), 200, Some("not-json-example.html"))]);
         assert_eq!(search(&rec, None, Anime, "x", false).unwrap_err(), NetError::Unreadable);
+    }
+
+    #[test]
+    fn the_lists_of_kitsu_come_with_the_categories_of_each_work() {
+        let day = "2026-12-22".parse().unwrap();
+        let lists = [
+            (Anime, "anime", Wanted::Best, "sort=ratingRank"),
+            (Manga, "manga", Wanted::Topic("Sci-fi".into()), "filter%5Bcategories%5D=science-fiction&sort=popularityRank"),
+            (Anime, "anime", Wanted::Soon(day), "filter%5Bseason%5D=winter&filter%5BseasonYear%5D=2027&sort=popularityRank"),
+            (Anime, "anime", Wanted::New(day), "filter%5Bseason%5D=fall&filter%5BseasonYear%5D=2026&sort=popularityRank"),
+        ];
+        for (t, kind, wanted, query) in lists {
+            let rec = Recorded::new(&[(&list_url(kind, query, 0), 200, Some("kitsu-season.json"))]);
+            let (found, more) = listed(&rec, None, t, &wanted, 1, false).unwrap();
+            assert_eq!((found.len(), more), (3, true), "{wanted:?}");
+            assert_eq!((found[0].topics.contains(&"Action".to_string()), found[0].on.as_deref()), (true, Some("2026-10-01")));
+        }
+        assert!(!gives(Manga, &Wanted::New(day)) && !gives(Anime, &Wanted::Like("anime/1".into())) && !gives(Anime, &Wanted::Topic("Western".into())));
+    }
+
+    #[test]
+    fn the_sequels_of_several_anime_come_in_one_call_and_nothing_else_related_does() {
+        let url = format!("{SEARCH}/anime?filter%5Bid%5D=1376,7442&page%5Blimit%5D=20&include=mediaRelationships.destination&fields%5BmediaRelationships%5D=role,destination");
+        let rec = Recorded::new(&[(&url, 200, Some("kitsu-sequels.json"))]);
+        let codes = ["anime/1376", "manga/14916", "anime/7442", "anime/../7"].map(String::from);
+        let found: Vec<_> = sequels(&rec, &codes, false).unwrap().into_iter().map(|(of, f)| (of, f.code, f.title, f.on)).collect();
+        assert_eq!(found, [("anime/7442".to_string(), "anime/8671".to_string(), "Attack on Titan Season 2".to_string(), Some("2017-04-01".to_string()))]);
+        // Nothing to ask with is no call.
+        assert!(sequels(&Recorded::new(&[]), &["manga/14916".to_string()], false).unwrap().is_empty());
     }
 }

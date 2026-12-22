@@ -1,0 +1,33 @@
+{
+ "payload": {
+  "count": 4,
+  "offset": 0,
+  "range": "all_time",
+  "release_groups": [
+   {
+    "artist_name": "Radiohead",
+    "listen_count": 1462621,
+    "release_group_mbid": "b1392450-e666-3926-a536-22c65f834433",
+    "release_group_name": "OK Computer"
+   },
+   {
+    "artist_name": "Nirvana",
+    "listen_count": 1339951,
+    "release_group_mbid": "1b022e01-4da6-387b-8658-8678046e4cef",
+    "release_group_name": "Nevermind"
+   },
+   {
+    "artist_name": "Linkin Park",
+    "listen_count": 1154295,
+    "release_group_mbid": "09474d62-17dd-3a4f-98fb-04c65f38a479",
+    "release_group_name": "Meteora"
+   },
+   {
+    "artist_name": "Single Example",
+    "listen_count": 1,
+    "release_group_mbid": "00000000-0000-4000-8000-000000000020",
+    "release_group_name": "A Lone Song"
+   }
+  ]
+ }
+}

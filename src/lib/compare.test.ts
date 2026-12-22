@@ -51,6 +51,11 @@ test("the_public_is_imdb_for_movies_and_myanimelist_for_anime_with_fallbacks", (
   const ol = rating("openlibrary", 3.7, 5);
   expect(publicRating(work({ media_type: "book", ratings: [ol] }))).toBe(ol);
   expect(publicRating(work({ media_type: "game", ratings: [imdb] }))).toBeNull();
+  // A game is measured by Metacritic, and those are critics.
+  const metacritic = rating("metacritic", 94, 100, null), steam = rating("steam", 96, 100);
+  expect(publicRating(work({ media_type: "game", ratings: [steam, metacritic] }))).toBe(metacritic);
+  expect(publicRating(work({ media_type: "game", ratings: [steam] }))).toBe(steam);
+  expect([said(95, metacritic), said(50, metacritic)]).toEqual(["You and most critics agree.", "You did not like it. Most critics love it."]);
 });
 
 test("a_rating_out_of_5_is_compared_out_of_100", () => {

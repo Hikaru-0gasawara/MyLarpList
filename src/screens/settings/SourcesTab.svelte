@@ -19,7 +19,7 @@
   import { cardState, countryName, giveMark, inUse, SOURCE_CATALOG, WATCH_COUNTRIES, type CardState, type Give, type Mark, type SourceInfo } from "../../lib/sources";
   import { app, back, changeSettings, fail, go, sentence } from "../../lib/state.svelte";
   import { t } from "../../lib/strings";
-  import type { CatalogState, MediaType, Slot, SourceState } from "../../lib/types";
+  import type { CatalogState, KeyRead, MediaType, Saved, Slot, SourceState } from "../../lib/types";
 
   const uid = $props.id();
   const BY_NAME = [...SOURCE_CATALOG].sort((a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" }));
@@ -33,6 +33,7 @@
   let find = $state<HTMLInputElement>();
   // By Source: the key typed and not saved yet, whether its test call is running, and what the last Save or Remove said.
   let typed = $state<Record<string, string>>({});
+  let secrets = $state<Record<string, string>>({}); // the second half, for the key that has two
   let testing = $state<Record<string, boolean>>({});
   let said = $state<Record<string, { text: string; bad: boolean }>>({});
   let field = $state<HTMLInputElement>();
@@ -93,22 +94,50 @@
     if (opened?.id === id && (!at || at === document.body || at === saveButton)) field?.focus();
   }
 
+  const savedText = (name: string, answer: Saved) => (answer === "Ok" ? t.sources.saved : answer === "NoAnswer" ? t.sources.noAnswer(name) : t.sources.odd(name, answer.Odd));
+
+  // What came of the keys of a file; `null` before one was read.
+  let read = $state.raw<KeyRead[] | null>(null);
+  let reading = $state(false);
+  let readProblem = $state("");
+  async function importKeys() {
+    if (reading) return;
+    [reading, readProblem] = [true, ""];
+    try {
+      read = (await api.importKeys()) ?? read;
+      await refresh();
+    } catch (e) {
+      readProblem = sentence(e);
+    }
+    reading = false;
+  }
+
   // Not in the line of `inOrder`: the test call can take 30 s, and Rust does not hold the list while it waits.
   async function saveKey(info: SourceInfo) {
     const id = info.id;
     if (testing[id]) return;
+    const [half, other] = [typed[id]?.trim() ?? "", secrets[id]?.trim() ?? ""];
+    if (info.secret && !half !== !other) {
+      said[id] = { text: t.sources.bothHalves, bad: true };
+      return;
+    }
     testing[id] = true;
     delete said[id];
     try {
-      const answer = await api.saveKey(id, typed[id] ?? "");
-      typed[id] = "";
-      said[id] = { text: answer === "Ok" ? t.sources.saved : answer === "NoAnswer" ? t.sources.noAnswer(info.name) : t.sources.odd(info.name, answer.Odd), bad: false };
+      const answer = await api.saveKey(id, info.secret && half ? `${half}:${other}` : half);
+      typed[id] = secrets[id] = "";
+      said[id] = { text: savedText(info.name, answer), bad: false };
       await refresh();
     } catch (e) {
       said[id] = { text: sentence(e), bad: true }; // what was typed stays, to be fixed
     }
     testing[id] = false;
     await backToField(id);
+  }
+
+  function typing(into: Record<string, string>, id: string, value: string) {
+    into[id] = value;
+    delete said[id];
   }
 
   async function removeKey(id: string) {
@@ -190,8 +219,8 @@
             e.preventDefault();
             void saveKey(info);
           }}>
-          <label for="{uid}-field">{t.sources.keyLabel(info.name)}</label>
-          <div class="row">
+          <label for="{uid}-field">{info.secret ? t.sources.clientId : t.sources.keyLabel(info.name)}</label>
+          {#if info.secret}
             <input
               id="{uid}-field"
               class="field"
@@ -204,10 +233,38 @@
               placeholder={one.key_saved ? t.sources.keySaved : undefined}
               aria-invalid={said[info.id]?.bad ? "true" : undefined}
               aria-describedby="{uid}-said"
-              oninput={(e) => {
-                typed[info.id] = e.currentTarget.value;
-                delete said[info.id];
-              }} />
+              oninput={(e) => typing(typed, info.id, e.currentTarget.value)} />
+            <label for="{uid}-secret">{t.sources.clientSecret}</label>
+          {/if}
+          <div class="row">
+            {#if info.secret}
+              <input
+                id="{uid}-secret"
+                class="field"
+                type="password"
+                autocomplete="off"
+                spellcheck="false"
+                value={secrets[info.id] ?? ""}
+                readonly={testing[info.id]}
+                placeholder={one.key_saved ? t.sources.keySaved : undefined}
+                aria-invalid={said[info.id]?.bad ? "true" : undefined}
+                aria-describedby="{uid}-said"
+                oninput={(e) => typing(secrets, info.id, e.currentTarget.value)} />
+            {:else}
+              <input
+                id="{uid}-field"
+                class="field"
+                type="password"
+                autocomplete="off"
+                spellcheck="false"
+                bind:this={field}
+                value={typed[info.id] ?? ""}
+                readonly={testing[info.id]}
+                placeholder={one.key_saved ? t.sources.keySaved : undefined}
+                aria-invalid={said[info.id]?.bad ? "true" : undefined}
+                aria-describedby="{uid}-said"
+                oninput={(e) => typing(typed, info.id, e.currentTarget.value)} />
+            {/if}
             <button class="btn" bind:this={saveButton} disabled={testing[info.id]}>{t.form.save}</button>
             {#if one.key_saved}
               <button type="button" class="btn" disabled={testing[info.id]} onclick={() => removeSure?.show()}>{t.sources.remove}</button>
@@ -270,6 +327,28 @@
       {#each WATCH_COUNTRIES as code (code)}<option value={code}>{countryName(code)}</option>{/each}
     </select>
     <p class="dim hint" id="{uid}-country-hint">{t.sources.watchCountryHint}</p>
+  </section>
+
+  <section class="keys" aria-labelledby="{uid}-keys">
+    <h2 id="{uid}-keys">{t.sources.keys.title}</h2>
+    <p class="dim hint">{t.sources.keys.hint}</p>
+    <button class="btn" aria-disabled={reading} aria-describedby="{uid}-vault" onclick={importKeys}><Icon name="key" />{t.sources.keys.read}</button>
+    <p class="dim hint" id="{uid}-vault">{t.sources.keys.privacy}</p>
+    <div role="status">
+      {#if reading}
+        <p>{t.sources.keys.reading}</p>
+      {:else if readProblem}
+        <p class="err">{readProblem}</p>
+      {:else if read && !read.length}
+        <p class="err">{t.sources.keys.none}</p>
+      {:else if read}
+        <ul>
+          {#each read as key (key.source)}
+            <li class:err={key.problem}><Icon name={key.problem ? "warning" : "check"} /><b>{nameOf(key.source)}</b> {key.saved ? savedText(nameOf(key.source), key.saved) : key.problem}</li>
+          {/each}
+        </ul>
+      {/if}
+    </div>
   </section>
 
   <search class="tools">
@@ -340,6 +419,10 @@
   .adult{margin-bottom:18px;display:grid;gap:4px;justify-items:start}
   .adult .switch:not(:first-child),.pick{margin-top:12px}
   .pick{font-weight:600}
+  .keys{margin-bottom:24px;display:grid;gap:10px;justify-items:start}
+  .keys h2{margin:0}
+  .keys ul{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+  .keys li{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}
   .tools{display:flex;flex-wrap:wrap;gap:12px 16px;align-items:end;margin-bottom:16px}
   .tools label{display:grid;gap:4px}
   .tools label span{font-size:.86em;color:var(--dim)}
@@ -368,8 +451,8 @@
   :global([data-theme=light]) .state[data-state=attention]{color:#b02a1a}
   .state[data-state=off],.state[data-state=unavailable],.state[data-state=later]{color:var(--dim);font-weight:400}
 
-  .ghost{margin:-8px 0 10px -10px;padding:5px 10px;border-color:transparent;background:none}
-  .ghost:hover{background:color-mix(in srgb,var(--raise) 70%,transparent)}
+  .ghost{margin:-8px 0 10px -10px;padding:5px 10px;background:none}
+  .ghost:hover{background:color-mix(in srgb,var(--ink) 8%,transparent)}
   .open{display:grid;gap:20px;max-width:860px}
   .open header{display:grid;grid-template-columns:56px minmax(0,1fr) auto;gap:4px 16px;align-items:start}
   .open .mono{width:56px;height:56px;font-size:20px}
@@ -378,13 +461,12 @@
   h3{font:600 16px/1.3 var(--num);margin:0 0 10px}
   h4{font-weight:600;margin:0 0 6px}
   .hint{margin-top:4px;font-size:.92em;max-width:70ch}
-  .switch{display:inline-flex;gap:9px;align-items:center;font-weight:600}
-  .switch input{accent-color:var(--ink);width:17px;height:17px;margin:0}
   .link{border:0;background:none;padding:0;color:var(--ink);text-decoration:underline;text-underline-offset:3px}
   ol{margin:8px 0 16px;padding-left:22px;display:grid;gap:4px;max-width:70ch}
   form label{display:block;margin-bottom:5px;font-weight:600}
   .row{display:flex;flex-wrap:wrap;gap:8px}
   .row .field{flex:1 1 260px;min-width:0;max-width:440px}
+  form > .field{display:block;width:100%;max-width:440px;margin-bottom:10px}
   .field::placeholder{color:var(--dim)}
   .said{margin-top:6px}
   .said:empty{position:absolute}

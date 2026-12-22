@@ -1,7 +1,7 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import type { Added, Boot, CatalogState, CollectionCard, DiscoverReply, Found, JournalDay, MediaType, NewWork, Period, Preview, Saved, SearchReply, Settings, PartUnit, SourceState, Stats, Status, Tag, Work, WorkCard, WorkEdit } from "./types";
+import type { Added, Boot, CalendarDates, CatalogState, CollectionCard, DiscoverReply, Found, KeyRead, JournalDay, MediaType, Narrow, News, NewWork, Note, Period, Preview, Releases, Rule, Saved, Schedule, SearchReply, Settings, PartUnit, SourceState, Stats, Status, Suggested, Tag, Work, WorkCard, WorkEdit } from "./types";
 
 let coversDir = "";
 
@@ -37,6 +37,22 @@ type Place = { unit: PartUnit; season: number; number: number };
 export const setPartScore = (id: number, at: Place, score: number | null) => invoke<Work>("set_part_score", { id, at, score });
 export const setPartReview = (id: number, at: Place, review: string) => invoke<Work>("set_part_review", { id, at, review });
 export const setPartCount = (id: number, unit: PartUnit, season: number, count: number) => invoke<Work>("set_part_count", { id, unit, season, count });
+/** Marks these volumes as on the person's shelf, or not. */
+export const setOwned = (id: number, numbers: number[], owned: boolean) => invoke<Work>("set_owned", { id, numbers, owned });
+/** The Schedules, and the dates the Sources gave between two days, of every work or of one. */
+export const getCalendar = (from: string, to: string, workId: number | null = null) => invoke<CalendarDates>("get_calendar", { from, to, workId });
+export const addSchedule = (rule: Rule) => invoke<Schedule>("add_schedule", { rule });
+export const saveSchedule = (id: number, rule: Rule) => invoke<Schedule>("save_schedule", { id, rule });
+export const deleteSchedule = (id: number) => invoke<void>("delete_schedule", { id });
+/** Asks where to save the dates as a file for another program. Null when the person gave up. */
+export const saveCalendar = (text: string) => invoke<string | null>("save_calendar", { text });
+export const listNotes = (workId: number) => invoke<Note[]>("list_notes", { workId });
+export const addNote = (workId: number, title: string, body: string) => invoke<Note>("add_note", { workId, title, body });
+export const saveNote = (workId: number, id: number, title: string, body: string) => invoke<Note>("save_note", { workId, id, title, body });
+/** Stores a photo for a Note and answers the name of its file, for `coverUrl`. Sent as it is: as JSON it would be four times larger. */
+export const addPhoto = async (workId: number, photo: Blob) => invoke<string>("add_photo", await photo.arrayBuffer(), { headers: { work: String(workId) } });
+/** Answers the Note as it was, for Undo. */
+export const deleteNote = (workId: number, id: number) => invoke<Note>("delete_note", { workId, id });
 export const setReview = (id: number, review: string) => invoke<Work>("set_review", { id, review });
 
 // The ones that open a window of the system answer null when the person gives up.
@@ -89,6 +105,8 @@ export const onChecked = (then: () => void) => listen("checked", then);
 export const sourcesState = () => invoke<SourceState[]>("sources_state");
 /** Tests the key with one call. A refused key rejects with a sentence; the key is never sent back. */
 export const saveKey = (source: string, key: string) => invoke<Saved>("save_key", { source, key });
+/** Asks for a file with keys and saves each. Null when the person cancelled. */
+export const importKeys = () => invoke<KeyRead[] | null>("import_keys");
 export const removeKey = (source: string) => invoke<void>("remove_key", { source });
 export const catalogsState = () => invoke<CatalogState[]>("catalogs_state");
 /** Rejects with a sentence when the Source is off, the disk is short or the Catalog is already being downloaded. */
@@ -103,7 +121,16 @@ export const searchSources = (mediaType: MediaType, text: string, skip: string[]
 /** One more page (from 1) of what a live Source answered to the same text. Only it is asked; `found` and `in_list` are of that page. */
 export const searchMore = (mediaType: MediaType, text: string, source: string, page: number) => invoke<SearchReply>("search_more", { mediaType, text, source, page });
 /** One page (from 1) of the popular works of a type. `source`: null for the first page, where Rust picks the first ready Source or a Catalog; then the one that gave the first page, and only it is asked. */
-export const discover = (mediaType: MediaType, source: string | null, page: number) => invoke<DiscoverReply>("discover", { mediaType, source, page });
+export const discover = (mediaType: MediaType, source: string | null, page: number, filter: Partial<Narrow> = {}) => invoke<DiscoverReply>("discover", { mediaType, source, page, filter });
+/** What may be suggested of a type. The Sources are asked once a day, or now with `again`, by the codes of the `liked` works and by the `topics` that each has a word for. */
+export const suggested = (mediaType: MediaType, liked: number[], topics: string[], again = false) => invoke<Suggested>("suggested", { mediaType, liked, topics, again });
+/** What is new of a type, asked once a day, or now with `again`. */
+export const releases = (mediaType: MediaType, again = false) => invoke<Releases>("releases", { mediaType, again });
+export const hideWork = (found: Found) => invoke<void>("hide_work", { found });
+export const unhideWork = (source: string, code: string) => invoke<void>("unhide_work", { source, code });
+export const listHidden = () => invoke<Found[]>("list_hidden");
+export const listNews = () => invoke<News[]>("list_news");
+export const closeNews = (id: number) => invoke<void>("close_news", { id });
 /** The up to 5,000 works of a type with the most votes in its Catalog (`titles` of a DiscoverReply), the best known first. Nothing leaves this computer. */
 export const bestKnown = (mediaType: MediaType) => invoke<Found[]>("best_known", { mediaType });
 /** Every code of every work in the list, as [source, code, work id]. */

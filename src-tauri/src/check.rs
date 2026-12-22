@@ -13,8 +13,9 @@ use crate::catalog::Catalogs;
 use crate::commands::{self, locked, text, AppState};
 use crate::found::Release;
 use crate::net::{Fetch, NetError};
+use crate::news;
 use crate::settings;
-use crate::sources::{order, tmdb, tvmaze, SOURCES};
+use crate::sources::{count_call, kitsu, order, tmdb, tvmaze, SOURCES};
 use crate::sync;
 use crate::vault::Vault;
 use crate::works::{self, MediaType};
@@ -39,6 +40,12 @@ pub fn days(t: MediaType, release: Option<Release>) -> i64 {
         (Book | Comic | Music | Audiobook, _) => 7,
         (Movie | Game | Video, _) => 30,
     }
+}
+
+/// A series the person finished is looked at every week, also when it ended: it may have been brought back. Only where the lists of what changed spare the call.
+fn days_of(t: MediaType, release: Option<Release>, source: &str, finished: bool) -> i64 {
+    let days = days(t, release);
+    if finished && t == MediaType::Series && matches!(source, "tvmaze" | "tmdb") { days.min(7) } else { days }
 }
 
 /// A work whose check is due.
@@ -67,7 +74,7 @@ pub fn due(conn: &Connection, now: NaiveDateTime, tmdb_ready: bool) -> Result<Ve
         "SELECT w.id, w.media_type, w.release, w.source, c.code, w.checked_at, w.fetched_at, w.status = 'dropped', w.cover,
                 w.source = 'tmdb' OR EXISTS (SELECT 1 FROM work_code t WHERE t.work_id = w.id AND t.source = 'tmdb'),
                 (SELECT r.fetched_on FROM external_rating r WHERE r.work_id = w.id AND r.origin = 'tmdb'),
-                (SELECT min(x.fetched_on) FROM work_extra x WHERE x.work_id = w.id AND x.source = 'tmdb')
+                (SELECT min(x.fetched_on) FROM work_extra x WHERE x.work_id = w.id AND x.source = 'tmdb'), w.status = 'finished'
          FROM work w JOIN work_code c ON c.work_id = w.id AND c.source = w.source
          ORDER BY w.id",
     )?;
@@ -79,13 +86,14 @@ pub fn due(conn: &Connection, now: NaiveDateTime, tmdb_ready: bool) -> Result<Ve
             let (last, fetched_at, dropped, tmdb_work) = (r.get::<_, Option<String>>(5)?, stamp(r.get(6)?), r.get::<_, bool>(7)?, r.get::<_, bool>(9)?);
             let tried = last.is_none() && fetched_at.is_some_and(|f| f.date() == now.date());
             let checked_at = stamp(last);
+            let (source, finished): (String, bool) = (r.get(3)?, r.get(12)?);
             // Each part by its own date: the work by its fetch, a TMDB rating and the oldest TMDB section by their own day (an unreadable one counts as old).
             let day_old = old_day(r.get(10)?) || old_day(r.get(11)?);
             // Only a ready TMDB can renew its data: without it, the work would be fetched at every opening for nothing.
             let keep_by = tmdb_ready && (day_old || (tmdb_work && fetched_at.is_none_or(|f| old(now - f))));
             // How far past its day the check is; never checked is the latest of all.
-            let late = checked_at.map_or(i64::MAX, |c| (now - c - Duration::days(days(t, release))).num_seconds());
-            Ok((!tried && (late >= 0 && !dropped || keep_by), late, Due { work_id: r.get(0)?, source: r.get(3)?, code: r.get(4)?, checked_at, keep_by, cover: r.get(8)? }))
+            let late = checked_at.map_or(i64::MAX, |c| (now - c - Duration::days(days_of(t, release, &source, finished))).num_seconds());
+            Ok((!tried && (late >= 0 && !dropped || keep_by), late, Due { work_id: r.get(0)?, source, code: r.get(4)?, checked_at, keep_by, cover: r.get(8)? }))
         })?
         .collect::<Result<Vec<_>, _>>()?;
     due.retain(|(due, ..)| *due);
@@ -219,9 +227,41 @@ pub fn check_all(conn: &Mutex<Result<Connection, String>>, f: &dyn Fetch, vault:
         }
         tx.commit().map_err(text)
     })?;
+    let mut busy: Vec<&str> = vec![];
     for id in fetch {
+        let source = due.iter().find(|d| d.work_id == id).map_or("", |d| d.source.as_str());
+        // A Source that asked to slow down is left alone until the next opening.
+        if busy.contains(&source) {
+            continue;
+        }
         // One work that fails, or was deleted meanwhile, never stops the others: it is checked again at the next opening.
-        if sync_one(conn, f, vault, catalogs, data_dir, id, now).unwrap_or(false) {
+        match sync_one(conn, f, vault, catalogs, data_dir, id, now) {
+            Ok(true) => wrote(),
+            Err(why) if why == NetError::Busy.to_string() => busy.push(source),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// Asks Kitsu, once a week for each anime the person finished, whether a sequel came out since. Only codes go. `wrote` is told when one did.
+fn look_for_sequels(conn: &Mutex<Result<Connection, String>>, f: &dyn Fetch, vault: &dyn Vault, now: NaiveDateTime, mut wrote: impl FnMut()) -> Result<(), String> {
+    let Some(kitsu) = SOURCES.iter().find(|d| d.id == "kitsu") else { return Ok(()) };
+    let due = locked(conn, |c| news::due(c, now.date()).map_err(text))?;
+    for some in due.chunks(kitsu::SEQUELS) {
+        let adult = locked(conn, |c| {
+            let s = settings::load(c).map_err(text)?;
+            let on = s.check_at_open && order::ready(c, vault, &s, kitsu).map_err(text)?.is_some();
+            if on {
+                count_call(c, kitsu.id, now.date()).map_err(text)?;
+            }
+            Ok(on.then_some(s.show_adult))
+        })?;
+        let Some(adult) = adult else { return Ok(()) };
+        let codes: Vec<String> = some.iter().map(|d| d.code.clone()).collect();
+        // Without an answer they stay due, for the next opening.
+        let sequels = kitsu::sequels(f, &codes, adult).map_err(text)?;
+        if locked(conn, |c| news::add_sequels(c, some, &sequels, now.date()).map_err(text))? > 0 {
             wrote();
         }
     }
@@ -245,6 +285,7 @@ pub fn start(app: tauri::AppHandle) {
         };
         // A failed check is tried again at the next opening.
         let _ = check_all(&state.conn, state.fetch.as_ref(), state.vault.as_ref(), &state.catalogs, &state.data_dir, commands::now(), wrote);
+        let _ = look_for_sequels(&state.conn, state.fetch.as_ref(), state.vault.as_ref(), commands::now(), || left = true);
         if left {
             let _ = app.emit("checked", ());
         }
@@ -812,5 +853,53 @@ mod tests {
         let status = |source: &str| sql(&conn, |c| c.query_row("SELECT problem, auth_failed FROM source_status WHERE source = ?1", [source], |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, bool>(1)?))).unwrap());
         assert_eq!(status("tvmaze"), (None, false));
         assert!(status("tmdb").1);
+    }
+
+    #[test]
+    fn a_source_that_asked_to_slow_down_is_left_alone_until_the_next_opening() {
+        let (d, conn, vault, cat) = setup();
+        let ids = sql(&conn, |c| ["9101", "9102", "169"].map(|code| work(c, Series, "tvmaze", code, Some(Running), None)));
+        // The two others are not recorded: asking for them would panic.
+        run(&conn, d.path(), &vault, &cat, &Recorded::new(&[(&format!("{SHOW}9101{EMBED}"), 429, Some("not-json-example.html"))]));
+        assert_eq!(ids.map(|id| stamps(&conn, id).1), [None, None, None]);
+    }
+
+    #[test]
+    fn a_finished_series_that_ended_is_looked_at_every_week_where_a_list_of_changes_spares_the_call() {
+        let (_d, conn, _v, _c) = setup();
+        let week = Some(Duration::days(8));
+        let ids = sql(&conn, |c| {
+            let ids = [work(c, Series, "tvmaze", "1", Some(Ended), week), work(c, Series, "tvmaze", "2", Some(Ended), week), work(c, Series, "wikipedia", "3", Some(Ended), week), work(c, Movie, "tmdb", "movie/4", Some(Ended), week)];
+            c.execute("UPDATE work SET status = 'finished' WHERE id <> ?1", [ids[1]]).unwrap();
+            ids
+        });
+        let due: Vec<i64> = sql(&conn, |c| due(c, now(), true).unwrap()).into_iter().map(|d| d.work_id).collect();
+        assert_eq!(due, [ids[0]]);
+    }
+
+    #[test]
+    fn sequels_are_looked_for_once_a_week_and_never_with_kitsu_off() {
+        let (_d, conn, vault, _c) = setup();
+        sql(&conn, |c| {
+            for code in ["anime/1376", "anime/7442"] {
+                let id = work(c, Anime, "kitsu", code, Some(Ended), Some(Duration::days(1)));
+                c.execute("UPDATE work SET status = 'finished', added_on = '2017-01-01' WHERE id = ?1", [id]).unwrap();
+            }
+        });
+        let url = "https://kitsu.app/api/edge/anime?filter%5Bid%5D=1376,7442&page%5Blimit%5D=20&include=mediaRelationships.destination&fields%5BmediaRelationships%5D=role,destination";
+        let rec = Recorded::new(&[(url, 200, Some("kitsu-sequels.json"))]);
+        let none = Recorded::new(&[]); // panics on any call
+        let look = |f: &dyn Fetch, at| {
+            let mut told = 0;
+            look_for_sequels(&conn, f, &vault, at, || told += 1).unwrap();
+            told
+        };
+        sql(&conn, |c| crate::settings::save(c, &crate::settings::Settings { sources_off: vec!["kitsu".into()], ..Default::default() }).unwrap());
+        assert_eq!(look(&none, now()), 0);
+        sql(&conn, |c| crate::settings::save(c, &Default::default()).unwrap());
+        assert_eq!(look(&rec, now()), 1);
+        assert_eq!(sql(&conn, |c| news::list(c, now().date()).unwrap()).into_iter().map(|n| n.found.unwrap().title).collect::<Vec<_>>(), ["Attack on Titan Season 2"]);
+        assert_eq!(look(&none, now() + Duration::days(6)), 0);
+        assert_eq!(look(&rec, now() + Duration::days(7)), 0, "the same sequel is not told twice");
     }
 }

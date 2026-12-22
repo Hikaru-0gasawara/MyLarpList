@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<items total="6" termsofuse="https://boardgamegeek.com/xmlapi/termsofuse">
+  <item type="boardgame" id="400"><name type="primary" value="Harbor"/><yearpublished value="2021"/></item>
+  <item type="boardgame" id="90"><name type="primary" value="Old Harbor"/></item>
+  <item type="boardgame" id="300"><name type="primary" value="Harbor: Night Boats"/><yearpublished value="2016"/></item>
+  <item type="boardgame" id="200"><name type="primary" value="Harbor Lights"/><yearpublished value="2015"/></item>
+  <item type="boardgame" id="200"><name type="alternate" value="The Harbor and Its Lights"/><yearpublished value="2015"/></item>
+  <item type="boardgame" id="1&amp;x"><name type="primary" value="Harbor Bad Id"/></item>
+</items>

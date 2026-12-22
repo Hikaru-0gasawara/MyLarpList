@@ -1,14 +1,29 @@
 import { formatScore } from "./score";
 import { t } from "./strings";
-import type { ExternalRating, MediaType, ScoreFormat, Work } from "./types";
+import type { ExternalRating, MediaType, ScoreFormat, Work, WorkCard } from "./types";
 
-/** Whose rating stands for most people, first choice first. */
-export const PUBLIC: Partial<Record<MediaType, string[]>> = { movie: ["imdb", "tmdb"], series: ["imdb", "tvmaze", "tmdb"], anime: ["myanimelist", "kitsu"], manga: ["myanimelist", "mangaupdates", "mangadex"], book: ["openlibrary"] };
-export const CRITICS = ["rotten_tomatoes", "metacritic"];
+/** Whose rating stands for most people, first choice first: the site that people of each type look at. For games and albums that is the score of the critics. */
+export const PUBLIC: Partial<Record<MediaType, string[]>> = {
+  movie: ["imdb", "tmdb"],
+  series: ["imdb", "tvmaze", "tmdb"],
+  anime: ["myanimelist", "kitsu"],
+  manga: ["myanimelist", "mangaupdates", "mangadex", "mangabaka"],
+  book: ["openlibrary", "neodb"],
+  comic: [],
+  music: ["metacritic", "neodb", "musicbrainz"],
+  game: ["metacritic", "opencritic", "vndb", "igdb", "steam", "neodb"],
+  podcast: ["neodb"],
+  board_game: ["boardgamegeek"],
+};
+export const CRITICS = ["rotten_tomatoes", "metacritic", "opencritic"];
 
 /** The first origin of PUBLIC the work has. */
 export const publicRating = (w: Pick<Work, "media_type" | "ratings">): ExternalRating | null =>
   (PUBLIC[w.media_type] ?? []).map((o) => w.ratings.find((r) => r.origin === o)).find(Boolean) ?? null;
+
+/** The same for a card, out of 100. */
+export const publicOf = (w: Pick<WorkCard, "media_type" | "rated">): number | null =>
+  (PUBLIC[w.media_type] ?? []).map((o) => w.rated.find(([origin]) => origin === o)?.[1]).find((p) => p !== undefined) ?? null;
 
 export const toHundred = (r: Pick<ExternalRating, "value" | "out_of">) => Math.round((r.value * 100) / r.out_of);
 
@@ -26,7 +41,7 @@ export function compare(score: number, pub: ExternalRating, f: ScoreFormat): { s
   const you = row(score, YOU), they = row(p, THEY);
   const s = t.work.scores;
   return {
-    sentence: Math.abs(d) <= 5 || you === they ? s.agree : s.differ(s.youSay[you], s.theySay[they]),
+    sentence: Math.abs(d) <= 5 || you === they ? s.agree(CRITICS.includes(pub.origin)) : s.differ(s.youSay[you], s.theySay[they], CRITICS.includes(pub.origin)),
     // In percent the gap is in points, as in hundred: "13% more" would read as a relative change.
     gap: f === "letters" || f === "stars" ? null : d === 0 ? s.same : s.gap(formatScore(Math.abs(d), f === "percent" ? "hundred" : f), d > 0),
   };

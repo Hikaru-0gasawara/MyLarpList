@@ -1,0 +1,13 @@
+<script lang="ts">
+  import { addAs, bookmark, changeStatus, hide } from "../adding";
+  import { workOf } from "../discover.svelte";
+  import type { Found } from "../types";
+  import FoundPoster from "./FoundPoster.svelte";
+
+  // A cover of Discover, here or at home, with its three actions. One that is in the list has its status in their place.
+  // `catalog`, `note` and `why` are as in FoundPoster.
+  let { found, catalog, i, tab, note, why }: { found: Found; catalog: boolean; i: number; tab: 0 | -1; note?: string; why?: string } = $props();
+  const work = $derived(workOf(found));
+</script>
+
+<FoundPoster {found} {catalog} {i} {tab} {work} {note} {why} onbookmark={() => bookmark(found)} onstatus={(s) => (work ? changeStatus(work, s) : addAs(found, s))} onhide={() => hide(found)} />

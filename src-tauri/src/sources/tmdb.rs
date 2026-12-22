@@ -1,9 +1,12 @@
 //! TMDB: movies and series, with the person's key.
 use std::collections::HashSet;
 
-use chrono::NaiveDate;
+use chrono::{Days, NaiveDate};
 use serde_json::Value;
 
+use super::lists::{is_number, topics, whole_day, word, Wanted};
+use super::order::empty;
+use super::synopsis::better;
 use super::text::{crew, encode, facts, get_json_with, minutes, rating, year_of, youtube};
 use crate::found::{Details, Extra, Found, Offer, OfferKind, Person, Release, Trailer, Watch, PEOPLE_MAX};
 use crate::net::{Fetch, NetError};
@@ -64,7 +67,48 @@ pub fn popular(f: &dyn Fetch, key: Option<&str>, t: MediaType, page: u32, adult:
     Ok((found, more && page < 500))
 }
 
-/// The works of a reply to `search` or `popular`, and whether there is another page.
+/// The numbers of its genres. One of a series may stand for two topics.
+const MOVIE_GENRES: [(&str, u64); 17] = [
+    ("Action", 28), ("Adventure", 12), ("Comedy", 35), ("Crime", 80), ("Documentary", 99), ("Drama", 18), ("Family", 10751), ("Fantasy", 14), ("History", 36),
+    ("Horror", 27), ("Music", 10402), ("Mystery", 9648), ("Romance", 10749), ("Sci-fi", 878), ("Thriller", 53), ("War", 10752), ("Western", 37),
+];
+const TV_GENRES: [(&str, u64); 13] = [
+    ("Action", 10759), ("Adventure", 10759), ("Comedy", 35), ("Crime", 80), ("Documentary", 99), ("Drama", 18), ("Family", 10751), ("Mystery", 9648),
+    ("Sci-fi", 10765), ("Fantasy", 10765), ("War", 10768), ("Politics", 10768), ("Western", 37),
+];
+
+fn genres(t: MediaType) -> &'static [(&'static str, u64)] {
+    if t == MediaType::Movie { &MOVIE_GENRES } else { &TV_GENRES }
+}
+
+/// The address of a list, up to its page.
+fn path(t: MediaType, w: &Wanted) -> Option<String> {
+    if !matches!(t, MediaType::Movie | MediaType::Series) {
+        return None;
+    }
+    let (k, movie) = (kind(t), t == MediaType::Movie);
+    let best_known = |only: String| format!("discover/{k}?sort_by=popularity.desc&{only}&");
+    Some(match w {
+        Wanted::Best => format!("{k}/top_rated?"),
+        Wanted::Topic(topic) => best_known(format!("vote_count.gte=50&with_genres={}", word(genres(t), topic)?)),
+        Wanted::Like(code) => format!("{k}/{}/recommendations?", code.strip_prefix(k)?.strip_prefix('/').filter(|id| is_number(id))?),
+        Wanted::New(_) => if movie { "movie/now_playing?" } else { "tv/on_the_air?" }.to_string(),
+        Wanted::Soon(day) => best_known(format!("{}.gte={}", if movie { "primary_release_date" } else { "first_air_date" }, *day + Days::new(1))),
+        Wanted::Chapters => return None,
+    })
+}
+
+pub fn gives(t: MediaType, w: &Wanted) -> bool {
+    path(t, w).is_some()
+}
+
+pub fn listed(f: &dyn Fetch, key: Option<&str>, t: MediaType, w: &Wanted, page: u32, adult: bool) -> Result<(Vec<Found>, bool), NetError> {
+    let path = path(t, w).ok_or(NetError::Refused)?;
+    let (found, more) = found_in(&get(f, key, &format!("{path}language=en-US&page={page}"))?, t, page, adult)?;
+    Ok((found, more && page < 500))
+}
+
+/// The works of a reply to `search`, `popular` or `listed`, and whether there is another page.
 fn found_in(reply: &Value, t: MediaType, page: u32, adult: bool) -> Result<(Vec<Found>, bool), NetError> {
     let k = kind(t);
     let hits = reply["results"].as_array().ok_or(NetError::Unreadable)?;
@@ -85,6 +129,8 @@ fn found_in(reply: &Value, t: MediaType, page: u32, adult: bool) -> Result<(Vec<
                 thumb: image(h, "poster_path", "w185"),
                 adult: h["adult"] == true,
                 anime_like: h["original_language"] == "ja" && h["genre_ids"].as_array().is_some_and(|g| g.iter().any(|x| x == 16)),
+                topics: topics(genres(t), |id| list(&h["genre_ids"]).iter().any(|g| *g == id)),
+                on: whole_day(&h[date]),
             })
         })
         .take(20)
@@ -173,6 +219,10 @@ pub fn details(f: &dyn Fetch, key: Option<&str>, t: MediaType, code: &str) -> Re
         .as_array()
         .and_then(|l| l.iter().find(|x| x["iso_639_1"] == "pt" && x["iso_3166_1"] == "BR"))
         .and_then(|x| str_at(&x["data"], "overview"));
+    let texts = [str_at(&d, "overview"), pt].map(|s| s.unwrap_or_default().trim().to_string());
+    let synopsis_pt = better((&texts[0], false), (&texts[1], true));
+    let [en, pt] = texts;
+    let (synopsis, other) = if synopsis_pt { (pt, en) } else { (en, pt) };
     let names = |list: &Value, only_directors: bool| -> Vec<String> {
         list.as_array()
             .map(|l| l.iter().filter(|p| !only_directors || p["job"] == "Director").filter_map(|p| str_at(p, "name").map(str::to_string)).collect())
@@ -204,11 +254,15 @@ pub fn details(f: &dyn Fetch, key: Option<&str>, t: MediaType, code: &str) -> Re
         original_title: str_at(&d, original).map(str::to_string),
         year: str_at(&d, date).and_then(year_of),
         creator: creators.join(", "),
-        synopsis: pt.or_else(|| str_at(&d, "overview")).unwrap_or_default().trim().to_string(),
-        synopsis_pt: pt.is_some(),
+        synopsis,
+        synopsis_pt,
+        older: vec![other],
+        article: None,
+        lead: false,
         cover: image(&d, "poster_path", "w500"),
         genres: d["genres"].as_array().map(|g| g.iter().filter_map(|x| str_at(x, "name").map(str::to_string)).collect()).unwrap_or_default(),
         total: if k == "tv" { d["number_of_episodes"].as_u64().filter(|n| *n > 0).map(|n| n as u32) } else { None },
+        volumes: None,
         latest_from: latest.as_ref().map(|_| "tmdb".to_string()),
         release,
         latest,
@@ -226,8 +280,18 @@ pub fn changes(f: &dyn Fetch, key: Option<&str>, kind: &str, from: NaiveDate, to
     Ok((results.iter().filter_map(|r| r["id"].as_u64()).map(|id| format!("{kind}/{id}")).collect(), pages.min(u32::MAX.into()) as u32))
 }
 
-/// By the `imdb` code: the first match of the type, read again with `details`.
+/// What TMDB adds to an anime, by the code there that another Source gave. There the seasons are one series, so its dates, counts and score are not taken.
+fn anime(f: &dyn Fetch, key: Option<&str>, code: &str) -> Result<Details, NetError> {
+    let d = details(f, key, if code.starts_with("movie/") { MediaType::Movie } else { MediaType::Series }, code)?;
+    let extras = d.extras.into_iter().filter(|(_, e)| !matches!(e, Extra::Facts(_))).collect();
+    Ok(Details { synopsis: d.synopsis, synopsis_pt: d.synopsis_pt, older: d.older, cover: d.cover, extras, ..empty("tmdb", code, MediaType::Anime) })
+}
+
+/// By the `imdb` code: the first match of the type, read again with `details`. An anime goes by the code of TMDB itself.
 pub fn lookup(f: &dyn Fetch, key: Option<&str>, t: MediaType, codes: &[(String, String)]) -> Result<Option<Details>, NetError> {
+    if t == MediaType::Anime {
+        return codes.iter().find(|(s, _)| s == "tmdb").map(|(_, code)| anime(f, key, code)).transpose();
+    }
     let Some((_, imdb)) = codes.iter().find(|(s, _)| s == "imdb") else { return Ok(None) };
     let k = kind(t);
     let reply = get(f, key, &format!("find/{}?external_source=imdb_id", encode(imdb)))?;
@@ -301,6 +365,16 @@ mod tests {
         assert_eq!((m.code.as_str(), m.title.as_str(), m.year, m.anime_like, m.adult), ("movie/603", "The Matrix", Some(1999), false, false));
         assert_eq!(m.thumb.as_deref(), Some("https://image.tmdb.org/t/p/w185/f89U3ADr1oiB1s9GkdPOEpXUk5H.jpg"));
         assert!(found[1].anime_like && found[1].year == Some(2001));
+    }
+
+    #[test]
+    fn an_anime_gets_its_people_from_tmdb_and_nothing_of_the_whole_series() {
+        let rec = Recorded::new(&[(&format!("{API}/{}&api_key=", details_path("movie", "603")), 200, Some("tmdb-movie-details.json"))]);
+        let codes = [("tmdb".to_string(), "movie/603".to_string())];
+        let d = lookup(&rec, Some(V3), MediaType::Anime, &codes).unwrap().unwrap();
+        assert_eq!((d.media_type, d.total, d.year, d.ratings.len(), d.codes.len()), (MediaType::Anime, None, None, 0, 0));
+        assert_eq!(d.extras.iter().map(|(_, e)| e.kind()).collect::<Vec<_>>(), ["cast", "crew", "watch", "trailer"]);
+        assert_eq!(lookup(&rec, Some(V3), MediaType::Anime, &[("imdb".into(), "tt1".into())]).unwrap(), None);
     }
 
     #[test]
@@ -449,9 +523,9 @@ mod tests {
         assert_eq!((cast[0].name.as_str(), cast[0].role.as_str(), cast[0].photo.as_deref()), ("Bruno Sample", "The Hacker", Some("https://image.tmdb.org/t/p/w185/bruno.jpg")));
         assert_eq!(cast[11].name, "Leo Mock");
         assert_eq!(cast.iter().find(|p| p.name == "Elisa Nophoto").unwrap().photo, None);
-        // The two directors, and not the producer between them.
+        // The two directors, then the producer between them.
         let person = |name: &str, role: &str| Person { name: name.into(), role: role.into(), photo: None };
-        assert_eq!(section("crew"), Some(Extra::Crew(vec![person("Lana Wachowski", "Director"), person("Lilly Wachowski", "Director")])));
+        assert_eq!(section("crew"), Some(Extra::Crew(vec![person("Lana Wachowski", "Director"), person("Lilly Wachowski", "Director"), person("Joel Silver", "Producer")])));
         // By kind, then by `display_priority`; the same name in `free` and `ads` is one offer.
         let Some(Extra::Watch(watch)) = section("watch") else { panic!("no watch") };
         let br = watch.iter().find(|w| w.country == "BR").unwrap();
@@ -524,5 +598,32 @@ mod tests {
         // No cast, no where to watch, no trailer: only its creator and the fact its first air date gives.
         let creator = Person { name: "Vince Gilligan".into(), role: "Creator".into(), photo: None };
         assert_eq!(d.extras, [("tmdb".to_string(), Extra::Crew(vec![creator])), ("tmdb".to_string(), Extra::Facts(vec![Fact { key: "start".into(), value: "2008-01-20".into() }]))]);
+    }
+
+    #[test]
+    fn the_lists_of_tmdb_have_their_own_addresses_and_say_topics_and_the_day_out() {
+        let day = "2026-12-22".parse().unwrap();
+        let address = |path: &str| format!("{API}/{path}language=en-US&page=1&api_key=");
+        let lists = [
+            (Movie, Wanted::Best, "movie/top_rated?"),
+            (Series, Wanted::Best, "tv/top_rated?"),
+            (Movie, Wanted::Topic("Sci-fi".into()), "discover/movie?sort_by=popularity.desc&vote_count.gte=50&with_genres=878&"),
+            (Series, Wanted::Topic("Sci-fi".into()), "discover/tv?sort_by=popularity.desc&vote_count.gte=50&with_genres=10765&"),
+            (Movie, Wanted::Like("movie/27205".into()), "movie/27205/recommendations?"),
+            (Movie, Wanted::New(day), "movie/now_playing?"),
+            (Series, Wanted::New(day), "tv/on_the_air?"),
+            (Movie, Wanted::Soon(day), "discover/movie?sort_by=popularity.desc&primary_release_date.gte=2026-12-23&"),
+            (Series, Wanted::Soon(day), "discover/tv?sort_by=popularity.desc&first_air_date.gte=2026-12-23&"),
+        ];
+        for (t, wanted, path) in lists {
+            let rec = Recorded::new(&[(&address(path), 200, Some("tmdb-search-movie.json"))]);
+            assert!(gives(t, &wanted) && listed(&rec, Some(V3), t, &wanted, 1, false).is_ok(), "{wanted:?}");
+        }
+        let rec = Recorded::new(&[(&address("movie/top_rated?"), 200, Some("tmdb-search-movie.json"))]);
+        let (found, _) = listed(&rec, Some(V3), Movie, &Wanted::Best, 1, true).unwrap();
+        assert_eq!((&found[0].topics, found[0].on.as_deref()), (&vec!["Action".to_string(), "Sci-fi".into()], Some("1999-03-30")));
+        assert_eq!((found[2].topics.len(), &found[2].on), (0, &None), "no date is no day");
+        // A code of the other kind, or not of a work, is never put in an address.
+        assert!(!gives(Movie, &Wanted::Like("tv/1399".into())) && !gives(Movie, &Wanted::Like("movie/1/../2".into())) && !gives(Series, &Wanted::Topic("Romance".into())));
     }
 }

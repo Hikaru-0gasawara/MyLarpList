@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::fmt::Display;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -10,6 +11,9 @@ use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
+use crate::calendar::{self, Calendar, Rule, Schedule};
+use crate::discover::{self, Releases, Suggested};
+use crate::news::{self, News};
 use crate::settings::{self, Settings};
 use crate::journal::{self, Day};
 use crate::stats::{self, Period, Stats};
@@ -22,8 +26,10 @@ use tauri_plugin_opener::OpenerExt;
 
 use crate::catalog::{self, CatalogError, CatalogState, Catalogs, CATALOGS};
 use crate::net::Fetch;
+use crate::notes::{self, Note};
 use crate::parts::{self, PartUnit, Place};
 use crate::found::Found;
+use crate::sources::lists::Filter;
 use crate::sources::order::{self, Added, Asked, CatalogTurn, DiscoverReply, Gathered, Preview, SearchReply};
 use crate::sources::{self, Saved, SourceState};
 use crate::sync::SyncError;
@@ -41,6 +47,8 @@ pub struct AppState {
     /// When each work was last synced by the person, for the 10-second rule.
     pub synced: Mutex<HashMap<i64, Instant>>,
     pub seen: Mutex<Option<Seen>>,
+    /// How many times the list was restored: an answer asked for before is of another list.
+    pub restores: AtomicU32,
 }
 
 #[derive(Serialize)]
@@ -136,6 +144,9 @@ pub fn restore_from(state: &AppState, zip: &Path) -> Result<PathBuf, String> {
         let copy = backup::restore(c, &state.data_dir, zip, now()).map_err(text)?;
         // The list is restored by now: a purge that fails waits for the next opening, as at open.
         let _ = works::purge_tmdb_extras(c, now().date());
+        // What Discover kept names works by their number in the list from before.
+        state.restores.fetch_add(1, Ordering::Relaxed);
+        let _ = std::fs::remove_dir_all(state.data_dir.join("discover"));
         Ok((copy, settings::load(c)))
     })?;
     forget_seen(state);
@@ -320,6 +331,63 @@ pub async fn set_part_count(state: State<'_, AppState>, id: i64, unit: PartUnit,
 }
 
 #[tauri::command]
+pub async fn set_owned(state: State<'_, AppState>, id: i64, numbers: Vec<u32>, owned: bool) -> Result<Work, String> {
+    with(&state, |c| {
+        let r = parts::set_owned(c, id, &numbers, owned, now());
+        changed(c, id, r)
+    })
+}
+
+/// The Schedules, and the dates the Sources gave between two days, of every work or of one.
+#[tauri::command]
+pub async fn get_calendar(state: State<'_, AppState>, from: NaiveDate, to: NaiveDate, work_id: Option<i64>) -> Result<Calendar, String> {
+    with(&state, |c| calendar::read(c, from, to, work_id).map_err(text))
+}
+
+#[tauri::command]
+pub async fn add_schedule(state: State<'_, AppState>, rule: Rule) -> Result<Schedule, String> {
+    with(&state, |c| calendar::add(c, &rule, now()).map_err(text))
+}
+
+#[tauri::command]
+pub async fn save_schedule(state: State<'_, AppState>, id: i64, rule: Rule) -> Result<Schedule, String> {
+    with(&state, |c| calendar::save(c, id, &rule, now()).map_err(text))
+}
+
+#[tauri::command]
+pub async fn delete_schedule(state: State<'_, AppState>, id: i64) -> Result<(), String> {
+    with(&state, |c| calendar::delete(c, id).map_err(text))
+}
+
+#[tauri::command]
+pub async fn list_notes(state: State<'_, AppState>, work_id: i64) -> Result<Vec<Note>, String> {
+    with(&state, |c| notes::list(c, work_id).map_err(text))
+}
+
+#[tauri::command]
+pub async fn add_note(state: State<'_, AppState>, work_id: i64, title: String, body: String) -> Result<Note, String> {
+    with(&state, |c| notes::add(c, work_id, &title, &body, now()).map_err(text))
+}
+
+/// Saves a photo for a Note, sent as its bytes with the work in a header, and answers the name of its file.
+#[tauri::command]
+pub async fn add_photo(state: State<'_, AppState>, request: tauri::ipc::Request<'_>) -> Result<String, String> {
+    let work = request.headers().get("work").and_then(|h| h.to_str().ok()).and_then(|h| h.parse::<i64>().ok());
+    let (tauri::ipc::InvokeBody::Raw(bytes), Some(work)) = (request.body(), work) else { return Err("The photo could not be read.".into()) };
+    covers::save_photo(&state.data_dir, work, bytes, now()).map_err(text)
+}
+
+#[tauri::command]
+pub async fn save_note(state: State<'_, AppState>, work_id: i64, id: i64, title: String, body: String) -> Result<Note, String> {
+    with(&state, |c| notes::save(c, work_id, id, &title, &body, now()).map_err(text))
+}
+
+#[tauri::command]
+pub async fn delete_note(state: State<'_, AppState>, work_id: i64, id: i64) -> Result<Note, String> {
+    with(&state, |c| notes::delete(c, work_id, id, now()).map_err(text))
+}
+
+#[tauri::command]
 pub async fn journal_page(state: State<'_, AppState>, types: Vec<MediaType>, until: Option<NaiveDate>, days: usize) -> Result<Vec<Day>, String> {
     with(&state, |c| journal::page(c, &types, until, days).map_err(text))
 }
@@ -449,19 +517,55 @@ pub async fn sources_state(state: State<'_, AppState>) -> Result<Vec<SourceState
 }
 
 // The list is locked only before and after the test call, never during it.
-#[tauri::command]
-pub async fn save_key(app: AppHandle, state: State<'_, AppState>, source: String, key: String) -> Result<Saved, String> {
-    let (id, key) = with(&state, |c| sources::begin_key_test(c, &source, &key, now()).map_err(text))?;
+async fn try_key(state: &AppState, source: &str, key: &str) -> Result<Saved, String> {
+    let (id, key) = with(state, |c| sources::begin_key_test(c, source, key, now()).map_err(text))?;
     // The call can wait 30 s: it runs on a thread of its own, so no command thread is held.
     let (fetch, sent) = (state.fetch.clone(), key.clone());
     let result = tauri::async_runtime::spawn_blocking(move || sources::run_key_test(fetch.as_ref(), id, &sent)).await.map_err(|_| "The key could not be tested.".to_owned())?;
-    let saved = with(&state, |c| sources::finish_key_test(c, state.vault.as_ref(), id, &key, now(), result).map_err(text));
-    forget_seen(&state);
-    // The site answered, so the app is online: the works get what the new key brings now, and not at the next opening.
-    if matches!(saved, Ok(Saved::Ok)) && check::wanted(&state.conn, false) {
+    with(state, |c| sources::finish_key_test(c, state.vault.as_ref(), id, &key, now(), result).map_err(text))
+}
+
+/// The site answered, so the app is online: the works get what the new key brings now, and not at the next opening.
+fn after_keys(app: AppHandle, state: &AppState, works_now: bool) {
+    forget_seen(state);
+    if works_now && check::wanted(&state.conn, false) {
         check::start(app);
     }
+}
+
+#[tauri::command]
+pub async fn save_key(app: AppHandle, state: State<'_, AppState>, source: String, key: String) -> Result<Saved, String> {
+    let saved = try_key(&state, &source, &key).await;
+    after_keys(app, &state, matches!(saved, Ok(Saved::Ok)));
     saved
+}
+
+/// What came of one key of a file. Never the key.
+#[derive(Debug, Serialize)]
+pub struct KeyRead {
+    source: &'static str,
+    saved: Option<Saved>,
+    problem: Option<String>,
+}
+
+/// Asks for a text file with keys, such as a `.env`, and tests and saves each as `save_key` does. Nothing when the person cancelled. The file stays as it is.
+#[tauri::command]
+pub async fn import_keys(app: AppHandle, state: State<'_, AppState>) -> Result<Option<Vec<KeyRead>>, String> {
+    let mut dialog = app.dialog().file();
+    if let Some(window) = app.get_webview_window("main") {
+        dialog = dialog.set_parent(&window);
+    }
+    let Some(path) = picked(dialog.blocking_pick_file())? else { return Ok(None) };
+    let mut read = vec![];
+    for (source, key) in sources::read_keys(&read_small_text(&path, "a file with keys")?) {
+        let (saved, problem) = match try_key(&state, source, &key).await {
+            Ok(saved) => (Some(saved), None),
+            Err(problem) => (None, Some(problem)),
+        };
+        read.push(KeyRead { source, saved, problem });
+    }
+    after_keys(app, &state, read.iter().any(|k| k.saved == Some(Saved::Ok)));
+    Ok(Some(read))
 }
 
 // As with the key, the list is locked only to plan and to write, never while the Catalog is read or a Source is called.
@@ -499,7 +603,9 @@ pub async fn search_more(state: State<'_, AppState>, media_type: MediaType, text
         let asked = order::plan_more(c, state.vault.as_ref(), &s, media_type, &source, now().date()).map_err(self::text)?;
         Ok((s, asked))
     })?;
-    search_live(&state, &s, vec![], asked, media_type, text, page).await
+    let reply = search_live(&state, &s, vec![], asked, media_type, text, page).await?;
+    // There is no other Source to go on to: the page just did not come.
+    reply.problem.clone().map_or(Ok(reply), Err)
 }
 
 /// Asks a ready Source for a page, with no lock, and then reads in the list which of its works are there. `before`: what the search asked until then.
@@ -517,25 +623,147 @@ async fn search_live(state: &AppState, s: &Settings, before: Vec<String>, asked:
     })
 }
 
-/// One page (from 1) of the best known works of a type. `source`: none for the first page, and who gave it for the next ones.
+/// One page (from 1) of the works of a type, the best known first, or narrowed to what `filter` says. `source`: none for the first page, and who gave it for the next ones.
 #[tauri::command]
-pub async fn discover(state: State<'_, AppState>, media_type: MediaType, source: Option<String>, page: u32) -> Result<DiscoverReply, String> {
-    let (s, asked) = with(&state, |c| {
-        let s = settings::load(c).map_err(text)?;
-        let asked = order::plan_popular(c, state.vault.as_ref(), &s, media_type, source.as_deref(), now().date()).map_err(text)?;
-        Ok((s, asked))
-    })?;
-    let (fetch, catalogs) = (state.fetch.clone(), state.catalogs.clone());
-    let (s, (reply, failed)) = tauri::async_runtime::spawn_blocking(move || {
-        let ran = order::run_popular(fetch.as_ref(), &catalogs, &s, asked, media_type, page);
-        (s, ran)
-    })
-    .await
-    .map_err(|_| "The list of works could not be read.".to_owned())?;
+pub async fn discover(state: State<'_, AppState>, media_type: MediaType, source: Option<String>, page: u32, filter: Filter) -> Result<DiscoverReply, String> {
+    const FAILED: &str = "The list of works could not be read.";
+    let mut s = with(&state, |c| settings::load(c).map_err(text))?;
+    let (narrowed, first) = (filter != Filter::default(), source.is_none());
+    let mut came = None;
+    if narrowed && first {
+        // The Catalog's turn comes first: then nothing leaves this computer.
+        let (catalogs, filter) = (state.catalogs.clone(), filter.clone());
+        (s, came) = blocking(FAILED, move || {
+            let reply = order::by_catalog(&s, &catalogs, media_type, &filter);
+            (s, reply.map(|reply| (reply, None)))
+        })
+        .await?;
+    }
+    let (reply, failed) = match came {
+        Some(came) => came,
+        None => {
+            let wanted = filter.wanted().map_err(text)?;
+            let asked = with(&state, |c| order::plan_popular(c, state.vault.as_ref(), &s, media_type, source.as_deref(), wanted.as_ref(), now().date()).map_err(text))?;
+            let (fetch, catalogs) = (state.fetch.clone(), state.catalogs.clone());
+            let ran;
+            (s, ran) = blocking(FAILED, move || {
+                let ran = order::run_popular(fetch.as_ref(), &catalogs, &s, asked, media_type, wanted.as_ref(), page);
+                (s, ran)
+            })
+            .await?;
+            ran
+        }
+    };
     with(&state, |c| {
         let anime_on = order::hides_anime(c, state.vault.as_ref(), &s).map_err(text)?;
-        order::finish_popular(c, reply, failed, anime_on, now()).map_err(text)
+        let mut reply = order::finish_popular(c, reply, failed, anime_on, now()).map_err(text)?;
+        if first && !narrowed {
+            order::offer(c, state.vault.as_ref(), &s, media_type, &mut reply).map_err(text)?;
+        }
+        Ok(reply)
     })
+}
+
+/// Runs what asks a Source or reads a Catalog away from the async thread.
+async fn blocking<T: Send + 'static>(failed: &str, f: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(f).await.map_err(|_| failed.to_owned())
+}
+
+/// The candidates of the suggestions of a type, asked once a day, or now with `again`. `liked`: the works to start from, and `topics` the person's best ones, both from the screen, the best first.
+#[tauri::command]
+pub async fn suggested(state: State<'_, AppState>, media_type: MediaType, liked: Vec<i64>, topics: Vec<String>, again: bool) -> Result<Suggested, String> {
+    const FAILED: &str = "The suggestions could not be read.";
+    let (s, anime_on) = with(&state, |c| {
+        let s = settings::load(c).map_err(text)?;
+        let anime_on = order::hides_anime(c, state.vault.as_ref(), &s).map_err(text)?;
+        Ok((s, anime_on))
+    })?;
+    if !s.suggestions {
+        return Ok(Suggested::default());
+    }
+    let last = discover::kept_suggested(&state.data_dir, &s, anime_on, media_type, now());
+    if let Some((last, true)) = &last {
+        if !again {
+            return Ok(last.clone());
+        }
+    }
+    let catalogs = state.catalogs.clone();
+    let (s, known) = blocking(FAILED, move || {
+        let known = order::plan_known(&s, &catalogs, media_type);
+        (s, known)
+    })
+    .await?;
+    let (jobs, restores) = with(&state, |c| Ok((discover::plan_suggested(c, state.vault.as_ref(), &s, known, media_type, &liked, &topics, now().date()).map_err(text)?, state.restores.load(Ordering::Relaxed))))?;
+    if jobs.is_empty() {
+        return Ok(last.map(|(last, _)| last).unwrap_or_default());
+    }
+    let (fetch, catalogs) = (state.fetch.clone(), state.catalogs.clone());
+    let (s, answers) = blocking(FAILED, move || {
+        let answers = discover::run(fetch.as_ref(), &catalogs, &s, media_type, jobs);
+        (s, answers)
+    })
+    .await?;
+    with(&state, |c| {
+        // The list was restored meanwhile: these start from works of the one before.
+        if state.restores.load(Ordering::Relaxed) != restores {
+            return Ok(Suggested::default());
+        }
+        discover::finish_suggested(c, &state.data_dir, &s, anime_on, media_type, answers, now()).map_err(text)
+    })
+}
+
+/// What is new of a type, asked once a day, or now with `again`.
+#[tauri::command]
+pub async fn releases(state: State<'_, AppState>, media_type: MediaType, again: bool) -> Result<Releases, String> {
+    let (s, anime_on) = with(&state, |c| {
+        let s = settings::load(c).map_err(text)?;
+        let anime_on = order::hides_anime(c, state.vault.as_ref(), &s).map_err(text)?;
+        Ok((s, anime_on))
+    })?;
+    let last = with(&state, |c| Ok(discover::kept_releases(c, &state.data_dir, &s, anime_on, media_type, now())))?;
+    if let Some((last, true)) = &last {
+        if !again {
+            return Ok(last.clone());
+        }
+    }
+    let jobs = with(&state, |c| discover::plan_releases(c, state.vault.as_ref(), &s, media_type, now().date()).map_err(text))?;
+    if jobs.is_empty() {
+        return Ok(last.map(|(last, _)| last).unwrap_or_default());
+    }
+    let (fetch, catalogs) = (state.fetch.clone(), state.catalogs.clone());
+    let (s, answers) = blocking("The new releases could not be read.", move || {
+        let answers = discover::run(fetch.as_ref(), &catalogs, &s, media_type, jobs);
+        (s, answers)
+    })
+    .await?;
+    with(&state, |c| discover::finish_releases(c, &state.data_dir, &s, anime_on, media_type, answers, now()).map_err(text))
+}
+
+/// "Not interested": the work leaves Discover.
+#[tauri::command]
+pub async fn hide_work(state: State<'_, AppState>, found: Found) -> Result<(), String> {
+    with(&state, |c| discover::hide(c, &found, now()).map_err(text))
+}
+
+#[tauri::command]
+pub async fn unhide_work(state: State<'_, AppState>, source: String, code: String) -> Result<(), String> {
+    with(&state, |c| discover::unhide(c, &source, &code).map_err(text))
+}
+
+#[tauri::command]
+pub async fn list_hidden(state: State<'_, AppState>) -> Result<Vec<Found>, String> {
+    with(&state, |c| discover::hidden(c).map_err(text))
+}
+
+/// "New for you".
+#[tauri::command]
+pub async fn list_news(state: State<'_, AppState>) -> Result<Vec<News>, String> {
+    with(&state, |c| news::list(c, now().date()).map_err(text))
+}
+
+#[tauri::command]
+pub async fn close_news(state: State<'_, AppState>, id: i64) -> Result<(), String> {
+    with(&state, |c| news::close(c, id).map_err(text))
 }
 
 /// The works with the most votes in the Catalog on this computer, best known first. Nothing leaves it.
@@ -846,18 +1074,19 @@ pub async fn restore_list(app: AppHandle, state: State<'_, AppState>) -> Result<
     Ok(Some(copy.display().to_string()))
 }
 
-const THEME_LIMIT: usize = 64 * 1024;
+const TEXT_LIMIT: usize = 64 * 1024;
+const THEME: &str = "a theme file";
 
-/// The text of a theme file: at most 64 KiB, and UTF-8. Anything else is refused with a sentence.
-fn read_theme_text(path: &Path) -> Result<String, String> {
+/// The text of a small file, such as `a theme file`: at most 64 KiB, and UTF-8. Anything else is refused with a sentence.
+fn read_small_text(path: &Path, what: &str) -> Result<String, String> {
     use std::io::Read;
     let mut bytes = Vec::new();
     let file = std::fs::File::open(path).map_err(|e| format!("That file could not be read. Details: {e}."))?;
-    file.take(THEME_LIMIT as u64 + 1).read_to_end(&mut bytes).map_err(|e| format!("That file could not be read. Details: {e}."))?;
-    if bytes.len() > THEME_LIMIT {
-        return Err("That file is larger than 64 KiB, so it is not a theme file.".into());
+    file.take(TEXT_LIMIT as u64 + 1).read_to_end(&mut bytes).map_err(|e| format!("That file could not be read. Details: {e}."))?;
+    if bytes.len() > TEXT_LIMIT {
+        return Err(format!("That file is larger than 64 KiB, so it is not {what}."));
     }
-    String::from_utf8(bytes).map_err(|_| "That file is not text in UTF-8, so it is not a theme file.".into())
+    String::from_utf8(bytes).map_err(|_| format!("That file is not text in UTF-8, so it is not {what}."))
 }
 
 /// Asks for a theme file and answers its name and its text. Nothing else leaves the dialog.
@@ -869,19 +1098,30 @@ pub async fn read_theme_file(app: AppHandle) -> Result<Option<(String, String)>,
     }
     let Some(path) = picked(dialog.blocking_pick_file())? else { return Ok(None) };
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    Ok(Some((name, read_theme_text(&path)?)))
+    Ok(Some((name, read_small_text(&path, THEME)?)))
 }
 
 /// Asks where to save a theme as `<name>.json` and writes the text there. Answers the place, or nothing when the person cancelled.
 #[tauri::command]
 pub async fn save_theme_file(app: AppHandle, name: String, text: String) -> Result<Option<String>, String> {
     let safe: String = name.chars().map(|c| if r#"<>:"/\|?*"#.contains(c) || c.is_control() { '_' } else { c }).collect();
-    let mut dialog = app.dialog().file().add_filter("Theme file", &["json"]).set_file_name(format!("{safe}.json"));
+    save_text(&app, ("Theme file", "json"), &safe, &text, "The theme")
+}
+
+/// The dates of the Calendar as a file for another program, written by the screen.
+#[tauri::command]
+pub async fn save_calendar(app: AppHandle, text: String) -> Result<Option<String>, String> {
+    save_text(&app, ("Calendar file", "ics"), &format!("mylarplist-calendar-{}", now().date()), &text, "The calendar")
+}
+
+/// Asks where to save a text and answers where it was saved, or `None` when the person gave up.
+fn save_text(app: &AppHandle, (kind, extension): (&str, &str), name: &str, text: &str, what: &str) -> Result<Option<String>, String> {
+    let mut dialog = app.dialog().file().add_filter(kind, &[extension]).set_file_name(format!("{name}.{extension}"));
     if let Some(window) = app.get_webview_window("main") {
         dialog = dialog.set_parent(&window);
     }
     let Some(dest) = picked(dialog.blocking_save_file())? else { return Ok(None) };
-    std::fs::write(&dest, text).map_err(|e| format!("The theme could not be saved. Details: {e}."))?;
+    std::fs::write(&dest, text).map_err(|e| format!("{what} could not be saved. Details: {e}."))?;
     Ok(Some(dest.display().to_string()))
 }
 
@@ -1137,6 +1377,7 @@ mod tests {
             catalogs: Arc::new(Catalogs::new(d.path().join("catalogs"))),
             synced: Default::default(),
             seen: Default::default(),
+            restores: Default::default(),
         };
         let _ = std::thread::scope(|s| s.spawn(|| with(&state, |_| -> Result<(), String> { panic!("boom") })).join());
         assert!(state.conn.is_poisoned());
@@ -1155,6 +1396,7 @@ mod tests {
             catalogs: Arc::new(Catalogs::new(d.path().join("catalogs"))),
             synced: Default::default(),
             seen: Default::default(),
+            restores: Default::default(),
         };
         assert_eq!(with(&state, |c| works::list(c).map_err(text)).unwrap_err(), "Nope.");
     }
@@ -1218,6 +1460,7 @@ mod tests {
             catalogs: Arc::new(Catalogs::new(d.path().join("catalogs"))),
             synced: Default::default(),
             seen: Default::default(),
+            restores: Default::default(),
         };
         let g = manami_downloading(&state.catalogs);
         restore_from(&state, &zip).unwrap();
@@ -1247,8 +1490,12 @@ mod tests {
             catalogs: Arc::new(Catalogs::new(d.path().join("catalogs"))),
             synced: Default::default(),
             seen: Default::default(),
+            restores: Default::default(),
         };
+        std::fs::create_dir_all(d.path().join("discover")).unwrap();
+        std::fs::write(d.path().join("discover/suggested-movie.json"), "{}").unwrap();
         restore_from(&state, &zip).unwrap();
+        assert!(!d.path().join("discover").exists() && state.restores.load(Ordering::Relaxed) == 1, "the reasons of the other list go with it, and so do those still on their way");
         let kinds = with(&state, |c| Ok(c.prepare("SELECT kind FROM work_extra").unwrap().query_map([], |r| r.get::<_, String>(0)).unwrap().map(Result::unwrap).collect::<Vec<_>>())).unwrap();
         assert_eq!(kinds, ["trailer"]);
     }
@@ -1266,6 +1513,7 @@ mod tests {
             catalogs: Arc::new(Catalogs::new(d.path().join("catalogs"))),
             synced: Default::default(),
             seen: Default::default(),
+            restores: Default::default(),
         };
         let url = "https://static.tvmaze.com/uploads/images/medium_portrait/501/1253519.jpg";
         assert_eq!(tauri::async_runtime::block_on(thumb_for(&state, "tvmaze".into(), url.into())), Err("That Source is off.".to_owned()));
@@ -1286,6 +1534,7 @@ mod tests {
             catalogs: Arc::new(Catalogs::new(d.path().join("catalogs"))),
             synced: Default::default(),
             seen: Default::default(),
+            restores: Default::default(),
         }
     }
 
@@ -1394,11 +1643,11 @@ mod tests {
     fn theme_file_over_64_kib_is_refused() {
         let dir = tempfile::tempdir().unwrap();
         let big = dir.path().join("big.json");
-        std::fs::write(&big, vec![b' '; THEME_LIMIT + 1]).unwrap();
-        assert!(read_theme_text(&big).unwrap_err().contains("64 KiB"));
+        std::fs::write(&big, vec![b' '; TEXT_LIMIT + 1]).unwrap();
+        assert!(read_small_text(&big, THEME).unwrap_err().contains("64 KiB"));
         let ok = dir.path().join("ok.json");
-        std::fs::write(&ok, vec![b' '; THEME_LIMIT]).unwrap();
-        assert_eq!(read_theme_text(&ok).unwrap().len(), THEME_LIMIT);
+        std::fs::write(&ok, vec![b' '; TEXT_LIMIT]).unwrap();
+        assert_eq!(read_small_text(&ok, THEME).unwrap().len(), TEXT_LIMIT);
     }
 
     #[test]
@@ -1406,6 +1655,6 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let bad = dir.path().join("bad.yaml");
         std::fs::write(&bad, [0x62, 0xff, 0xfe]).unwrap();
-        assert!(read_theme_text(&bad).unwrap_err().contains("UTF-8"));
+        assert!(read_small_text(&bad, THEME).unwrap_err().contains("UTF-8"));
     }
 }

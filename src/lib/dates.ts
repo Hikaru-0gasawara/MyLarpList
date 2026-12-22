@@ -54,6 +54,14 @@ export function showTyped(day: string, order: DateOrder): string {
   return order === "ymd" ? day : order === "mdy" ? `${m}/${d}/${y}` : `${d}/${m}/${y}`;
 }
 
+/** An hour typed with or without AM and PM, like "21:30", "9:30 pm" or "21", as `HH:MM`; null when it is not one. */
+export function parseTime(text: string): string | null {
+  const [, h, m = "00", half] = /^(\d{1,2})(?:[:.h](\d{2}))?\s*([ap]m)?$/i.exec(text.trim()) ?? [];
+  if (!h || +m > 59 || (half ? +h < 1 || +h > 12 : +h > 23)) return null;
+  const hour = half ? (+h % 12) + (half.toLowerCase() === "pm" ? 12 : 0) : +h;
+  return `${String(hour).padStart(2, "0")}:${m}`;
+}
+
 /** A time (`HH:MM`) on the clock of the settings. */
 export function formatTime(hhmm: string, s: Settings): string {
   if (s.clock === "h24") return hhmm;

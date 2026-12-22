@@ -63,8 +63,12 @@ button.poster:not(:disabled):hover .art{transform:translateY(-3px)}
 @media (max-width:720px){.panel{padding:14px 14px 16px}.set{grid-template-columns:minmax(0,1fr);gap:6px}.set>span:not(:first-child){margin-top:12px}}
 
 /* Controls */
-.btn{display:inline-flex;gap:7px;align-items:center;justify-content:center;border:1px solid var(--line);background:var(--panel);border-radius:calc(var(--r)*.7);padding:7px 13px;white-space:nowrap;transition:background .12s}
-.btn:hover{background:var(--raise)}
+/* A button has no outline, so that it is not taken for a field: a soft tint of the text color, which works on the page and on a panel, and rounder corners. */
+.btn{--tint:8%;display:inline-flex;gap:7px;align-items:center;justify-content:center;border:1px solid transparent;background:color-mix(in srgb,var(--ink) var(--tint),transparent);border-radius:calc(var(--r)*1.4);padding:6px 14px;font-weight:500;white-space:nowrap;transition:background .14s}
+.btn:hover{--tint:15%}
+.btn:active{--tint:20%}
+.btn[aria-pressed=true]{--tint:20%}
+.btn svg.ic{width:1.15em;height:1.15em;opacity:.8}
 .btn:is(:disabled,[aria-disabled=true]){opacity:.55;cursor:default}
 .btn.main:hover{background:color-mix(in srgb,var(--accent) 86%,var(--ink))}
 .btn.main{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
@@ -77,6 +81,13 @@ button.poster:not(:disabled):hover .art{transform:translateY(-3px)}
 .chip{border:1px solid var(--line);background:transparent;border-radius:99px;padding:3px 11px;color:var(--dim);max-width:100%;overflow-wrap:anywhere}
 .chip:hover{color:var(--ink);border-color:var(--dim)}
 .chip[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+/* A box in place of what a screen cannot show, with what to do about it. */
+.lack{display:flex;flex-wrap:wrap;gap:8px;padding:16px 18px;border:1px dashed var(--line);border-radius:var(--r);max-width:640px}
+.lack p{flex:1 0 100%;margin-bottom:4px;overflow-wrap:anywhere}
+/* The title of a row of Discover, and where the row came from. */
+.rowhead{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;min-height:2.3em;margin-bottom:8px}
+.switch{display:inline-flex;gap:9px;align-items:center;font-weight:600}
+.switch input{accent-color:var(--ink);width:17px;height:17px;margin:0}
 select,.field{border:1px solid var(--line);background:var(--panel);border-radius:calc(var(--r)*.75);padding:6px 10px}
 .field[aria-invalid=true]{border-color:#d8412f;outline-color:#d8412f}
 .err{color:#e5604f;font-size:.88em;overflow-wrap:anywhere}

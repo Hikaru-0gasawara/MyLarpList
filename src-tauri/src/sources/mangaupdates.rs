@@ -1,6 +1,7 @@
 //! MangaUpdates: manga, no key.
 use serde_json::Value;
 
+use super::synopsis::tidy;
 use super::text::{encode, facts, get_json, plain, post_json, rating, year_of, PAGE};
 use crate::found::{Details, Found, Release};
 use crate::net::{Fetch, NetError};
@@ -36,6 +37,8 @@ pub fn search(f: &dyn Fetch, _key: Option<&str>, t: MediaType, text: &str, page:
                 thumb: record["image"]["url"]["thumb"].as_str().map(str::to_string),
                 adult: is_adult,
                 anime_like: false,
+                topics: vec![],
+                on: None,
             })
         })
         .take(PAGE)
@@ -52,6 +55,19 @@ fn release_of(status: &str) -> Option<Release> {
     })
 }
 
+/// How many volumes there are, from the same status: "14 Volumes (Complete)", and other editions on the next lines.
+fn volumes_of(status: &str) -> Option<u32> {
+    let mut words = status.split_whitespace();
+    let mut before = words.next()?;
+    for word in words {
+        if matches!(word.to_lowercase().as_str(), "volume" | "volumes") {
+            return before.parse().ok().filter(|n| *n > 0);
+        }
+        before = word;
+    }
+    None
+}
+
 pub fn details(f: &dyn Fetch, _key: Option<&str>, t: MediaType, code: &str) -> Result<Details, NetError> {
     let series = get_json(f, &format!("{API}/series/{}", encode(code)))?;
     if !series.is_object() {
@@ -62,6 +78,7 @@ pub fn details(f: &dyn Fetch, _key: Option<&str>, t: MediaType, code: &str) -> R
     // `completed` says only that every chapter was translated ("completely scanlated"), not that the series ended.
     let scanlated = series["completed"].as_bool() == Some(true);
     let release = series["status"].as_str().and_then(release_of);
+    let raw = plain(series["description"].as_str().unwrap_or_default());
     Ok(Details {
         source: "mangaupdates".into(),
         code: code.to_string(),
@@ -70,12 +87,16 @@ pub fn details(f: &dyn Fetch, _key: Option<&str>, t: MediaType, code: &str) -> R
         original_title: None,
         year: series["year"].as_str().and_then(year_of),
         creator: authors.join(", "),
-        synopsis: plain(series["description"].as_str().unwrap_or_default()),
+        synopsis: tidy(&raw),
         synopsis_pt: false,
+        older: vec![raw],
+        article: None,
+        lead: false,
         cover: series["image"]["url"]["original"].as_str().map(str::to_string),
         genres: genres(&series),
         // The latest chapter is the whole story only once the series ended and every chapter was translated.
         total: series["latest_chapter"].as_u64().filter(|_| scanlated && release == Some(Release::Ended)).map(|n| n as u32),
+        volumes: series["status"].as_str().and_then(volumes_of),
         release,
         latest_from: latest.as_ref().map(|_| "mangaupdates".to_string()),
         latest,
@@ -119,11 +140,19 @@ mod tests {
     }
 
     #[test]
+    fn the_status_says_how_many_volumes_there_are() {
+        for (status, n) in [("14 Volumes (Complete)", Some(14)), ("1 Volume (Ongoing)\n2 Omnibus Volumes", Some(1)), ("42 Volumes (Ongoing) \n\n21 Bunko Volumes", Some(42)), ("201 Chapters (Complete)", None), ("Original: 5 volumes", Some(5)), ("", None)] {
+            assert_eq!(volumes_of(status), n, "{status}");
+        }
+    }
+
+    #[test]
     fn mangaupdates_details_read_the_series() {
         let rec = Recorded::new(&[(&format!("{API}/series/55099564912"), 200, Some("mangaupdates-series-one-piece.json"))]);
         let d = details(&rec, None, Manga, "55099564912").unwrap();
         assert_eq!((d.title.as_str(), d.year, d.creator.as_str(), d.original_title), ("One Piece", Some(1997), "ODA Eiichiro", None));
-        assert!(d.synopsis.starts_with("From Viz:") && !d.synopsis.contains('<'));
+        assert!(d.synopsis.starts_with("As a child, Monkey D. Luffy") && !d.synopsis.contains("Official") && !d.synopsis.contains(['<', '*']));
+        assert!(d.older[0].starts_with("From Viz:"), "a work saved with the whole text gets the clean one");
         assert_eq!(d.cover.as_deref(), Some("https://cdn.mangaupdates.com/image/i543411.jpg"));
         assert_eq!((d.total, d.genres[0].as_str()), (None, "Action"));
         assert_eq!((d.ratings[0].origin.as_str(), d.ratings[0].shown.as_str(), d.ratings[0].out_of), ("mangaupdates", "8.9/10", 10));

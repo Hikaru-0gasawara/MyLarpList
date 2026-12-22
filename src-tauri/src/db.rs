@@ -7,7 +7,7 @@ use crate::topics::STARTER;
 
 pub const FILE: &str = "mylarplist.db";
 
-pub(crate) const MIGRATIONS: &[&str] = &[include_str!("../migrations/001.sql"), include_str!("../migrations/002.sql"), include_str!("../migrations/003.sql"), include_str!("../migrations/004.sql"), include_str!("../migrations/005.sql"), include_str!("../migrations/006.sql"), include_str!("../migrations/007.sql"), include_str!("../migrations/008.sql"), include_str!("../migrations/009.sql")];
+pub(crate) const MIGRATIONS: &[&str] = &[include_str!("../migrations/001.sql"), include_str!("../migrations/002.sql"), include_str!("../migrations/003.sql"), include_str!("../migrations/004.sql"), include_str!("../migrations/005.sql"), include_str!("../migrations/006.sql"), include_str!("../migrations/007.sql"), include_str!("../migrations/008.sql"), include_str!("../migrations/009.sql"), include_str!("../migrations/010.sql"), include_str!("../migrations/011.sql"), include_str!("../migrations/012.sql"), include_str!("../migrations/013.sql")];
 pub const LATEST: usize = MIGRATIONS.len();
 
 #[derive(Debug, thiserror::Error)]
@@ -302,6 +302,53 @@ mod tests {
         // The sections still go with their work.
         conn.execute("DELETE FROM work WHERE id = 1", []).unwrap();
         assert_eq!(conn.query_row("SELECT count(*) FROM work_extra", [], |r| r.get::<_, i64>(0)).unwrap(), 1);
+    }
+
+    #[test]
+    fn migration_010_shows_the_section_the_review_moved_to_unless_the_review_was_hidden() {
+        for (story, scores) in [(true, true), (false, false)] {
+            let dir = tempfile::tempdir().unwrap();
+            let mut conn = open_with(dir.path(), &MIGRATIONS[..9]).unwrap();
+            let mut s = crate::settings::Settings::default();
+            for slot in &mut s.work_sections {
+                slot.shown = slot.key != "scores" && (slot.key != "story" || story);
+            }
+            crate::settings::save(&conn, &s).unwrap();
+            migrate(&mut conn, 10).unwrap();
+            let shown: Vec<_> = crate::settings::load(&conn).unwrap().work_sections.into_iter().filter(|s| s.key == "scores" || s.key == "story").map(|s| (s.key, s.shown)).collect();
+            assert_eq!(shown, [("scores".to_owned(), scores), ("story".to_owned(), story)]);
+        }
+    }
+
+    #[test]
+    fn migration_011_asks_again_for_a_work_fetched_today_and_leaves_one_made_by_hand() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = open_with(dir.path(), &MIGRATIONS[..10]).unwrap();
+        conn.execute_batch("INSERT INTO work (media_type, title, status, added_on, changed_at, source, fetched_at, checked_at) SELECT 'series', t, 'planned', '2026-12-08', '2026-12-08 09:00:00', s, f, f FROM (SELECT 'today' t, 'tvmaze' s, datetime('now','localtime') f UNION ALL SELECT 'before', 'tvmaze', '2026-01-02 03:04:05' UNION ALL SELECT 'mine', NULL, '2026-01-02 03:04:05')").unwrap();
+        migrate(&mut conn, 11).unwrap();
+        let stamps: Vec<(String, bool, bool)> = conn.prepare("SELECT title, fetched_at IS NULL, checked_at IS NULL FROM work ORDER BY id").unwrap().query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap().map(Result::unwrap).collect();
+        assert_eq!(stamps, [("today".into(), true, true), ("before".into(), false, true), ("mine".into(), false, false)]);
+    }
+
+    #[test]
+    fn migration_012_asks_again_only_for_what_is_still_coming_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = open_with(dir.path(), &MIGRATIONS[..11]).unwrap();
+        conn.execute_batch("INSERT INTO work (media_type, title, status, added_on, changed_at, source, release, checked_at) SELECT m, m, 'planned', '2026-12-08', '2026-12-08 09:00:00', 'kitsu', r, '2026-01-02 03:04:05' FROM (SELECT 'anime' m, 'running' r UNION ALL SELECT 'series', NULL UNION ALL SELECT 'anime', 'ended' UNION ALL SELECT 'manga', 'running')").unwrap();
+        migrate(&mut conn, 12).unwrap();
+        let again: Vec<bool> = conn.prepare("SELECT checked_at IS NULL FROM work ORDER BY id").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+        assert_eq!(again, [true, true, false, false]);
+    }
+
+    #[test]
+    fn migration_013_drops_the_news_of_what_does_not_come_out_in_parts() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = open_with(dir.path(), &MIGRATIONS[..12]).unwrap();
+        conn.execute_batch("INSERT INTO work (id, media_type, title, status, added_on, changed_at) VALUES (1, 'book', 'B', 'finished', '2026-12-08', '2026-12-08 09:00:00'), (2, 'anime', 'A', 'finished', '2026-12-08', '2026-12-08 09:00:00');
+            INSERT INTO news (work_id, said, found_on) VALUES (1, 'Now 320 in total', '2026-12-09'), (2, 'Now 24 in total', '2026-12-09')").unwrap();
+        migrate(&mut conn, 13).unwrap();
+        let left: Vec<(i64, bool)> = conn.prepare("SELECT work_id, closed FROM news").unwrap().query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect();
+        assert_eq!(left, [(2, false)]);
     }
 
     #[test]

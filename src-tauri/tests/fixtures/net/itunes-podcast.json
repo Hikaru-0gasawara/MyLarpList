@@ -1,0 +1,62 @@
+{
+ "resultCount": 4,
+ "results": [
+  {
+   "wrapperType": "track",
+   "kind": "podcast",
+   "collectionId": 381816509,
+   "collectionName": "NerdCast",
+   "artistName": "Jovem Nerd",
+   "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/4c/7a/65/4c7a6515-85e9-cf2a-5342-5f11cfce9a0f/mza_17837230665868506995.jpg/100x100bb.jpg",
+   "releaseDate": "2026-12-18T14:30:00Z",
+   "trackCount": 7,
+   "genres": [
+    "Comedy",
+    "Podcasts",
+    "Society & Culture"
+   ],
+   "primaryGenreName": "Comedy",
+   "contentAdvisoryRating": "Clean",
+   "feedUrl": "https://feeds.megaphone.fm/JNPD6227286900"
+  },
+  {
+   "wrapperType": "podcastEpisode",
+   "kind": "podcast-episode",
+   "collectionId": 381816509,
+   "trackName": "NerdCast 1061 - A.I. Update: Centauros Biônicos, Androides e o Segundo Cérebro",
+   "releaseDate": "2026-12-18T21:27:00Z",
+   "genres": [
+    {
+     "name": "Comedy",
+     "id": "1303"
+    }
+   ]
+  },
+  {
+   "wrapperType": "podcastEpisode",
+   "kind": "podcast-episode",
+   "collectionId": 381816509,
+   "trackName": "NerdCast Empreendedor 96 - A Arte, Satisfação e Riscos de Criar Estampas!",
+   "releaseDate": "2026-12-18T14:30:00Z",
+   "genres": [
+    {
+     "name": "Comedy",
+     "id": "1303"
+    }
+   ]
+  },
+  {
+   "wrapperType": "podcastEpisode",
+   "kind": "podcast-episode",
+   "collectionId": 381816509,
+   "trackName": "NerdCast 1060 - Qual é a Pauta? Tour do Vômito e A Fortuna Escondida do Azaghal",
+   "releaseDate": "2026-12-11T19:09:00Z",
+   "genres": [
+    {
+     "name": "Comedy",
+     "id": "1303"
+    }
+   ]
+  }
+ ]
+}

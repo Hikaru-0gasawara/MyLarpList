@@ -2177,6 +2177,7 @@ dependencies = [
  "chrono",
  "flate2",
  "keyring",
+ "quick-xml",
  "rusqlite",
  "serde",
  "serde_json",

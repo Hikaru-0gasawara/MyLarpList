@@ -1,0 +1,5 @@
+{ "resultCount": 3, "results": [
+  { "wrapperType": "collection", "collectionType": "Album", "collectionId": 71, "artistName": "One & Two", "collectionName": "The Tide", "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/Music1/example.png/100x100bb.jpg", "trackCount": 2, "copyright": "℗ 1997 Low Water Ltd", "releaseDate": "1997-05-21T07:00:00Z", "primaryGenreName": "Alternative" },
+  { "wrapperType": "track", "kind": "song", "collectionId": 71, "trackName": "Ebb", "discNumber": 1, "trackNumber": 1, "trackTimeMillis": 287880 },
+  { "wrapperType": "track", "kind": "song", "collectionId": 71, "trackName": "Flow", "discNumber": 2, "trackNumber": 1, "trackTimeMillis": 267693 }
+] }

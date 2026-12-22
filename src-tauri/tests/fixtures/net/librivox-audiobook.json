@@ -1,0 +1,64 @@
+{
+ "books": [
+  {
+   "id": "13988",
+   "title": "Dom Casmurro",
+   "language": "Portuguese",
+   "copyright_year": "1899",
+   "totaltimesecs": 30534,
+   "coverart_jpg": "https://archive.org/download/dom_casmurro_2102_librivox/domcasmurro_2102.jpg",
+   "coverart_thumbnail": "https://archive.org/download/dom_casmurro_2102_librivox/domcasmurro_2102_thumb.jpg",
+   "num_sections": "30",
+   "genres": [
+    {
+     "id": "14",
+     "name": "Fictional Biographies & Memoirs"
+    },
+    {
+     "id": "27",
+     "name": "Romance"
+    }
+   ],
+   "translators": [],
+   "authors": [
+    {
+     "first_name": "Joaquim Maria Machado de",
+     "last_name": "Assis"
+    }
+   ],
+   "description": "Um texto inventado para os testes: um homem conta a sua vida em uma casa que não existe mais, e ele ainda não sabe em quem acreditar.",
+   "sections": [
+    {
+     "section_number": "1",
+     "title": "Capítulos I a V",
+     "playtime": "1191",
+     "readers": [
+      {
+       "display_name": "Leni"
+      }
+     ]
+    },
+    {
+     "section_number": "2",
+     "title": "Capítulos VI a X",
+     "playtime": "986",
+     "readers": [
+      {
+       "display_name": "Rachel Moraes"
+      }
+     ]
+    },
+    {
+     "section_number": "3",
+     "title": "Capítulos XI a XV",
+     "playtime": "1454",
+     "readers": [
+      {
+       "display_name": "Leni"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

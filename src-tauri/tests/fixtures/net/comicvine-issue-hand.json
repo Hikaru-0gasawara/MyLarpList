@@ -1,0 +1,10 @@
+{
+  "error": "OK", "limit": 1, "offset": 0, "number_of_page_results": 1, "number_of_total_results": 1, "status_code": 1,
+  "results": {"person_credits": [
+    {"id": 11, "name": "Casey Mock", "role": "editor"},
+    {"id": 12, "name": "Avery Sample", "role": "penciler, inker, cover"},
+    {"id": 13, "name": "Robin Sketch", "role": "writer"},
+    {"id": 14, "name": "Jules Press", "role": "production"}
+  ]},
+  "version": "1.0"
+}

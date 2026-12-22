@@ -46,6 +46,20 @@ pub fn import(data_dir: &Path, work_id: i64, source: &Path, now: NaiveDateTime) 
     Ok(write_new(data_dir, "own", work_id, &bytes, ext, now)?)
 }
 
+/// A photo of a Note, as `own-<work id>-0-<milliseconds>.<ext>`: the shape of an own cover, so it goes into the backups.
+pub fn save_photo(data_dir: &Path, work_id: i64, bytes: &[u8], now: NaiveDateTime) -> Result<String, CoverError> {
+    if bytes.len() as u64 > MAX_BYTES {
+        return Err(CoverError::TooBig);
+    }
+    let ext = extension(bytes).ok_or(CoverError::NotAnImage)?;
+    Ok(write_new(data_dir, &format!("own-{work_id}"), 0, bytes, ext, now)?)
+}
+
+/// Whether a file of `covers` is the photo of a Note.
+pub fn is_photo(name: &str) -> bool {
+    is_cover_name(name) && name.split('-').count() == 4 && name.split('-').nth(2) == Some("0")
+}
+
 /// A cover a Source gave, as `src-<work id>-<milliseconds>.<ext>`. Never goes into a backup or an export.
 pub fn save_source_cover(data_dir: &Path, work_id: i64, bytes: &[u8], ext: &str, now: NaiveDateTime) -> std::io::Result<String> {
     write_new(data_dir, "src", work_id, bytes, ext, now)

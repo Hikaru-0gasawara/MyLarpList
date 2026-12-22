@@ -6,6 +6,7 @@ use rusqlite::{params, Connection, OpenFlags, Row};
 
 use super::{imdb, openlibrary, site_name, CatalogDef, CatalogError, Catalogs};
 use crate::found::{Details, Found};
+use crate::sources::lists::{word, Filter};
 use crate::sources::text::{fold, rating};
 use crate::works::MediaType;
 
@@ -85,7 +86,7 @@ fn id_for(def: &CatalogDef, code: &str) -> Option<i64> {
 
 /// A Work of a row that starts with `id, title, year, creator, adult`.
 fn found_in(r: &Row, def: &CatalogDef, t: MediaType) -> rusqlite::Result<Found> {
-    Ok(Found { source: def.id.to_string(), code: code_for(def, r.get(0)?), media_type: t, title: r.get(1)?, year: r.get(2)?, creator: r.get(3)?, thumb: None, adult: r.get(4)?, anime_like: false })
+    Ok(Found { source: def.id.to_string(), code: code_for(def, r.get(0)?), media_type: t, title: r.get(1)?, year: r.get(2)?, creator: r.get(3)?, thumb: None, adult: r.get(4)?, anime_like: false, topics: vec![], on: None })
 }
 
 /// The Works of the type with the most votes, most first. A Work nobody voted for is left out.
@@ -94,6 +95,42 @@ pub fn known(catalogs: &Catalogs, def: &CatalogDef, t: MediaType, adult: bool) -
         conn.prepare("SELECT id, title, year, creator, adult FROM work WHERE media_type = ?1 AND votes > 0 AND (?2 OR adult = 0) ORDER BY votes DESC, id LIMIT ?3")?
             .query_map(params![type_name(t), adult, KNOWN as i64], |r| found_in(r, def, t))?
             .collect()
+    })
+}
+
+/// The genres of IMDb, by the topic each one is. Open Library has none in its dumps.
+const GENRES: [(&str, &str); 21] = [
+    ("Action", "Action"), ("Adventure", "Adventure"), ("Biography", "Biography"), ("Comedy", "Comedy"), ("Crime", "Crime"), ("Documentary", "Documentary"), ("Drama", "Drama"), ("Family", "Family"),
+    ("Fantasy", "Fantasy"), ("History", "History"), ("Horror", "Horror"), ("Music", "Music"), ("Musical", "Musical"), ("Mystery", "Mystery"), ("Romance", "Romance"), ("Sci-fi", "Sci-Fi"), ("Sports", "Sport"),
+    ("Thriller", "Thriller"), ("War", "War"), ("Western", "Western"), ("Animation", "Animation"),
+];
+
+/// The word of the Catalog for a topic.
+pub fn genre(def: &CatalogDef, topic: &str) -> Option<&'static str> {
+    word(&GENRES, topic).filter(|_| def.id == "imdb")
+}
+
+/// The Works of the type in this list, at most `most`: the most voted first, or the best rated. Each with its genres.
+pub fn listed(catalogs: &Catalogs, def: &CatalogDef, t: MediaType, adult: bool, filter: &Filter, most: usize) -> Result<Vec<Found>, CatalogError> {
+    // Best rated is by the average pulled to the one of all Works, the more so the fewer the votes, as IMDb does in its Top 250. Few votes at all are no rating.
+    let (weight, mean, few) = if def.id == "imdb" { (25_000, 6.9, 1000) } else { (50, 3.9, 20) };
+    let (least, order) = if filter.best { (few, format!("(votes * rating + {weight} * {mean:.1}) / (votes + {weight}) DESC, votes DESC")) } else { (0, "votes DESC".into()) };
+    let genre = match &filter.topic {
+        Some(topic) => match genre(def, topic) {
+            Some(genre) => Some(genre),
+            None => return Ok(vec![]),
+        },
+        None => None,
+    };
+    read(catalogs, def, |conn| {
+        conn.prepare(&format!(
+            "SELECT id, title, year, creator, adult, genres FROM work
+             WHERE media_type = ?1 AND votes > 0 AND votes >= {least} AND (?2 OR adult = 0)
+               AND (?3 IS NULL OR instr(char(10) || genres || char(10), char(10) || ?3 || char(10)) > 0) AND (?4 IS NULL OR year BETWEEN ?4 AND ?4 + 9)
+             ORDER BY {order}, id LIMIT ?5"
+        ))?
+        .query_map(params![type_name(t), adult, genre, filter.decade, most as i64], |r| Ok(Found { topics: r.get::<_, String>(5)?.lines().map(str::to_string).collect(), ..found_in(r, def, t)? }))?
+        .collect()
     })
 }
 
@@ -158,9 +195,13 @@ fn read_details(conn: &Connection, def: &CatalogDef, t: MediaType, id: i64) -> r
         creator,
         synopsis: String::new(),
         synopsis_pt: false,
+        older: vec![],
+        article: None,
+        lead: false,
         cover: None,
         genres: genres.lines().map(str::to_string).collect(),
         total,
+        volumes: None,
         release: None, latest: None, latest_from: None,
         codes: codes_of(conn, id)?,
         ratings,
@@ -555,5 +596,26 @@ mod tests {
         });
         assert!(waited.0 >= held / 2, "the search did not wait: {:?}", waited.0);
         assert_eq!(waited.1, 1);
+    }
+
+    #[test]
+    fn a_catalog_is_narrowed_by_rating_genre_and_decade() {
+        let (_d, c) = small(&[("Loved By Few", Some(1200)), ("Loved By Many", Some(900_000)), ("Seen By All", Some(2_000_000)), ("Hardly Rated", Some(40))]);
+        let conn = Connection::open(c.path("imdb")).unwrap();
+        conn.execute_batch(
+            "UPDATE work SET rating = 9.8, genres = 'Drama', year = 1994 WHERE title = 'Loved By Few'; UPDATE work SET rating = 9.2, genres = 'Crime' || char(10) || 'Drama', year = 1999 WHERE title = 'Loved By Many';
+             UPDATE work SET rating = 6.1, genres = 'Sci-Fi' || char(10) || 'Action', year = 2005 WHERE title = 'Seen By All'; UPDATE work SET rating = 10, year = 1999 WHERE title = 'Hardly Rated'",
+        )
+        .unwrap();
+        let titles = |filter: Filter, most| listed(&c, def("imdb").unwrap(), Movie, false, &filter, most).unwrap().into_iter().map(|f| f.title).collect::<Vec<_>>();
+        // A few high votes count less than many: the 9.8 of 1,200 people stands below the 9.2 of 900,000, and forty people are no rating.
+        assert_eq!(titles(Filter { best: true, ..Default::default() }, 9), ["Loved By Many", "Loved By Few", "Seen By All"]);
+        assert_eq!(titles(Filter::default(), 2), ["Seen By All", "Loved By Many"]);
+        assert_eq!(titles(Filter { topic: Some("Sci-fi".into()), ..Default::default() }, 9), ["Seen By All"]);
+        assert_eq!(titles(Filter { topic: Some("Drama".into()), best: true, decade: Some(1990) }, 9), ["Loved By Many", "Loved By Few"]);
+        // A topic it has no word for finds nothing, and not everything.
+        assert!(titles(Filter { topic: Some("Samurai".into()), ..Default::default() }, 9).is_empty());
+        let found = &listed(&c, def("imdb").unwrap(), Movie, false, &Filter { decade: Some(2000), ..Default::default() }, 9).unwrap()[0];
+        assert_eq!(found.topics, ["Sci-Fi", "Action"]);
     }
 }

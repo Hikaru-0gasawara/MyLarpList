@@ -1,0 +1,17 @@
+{
+  "id": 41815,
+  "number": "1",
+  "volume": "",
+  "descriptor": "1",
+  "title": "",
+  "key_date": "1986-09-00",
+  "on_sale_date": "1986-05-13",
+  "variant_of": null,
+  "editing_credits": ["Len Wein", "Richard Bruning", "Dick Giordano"],
+  "cover_url": "https://files1.comics.org/img/gcd/covers_by_id/17/w400/17183.jpg",
+  "stories": [
+    {"type": {"id": 6, "name": "cover"}, "title": "", "script": [], "pencils": ["Dave Gibbons"], "inks": ["Dave Gibbons"], "colors": ["John Higgins"], "letters": [], "editing": [], "genre": "superhero", "characters": "", "synopsis": ""},
+    {"type": {"id": 19, "name": "comic story"}, "title": "At Midnight, All the Agents...", "script": ["Alan Moore"], "pencils": ["Dave Gibbons"], "inks": ["Dave Gibbons"], "colors": ["John Higgins"], "letters": ["Dave Gibbons"], "editing": [], "genre": "superhero", "characters": "Detective Joe Bourquin; Detective Steven Fine; Happy Harry", "synopsis": ""},
+    {"type": {"id": 21, "name": "text story"}, "title": "Under the Hood, Chapters 1 and 2", "script": ["Alan Moore"], "pencils": ["Dave Gibbons"], "inks": ["Dave Gibbons"], "colors": [], "letters": ["typeset"], "editing": [], "genre": "superhero", "characters": "Denise; Hollis Woodsworth Mason; Liantha Mason; Mrs. Mason; Fred Motz; Beatrice Motz; Moe Vernon", "synopsis": ""}
+  ]
+}

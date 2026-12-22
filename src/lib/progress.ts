@@ -1,4 +1,5 @@
 import { KINDS, type Unit } from "./library";
+import { t } from "./strings";
 import type { MediaType, WorkCard } from "./types";
 
 /** `soFar`: the total is the latest chapter or episode, not one the Source gave. */
@@ -24,6 +25,12 @@ export function numbersOf(w: Pick<WorkCard, "media_type" | "done" | "total" | "l
   // Caught up with a work still coming out is never "0 left": no percent and nothing left, so it sorts as a line with no total.
   const of = latest !== null && done >= latest ? null : total;
   return { unit: KINDS[w.media_type].unit, done, total, soFar: !w.total && latest !== null, percent: of ? percentOf(done, of) : null, left: of ? Math.max(of - done, 0) : null };
+}
+
+/** "45 of 120 chapters", "12 of 1,131 so far", or only "12 chapters" without a total. For a type with a unit. */
+export function amountOf({ unit, done, total, soFar }: Omit<Line, "work">) {
+  const of = unit ? t.units[unit] : String;
+  return total === null ? of(done) : soFar ? t.progress.ofSoFar(done, total) : t.work.progressOf(done, of(total));
 }
 
 /** The works in progress with their numbers. "recent" keeps the order Rust sends. */

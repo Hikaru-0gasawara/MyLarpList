@@ -8,25 +8,31 @@
 <script lang="ts">
   import { tick } from "svelte";
   import { formatDay } from "../../lib/dates";
-  import { colorOf } from "../../lib/library";
-  import { columnsOf, gridMove, keyOfPart, mean, partsOf, publicScore, seasonsOf, totalCounts, type Column } from "../../lib/parts";
+  import { colorOf, KINDS } from "../../lib/library";
+  import { columnsOf, countOf, gridMove, keyOfPart, mean, partsOf, placesOf, publicScore, seasonsOf, type Column } from "../../lib/parts";
+  import Icon from "../../lib/parts/Icon.svelte";
   import Plate from "../../lib/parts/Plate.svelte";
   import { byStep, rove } from "../../lib/roving";
   import { formatScore } from "../../lib/score";
   import { sourceName } from "../../lib/sources";
-  import { app, sentence } from "../../lib/state.svelte";
+  import { app } from "../../lib/state.svelte";
   import { t } from "../../lib/strings";
   import { inkOn, scoreText, tierOf } from "../../lib/tier";
   import type { Part, PartUnit, Work } from "../../lib/types";
   import ScoreChart from "../stats/ScoreChart.svelte";
   import TipBubble from "../stats/TipBubble.svelte";
   import { tipOf } from "../stats/tip.svelte";
+  import CountForm from "./CountForm.svelte";
   import PartEditor from "./PartEditor.svelte";
 
   // The pieces of a work with a score of their own, in four views. `onscore` and the others send the change and show the work that comes back.
-  let { work, unit, onscore, onreview, oncount }: {
+  // `units`: what this type can be scored by, and `unit` the one on screen.
+  let { work, units, unit, onunit, ondone, onscore, onreview, oncount }: {
     work: Work;
+    units: PartUnit[];
     unit: PartUnit;
+    onunit: (unit: PartUnit) => void;
+    ondone: (done: number) => unknown;
     onscore: (p: Part, score: number | null) => Promise<unknown>;
     onreview: (p: Part, text: string) => Promise<unknown>;
     oncount: (season: number, count: number) => Promise<unknown>;
@@ -44,8 +50,20 @@
   const source = $derived(parts.find((p) => p.rating !== null)?.source ?? null);
   const what = $derived<What>(source ? seen.what : "mine");
 
-  let picked = $state<string | null>(null);
-  const chosen = $derived(parts.find((p) => keyOfPart(p) === picked));
+  // How far the person is, as the progress of the work says it.
+  const places = $derived(placesOf(work, parts));
+  const done = $derived(work.passes.at(-1)?.done ?? 0);
+  const isDone = (p: Part) => (places.get(keyOfPart(p)) ?? Infinity) <= done;
+  const verb = $derived(t.verbs[KINDS[work.media_type].verb].done);
+
+  // One is always chosen: until the person does it, the first without a score.
+  const picks = $state<Partial<Record<PartUnit, string>>>({});
+  const chosen = $derived(parts.find((p) => keyOfPart(p) === picks[unit]) ?? parts.find((p) => p.score === null) ?? parts[0]);
+  const picked = $derived(chosen && keyOfPart(chosen));
+  const at = $derived(parts.indexOf(chosen));
+  const choose = (i: number) => (picks[unit] = keyOfPart(parts[i]));
+  const place = $derived(places.get(picked));
+  const listed = $derived(units[0] === "chapter" ? [...units].reverse() : units); // as the title names them, whatever the settings say
   let cur = $state(0);
   const stop = $derived(Math.min(cur, parts.length - 1));
   let editor = $state<HTMLElement>();
@@ -59,7 +77,7 @@
   };
   const nameOf = (p: Part) => (many ? x.inSeason(x.season(p.season), x.one[unit], p.number) : x.nth(x.one[unit], p.number));
   const says = (p: Part) =>
-    [nameOf(p) + (p.title ? `: ${p.title}` : ""), x.mine(p.score === null ? t.score.none : scoreText(p.score, app.settings)), p.rating !== null && p.source && x.theirs(sourceName(p.source), x.outOfTen(p.rating))].filter(Boolean).join(". ");
+    [nameOf(p) + (p.title ? `: ${p.title}` : ""), x.mine(p.score === null ? t.score.none : scoreText(p.score, app.settings)), p.rating !== null && p.source && x.theirs(sourceName(p.source), x.outOfTen(p.rating)), isDone(p) && verb].filter(Boolean).join(". ");
   const head = (c: Column) => (many ? x.shortSeason(c.season) : `${c.first}–${c.first + rows - 1}`);
 
   const dots = $derived(
@@ -89,36 +107,21 @@
   });
 
   async function pick(key: string) {
-    picked = key;
+    picks[unit] = key;
     await tick();
     // Under the grid on a narrow page, the panel may be out of sight.
     editor?.scrollIntoView?.({ block: "nearest" });
   }
 
-  let season = $state(1);
-  let count = $state<number | null>(null);
-  let countError = $state("");
   const bySeason = $derived(work.media_type === "series" || work.media_type === "podcast");
-  // The total of the work already says how many there are, or a Source does.
-  const asks = $derived(!totalCounts(work, unit) && !parts.some((p) => p.source));
-
-  async function saveCount(e: SubmitEvent) {
-    e.preventDefault();
-    if (count === null) return void (countError = x.badCount);
-    try {
-      await oncount(bySeason ? season : 1, count);
-      countError = "";
-      count = null;
-    } catch (e) {
-      countError = sentence(e);
-    }
-  }
+  // The work itself, or a Source, already says how many there are. The volumes are the person's to correct: a Source can be behind.
+  const asks = $derived((unit === "volume" || countOf(work, unit) === null) && !parts.some((p) => p.source));
 </script>
 
 {#snippet cell(p: Part, i: number, numbered: boolean, row?: number)}
   {@const v = valueOf(p)}
   {@const tier = tierOf(v, app.settings)}
-  <button class="cell" class:none={v === null} style:--c={colorOf(tier?.color)} style:--k={tier && inkOn(tier.color)} style:grid-row={row} data-i={i} tabindex={i === stop ? 0 : -1} aria-label={says(p)} aria-pressed={picked === keyOfPart(p)} onclick={() => pick(keyOfPart(p))} {...tipOf(says(p))}>
+  <button class="cell" class:none={v === null} class:done={isDone(p)} style:--c={colorOf(tier?.color)} style:--k={tier && inkOn(tier.color)} style:grid-row={row} data-i={i} tabindex={i === stop ? 0 : -1} aria-label={says(p)} aria-pressed={picked === keyOfPart(p)} onclick={() => pick(keyOfPart(p))} {...tipOf(says(p))}>
     {#if numbered}<small>{p.number}</small>{/if}
     <span>{written(v)}</span>
     {#if what === "both"}<em>{formatScore(publicScore(p), "ten")}</em>{/if}
@@ -126,7 +129,12 @@
 {/snippet}
 
 <div class="head">
-  <h2>{x.title[many ? "seasons" : unit]}</h2>
+  <h2>{units.length > 1 ? x.both[listed[0]] : x.title[many ? "seasons" : unit]}</h2>
+  {#if units.length > 1}
+    <div class="seg" role="group" aria-label={x.by}>
+      {#each listed as u (u)}<button aria-pressed={unit === u} onclick={() => (onunit(u), (cur = 0))}>{x.title[u]}</button>{/each}
+    </div>
+  {/if}
   {#if parts.length}
     {#if source}
       <div class="seg" role="group" aria-label={x.what}>
@@ -173,11 +181,11 @@
           {/each}
         </div>
       {:else if seen.view === "timeline"}
-        {#if dots.length}
-          <ScoreChart label={x.views.timeline} {dots} {lines} {ticks} picked={picked ?? ""} onpick={(key) => pick(String(key))} />
-          {#if what === "both" && source}<p class="dim small">{x.bothHint(sourceName(source))}</p>{/if}
-        {:else}
-          <p class="dim">{x.noScores}</p>
+        <ScoreChart label={x.views.timeline} {dots} {lines} {ticks} {picked} onpick={(key) => pick(String(key))} stops={{ count: parts.length, at, label: x.choose[unit], text: says(chosen), onmove: choose }} />
+        {#if !dots.length}
+          <p class="dim small">{x.noScores}</p>
+        {:else if what === "both" && source}
+          <p class="dim small">{x.bothHint(sourceName(source))}</p>
         {/if}
       {:else}
         <div class="list" role="group" aria-label={x.views.list} use:rove={{ move: byStep(0, 1), set: (i) => (cur = i) }}>
@@ -185,6 +193,7 @@
             <button class="row" data-i={i} tabindex={i === stop ? 0 : -1} aria-label={says(p)} aria-pressed={picked === keyOfPart(p)} onclick={() => pick(keyOfPart(p))}>
               <span class="dim num">{many ? `${x.shortSeason(p.season)} ${x.letter[unit]}${p.number}` : p.number}</span>
               <span class="name">{p.title || nameOf(p)}{#if p.review.trim()}<small class="dim">{p.review}</small>{/if}</span>
+              {#if isDone(p)}<Icon name="check" />{/if}
               <span class="dim day">{p.aired_on ? formatDay(p.aired_on, app.settings) : ""}</span>
               {#if source}<span class="dim num">{formatScore(publicScore(p), "ten")}</span>{/if}
               <Plate score={p.score} settings={app.settings} />
@@ -194,41 +203,53 @@
       {/if}
     </div>
     <div class="side" bind:this={editor}>
-      {#if chosen}
-        {#key picked}<PartEditor part={chosen} name={nameOf(chosen)} {onscore} {onreview} />{/key}
-      {:else}
-        <p class="dim hint">{x.choose[unit]}</p>
-      {/if}
+      <div class="nav">
+        <!-- Off at an end only by name: a button that is really off would lose the focus. -->
+        <button class="btn" aria-label={x.previous(x.one[unit])} aria-disabled={at === 0} onclick={() => at && choose(at - 1)}><Icon name="earlier" /></button>
+        <select aria-label={x.choose[unit]} bind:value={() => at, choose}>
+          {#each parts as p, i (keyOfPart(p))}<option value={i}>{nameOf(p)}</option>{/each}
+        </select>
+        <button class="btn" aria-label={x.next(x.one[unit])} aria-disabled={at === parts.length - 1} onclick={() => at < parts.length - 1 && choose(at + 1)}><Icon name="right" /></button>
+      </div>
+      <!-- The button that marks turns into its opposite under the pointer: the second click of a double-click does not count. -->
+      {#key unit + picked}
+        <PartEditor
+          part={chosen}
+          name={nameOf(chosen)}
+          {verb}
+          done={isDone(chosen)}
+          onmark={place === undefined ? undefined : (e) => e.detail < 2 && ondone(isDone(chosen) ? place - 1 : place)}
+          onscore={(p, v) => {
+            picks[unit] = picked; // with a score, it is no longer the first without one
+            return onscore(p, v);
+          }}
+          {onreview} />
+      {/key}
     </div>
   </div>
 {/if}
 
-{#if asks}
-  {#if !parts.length}<p class="dim">{x.empty[unit]}</p>{/if}
-  <form class="count" onsubmit={saveCount}>
-    {#if bySeason}<label>{x.seasonField}<input class="field" type="number" min="0" max="9999" step="1" required bind:value={season} /></label>{/if}
-    <label>{x.howMany[unit]}<input class="field" type="number" min="0" max="2000" step="1" required bind:value={count} aria-describedby="{uid}-c" /></label>
-    <button class="btn">{x.save}</button>
-    <p id="{uid}-c" class="err" role="status">{countError}</p>
-  </form>
-{/if}
+{#if asks}<CountForm {unit} seasons={bySeason} hint={parts.length ? undefined : x.empty[unit]} {oncount} />{/if}
 <TipBubble />
 
 <style>
   .head{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin-bottom:14px}
   h2{margin:0 auto 0 0}
   .body{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:18px;align-items:start}
-  .near{grid-template-columns:minmax(0,max-content) 340px;gap:32px} /* a few narrow columns: the panel stays next to them */
+  .near{grid-template-columns:minmax(0,max-content) minmax(340px,1fr);gap:26px} /* a few narrow columns: the panel takes what they leave */
   /* The line of scores reads from left to right: it takes the whole width, and the panel goes below it. */
   .wide{grid-template-columns:minmax(0,1fr)}
-  .wide .side{position:static;max-width:640px}
+  .wide .side{position:static}
   .view,.side{min-width:0}
-  .side{position:sticky;top:12px}
-  .hint{margin:0;padding:16px;border:1px dashed var(--line);border-radius:var(--r)}
-  .small{font-size:.86em}
+  .side{position:sticky;top:12px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel)}
+  .nav{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;padding:12px 16px;border-bottom:1px solid var(--line)}
+  .nav .btn{padding:0 9px}
+  .nav select{min-width:0;font-weight:600}
+  .small{font-size:.86em;margin:12px 0 0}
 
   .cell{position:relative;display:grid;place-content:center;justify-items:center;min-height:32px;padding:2px 4px;border:0;border-radius:calc(var(--r)*.4);background:var(--c);color:var(--k);font:600 .95em/1.1 var(--num);font-variant-numeric:tabular-nums}
   .cell.none{background:var(--raise);color:var(--dim)}
+  .cell.done::after{content:"";position:absolute;top:4px;right:4px;width:5px;height:5px;border-radius:50%;background:currentColor;opacity:.7}
   .cell:hover{filter:brightness(1.12)}
   .cell[aria-pressed=true]{outline:2px solid var(--ink);outline-offset:1px;z-index:1}
   .cell:focus-visible{outline:2px solid var(--accent);outline-offset:2px;z-index:1}
@@ -251,15 +272,11 @@
   .list{display:grid;max-height:min(720px,80vh);overflow:auto;padding:3px}
   .row{display:flex;gap:14px;align-items:center;padding:8px 10px;border:0;border-bottom:1px solid var(--line);background:none;text-align:left}
   .row:hover,.row[aria-pressed=true]{background:var(--raise)}
+  .row :global(.ic){color:var(--dim)}
   .num{flex:none;min-width:3.4em;font-variant-numeric:tabular-nums}
   .name{flex:1;min-width:0;overflow-wrap:anywhere}
   .name small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .day{flex:none;font-size:.86em}
-
-  .count{display:flex;flex-wrap:wrap;align-items:end;gap:8px 12px;margin-top:14px}
-  .count label{display:grid;gap:3px;font-size:.86em;color:var(--dim)}
-  .count input{width:9em}
-  .err{flex-basis:100%;margin:0;min-height:1.3em}
 
   @media (max-width:1000px){
     .body{grid-template-columns:minmax(0,1fr)}

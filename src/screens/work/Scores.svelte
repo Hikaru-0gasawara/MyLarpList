@@ -1,12 +1,13 @@
 <script lang="ts">
   import { compare, CRITICS, criticsSentence, fewVotes, publicRating, toHundred } from "../../lib/compare";
+  import { formatDay, today } from "../../lib/dates";
   import Plate from "../../lib/parts/Plate.svelte";
   import { formatScore } from "../../lib/score";
   import { sourceName } from "../../lib/sources";
   import { app } from "../../lib/state.svelte";
   import { t } from "../../lib/strings";
   import { tierOf } from "../../lib/tier";
-  import type { Work } from "../../lib/types";
+  import type { ExternalRating, Work } from "../../lib/types";
 
   /** `score`: the live score of the page, the one being tried while the bar is held. Without it the work is not in the list, and nothing here speaks of the person's score. */
   const { work, score: given }: { work: Work; score?: number | null } = $props();
@@ -15,13 +16,16 @@
   const s = t.work.scores;
   const name = (origin: string) => t.work.origins[origin] ?? origin;
   const via = (id: string) => t.work.via(sourceName(id));
+  /** The day of a score that is no longer new: some come with the day someone wrote them down. */
+  const aged = (r: ExternalRating) => (Date.parse(today()) - Date.parse(r.fetched_on) > 90 * 86_400_000 ? s.asOf(formatDay(r.fetched_on, app.settings)) : "");
 
   const tier = $derived(tierOf(score, app.settings));
   const pub = $derived(publicRating(work));
   const versus = $derived(pub && score !== null ? compare(score, pub, app.settings.score_format) : null);
   // Whether the comparison, or the invite to one, is drawn.
   const compared = $derived(!!pub && !fewVotes(pub));
-  const critics = $derived(work.ratings.filter((r) => CRITICS.includes(r.origin)));
+  // The one that stands for most people has its own number above.
+  const critics = $derived(work.ratings.filter((r) => r !== pub && CRITICS.includes(r.origin)));
   const rt = $derived(critics.find((r) => r.origin === "rotten_tomatoes"));
   const others = $derived(work.ratings.filter((r) => r !== pub && !CRITICS.includes(r.origin)));
   // Without a popularity from its Source, a movie or series shows the IMDb votes there, and they leave the rating card.
@@ -35,7 +39,7 @@
   });
 </script>
 
-<h2>{t.work.sections.scores}</h2>
+<h2>{s.title}</h2>
 {#if listed || pub || popular}
   <div class="nums" class:listed>
     {#if listed}
@@ -53,6 +57,7 @@
         <span class="sub">
           {#if pub.votes !== null && pub !== imdbVotes}<span>{s.count(pub.votes, s.votes)}</span>{/if}
           {#if pub.via}<span class="via">{via(pub.via)}</span>{/if}
+          {#if aged(pub)}<span class="via">{aged(pub)}</span>{/if}
         </span>
       </div>
     {/if}
@@ -90,7 +95,7 @@
 {#if critics.length}
   <p class="line">
     <span class="dim">{s.criticsLabel}</span>
-    {#each critics as r (r.origin)}<span>{name(r.origin)} <b>{r.shown}</b></span>{" "}{/each}
+    {#each critics as r (r.origin)}<span>{name(r.origin)} <b>{r.shown}</b>{#if aged(r)}{" "}<span class="via">{aged(r)}</span>{/if}</span>{" "}{/each}
     {#each [...new Set(critics.flatMap((r) => r.via ?? []))] as v (v)}<span class="via">{via(v)}</span>{" "}{/each}
     {#if rt}<span>{criticsSentence(score, toHundred(rt))}</span>{/if}
     {#if listed && compared}<span class="dim">{s.apart}</span>{/if}
@@ -100,7 +105,7 @@
 {#if others.length}
   <p class="line">
     <span class="dim">{s.others}</span>
-    {#each others as r (r.origin)}<span>{name(r.origin)} <b>{r.shown}</b>{#if r.via}{" "}<span class="via">{via(r.via)}</span>{/if}</span>{" "}{/each}
+    {#each others as r (r.origin)}<span>{name(r.origin)} <b>{r.shown}</b>{#if r.via}{" "}<span class="via">{via(r.via)}</span>{/if}{#if aged(r)}{" "}<span class="via">{aged(r)}</span>{/if}</span>{" "}{/each}
   </p>
 {/if}
 

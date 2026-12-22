@@ -42,7 +42,10 @@
     return () => say("");
   });
 
-  const row = (skip: string[] = []): AnswerRow => ({ id: 0, state: "busy", source: null, catalog: false, found: [], in_list: [], error: "", skip, page: 1, more: false, adding: false, said: "" });
+  // A video is found by its link, and that link finds nothing else.
+  const VIDEO = /^(https?:\/\/)?((www|m|music)\.)?(youtube\.com|youtu\.be)\//i;
+
+  const row = (skip: string[] = []): AnswerRow => ({ id: 0, state: "busy", source: null, catalog: false, found: [], in_list: [], error: "", failed: false, skip, asked: [], page: 1, more: false, adding: false, said: "" });
   let ids = 0; // asks made for any row, so that a retry drops the answer it replaces
   let seen = app.asked;
 
@@ -76,6 +79,7 @@
       const served = await api.sourcesState().then((all) => new Set(all.flatMap((s) => s.types)), () => null);
       if (mine !== app.search.answers) return;
       if (served) types = types.filter((type) => served.has(type));
+      if (types.includes("video") && types.length > 1) types = VIDEO.test(asked.text) ? ["video"] : types.filter((type) => type !== "video");
     }
     mine.ran = asked;
     mine.sections = types.map((type) => ({ type, rows: [row()] }));
@@ -88,18 +92,20 @@
     if (!section || !one) return;
     const id = (one.id = ++ids);
     Object.assign(one, { state: "busy", found: [], in_list: [], error: "", more: false, said: "" });
+    // A Source that another row asked is not asked here too: the one that failed before may be off by now.
+    const skip = [...new Set([...one.skip, ...section.rows.flatMap((r) => (r === one ? [] : r.asked))])];
     try {
-      const reply = await api.searchSources(type, mine.ran!.text, one.skip);
+      const reply = await api.searchSources(type, mine.ran!.text, skip);
       if (mine !== app.search.answers || one.id !== id) return;
-      Object.assign(one, { source: reply.source, catalog: reply.catalog, found: reply.found, in_list: reply.in_list, more: reply.more, state: reply.source === null ? "none" : "found" });
-      // A Source answered: the next ready one is asked too, in a row of its own, until none is left or the text changed since.
-      if (reply.source !== null && current) {
-        section.rows[at + 1] = row([...one.skip, ...reply.asked]);
+      Object.assign(one, { source: reply.source, catalog: reply.catalog, found: reply.found, in_list: reply.in_list, more: reply.more, error: reply.problem ?? "", failed: !!reply.problem, asked: reply.asked, state: reply.problem ? "error" : reply.source === null ? "none" : "found" });
+      // A Source answered, or failed: the next ready one is asked too, in a row of its own, until none is left or the text changed since. After a retry it was already.
+      if (reply.source !== null && current && !section.rows[at + 1]) {
+        section.rows[at + 1] = row([...skip, ...reply.asked]);
         void ask(type, mine, at + 1);
       }
     } catch (error) {
       if (mine !== app.search.answers || one.id !== id) return;
-      Object.assign(one, { state: "error", error: sentence(error) });
+      Object.assign(one, { state: "error", failed: true, error: sentence(error) });
     }
   }
 
@@ -160,16 +166,13 @@
   {#if !found.length}
     <p class="dim">{listed ? t.search.below : t.search.none(text)}</p>
   {:else if current && !showAll}
-    <PosterRow label={t.search.inList} items={inRow} key={(work) => work.id}>
+    <PosterRow label={t.search.inList} items={inRow} key={(work) => work.id} all={{ count: found.length, onopen: revealAll }}>
       {#snippet item(work, i, tab)}
         <Poster {work} {i} {tab} badge />
         <!-- A work in the list has a status, so its Bookmark is never drawn. -->
         <PosterActions title={work.title} type={work.media_type} {tab} status={work.status} onbookmark={() => {}} onstatus={(s) => changeStatus(work, s)} />
       {/snippet}
     </PosterRow>
-    {#if found.length > inRow.length}
-      <button class="btn more" onclick={revealAll}>{t.found.showAll(found.length)}</button>
-    {/if}
   {:else}
     <div class="posters">
       {#each found.slice(0, app.limit) as work (work.id)}<Poster {work} badge={current} />{/each}
@@ -192,8 +195,8 @@
         <section class="type" aria-labelledby="found-{section.type}">
           <h2 id="found-{section.type}" tabindex="-1">{kind}</h2>
           {#each section.rows as one, at (at)}
-            <!-- A next row with no Source left is not drawn. -->
-            {#if !(at && one.state === "none")}
+            <!-- A row with no Source left is not drawn next to another, nor a second failure: with no internet they all fail, and one says it. -->
+            {#if !(one.state === "none" && (at || section.rows.some((r) => r.state !== "none"))) && !(one.state === "error" && section.rows.findIndex((r) => r.failed) < at)}
               {@const name = one.source ? sourceName(one.source) : ""}
               <div class="row" aria-busy={one.state === "busy"}>
                 {#if one.state === "found"}
@@ -230,7 +233,7 @@
                   </PosterRow>
                 {/if}
                 {#if one.more}
-                  <button class="btn" aria-disabled={one.adding || undefined} aria-label={one.adding ? undefined : t.found.moreOf(kind, name)} onclick={(e) => more(section.type, one, e.currentTarget)}>{one.adding ? t.found.adding : t.found.more}</button>
+                  <button class="btn" aria-disabled={one.adding || undefined} aria-label={one.adding ? undefined : t.found.moreOf(kind, name)} onclick={(e) => more(section.type, one, e.currentTarget)}>{#if one.adding}{t.found.adding}{:else}{t.found.more}<Icon name="down" />{/if}</button>
                 {/if}
                 <!-- What the last press of Show more brought, when it was no cover: next to the button, and always there so that it is read out. -->
                 <div class="after" role="status">{#if one.said}<p>{one.said}</p>{/if}</div>
@@ -278,7 +281,6 @@
   p{overflow-wrap:anywhere}
   .panel{container-type:inline-size;max-width:640px;margin-top:22px}
   .btn{margin-top:26px}
-  .more{margin-top:12px}
   .byhand{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-top:26px}
   .byhand .btn{margin-top:0}
 </style>

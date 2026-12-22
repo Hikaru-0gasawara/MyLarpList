@@ -1,14 +1,32 @@
 //! The Sources the app uses, which Media Types each serves, and the daily call counter.
+pub mod boardgamegeek;
+pub mod brasilapi;
+pub mod comicvine;
+pub mod gcd;
+pub mod igdb;
+pub mod itunes;
 pub mod kitsu;
+pub mod librivox;
+pub mod lists;
+pub mod mangabaka;
 pub mod mangadex;
 pub mod mangaupdates;
 pub mod mdblist;
+pub mod musicbrainz;
 pub mod myanimelist;
+pub mod neodb;
 pub mod openlibrary;
 pub mod order;
+pub mod steam;
+pub mod synopsis;
 pub mod text;
 pub mod tmdb;
 pub mod tvmaze;
+pub mod vndb;
+pub mod wikipedia;
+pub mod wikitext;
+pub mod xml;
+pub mod youtube;
 
 use chrono::{NaiveDate, NaiveDateTime};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -33,7 +51,7 @@ pub struct SourceDef {
 }
 
 pub const SOURCES: &[SourceDef] = &[
-    SourceDef { id: "tmdb", name: "TMDB", types: &[Movie, Series], key: KeyKind::Key },
+    SourceDef { id: "tmdb", name: "TMDB", types: &[Movie, Series, Anime], key: KeyKind::Key },
     SourceDef { id: "tvmaze", name: "TVmaze", types: &[Series], key: KeyKind::None },
     SourceDef { id: "imdb", name: "IMDb", types: &[Movie, Series], key: KeyKind::None },
     SourceDef { id: "mdblist", name: "MDBList", types: &[Movie, Series], key: KeyKind::Key },
@@ -43,6 +61,19 @@ pub const SOURCES: &[SourceDef] = &[
     SourceDef { id: "mangadex", name: "MangaDex", types: &[Manga], key: KeyKind::None },
     SourceDef { id: "mangaupdates", name: "MangaUpdates", types: &[Manga], key: KeyKind::None },
     SourceDef { id: "openlibrary", name: "Open Library", types: &[Book], key: KeyKind::None },
+    SourceDef { id: "mangabaka", name: "MangaBaka", types: &[Manga], key: KeyKind::None },
+    SourceDef { id: "igdb", name: "IGDB", types: &[Game], key: KeyKind::Key },
+    SourceDef { id: "steam", name: "Steam", types: &[Game], key: KeyKind::None },
+    SourceDef { id: "vndb", name: "VNDB", types: &[Game], key: KeyKind::None },
+    SourceDef { id: "comicvine", name: "Comic Vine", types: &[Comic], key: KeyKind::Key },
+    SourceDef { id: "gcd", name: "Grand Comics Database", types: &[Comic], key: KeyKind::None },
+    SourceDef { id: "musicbrainz", name: "MusicBrainz", types: &[Music], key: KeyKind::None },
+    SourceDef { id: "itunes", name: "Apple", types: &[Music, Podcast, Audiobook], key: KeyKind::None },
+    SourceDef { id: "librivox", name: "LibriVox", types: &[Audiobook], key: KeyKind::None },
+    SourceDef { id: "boardgamegeek", name: "BoardGameGeek", types: &[BoardGame], key: KeyKind::Key },
+    SourceDef { id: "youtube", name: "YouTube", types: &[Video], key: KeyKind::None },
+    SourceDef { id: "neodb", name: "NeoDB", types: &[Book, Music, Game, Podcast], key: KeyKind::None },
+    SourceDef { id: wikipedia::ID, name: "Wikipedia", types: &[Movie, Series, Anime, Manga, Book, Comic, Music, Game, Podcast, Audiobook, BoardGame], key: KeyKind::None },
 ];
 
 pub fn is_source(id: &str) -> bool {
@@ -51,12 +82,19 @@ pub fn is_source(id: &str) -> bool {
 
 pub fn default_order(t: MediaType) -> Vec<&'static str> {
     let ids: &[&str] = match t {
-        Movie => &["tmdb", "imdb", "mdblist"],
-        Series => &["tvmaze", "tmdb", "imdb", "mdblist"],
-        Anime => &["myanimelist", "kitsu", "manami"],
-        Manga => &["myanimelist", "mangadex", "mangaupdates", "kitsu"],
-        Book => &["openlibrary"],
-        _ => &[],
+        Movie => &["tmdb", "imdb", "mdblist", "wikipedia"],
+        Series => &["tvmaze", "tmdb", "imdb", "mdblist", "wikipedia"],
+        // Wikipedia before TMDB: it gives the code there.
+        Anime => &["myanimelist", "kitsu", "manami", "wikipedia", "tmdb"],
+        Manga => &["myanimelist", "mangadex", "mangaupdates", "mangabaka", "kitsu", "wikipedia"],
+        Book => &["openlibrary", "neodb", "wikipedia"],
+        Comic => &["comicvine", "gcd", "wikipedia"],
+        Music => &["musicbrainz", "itunes", "neodb", "wikipedia"],
+        Game => &["igdb", "steam", "vndb", "neodb", "wikipedia"],
+        Podcast => &["itunes", "neodb", "wikipedia"],
+        Audiobook => &["itunes", "librivox", "wikipedia"],
+        BoardGame => &["boardgamegeek", "wikipedia"],
+        Video => &["youtube"],
     };
     ids.to_vec()
 }
@@ -126,6 +164,10 @@ pub fn probe(source: &str, key: &str) -> Option<(String, Vec<(String, String)>)>
     })
 }
 
+type Check = fn(&dyn Fetch, &str) -> Result<(), NetError>;
+/// The Sources that test a key in a way of their own.
+const CHECKS: [(&str, Check); 3] = [("igdb", igdb::check), ("comicvine", comicvine::check), ("boardgamegeek", boardgamegeek::check)];
+
 fn percent_encode(text: &str) -> String {
     text.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
 }
@@ -172,7 +214,7 @@ pub fn begin_key_test(conn: &Connection, source: &str, key: &str, now: NaiveDate
     if crate::settings::load(conn).map_err(|_| SourceError::Said("The settings could not be read."))?.sources_off.iter().any(|o| o == def.id) {
         return Err(SourceError::Said("Turn this Source on to save its key."));
     }
-    if probe(def.id, &key).is_none() {
+    if probe(def.id, key).is_none() && !CHECKS.iter().any(|c| c.0 == def.id) {
         return Err(SourceError::Said("This Source has no way to test a key."));
     }
     count_call(conn, def.id, now.date())?;
@@ -181,6 +223,9 @@ pub fn begin_key_test(conn: &Connection, source: &str, key: &str, now: NaiveDate
 
 /// Step 2 (needs no lock): the one test call.
 pub fn run_key_test(fetch: &dyn Fetch, source: &str, key: &str) -> Result<(), NetError> {
+    if let Some((_, check)) = CHECKS.iter().find(|c| c.0 == source) {
+        return check(fetch, key);
+    }
     let (url, headers) = probe(source, key).ok_or(NetError::Refused)?;
     let headers: Vec<(&str, &str)> = headers.iter().map(|(n, v)| (n.as_str(), v.as_str())).collect();
     fetch.get(&url, &headers).map(|_| ())
@@ -217,6 +262,50 @@ pub fn finish_key_test(conn: &Connection, vault: &dyn Vault, source: &str, key: 
             })
         }
     }
+}
+
+/// The word that says whose key a line of a file has, as in `TMDB_KEY=…` or `MAL_CLIENT_ID=…`.
+const KEY_WORDS: [(&str, &str); 11] = [
+    ("TMDB", "tmdb"), ("THEMOVIEDB", "tmdb"), ("MDBLIST", "mdblist"), ("MAL", "myanimelist"), ("MYANIMELIST", "myanimelist"), ("IGDB", "igdb"), ("TWITCH", "igdb"), ("COMICVINE", "comicvine"), ("VINE", "comicvine"),
+    ("BGG", "boardgamegeek"), ("BOARDGAMEGEEK", "boardgamegeek"),
+];
+
+/// The keys in a text of `NAME=value` lines, as a `.env` file has them: the first of each Source, in the order of `SOURCES`. Other lines are ignored.
+pub fn read_keys(text: &str) -> Vec<(&'static str, String)> {
+    let mut found: Vec<(&'static str, String)> = vec![];
+    let mut igdb_secret = None;
+    for (name, value) in text.trim_start_matches('\u{feff}').lines().filter_map(|l| l.split_once('=')) {
+        let name = name.trim().trim_start_matches("export ").to_ascii_uppercase();
+        let words: Vec<&str> = name.split(|c: char| !c.is_ascii_alphanumeric()).collect();
+        let Some((_, source)) = KEY_WORDS.iter().find(|(word, _)| words.contains(word)).filter(|_| !name.starts_with('#')) else { continue };
+        // "IGDB_ACCESS_TOKEN" and "TWITCH_USERNAME" are none of its halves.
+        if *source == "igdb" && words.len() > 1 && !["ID", "KEY", "SECRET"].iter().any(|w| words.contains(w)) {
+            continue;
+        }
+        // A comment may follow the value.
+        let value = value.trim();
+        let value = match value.chars().next() {
+            Some(q @ ('"' | '\'')) => value[1..].split(q).next().unwrap_or_default(),
+            _ => value.split(" #").next().unwrap_or_default().trim(),
+        };
+        // Only IGDB is asked with a secret, so that of another Source is not a key.
+        if words.contains(&"SECRET") {
+            if *source == "igdb" && !value.is_empty() {
+                igdb_secret.get_or_insert(value.to_owned());
+            }
+        } else if !value.is_empty() && !found.iter().any(|(s, _)| s == source) {
+            found.push((source, value.to_owned()));
+        }
+    }
+    // Its two halves go together, and neither is a key alone.
+    if let Some(at) = found.iter().position(|(s, v)| *s == "igdb" && !v.contains(':')) {
+        match igdb_secret {
+            Some(secret) => found[at].1 = format!("{}:{secret}", found[at].1),
+            None => drop(found.remove(at)),
+        }
+    }
+    found.sort_by_key(|(source, _)| SOURCES.iter().position(|s| s.id == *source));
+    found
 }
 
 /// All three steps in a row, for callers that hold the list the whole time.
@@ -280,6 +369,22 @@ pub fn secure_link(url: &str) -> Result<&str, &'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_keys_of_a_file_go_to_their_sources_and_the_rest_is_ignored() {
+        let text = "\u{feff}# my keys\r\nMYLARPLIST_MAL_CLIENT_ID=mal-id # the id\r\nMAL_CLIENT_SECRET=never\r\nexport TMDB_KEY=\"tmdb#1\"\r\nTMDB_READ_TOKEN=second\r\nMDBLIST_KEY=\r\n#MDBLIST_KEY=old\r\nOTHER_KEY=x\r\nNORMAL=1\r\nnot a line";
+        assert_eq!(read_keys(text), [("tmdb", "tmdb#1".to_string()), ("myanimelist", "mal-id".to_string())]);
+        assert!(read_keys("").is_empty());
+        let twitch = read_keys("TWITCH_CLIENT_SECRET=half\nCOMIC_VINE_KEY=cv\nTWITCH_CLIENT_ID=id\nBGG_TOKEN=bgg");
+        assert_eq!(twitch, [("igdb", "id:half".to_string()), ("comicvine", "cv".to_string()), ("boardgamegeek", "bgg".to_string())]);
+        // Half of a key is none.
+        assert!(read_keys("TWITCH_CLIENT_ID=id").is_empty() && read_keys("IGDB_CLIENT_SECRET=half").is_empty());
+        assert_eq!(read_keys("IGDB_KEY=id:half"), [("igdb", "id:half".to_string())]);
+        assert_eq!(read_keys("IGDB_ACCESS_TOKEN=token\nTWITCH_USERNAME=me\nIGDB_CLIENT_ID=id\nIGDB_CLIENT_SECRET=half"), [("igdb", "id:half".to_string())]);
+        for (_, source) in KEY_WORDS {
+            assert!(key_source(source).is_ok(), "{source}");
+        }
+    }
 
     #[test]
     fn mdblist_refuses_call_1001_of_the_day_and_resets_the_next_day() {
@@ -475,7 +580,7 @@ mod tests {
     #[test]
     fn every_key_source_has_its_own_probe_and_no_other_gets_one() {
         for def in SOURCES {
-            assert_eq!(probe(def.id, "K").is_some(), def.key == KeyKind::Key, "{}", def.id);
+            assert_eq!(probe(def.id, "K").is_some() || CHECKS.iter().any(|c| c.0 == def.id), def.key == KeyKind::Key, "{}", def.id);
         }
         assert!(probe("nope", "K").is_none());
         // A key is only ever in the address or headers of its own Source's host.
@@ -509,7 +614,7 @@ mod tests {
             ("https://api.themoviedb.org/3/movie/603?append_to_response=external_ids,translations,credits,videos,watch/providers&language=en-US&api_key=", 200, Some("tmdb-movie-details.json")),
         ]);
         let mal = Recorded::new(&[
-            ("https://api.myanimelist.net/v2/anime?q=one%20piece&limit=50&offset=0&nsfw=true&fields=id,title,main_picture,alternative_titles,start_date,media_type,nsfw", 200, Some("myanimelist-search-anime.json")),
+            ("https://api.myanimelist.net/v2/anime?q=one%20piece&limit=50&offset=0&nsfw=true&fields=id,title,main_picture,alternative_titles,start_date,media_type,nsfw,genres", 200, Some("myanimelist-search-anime.json")),
             (&format!("https://api.myanimelist.net/v2/anime/21?fields={}", myanimelist::DETAILS_FIELDS), 200, Some("myanimelist-anime.json")),
         ]);
         let mdb = Recorded::new(&[("https://api.mdblist.com/imdb/movie/tt0133093?apikey=", 200, Some("mdblist-imdb-movie.json"))]);

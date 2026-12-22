@@ -1,0 +1,24 @@
+{
+ "response": {
+  "metadata": {
+   "total_matching_records": 1
+  },
+  "store_items": [
+   {
+    "appid": 6,
+    "success": 1,
+    "type": 0,
+    "name": "Hades™ After Dark",
+    "content_descriptorids": [
+     1,
+     4,
+     5
+    ],
+    "assets": {
+     "asset_url_format": "steam/apps/6/${FILENAME}?t=1",
+     "header": "header.jpg"
+    }
+   }
+  ]
+ }
+}

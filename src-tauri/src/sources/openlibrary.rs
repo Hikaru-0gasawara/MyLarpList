@@ -1,8 +1,11 @@
 //! Open Library: books, no key.
-use serde_json::Value;
+use serde_json::{json, Value};
 
-use super::text::{encode, facts, get_json, rating, year_of, PAGE};
-use crate::found::{Details, Found};
+use super::brasilapi;
+use super::lists::{word, Wanted};
+use super::synopsis::{better, of_editions, portuguese};
+use super::text::{crew, encode, facts, fold, get_json, rating, take, year_of, PAGE};
+use crate::found::{Details, Extra, Found};
 use crate::net::{Fetch, NetError};
 use crate::works::MediaType;
 
@@ -28,7 +31,61 @@ pub fn popular(f: &dyn Fetch, _key: Option<&str>, t: MediaType, page: u32, _adul
     found_in(&get_json(f, &format!("{SITE}/search.json?q=*%3A*&sort=readinglog&limit={PAGE}&page={page}&fields={FOUND_FIELDS}"))?, t, page)
 }
 
-/// The works of a reply to `search` or `popular`, and whether there is another page.
+/// Its subjects, by the topic each one is.
+const SUBJECTS: [(&str, &str); 40] = [
+    ("Action", "action"), ("Adventure", "adventure"), ("Comedy", "humor"), ("Drama", "drama"), ("Fantasy", "fantasy"), ("Horror", "horror"), ("Mystery", "mystery"), ("Romance", "romance"),
+    ("Sci-fi", "science fiction"), ("Thriller", "thriller"), ("Crime", "crime"), ("History", "history"), ("War", "war"), ("Western", "western"), ("Family", "family"), ("Sports", "sports"),
+    ("Supernatural", "supernatural"), ("Psychological", "psychological fiction"), ("Satire", "satire"), ("Gothic", "gothic"), ("Dystopia", "dystopian"), ("Space", "space"), ("Time travel", "time travel"),
+    ("Superheroes", "superheroes"), ("Vikings", "vikings"), ("Pirates", "pirates"), ("Magic", "magic"), ("Mythology", "mythology"), ("Vampires", "vampires"), ("Zombies", "zombies"), ("Ghosts", "ghosts"),
+    ("Detective", "detective"), ("Spies", "spies"), ("Politics", "politics"), ("Philosophy", "philosophy"), ("Religion", "religion"), ("Friendship", "friendship"), ("Coming of age", "coming of age"),
+    ("Biography", "biography"), ("True crime", "true crime"),
+];
+
+/// The address of a list, up to its page.
+fn path(t: MediaType, w: &Wanted) -> Option<String> {
+    let search = |q: &str, sort: &str| format!("search.json?q={}&sort={sort}&", encode(q));
+    match w {
+        _ if t != MediaType::Book => None,
+        // Out of all books, the order by rating takes them more time than they give it.
+        Wanted::Best => Some(search("ratings_count:[200 TO *]", "rating")),
+        Wanted::Topic(topic) => word(&SUBJECTS, topic).map(|s| search(&format!("subject_key:{}", s.replace(' ', "_")), "readinglog")),
+        // What people took to read this week: it has no list of what is new.
+        Wanted::New(_) => Some("trending/weekly.json?".into()),
+        Wanted::Like(_) | Wanted::Soon(_) | Wanted::Chapters => None,
+    }
+}
+
+pub fn gives(t: MediaType, w: &Wanted) -> bool {
+    path(t, w).is_some()
+}
+
+pub fn listed(f: &dyn Fetch, _key: Option<&str>, t: MediaType, w: &Wanted, page: u32, _adult: bool) -> Result<(Vec<Found>, bool), NetError> {
+    let mut reply = get_json(f, &format!("{SITE}/{}limit={PAGE}&page={page}&fields={FOUND_FIELDS}%2Csubject", path(t, w).ok_or(NetError::Refused)?))?;
+    if let Wanted::New(_) = w {
+        reply = json!({ "docs": take(&mut reply, "works") });
+    }
+    let (mut found, more) = found_in(&reply, t, page)?;
+    // Readers write the subjects, dozens for a known book: one far down the list, such as "science fiction" for a tale of wizards, says little.
+    if let Wanted::Topic(topic) = w {
+        found.retain(|f| f.topics.is_empty() || f.topics.contains(topic));
+    }
+    Ok((found, more))
+}
+
+/// The first four topics its subjects stand for.
+fn topics_of(doc: &Value) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    // "Fiction, science fiction, general" has one too.
+    for part in doc["subject"].as_array().into_iter().flatten().filter_map(Value::as_str).flat_map(|s| s.split(", ")) {
+        if let Some((topic, _)) = SUBJECTS.iter().find(|(topic, s)| s.eq_ignore_ascii_case(part) && !out.iter().any(|o| o == topic)) {
+            out.push(topic.to_string());
+        }
+    }
+    out.truncate(4);
+    out
+}
+
+/// The works of a reply to `search`, `popular` or `listed`, and whether there is another page.
 fn found_in(reply: &Value, t: MediaType, page: u32) -> Result<(Vec<Found>, bool), NetError> {
     let docs = reply["docs"].as_array().ok_or(NetError::Unreadable)?;
     let more = reply["numFound"].as_u64().is_some_and(|n| u64::from(page) * (PAGE as u64) < n);
@@ -45,11 +102,47 @@ fn found_in(reply: &Value, t: MediaType, page: u32) -> Result<(Vec<Found>, bool)
                 thumb: doc["cover_i"].as_i64().map(|id| cover(id, 'M')),
                 adult: false,
                 anime_like: false,
+                topics: topics_of(doc),
+                on: None,
             })
         })
         .take(PAGE)
         .collect();
     Ok((found, more))
+}
+
+/// The Brazilian and Portuguese editions of the work. Without an answer the book only loses what they tell.
+fn editions(f: &dyn Fetch, code: &str) -> Vec<Value> {
+    let url = format!("{SITE}/query.json?type=/type/edition&works=/works/{}&languages=/languages/por&description=&title=&isbn_13=&isbn_10=&limit=100", encode(code));
+    get_json(f, &url).ok().and_then(|reply| reply.as_array().cloned()).unwrap_or_default()
+}
+
+/// The title most of these editions have, when it is not the one of the work.
+fn title_pt<'a>(editions: &'a [Value], title: &str) -> Option<&'a str> {
+    let titles: Vec<&str> = editions.iter().filter_map(|e| e["title"].as_str()).filter(|t| !t.trim().is_empty()).collect();
+    let same = |a: &str| titles.iter().filter(|b| fold(a) == fold(b)).count();
+    // The first of those with as many: `max_by_key` alone gives the last.
+    titles.iter().rev().max_by_key(|t| same(t)).copied().filter(|t| fold(t) != fold(title))
+}
+
+/// Who wrote it, with the photo of the first two authors that have one: one call for both.
+fn authors_crew(f: &dyn Fetch, work: &Value, doc: &Value) -> Option<Extra> {
+    let keys: Vec<&str> = work["authors"].as_array().into_iter().flatten().filter_map(|a| a["author"]["key"].as_str()).take(2).collect();
+    let asked = json!({ "type": "/type/author", "key": keys, "name": null, "photos": null }).to_string();
+    let known = if keys.is_empty() { Value::Null } else { get_json(f, &format!("{SITE}/query.json?query={}", encode(&asked))).unwrap_or_default() };
+    let photo = |name: &str| {
+        let author = known.as_array()?.iter().find(|a| a["name"] == name)?;
+        // A photo that was taken away stays in the list as -1.
+        author["photos"].as_array()?.iter().find(|p| p.as_i64().is_some_and(|id| id > 0))?;
+        Some(format!("https://covers.openlibrary.org/a/olid/{}-M.jpg?default=false", encode(author["key"].as_str()?.strip_prefix("/authors/")?)))
+    };
+    let names = doc["author_name"].as_array().into_iter().flatten().filter_map(Value::as_str);
+    crew(&names.map(|n| ("Author", n, photo(n))).collect::<Vec<_>>())
+}
+
+/// A text of theirs comes alone or inside a value.
+fn text_of(v: &Value) -> &str {
+    v.as_str().or_else(|| v["value"].as_str()).unwrap_or_default()
 }
 
 pub fn details(f: &dyn Fetch, _key: Option<&str>, t: MediaType, code: &str) -> Result<Details, NetError> {
@@ -63,29 +156,43 @@ pub fn details(f: &dyn Fetch, _key: Option<&str>, t: MediaType, code: &str) -> R
     );
     let extra = get_json(f, &extra_url)?;
     let doc = &extra["docs"][0];
-    let description = match &work["description"] {
-        Value::String(s) => s.as_str(),
-        other => other["value"].as_str().unwrap_or_default(),
-    };
+    let mut synopsis = text_of(&work["description"]).trim().to_string();
+    let mut synopsis_pt = portuguese(&synopsis);
+    let mut older = vec![];
+    let title = work["title"].as_str().unwrap_or_default().to_string();
+    let editions = editions(f, code);
+    let told = of_editions(editions.iter().map(|e| text_of(&e["description"]))).or_else(|| {
+        let isbns = |key: &'static str| editions.iter().flat_map(move |e| e[key].as_array()).flatten().filter_map(|i| i.as_str().map(str::to_string));
+        (!synopsis_pt).then(|| brasilapi::synopsis(f, &isbns("isbn_13").chain(isbns("isbn_10")).collect::<Vec<_>>()))?
+    });
+    if let Some(told) = told.filter(|told| better((&synopsis, synopsis_pt), (told, true))) {
+        older.push(std::mem::replace(&mut synopsis, told));
+        synopsis_pt = true;
+    }
     let votes = doc["ratings_count"].as_u64().map(|v| v as u32);
     let year = doc["first_publish_year"].as_i64().and_then(|y| year_of(&y.to_string()));
+    let facts = facts([("start", year.map(|y| y.to_string())), ("also_known_as", title_pt(&editions, &title).map(str::to_string))]);
     Ok(Details {
         source: "openlibrary".into(),
         code: code.to_string(),
         media_type: t,
-        title: work["title"].as_str().unwrap_or_default().to_string(),
+        title,
         original_title: None,
         year,
         creator: authors(doc),
-        synopsis: description.trim().to_string(),
-        synopsis_pt: false,
+        synopsis,
+        synopsis_pt,
+        older,
+        article: None,
+        lead: false,
         cover: work["covers"].as_array().and_then(|c| c.iter().filter_map(Value::as_i64).find(|id| *id > 0)).map(|id| cover(id, 'L')),
         genres: work["subjects"].as_array().map(|s| s.iter().filter_map(|x| x.as_str().map(str::to_string)).take(10).collect()).unwrap_or_default(),
         total: doc["number_of_pages_median"].as_u64().map(|p| p as u32),
+        volumes: None,
         release: None, latest: None, latest_from: None,
         codes: Vec::new(),
-        ratings: doc["ratings_average"].as_f64().map(|v| rating("openlibrary", v, 5, votes, None)).into_iter().collect(),
-        extras: facts([("start", year.map(|y| y.to_string()))]).map(|e| ("openlibrary".to_string(), e)).into_iter().collect(),
+        ratings: doc["ratings_average"].as_f64().filter(|_| votes != Some(0)).map(|v| rating("openlibrary", v, 5, votes, None)).into_iter().collect(),
+        extras: [authors_crew(f, &work, doc), facts].into_iter().flatten().map(|e| ("openlibrary".to_string(), e)).collect(),
         episodes: None,
     })
 }
@@ -105,6 +212,7 @@ pub fn picture(f: &dyn Fetch, _key: Option<&str>, _t: MediaType, code: &str) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::found::{facts_of, Person};
     use crate::net::Recorded;
     use crate::works::MediaType::Book;
 
@@ -161,6 +269,57 @@ mod tests {
     }
 
     #[test]
+    fn an_edition_in_portuguese_tells_more_than_the_work() {
+        let editions = "https://openlibrary.org/query.json?type=/type/edition&works=/works/OL2W&languages=/languages/por&description=&title=&isbn_13=&isbn_10=&limit=100";
+        let get = |status, file| {
+            let rec = Recorded::new(&[
+                ("https://openlibrary.org/works/OL2W.json", 200, Some("openlibrary-work-value.json")),
+                (&extra("OL2W"), 200, Some("openlibrary-extra-value.json")),
+                (editions, status, file),
+            ]);
+            details(&rec, None, Book, "OL2W").unwrap()
+        };
+        let d = get(200, Some("openlibrary-editions-hand.json"));
+        assert!(d.synopsis_pt && d.synopsis.starts_with("Uma faroleira") && !d.synopsis.contains("Prêmio"), "{}", d.synopsis);
+        assert_eq!(d.older, ["A description inside a value."], "a work saved with it gets the new one");
+        // Without an answer the book keeps the text of the work.
+        assert_eq!(get(500, None).synopsis, "A description inside a value.");
+    }
+
+    #[test]
+    fn the_editions_in_portuguese_give_a_title_and_the_isbns_that_find_a_synopsis() {
+        let rec = Recorded::new(&[
+            ("https://openlibrary.org/works/OL2W.json", 200, Some("openlibrary-work-value.json")),
+            (&extra("OL2W"), 200, Some("openlibrary-extra-value.json")),
+            ("https://openlibrary.org/query.json?type=/type/edition&works=/works/OL2W&languages=/languages/por&description=&title=&isbn_13=&isbn_10=&limit=100", 200, Some("openlibrary-editions-1984.json")),
+            ("https://brasilapi.com.br/api/isbn/v1/9788535914849?providers=cbl", 200, Some("brasilapi-isbn-1984.json")),
+        ]);
+        let d = details(&rec, None, Book, "OL2W").unwrap();
+        assert!(d.synopsis_pt && d.synopsis.starts_with("Um funcionário"), "{}", d.synopsis);
+        assert_eq!(facts_of(&d.extras), ["start: 1999", "also_known_as: 1984"], "the title that most of them have");
+    }
+
+    #[test]
+    fn each_author_is_in_the_crew_with_a_photo_only_when_there_is_one() {
+        let authors = "https://openlibrary.org/query.json?query=%7B%22key%22%3A%5B%22%2Fauthors%2FOL79034A%22%2C%22%2Fauthors%2FOL1A%22%5D%2C%22name%22%3Anull%2C%22photos%22%3Anull%2C%22type%22%3A%22%2Ftype%2Fauthor%22%7D";
+        let get = |status, file| {
+            let rec = Recorded::new(&[
+                ("https://openlibrary.org/works/OL3W.json", 200, Some("openlibrary-work-authors-hand.json")),
+                (&extra("OL3W"), 200, Some("openlibrary-extra-authors-hand.json")),
+                (authors, status, file),
+            ]);
+            details(&rec, None, Book, "OL3W").unwrap()
+        };
+        let person = |name: &str, photo: Option<&str>| Person { name: name.into(), role: "Author".into(), photo: photo.map(str::to_string) };
+        let photo = "https://covers.openlibrary.org/a/olid/OL79034A-M.jpg?default=false";
+        let d = get(200, Some("openlibrary-authors-hand.json"));
+        assert_eq!(d.extras[0].1, Extra::Crew(vec![person("Frank Herbert", Some(photo)), person("Second Example", None), person("Third Example", None)]));
+        assert!(d.ratings.is_empty(), "no votes, no score");
+        // Without an answer the names stay.
+        assert_eq!(get(500, None).extras[0].1, Extra::Crew(["Frank Herbert", "Second Example", "Third Example"].map(|n| person(n, None)).to_vec()));
+    }
+
+    #[test]
     fn a_work_without_year_cover_or_synopsis_still_comes_back() {
         let rec = Recorded::new(&[
             ("https://openlibrary.org/works/OL1W.json", 200, Some("openlibrary-work-bare.json")),
@@ -175,5 +334,23 @@ mod tests {
     fn a_reply_that_is_not_json_is_unreadable() {
         let rec = Recorded::new(&[(&format!("https://openlibrary.org/search.json?q=x&limit=50&page=1&fields={FIELDS}"), 200, Some("not-json-example.html"))]);
         assert_eq!(search(&rec, None, Book, "x", false).unwrap_err(), NetError::Unreadable);
+    }
+
+    #[test]
+    fn the_lists_of_open_library_are_the_best_rated_a_subject_and_the_week() {
+        let page = |path: &str| format!("{SITE}/{path}&limit=50&page=1&fields={FOUND_FIELDS}%2Csubject");
+        let best = page("search.json?q=ratings_count%3A%5B200%20TO%20%2A%5D&sort=rating");
+        let topic = page("search.json?q=subject_key%3Ascience_fiction&sort=readinglog");
+        let week = format!("{SITE}/trending/weekly.json?limit=50&page=1&fields={FOUND_FIELDS}%2Csubject");
+        let rec = Recorded::new(&[(&best, 200, Some("openlibrary-search-dune.json")), (&topic, 200, Some("openlibrary-subject-hand.json")), (&week, 200, Some("openlibrary-trending.json"))]);
+        let ask = |w: Wanted| listed(&rec, None, Book, &w, 1, false).unwrap();
+        assert_eq!(ask(Wanted::Best).0.len(), 3);
+        // The tale of wizards has the subject too, after four others.
+        let of_topic: Vec<(String, Vec<String>)> = ask(Wanted::Topic("Sci-fi".into())).0.into_iter().map(|f| (f.title, f.topics)).collect();
+        let topics = |all: &[&str]| all.iter().map(|t| t.to_string()).collect::<Vec<_>>();
+        assert_eq!(of_topic, [("Example of Sand".to_string(), topics(&["Politics", "Sci-fi"])), ("Example without Subjects".to_string(), vec![])]);
+        let (found, more) = ask(Wanted::New("2026-12-22".parse().unwrap()));
+        assert_eq!((found[0].title.as_str(), found[0].creator.as_str(), found[0].year, found.len(), more), ("Atomic Habits", "James Clear", Some(2016), 2, false));
+        assert!(!gives(Book, &Wanted::Topic("Cyberpunk".into())));
     }
 }

@@ -1,0 +1,21 @@
+{
+ "title": "Authors Example",
+ "key": "/works/OL3W",
+ "authors": [
+  {
+   "author": {
+    "key": "/authors/OL79034A"
+   }
+  },
+  {
+   "author": {
+    "key": "/authors/OL1A"
+   }
+  },
+  {
+   "author": {
+    "key": "/authors/OL2A"
+   }
+  }
+ ]
+}

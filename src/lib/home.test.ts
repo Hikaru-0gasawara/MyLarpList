@@ -1,8 +1,8 @@
 import { expect, test } from "vitest";
-import { firstPage, homeRows, pageRoute, pickPlanned } from "./home";
+import { firstPage, homeRows, mixed, pageRoute } from "./home";
 import { DEFAULTS } from "./test-settings";
 import { card } from "./test-works";
-import type { Settings, Slot } from "./types";
+import type { Found, Settings, Slot } from "./types";
 
 const rows = (home_rows: Slot[]): Settings => ({ ...DEFAULTS, home_rows });
 const on = (...keys: string[]): Slot[] => keys.map((key) => ({ key, shown: true }));
@@ -34,60 +34,48 @@ test("recently finished skips works without a date, newest first", () => {
   expect(row.works.map((w) => w.title)).toEqual(["C", "B"]);
 });
 
-test("an empty row disappears, except in progress", () => {
-  const none = [E];
-  expect(homeRows(none, rows(on("in_progress", "up_next", "recently_finished", "planned")))).toEqual([
-    { key: "in_progress", works: [], total: 0 },
-    { key: "planned", works: [E], total: 1 },
+test("an empty row disappears, except the first works to go on with", () => {
+  expect(homeRows([E], rows(on("continue", "in_progress", "recently_finished", "planned")))).toEqual([
+    { key: "continue", type: null, works: [], total: 0 },
+    { key: "planned", type: null, works: [E], total: 1 },
   ]);
-  expect(titles(homeRows(WORKS, rows(on("in_progress", "planned"))))).toEqual([["A"], ["E", "F"]]);
+  expect(titles(homeRows(WORKS, rows(on("continue", "planned"))))).toEqual([["A"], ["E", "F"]]);
 });
 
-test("a row holds 20 works at most, and keeps its full count", () => {
-  const many = Array.from({ length: 25 }, (_, i) => card(`P${i}`, { status: "planned" }));
-  const [row] = homeRows(many, rows(on("planned")));
-  expect(row.works).toHaveLength(20);
-  expect(row.total).toBe(25);
+test("a row holds 30 works at most, the first one 6, and both keep their full count", () => {
+  const many = (status: "planned" | "in_progress") => Array.from({ length: 35 }, (_, i) => card(`P${i}`, { status }));
+  const [planned] = homeRows(many("planned"), rows(on("planned")));
+  expect([planned.works.length, planned.total]).toEqual([30, 35]);
+  const [first] = homeRows(many("in_progress"), rows(on("continue")));
+  expect([first.works.length, first.total]).toEqual([6, 35]);
 });
 
-test("pickPlanned takes a planned work by the random number, and null without any", () => {
-  expect(pickPlanned(WORKS, () => 0.99)).toBe(F);
-  expect(pickPlanned(WORKS, () => 0)).toBe(E);
-  expect(pickPlanned([A, B])).toBeNull();
+test("what is in progress has a row for each type that is on, in the order of the menu, without the empty ones", () => {
+  const works = [card("Dune", { media_type: "book", status: "in_progress" }), card("Berserk", { media_type: "manga", status: "in_progress" }), card("Andor", { media_type: "series", status: "in_progress" }), card("Dark", { media_type: "series", status: "in_progress" }), card("Saga", { media_type: "comic", status: "in_progress" })];
+  expect(homeRows(works, rows(on("in_progress"))).map((r) => [r.type, r.works.map((w) => w.title), r.total])).toEqual([["series", ["Andor", "Dark"], 2], ["manga", ["Berserk"], 1], ["book", ["Dune"], 1]]); // comics are off
+});
+
+test("planned has first what most people rate highest, by the rating that stands for each type, and what has none last", () => {
+  const works = [
+    card("Nobody", { status: "planned" }),
+    card("Good", { media_type: "movie", status: "planned", rated: [["tmdb", 95], ["imdb", 71]] }), // IMDb goes first
+    card("Best", { media_type: "anime", status: "planned", rated: [["myanimelist", 88]] }),
+    card("Critics only", { media_type: "movie", status: "planned", rated: [["rotten_tomatoes", 99]] }),
+  ];
+  expect(titles(homeRows(works, rows(on("planned"))))).toEqual([["Best", "Good", "Nobody", "Critics only"]]);
+});
+
+test("what is popular takes one of each type at a time, up to the size of a row", () => {
+  const of = (...names: string[]) => names.map((title) => ({ title }) as Found);
+  expect(mixed([of("a1", "a2", "a3"), of("b1"), of("c1", "c2")]).map((f) => f.title)).toEqual(["a1", "b1", "c1", "a2", "c2", "a3"]);
+  expect(mixed([of("a1", "a2"), of("b1")], 2).map((f) => f.title)).toEqual(["a1", "b1"]);
+  expect(mixed([])).toEqual([]);
 });
 
 test("the first page is the first visible one of menu_top", () => {
   expect(pageRoute("home")).toEqual({ screen: "home" });
   expect(pageRoute("discover")).toEqual({ screen: "discover", type: "all" });
+  expect(pageRoute("progress")).toEqual({ screen: "progress" });
   expect(firstPage(DEFAULTS)).toEqual({ screen: "home" });
   expect(firstPage({ ...DEFAULTS, menu_top: [{ key: "home", shown: false }] })).toEqual({ screen: "library" });
-});
-
-test("up next holds the works in progress with a known total and something left, the closest first", () => {
-  const mk = (title: string, done: number, total: number | null) => card(title, { media_type: "manga", status: "in_progress", done, total });
-  const works = [mk("no total", 3, null), mk("half", 5, 10), mk("complete", 10, 10), mk("most", 9, 10)];
-  const [row] = homeRows(works, rows(on("up_next")));
-  expect(row.works.map((w) => w.title)).toEqual(["most", "half"]);
-  expect(pageRoute("progress")).toEqual({ screen: "progress" });
-});
-
-const prog = (n: number) => Array.from({ length: n }, (_, i) => card(`W${String(i).padStart(2, "0")}`, { media_type: "manga", status: "in_progress", done: 1 + (i % 5), total: 10 }));
-
-test("up next leaves out the works the In progress row shows", () => {
-  const out = homeRows(prog(3), rows(on("in_progress", "up_next")));
-  expect(out.map((r) => r.key)).toEqual(["in_progress"]);
-});
-
-test("up next keeps works the In progress row has no room for", () => {
-  const works = prog(22);
-  const out = homeRows(works, rows(on("in_progress", "up_next")));
-  const shown = new Set(out[0].works.map((w) => w.title));
-  expect(out[1].key).toBe("up_next");
-  expect(out[1].works).toHaveLength(2);
-  expect(out[1].works.every((w) => !shown.has(w.title))).toBe(true);
-});
-
-test("with In progress off, up next shows them all", () => {
-  const out = homeRows(prog(3), rows([{ key: "in_progress", shown: false }, ...on("up_next")]));
-  expect(out.map((r) => [r.key, r.works.length])).toEqual([["up_next", 3]]);
 });

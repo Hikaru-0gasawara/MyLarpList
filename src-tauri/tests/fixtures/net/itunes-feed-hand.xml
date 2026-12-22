@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" xmlns:podcast="https://podcastindex.org/namespace/1.0">
+  <channel>
+    <title>NerdCast</title>
+    <link>https://jovemnerd.com.br</link>
+    <language>pt-BR</language>
+    <description><![CDATA[<p>Uma conversa inventada para os testes, com piadas e uma pauta que não existe.</p>]]></description>
+    <itunes:summary>Outro texto inventado.</itunes:summary>
+    <itunes:type>episodic</itunes:type>
+    <podcast:person>First Host</podcast:person>
+    <podcast:person role="guest">A Guest</podcast:person>
+    <podcast:person role="Host">Second Host</podcast:person>
+    <item>
+      <title>NerdCast 1061 - A.I. Update: Centauros Biônicos, Androides e o Segundo Cérebro </title>
+      <pubDate>Fri, 18 Dec 2026 21:27:00 -0000</pubDate>
+    </item>
+    <item>
+      <title>NerdCast Empreendedor 96 - A Arte, Satisfação &amp; Riscos de Criar Estampas!</title>
+      <pubDate>Fri, 18 Dec 2026 14:30:00 -0000</pubDate>
+    </item>
+    <item>
+      <title>NerdCast 1060</title>
+      <pubDate>Fri, 11 Dec 2026 19:09:00 GMT</pubDate>
+    </item>
+    <item>
+      <title>NerdCast 1</title>
+      <pubDate>Sun, 02 Apr 2006 03:00:00 -0000</pubDate>
+    </item>
+  </channel>
+</rss>

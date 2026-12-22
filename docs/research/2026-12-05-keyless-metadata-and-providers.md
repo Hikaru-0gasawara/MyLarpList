@@ -68,7 +68,7 @@ A tabela une os cinco concorrentes e as fontes pesquisadas. A coluna "Conectar" 
 | Audnexus [N], Audible [R, M] | audiolivro: dados por ASIN | Nada, mas Audnexus é serviço da comunidade e a busca do Audible não tem termos verificados |
 | LibriVox [N] | audiolivro de domínio público | Nada |
 | YouTube (oEmbed e API de dados) [F importa, N] | vídeo: título, canal, miniatura; duração só com a API | oEmbed: nada; API de dados: chave grátis |
-| Wikidata, Wikipedia [F usa Wikipedia, N] | ponte de IDs, resumo em texto | Nada, com User-Agent identificado |
+| Wikidata, Wikipedia [F usa Wikipedia, N] | ponte de IDs, resumo em texto, imagem do artigo; em uso desde 2026-12-22: uma chamada por vez, texto CC BY-SA 4.0 com crédito e link do artigo | Nada, com User-Agent identificado |
 | IMDb (arquivos de dados) [F] | filme, série: títulos, episódios, elenco por nome, nota | Nada; só uso pessoal, com a frase de crédito exigida |
 | IMDb (API oficial) [N] | filme, série | **Pago**; preços e termos NÃO LIDOS |
 | OMDb [N] | filme, série: nota do IMDb | Chave grátis (1.000 por dia) |

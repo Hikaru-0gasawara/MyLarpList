@@ -1,0 +1,5 @@
+{
+  "error": "OK", "limit": 100, "offset": 0, "number_of_page_results": 3, "number_of_total_results": 3, "status_code": 1,
+  "results": [{"id": 8001, "cover_date": "2012-10-01"}, {"id": 8002, "cover_date": "2012-11-01"}, {"id": 8003, "cover_date": null}],
+  "version": "1.0"
+}

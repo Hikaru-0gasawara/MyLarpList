@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { beforeEach, expect, test, vi } from "vitest";
 import { app } from "../state.svelte";
 import { t } from "../strings";
@@ -20,6 +20,15 @@ test("it shows the day in the chosen order, with a placeholder in that order", (
   expect(field.value).toBe("20/11/2026");
   expect(field.placeholder).toBe(t.datePlaceholder.dmy);
   expect(field.getAttribute("inputmode")).toBe("numeric");
+});
+
+test("a day after today can be chosen only where it makes sense", async () => {
+  const { hidden } = setup();
+  expect(hidden.max).not.toBe("");
+  cleanup();
+  const later = setup({ future: true });
+  await fireEvent.click(screen.getByRole("button"));
+  expect(later.hidden.max).toBe("");
 });
 
 test("the order follows the settings", () => {

@@ -4,26 +4,32 @@
   import { autosave } from "../lib/autosave";
   import { formatDay } from "../lib/dates";
   import { KINDS, STATUSES, statusName } from "../lib/library";
+  import Brief from "../lib/parts/Brief.svelte";
   import Confirm from "../lib/parts/Confirm.svelte";
   import Icon from "../lib/parts/Icon.svelte";
   import NoPictures from "../lib/parts/NoPictures.svelte";
   import PassDates from "../lib/parts/PassDates.svelte";
   import ScoreInput from "../lib/parts/ScoreInput.svelte";
   import Stub from "../lib/parts/Stub.svelte";
+  import Tabs from "../lib/parts/Tabs.svelte";
   import TopicPicker from "../lib/parts/TopicPicker.svelte";
   import WorkForm from "../lib/parts/WorkForm.svelte";
-  import { partUnit } from "../lib/parts";
+  import { firstUnit, partsOf, partUnits } from "../lib/parts";
   import { numbersOf } from "../lib/progress";
   import { sourceName } from "../lib/sources";
   import { app, drafts, dropWork, fail, go, inOrder, notify, openTag, openTopic, refreshTags, refreshWorks, sentence, unsaved } from "../lib/state.svelte";
   import { t } from "../lib/strings";
-  import type { CollectionCard, NewWork, Pass, Status, Work } from "../lib/types";
-  import { sectionsOf, type SectionKey } from "../lib/work";
+  import type { CollectionCard, NewWork, PartUnit, Pass, Status, Work } from "../lib/types";
+  import { castTitle, hasRatings, sectionsOf, trailerTitle, type SectionKey } from "../lib/work";
   import People from "./work/People.svelte";
+  import Dates from "./work/Dates.svelte";
   import Facts from "./work/Facts.svelte";
   import Frame from "./work/Frame.svelte";
+  import Notes from "./work/Notes.svelte";
+  import Owned from "./work/Owned.svelte";
   import Parts from "./work/Parts.svelte";
   import Scores from "./work/Scores.svelte";
+  import Synopsis from "./work/Synopsis.svelte";
   import Trailer from "./work/Trailer.svelte";
   import Watch from "./work/Watch.svelte";
 
@@ -39,6 +45,8 @@
   let note = $state("");
   let reviewError = $state("");
   let progressError = $state("");
+  let tab = $state<"overview" | "notes">("overview");
+  let by = $state<PartUnit>(); // what the parts are scored by: found once, so that a score or a check does not change the list under the person
   let editing = $state(false);
   let picking = $state(false);
   let sure = $state<Confirm>();
@@ -53,12 +61,15 @@
 
   const shownScore = $derived(live === undefined ? (work?.score ?? null) : live);
   const current = $derived(work?.passes.at(-1));
+  const hasStart = $derived(!!current && (work!.status !== "planned" || current.started_on !== null));
+  const hasEnd = $derived(!!current && (work!.status === "finished" || current.finished_on !== null));
   const earlier = $derived(work?.passes.slice(0, -1).reverse() ?? []);
 
   inOrder(() => api.getWork(id)).then(
     (found) => {
       work = found;
       tags = found.tags;
+      by = firstUnit(found, app.settings);
       review = drafts.get(id) ?? found.review;
       if (drafts.has(id)) onReview(); // it could not be saved the last time
     },
@@ -239,6 +250,20 @@
     }
   }
 
+  /** − and + beside Done. The number is read when the change is sent, so that fast presses all count. */
+  let stepError = ""; // the only one it may clear: another is about what was typed
+  async function step(by: 1 | -1) {
+    try {
+      await change(async () => {
+        const done = work!.passes.at(-1)!.done + by;
+        return done < 0 || done > (work!.total ?? Infinity) ? work! : api.setProgress(id, done);
+      });
+      if (progressError === stepError) progressError = "";
+    } catch (e) {
+      progressError = stepError = sentence(e);
+    }
+  }
+
   // Closing the window while a progress field has focus fires no `change`: the close sends it.
   let doneField = $state<HTMLInputElement>();
   let totalField = $state<HTMLInputElement>();
@@ -351,46 +376,38 @@
 <svelte:document onvisibilitychange={() => void saver.flush()} />
 
 {#snippet scoresSection(w: Work)}
-  <Scores work={w} score={shownScore} />
+  <div class="cols" class:solo={!hasRatings(w)}>
+    {#if hasRatings(w)}<div><Scores work={w} score={shownScore} /></div>{/if}
+    <div>
+      <h2><label for="{uid}-review">{t.work.review}</label></h2>
+      <Brief id="{uid}-review" placeholder={t.work.reviewHint} bind:value={review} said={note} error={reviewError && `${reviewError} ${t.work.notSaved}`} oninput={onReview} onblur={() => void saver.flush()} />
+    </div>
+  </div>
 {/snippet}
 
 {#snippet partsSection(w: Work)}
-  {@const unit = partUnit(w.media_type, app.settings)}
-  {#if unit}
-    <!-- Another unit is another list, with another part chosen. -->
-    {#key unit}
+  {@const unit = by!}
+  <div class="stack">
+    <div>
       <Parts
         work={w}
+        units={partUnits(w.media_type, app.settings)}
         {unit}
-        onscore={({ season, number }, score) => change(() => api.setPartScore(id, { unit, season, number }, score))}
-        onreview={async ({ season, number }, text) => void (gone || (await change(() => api.setPartReview(id, { unit, season, number }, text))))}
+        onunit={(u) => (by = u)}
+        ondone={(done) => tell(() => api.setProgress(id, done))}
+        onscore={({ unit, season, number }, score) => change(() => api.setPartScore(id, { unit, season, number }, score))}
+        onreview={async ({ unit, season, number }, text) => void (gone || (await change(() => api.setPartReview(id, { unit, season, number }, text))))}
         oncount={(season, count) => change(() => api.setPartCount(id, unit, season, count))} />
-    {/key}
-  {/if}
+    </div>
+    <!-- Without any volume, the list of volumes already asks how many there are. -->
+    {#if w.media_type === "manga" && (unit !== "volume" || partsOf(w, unit).length)}
+      <Owned work={w} onown={(numbers, owned) => tell(() => api.setOwned(id, numbers, owned))} oncount={(season, count) => change(() => api.setPartCount(id, "volume", season, count))} />
+    {/if}
+  </div>
 {/snippet}
 
 {#snippet storySection(w: Work)}
-  <div class="cols story" class:solo={!w.synopsis}>
-    {#if w.synopsis}
-      <div>
-        <h2>{t.form.synopsis}</h2>
-        <p class="syn">{w.synopsis}</p>
-      </div>
-    {/if}
-    <div>
-      <h2><label for="{uid}-review">{t.work.review}</label></h2>
-      <textarea
-        id="{uid}-review"
-        class="field"
-        aria-describedby="{uid}-error"
-        placeholder={t.work.reviewHint}
-        bind:value={review}
-        oninput={onReview}
-        onblur={() => void saver.flush()}></textarea>
-      <p class="note" role="status">{note}</p>
-      <p class="err" role="alert" id="{uid}-error">{#if reviewError}{reviewError} {t.work.notSaved}{/if}</p>
-    </div>
-  </div>
+  <Synopsis text={w.synopsis} article={w.article} />
 {/snippet}
 
 {#snippet factsSection(w: Work)}
@@ -403,12 +420,12 @@
 
 {#snippet peopleSection(w: Work)}
   <div class="stack">
-    {#if w.cast?.data.length}<People title={t.work.cast} people={w.cast} said={t.work.as} />{/if}
+    {#if w.cast?.data.length}<People title={castTitle(w.media_type)} people={w.cast} said={t.work.as} />{/if}
     {#if w.crew?.data.length}<People title={t.work.crew} people={w.crew} />{/if}
     {#if w.trailer || earlier.length}
       <div class="cols">
         {#if w.trailer}
-          <Trailer trailer={w.trailer} />
+          <Trailer trailer={w.trailer} title={trailerTitle(w.media_type)} />
         {/if}
         {#if earlier.length}
           <section aria-labelledby="{uid}-earlier">
@@ -428,7 +445,7 @@
   </div>
 {/snippet}
 
-{#snippet mineSection()}
+{#snippet mineSection(w: Work)}
   <div class="cols">
     <div>
       <h2>{t.tags.label}</h2>
@@ -467,15 +484,20 @@
         <p class="err" role="alert">{collectionError}</p>
       </div>
     </div>
+    <Dates work={w} />
   </div>
 {/snippet}
 
 {#snippet side()}
   {#if work?.source === "imdb" && work.media_type === "movie" && !(work.cover && work.cast?.data.length)}<NoPictures />{/if}
-  <button class="btn" disabled={picking} bind:this={chooseButton} onclick={() => choosePicture(api.pickCover, () => chooseButton)}>{t.work.chooseCover}</button>
-  {#if work?.cover}<button class="quiet" onclick={() => removePicture(api.removeCover, () => chooseButton)}>{t.work.removeCover}</button>{/if}
-  <button class="btn" disabled={picking} bind:this={bannerButton} onclick={() => choosePicture(api.pickBanner, () => bannerButton)}>{t.work.chooseBanner}</button>
-  {#if work?.banner}<button class="quiet" onclick={() => removePicture(api.removeBanner, () => bannerButton)}>{t.work.removeBanner}</button>{/if}
+  <div class="pic">
+    <button class="btn" disabled={picking} bind:this={chooseButton} onclick={() => choosePicture(api.pickCover, () => chooseButton)}>{t.work.chooseCover}</button>
+    {#if work?.cover}<button class="x" aria-label={t.work.removeCover} title={t.work.removeCover} onclick={() => removePicture(api.removeCover, () => chooseButton)}><Icon name="close" /></button>{/if}
+  </div>
+  <div class="pic">
+    <button class="btn" disabled={picking} bind:this={bannerButton} onclick={() => choosePicture(api.pickBanner, () => bannerButton)}>{t.work.chooseBanner}</button>
+    {#if work?.banner}<button class="x" aria-label={t.work.removeBanner} title={t.work.removeBanner} onclick={() => removePicture(api.removeBanner, () => bannerButton)}><Icon name="close" /></button>{/if}
+  </div>
   <button class="btn" bind:this={editButton} onclick={edit}><Icon name="edit" />{t.work.edit}</button>
 {/snippet}
 
@@ -490,42 +512,51 @@
   {@const w = work!}
   {@const { media_type, status } = w}
   {@const unit = KINDS[media_type].unit}
+  {@const verb = t.verbs[KINDS[media_type].verb]}
   <div class="mine">
     <div class="in">
-      <div class="state">
-        <label for="{uid}-status">{[t.work.status, w.passes.length > 1 && t.work.nth(w.passes.length)].filter(Boolean).join(" · ")}</label>
-        <select id="{uid}-status" bind:this={statusField} bind:value={() => wanted ?? status, setStatus} onkeydown={onStatusKey}>
-          {#each STATUSES as s (s)}<option value={s}>{statusName(s, media_type)}</option>{/each}
-        </select>
-        {#if current}
-          {#key current.id}
-            <PassDates
-              pass={current}
-              started={status !== "planned" || current.started_on !== null}
-              finished={status === "finished" || current.finished_on !== null}
-              onsave={(dates) => setDates(current.id, dates)} />
-          {/key}
-        {/if}
-        {#if status === "finished"}
-          <button class="btn again" onclick={again}>{t.verbs[KINDS[media_type].verb].again}</button>
-          {#if earlier.length}<p class="dim times">{t.verbs[KINDS[media_type].verb].times(earlier.length + 1)}</p>{/if}
+      <!-- One row of fields of the same width. When it is too narrow, the progress goes to a row of its own. -->
+      <div class="fields">
+        <div class="row" style:--n={1 + (hasStart ? 1 : 0) + (hasEnd ? 1 : 0)}>
+          <div class="item">
+            <label for="{uid}-status">{[t.work.status, w.passes.length > 1 && t.work.nth(w.passes.length)].filter(Boolean).join(" · ")}</label>
+            <select id="{uid}-status" bind:this={statusField} bind:value={() => wanted ?? status, setStatus} onkeydown={onStatusKey}>
+              {#each STATUSES as s (s)}<option value={s}>{statusName(s, media_type)}</option>{/each}
+            </select>
+          </div>
+          {#if current}
+            {#key current.id}<PassDates pass={current} started={hasStart} finished={hasEnd} onsave={(dates) => setDates(current.id, dates)} />{/key}
+          {/if}
+        </div>
+        {#if unit && current}
+          <div class="row" style:--n={2} role="group" aria-label={t.work.progress}>
+            <div class="item">
+              <label for="{uid}-done">{t.work.done}</label>
+              <!-- Off at an end only by name: a button that is really off would lose the focus. -->
+              <span class="step">
+                <button class="btn" aria-label={t.progress.unmark(t.unitNames[unit], current.done || 1)} aria-disabled={!current.done} onclick={() => step(-1)}><Icon name="dash" /></button>
+                <input id="{uid}-done" class="field" type="number" min="0" max="1000000" step="1" value={current.done} bind:this={doneField} onchange={(e) => saveNumber(e.currentTarget, false)} />
+                <button class="btn" aria-label={t.progress.mark(t.unitNames[unit], Math.min(current.done + 1, w.total ?? Infinity), verb.done)} aria-disabled={current.done >= (w.total ?? Infinity)} onclick={() => step(1)}><Icon name="plus" /></button>
+              </span>
+            </div>
+            <div class="item">
+              <label for="{uid}-total">{t.work.total}</label>
+              <input id="{uid}-total" class="field" type="number" min="1" max="1000000" step="1" placeholder={t.work.noTotal} {@attach followTotal} bind:this={totalField} onchange={(e) => saveNumber(e.currentTarget, true)} onblur={(e) => e.currentTarget.value === shownTotal && writeTotal(e.currentTarget)} />
+            </div>
+          </div>
         {/if}
       </div>
       {#if unit && current}
         {@const n = numbersOf({ ...w, done: current.done })}
         {@const amount = t.units[unit]}
-        <div class="count" role="group" aria-labelledby="{uid}-progress">
-          <b id="{uid}-progress">{t.work.progress}</b>
-          <label>{t.work.done}<input class="field" type="number" min="0" max="1000000" step="1" value={current.done} bind:this={doneField} onchange={(e) => saveNumber(e.currentTarget, false)} /></label>
-          <label>{t.work.total}<input class="field" type="number" min="1" max="1000000" step="1" placeholder={t.work.noTotal} {@attach followTotal} bind:this={totalField} onchange={(e) => saveNumber(e.currentTarget, true)} onblur={(e) => e.currentTarget.value === shownTotal && writeTotal(e.currentTarget)} /></label>
-          <!-- The +1 of stage C goes here. -->
-          {#if n.percent !== null}<div class="bar" aria-hidden="true"><i style:width="{n.percent}%"></i></div>{/if}
-          {#if n.total}<p class="dim">{n.soFar ? t.progress.ofSoFar(n.done, n.total) : t.work.progressOf(n.done, amount(n.total))}</p>{/if}
+        <div class="line">
           <p class="err" role="alert">{progressError}</p>
+          <div class="bar" aria-hidden="true"><i style:width="{n.percent ?? 0}%"></i></div>
+          {#if n.total}<p>{n.soFar ? t.progress.ofSoFar(n.done, n.total) : t.work.progressOf(n.done, amount(n.total))}</p>{/if}
           <p>{n.left ? t.progress.left(amount(n.left)) : n.left === 0 ? t.work.all(amount(n.total!)) : t.work.noTotalYet(amount(n.done))}</p>
         </div>
       {/if}
-      <div class="score" class:wide={!(unit && current)}>
+      <div class="score">
         <span class="lab">{t.score.label}</span>
         <ScoreInput
           solo
@@ -534,12 +565,18 @@
           onlive={(v) => (live = v === work?.score ? undefined : v)}
           onsave={(v) => tell(() => api.setScore(id, v))} />
       </div>
-      {#if w.source}
-        <div class="sync">
-          <button class="btn" disabled={syncing} bind:this={syncButton} onclick={sync}>{syncing ? t.work.syncing : t.work.sync}</button>
-          <p class="dim">{#if w.fetched_on}{t.work.lastSynced(formatDay(w.fetched_on, app.settings), sourceName(w.source))}{" "}{/if}{t.work.syncHint}</p>
-          <!-- Empty, it stays for the screen reader without showing its box. -->
-          <p class="said" class:sr={!syncSaid} role="status"><Icon name="info" /><span>{syncSaid}</span></p>
+      {#if w.source || status === "finished"}
+        <div class="foot">
+          <div class="dim">
+            {#if status === "finished" && earlier.length}<p>{verb.times(earlier.length + 1)}</p>{/if}
+            {#if w.source}<p>{#if w.fetched_on}{t.work.lastSynced(formatDay(w.fetched_on, app.settings), sourceName(w.source))}{" "}{/if}{t.work.syncHint}</p>{/if}
+          </div>
+          {#if status === "finished"}<button class="btn" onclick={again}>{verb.again}</button>{/if}
+          {#if w.source}
+            <button class="btn" disabled={syncing} bind:this={syncButton} onclick={sync}>{syncing ? t.work.syncing : t.work.sync}</button>
+            <!-- Empty, it stays for the screen reader without showing its box. -->
+            <p class="said" class:sr={!syncSaid} role="status"><Icon name="info" /><span>{syncSaid}</span></p>
+          {/if}
         </div>
       {/if}
     </div>
@@ -549,13 +586,20 @@
 
 {#if work}
   <Frame {work} cover={work.cover && api.coverUrl(work.cover)} banner={work.banner && api.coverUrl(work.banner)} ontopic={openTopic} {side} {ticket} form={editing ? form : undefined}>
-    {#each sectionsOf(work, app.settings) as key (key)}
-      {@const draw = DRAWN[key]}
-      {#if draw}<section class="sec" aria-label={t.work.sections[key]}>{@render draw(work)}</section>{/if}
-    {/each}
+    <div class="tabs"><Tabs {uid} label={t.work.tabsLabel} tabs={[{ name: "overview", text: t.work.tabs.overview }, { name: "notes", text: t.work.tabs.notes(work.notes) }]} open={tab} onopen={(x) => (tab = x)} /></div>
+    <div role="tabpanel" id="{uid}-panel" aria-labelledby="{uid}-{tab}" tabindex="-1">
+      {#if tab === "notes"}
+        <Notes {id} onchange={() => inOrder(readAgain).catch(fail)} />
+      {:else}
+        {#each sectionsOf(work, app.settings) as key (key)}
+          {@const draw = DRAWN[key]}
+          {#if draw}<section class="sec" aria-label={t.work.sections[key]}>{@render draw(work)}</section>{/if}
+        {/each}
 
-    <button class="quiet remove" onclick={() => sure?.show()}>{t.work.remove}</button>
-    <Confirm bind:this={sure} title={t.work.removeTitle(work.title)} text={t.work.removeText} yes={t.work.removeYes} onyes={remove} />
+        <button class="quiet remove" onclick={() => sure?.show()}>{t.work.remove}</button>
+        <Confirm bind:this={sure} title={t.work.removeTitle(work.title)} text={t.work.removeText} yes={t.work.removeYes} onyes={remove} />
+      {/if}
+    </div>
   </Frame>
 {:else}
   <!-- Keeps the height, so that Back can return to where this page was scrolled. -->
@@ -563,38 +607,54 @@
 {/if}
 
 <style>
+  /* The cross that takes a picture away stands inside the button that chooses it. */
+  .pic{position:relative;display:grid}
+  .pic:has(.x) .btn{padding-inline:32px}
+  .x{position:absolute;top:50%;right:5px;transform:translateY(-50%);display:grid;place-items:center;width:26px;height:26px;padding:0;border:0;border-radius:calc(var(--r)*.5);background:none;color:var(--dim)}
+  .x:hover{color:var(--ink);background:var(--raise)}
+  .tabs{margin-top:26px}
+  [role=tabpanel]{outline:0}
   .quiet{border:0;background:none;padding:4px 8px;border-radius:calc(var(--r)*.5);font-size:.9em;color:var(--dim)}
   .quiet:hover{color:var(--ink);text-decoration:underline}
 
   /* The ticket: your part, with the score on its stub at the right edge. */
-  .mine{container-type:inline-size;align-self:start;margin-top:22px;display:grid;grid-template-columns:minmax(0,1fr) 9.14em;border-radius:var(--r);overflow:clip;background:var(--panel);box-shadow:var(--shade)}
+  .mine{align-self:start;margin-top:22px;display:grid;grid-template-columns:minmax(0,1fr) 9.14em;border-radius:var(--r);overflow:clip;background:var(--panel);box-shadow:var(--shade)}
   .mine :global(.stub strong){font-size:3.57em}
   .mine :global(.stub span){font-size:.93em}
-  .in{display:grid;grid-template-columns:minmax(0,1fr);gap:14px 22px;padding:16px 18px;min-width:0}
-  .state,.score{display:grid;gap:5px;align-content:start;min-width:0}
-  .state>label,.lab,.count b{font-size:.86em;font-weight:400;color:var(--dim)}
-  .again{justify-self:start;margin-top:4px}
-  .times{font-size:.86em}
-  select{width:100%}
-  .count{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 10px;align-content:start}
-  .count b,.count p,.bar{grid-column:1/-1}
-  .count p{font-size:.86em;margin:0}
-  .count label{display:grid;gap:3px;font-size:.86em;color:var(--dim)}
-  .count input{width:100%}
-  .bar{height:5px;border-radius:9px;background:var(--raise);overflow:hidden;margin-top:3px}
-  .bar i{display:block;height:100%;background:var(--dim)}
-  .sync{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;border-top:1px solid var(--line);margin:2px -18px -16px;padding:12px 18px 14px}
-  .sync .dim{flex:1 1 300px;font-size:.86em}
+  .in{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-content:center;padding:18px 20px;min-width:0}
+  .fields{display:flex;flex-wrap:wrap;gap:12px 14px}
+  .row{flex:var(--n) 1 calc(var(--n)*9.2em);display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,8.2em),1fr));gap:12px 14px;align-content:start;min-width:0}
+  .item{display:grid;gap:3px;align-content:start;min-width:0}
+  .item label,.lab{font-size:.86em;color:var(--dim)}
+  .item :is(select,input){width:100%;min-width:0}
+  .item input{appearance:textfield;font-variant-numeric:tabular-nums}
+  .item input::-webkit-inner-spin-button{appearance:none}
+  .step{display:grid;grid-template-columns:auto minmax(0,1fr) auto}
+  .step input{border-radius:0;text-align:center;padding-inline:4px}
+  .step input:focus-visible{z-index:1}
+  .step .btn{padding:0 9px;color:var(--ink)}
+  .step .btn:first-child{border-right:0;border-radius:calc(var(--r)*.75) 0 0 calc(var(--r)*.75)}
+  .step .btn:last-child{border-left:0;border-radius:0 calc(var(--r)*.75) calc(var(--r)*.75) 0}
+  .line{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 14px;font-size:.86em;color:var(--dim)}
+  .line .err,.bar{flex-basis:100%}
+  .bar{height:6px;border-radius:9px;background:var(--raise);overflow:hidden}
+  .bar i{display:block;height:100%;border-radius:9px;background:var(--dim)}
+  /* The way to take the score away is at the end of the line of its name. */
+  .score{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 14px;min-width:0}
+  .score :global(.si){grid-column:1/-1;grid-row:2}
+  .score :global(.remove){grid-column:2;grid-row:1}
+  .score :global(.letters){grid-template-columns:repeat(auto-fit,minmax(2.9em,1fr))}
+  .foot{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;border-top:1px solid var(--line);margin:2px -20px -18px;padding:12px 20px 14px}
+  .foot .dim{flex:1 1 300px;display:grid;gap:2px;font-size:.86em}
   .said{flex-basis:100%;display:flex;gap:8px;align-items:start;background:var(--raise);border-radius:calc(var(--r)*.7);padding:8px 12px}
   .said :global(.ic){color:var(--accent);margin-top:1px}
 
   /* The sections the person hides and moves. */
-  .sec{border-top:1px solid var(--line);padding-top:20px;margin-top:28px}
+  .sec{padding-top:4px}
+  .sec+.sec{border-top:1px solid var(--line);padding-top:20px;margin-top:28px}
   .cols{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:22px 34px}
-  .story.solo{grid-template-columns:minmax(0,640px)}
-  .syn{max-width:68ch;white-space:pre-line;overflow-wrap:anywhere}
-  textarea{width:100%;min-height:110px;field-sizing:content;resize:none;padding:8px 10px;line-height:1.5}
-  .note{min-height:1.3em;margin-top:4px;font-size:.86em;color:var(--dim)}
+  .solo{grid-template-columns:minmax(0,1fr)}
+  .solo :global(textarea){height:7.5em}
   .mycollections{display:grid;gap:10px;padding:16px}
   .mycollections ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}
   .mycollections li{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px}
@@ -609,17 +669,6 @@
   .remove{margin:30px 0 0 -8px}
   .remove:hover{color:#e5604f}
 
-  /* By the width of the ticket, not of the window: the menu and the cover take their part of it, and the text has its size.
-     In two columns the score is under the progress; without progress, it takes its place. */
-  @container (min-width:40em){
-    .in{grid-template-columns:minmax(0,.8fr) minmax(0,1.1fr)}
-    .state,.score.wide{grid-row:span 2}
-  }
-  @container (min-width:62em){
-    .in{grid-template-columns:minmax(0,.8fr) minmax(0,1.1fr) minmax(0,1.1fr)}
-    .state,.score.wide{grid-row:auto}
-    .score.wide{grid-column:span 2}
-  }
   @media (max-width:1100px){
     .mine{grid-column:1/-1}
   }
@@ -628,8 +677,8 @@
   }
   @media (max-width:720px){
     .mine{grid-template-columns:minmax(0,1fr) 6.86em}
-    .in{gap:12px 14px;padding:14px}
-    .sync{margin:2px -14px -14px;padding:12px 14px}
+    .in{gap:14px;padding:14px}
+    .foot{margin:2px -14px -14px;padding:12px 14px}
     .mine :global(.stub strong){font-size:2.57em}
   }
 </style>

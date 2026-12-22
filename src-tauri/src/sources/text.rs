@@ -1,7 +1,8 @@
 //! Small helpers every Source module shares.
+use chrono::{Days, NaiveDate};
 use serde_json::Value;
 
-use crate::found::{Extra, Fact, Person, Rating, PEOPLE_MAX};
+use crate::found::{Extra, Fact, Found, Person, Rating, PEOPLE_MAX};
 use crate::net::{Fetch, NetError};
 
 /// How many results a page of a search asks for, where the Source allows as many.
@@ -29,15 +30,23 @@ fn cut_blocks(html: &str, name: &str) -> String {
     out
 }
 
-fn entity(name: &str) -> Option<char> {
+/// The letters and marks that pages write by name, beside those of XML.
+const NAMED: [(&str, char); 30] = [
+    ("mdash", '—'), ("ndash", '–'), ("hellip", '…'), ("lsquo", '‘'), ("rsquo", '’'), ("ldquo", '“'), ("rdquo", '”'), ("aacute", 'á'), ("agrave", 'à'), ("acirc", 'â'),
+    ("atilde", 'ã'), ("auml", 'ä'), ("aring", 'å'), ("ccedil", 'ç'), ("eacute", 'é'), ("egrave", 'è'), ("ecirc", 'ê'), ("iacute", 'í'), ("oacute", 'ó'), ("ocirc", 'ô'),
+    ("otilde", 'õ'), ("ouml", 'ö'), ("oslash", 'ø'), ("uacute", 'ú'), ("uuml", 'ü'), ("ntilde", 'ñ'), ("szlig", 'ß'), ("Eacute", 'É'), ("Ouml", 'Ö'), ("Uuml", 'Ü'),
+];
+
+pub(super) fn entity(name: &str) -> Option<char> {
     match name {
         "amp" => Some('&'),
         "lt" => Some('<'),
         "gt" => Some('>'),
         "quot" => Some('"'),
+        "apos" => Some('\''),
         "nbsp" => Some(' '),
         _ => {
-            let n = name.strip_prefix('#')?;
+            let Some(n) = name.strip_prefix('#') else { return NAMED.iter().find(|(named, _)| *named == name).map(|(_, c)| *c) };
             let code = match n.strip_prefix(['x', 'X']) {
                 Some(hex) => u32::from_str_radix(hex, 16).ok()?,
                 None => n.parse().ok()?,
@@ -102,11 +111,11 @@ fn number(value: f64, decimals: usize) -> String {
 
 pub fn rating(origin: &str, value: f64, out_of: u16, votes: Option<u32>, via: Option<&str>) -> Rating {
     let shown = match (origin, out_of) {
-        ("rotten_tomatoes" | "kitsu", _) => format!("{}%", number(value, 1)),
+        ("rotten_tomatoes" | "kitsu" | "steam", _) => format!("{}%", number(value, 1)),
         (_, 100) => format!("{}/100", number(value, 1)),
         _ => format!("{value:.1}/{out_of}"),
     };
-    Rating { origin: origin.to_string(), value, out_of, shown, votes, via: via.map(str::to_string) }
+    Rating { origin: origin.to_string(), value, out_of, shown, votes, via: via.map(str::to_string), on: None }
 }
 
 /// Lowercase, no accents of the Latin alphabet and no punctuation: "Amélie" is "amelie", "Steins;Gate" is "steinsgate".
@@ -149,7 +158,7 @@ pub fn youtube(key: &str) -> Option<String> {
 }
 
 /// The first letter in capitals, the rest as it is.
-fn capital(s: &str) -> String {
+pub(super) fn capital(s: &str) -> String {
     let mut chars = s.chars();
     chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default()
 }
@@ -166,6 +175,15 @@ pub fn schedule(days: &[&str], time: &str, zone: Option<&str>) -> Option<String>
         }
     }
     Some(said)
+}
+
+/// The two facts the Calendar reads of an anime that did not end, in Japan's time: the day of one episode, with its hour when it is known ("2026-10-04T00:30"), after which comes one a week, and the day of the last one.
+/// Only of what comes out by the week: a movie has its day in `start`. Without the day of the end, it is counted from the start.
+pub fn weekly(format: Option<&str>, one: Option<String>, start: Option<NaiveDate>, end: Option<&str>, episodes: Option<u64>) -> [(&'static str, Option<String>); 2] {
+    let one = one.filter(|_| format.is_some_and(|f| f.eq_ignore_ascii_case("tv") || f.eq_ignore_ascii_case("ona")));
+    let counted = || start?.checked_add_days(Days::new(7 * (episodes.filter(|n| *n > 0)? - 1)));
+    let last = end.and_then(|d| d.parse().ok()).or_else(counted).filter(|_| one.is_some());
+    [("airs", one), ("until", last.map(|d| d.to_string()))]
 }
 
 /// A format as a Source writes it, for the screen: "tv" is "TV", "light_novel" is "Light novel", "tv_special" is "TV special".
@@ -188,15 +206,33 @@ pub fn facts(pairs: impl IntoIterator<Item = (&'static str, Option<String>)>) ->
     (!facts.is_empty()).then_some(Extra::Facts(facts))
 }
 
-/// The jobs shown of the crew, in this order, each with the names that Sources give it. Producers are left out: they are many.
-const JOBS: [(&str, &[&str]); 7] = [
-    ("Creator", &["Creator"]),
+/// The jobs shown of the crew, in this order, each with the names that Sources give it. Executive producers are left out: they are many.
+const JOBS: [(&str, &[&str]); 24] = [
+    ("Creator", &["Creator", "Original Creator"]),
+    ("Author", &["Author", "Story & Art"]),
     ("Director", &["Director"]),
-    ("Writer", &["Writer", "Screenplay", "Teleplay", "Story"]),
+    ("Writer", &["Writer", "Screenplay", "Teleplay", "Story", "Series Composition", "Script"]),
+    ("Artist", &["Artist", "Art"]),
+    ("Producer", &["Producer"]),
+    ("Designer", &["Designer"]),
+    ("Programmer", &["Programmer"]),
     ("Composer", &["Original Music Composer", "Composer", "Music"]),
     ("Cinematographer", &["Director of Photography", "Cinematography", "Cinematographer"]),
     ("Production designer", &["Production Design", "Production Designer"]),
     ("Art director", &["Art Direction", "Art Director"]),
+    ("Character designer", &["Character Design", "Character Designer"]),
+    // As the Sources of comics and of board games write them: in lowercase, so the crews of TMDB do not change.
+    ("Writer", &["writer", "script"]),
+    ("Penciler", &["penciler", "penciller", "pencils"]),
+    ("Inker", &["inker", "inks"]),
+    ("Artist", &["artist"]),
+    ("Colorist", &["colorist", "colors"]),
+    ("Letterer", &["letterer", "letters"]),
+    ("Cover artist", &["cover"]),
+    ("Editor", &["editor", "editing"]),
+    ("Translator", &["translator"]),
+    ("Designer", &["boardgamedesigner"]),
+    ("Artist", &["boardgameartist"]),
 ];
 
 /// The crew section from `(job, name, photo)`, by the order of `JOBS`. Someone with two jobs comes once, with both. No one, no section.
@@ -217,6 +253,55 @@ pub fn crew(all: &[(&str, &str, Option<String>)]) -> Option<Extra> {
     }
     out.truncate(PEOPLE_MAX);
     (!out.is_empty()).then_some(Extra::Crew(out))
+}
+
+/// The crew section from `(role, name)`, in the order given, for the makers of what is read aloud or listened to, which `JOBS` does not name.
+/// Someone with two roles comes once, with both. No one, no section.
+pub fn credits<'a>(all: impl IntoIterator<Item = (&'a str, &'a str)>) -> Option<Extra> {
+    let mut out: Vec<Person> = vec![];
+    for (role, name) in all.into_iter().map(|(role, name)| (role, name.trim())).filter(|(_, name)| !name.is_empty()) {
+        match out.iter_mut().find(|p| p.name == name) {
+            Some(p) if p.role.split(", ").any(|r| r == role) => {}
+            Some(p) => p.role = format!("{}, {role}", p.role),
+            None => out.push(Person { name: name.to_string(), role: role.to_string(), photo: None }),
+        }
+    }
+    out.truncate(PEOPLE_MAX);
+    (!out.is_empty()).then_some(Extra::Crew(out))
+}
+
+/// The results whose title is the very text come first, for a site that puts a sequel before what it follows. The rest keeps its order.
+pub fn exact_first(mut found: Vec<Found>, text: &str) -> Vec<Found> {
+    let text = fold(text.trim());
+    found.sort_by_key(|f| fold(&f.title) != text);
+    found
+}
+
+/// A name to compare with the same one as another site writes it: "MIURA Kentaro", "Kentarou Miura" and "Kentarō Miura" are one person.
+pub fn same_name(name: &str) -> String {
+    let mut words: Vec<String> = name.split_whitespace().map(|w| fold(w).replace('ō', "o").replace('ū', "u").replace("ou", "o").replace("oo", "o").replace("uu", "u")).collect();
+    words.sort();
+    words.join(" ")
+}
+
+/// The genres of an album in one line. They are no topics of a story, so few of them become one.
+pub fn sounds<'a>(genres: impl Iterator<Item = &'a str>) -> Option<String> {
+    let all = genres.take(4).collect::<Vec<_>>().join(", ");
+    let first = all.chars().next()?;
+    Some(first.to_uppercase().chain(all.chars().skip(1)).collect())
+}
+
+/// What a reply has under this name. A reply that is a list or a text has nothing, where `reply[key]` of one that can change would panic.
+pub fn take(reply: &mut Value, key: &str) -> Value {
+    reply.get_mut(key).map(Value::take).unwrap_or_default()
+}
+
+/// The answer of a call after the first: one that is lost for good costs only what it has, and one that may work later fails the whole, or a Sync would write half of a work over the whole one.
+pub fn optional(reply: Result<Value, NetError>) -> Result<Value, NetError> {
+    match reply {
+        Err(e) if e.passes() => Err(e),
+        reply => Ok(reply.unwrap_or_default()),
+    }
 }
 
 /// One GET, read as JSON. Anything that is not JSON is `Unreadable`.

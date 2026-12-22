@@ -1,0 +1,88 @@
+{
+ "response": {
+  "metadata": {
+   "total_matching_records": 12,
+   "start": 0,
+   "count": 12
+  },
+  "store_items": [
+   {
+    "appid": 1145350,
+    "success": 1,
+    "type": 0,
+    "name": "Hades II",
+    "categories": {
+     "supported_player_categoryids": [
+      2
+     ]
+    },
+    "basic_info": {
+     "developers": [
+      {
+       "name": "Supergiant Games"
+      }
+     ],
+     "publishers": [
+      {
+       "name": "Supergiant Games"
+      }
+     ]
+    },
+    "assets": {
+     "asset_url_format": "steam/apps/1145350/${FILENAME}?t=1779901265",
+     "header": "91ac334a2c137d08968ccc0bc474a02579602100/header.jpg",
+     "library_capsule": "2ba105370a00877459144db0dd68af5f2d338429/library_capsule.jpg",
+     "library_capsule_2x": "2ba105370a00877459144db0dd68af5f2d338429/library_capsule_2x.jpg",
+     "hero_capsule": "a783c3347d40597930d282fa6727044c214e4be1/hero_capsule.jpg"
+    },
+    "release": {
+     "steam_release_date": 1758816089,
+     "original_steam_release_date": 1715014173
+    }
+   },
+   {
+    "appid": 1145360,
+    "success": 1,
+    "type": 0,
+    "name": "Hades",
+    "categories": {
+     "supported_player_categoryids": [
+      2
+     ]
+    },
+    "basic_info": {
+     "developers": [
+      {
+       "name": "Supergiant Games"
+      }
+     ],
+     "publishers": [
+      {
+       "name": "Supergiant Games"
+      }
+     ]
+    },
+    "assets": {
+     "asset_url_format": "steam/apps/1145360/${FILENAME}?t=1758127023",
+     "header": "header.jpg",
+     "library_capsule": "library_600x900.jpg",
+     "library_capsule_2x": "library_600x900_2x.jpg",
+     "hero_capsule": "hero_capsule.jpg"
+    },
+    "release": {
+     "steam_release_date": 1600353507,
+     "original_steam_release_date": 1575997560
+    }
+   },
+   {
+    "appid": 1,
+    "success": 1,
+    "type": 11,
+    "name": "Hades Original Soundtrack",
+    "basic_info": {},
+    "assets": {},
+    "release": {}
+   }
+  ]
+ }
+}
