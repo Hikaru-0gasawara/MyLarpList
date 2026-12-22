@@ -492,9 +492,11 @@ mod tests {
         let none = Recorded::new(&[]); // panics on any call
         let codes = vec![("imdb".to_string(), "tt0133093".to_string()), ("myanimelist".to_string(), "anime/21".to_string())];
         assert_eq!(tmdb::search(&none, None, Movie, "matrix", 1, false).unwrap_err(), NetError::Refused);
+        assert_eq!(tmdb::popular(&none, None, Movie, 1, false).unwrap_err(), NetError::Refused);
         assert_eq!(tmdb::details(&none, None, Movie, "movie/603").unwrap_err(), NetError::Refused);
         assert_eq!(tmdb::lookup(&none, None, Movie, &codes).unwrap_err(), NetError::Refused);
         assert_eq!(myanimelist::search(&none, None, Anime, "one piece", 1, false).unwrap_err(), NetError::Refused);
+        assert_eq!(myanimelist::popular(&none, None, Anime, 1, false).unwrap_err(), NetError::Refused);
         assert_eq!(myanimelist::details(&none, None, Anime, "anime/21").unwrap_err(), NetError::Refused);
         assert_eq!(myanimelist::lookup(&none, None, Anime, &codes).unwrap_err(), NetError::Refused);
         assert_eq!(mdblist::lookup(&none, None, Movie, &codes).unwrap_err(), NetError::Refused);

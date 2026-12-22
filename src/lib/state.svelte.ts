@@ -1,5 +1,6 @@
 import { tick } from "svelte";
 import * as api from "./api";
+import type { Popular } from "./discover.svelte";
 import { firstPage } from "./home";
 import { noFilters, onTypes, type Filters } from "./library";
 import type { ThemeFile } from "./themes";
@@ -7,7 +8,7 @@ import type { Found, MediaType, Settings, Status, Tag, WorkCard } from "./types"
 
 export type SettingsTab = "appearance" | "menu" | "scores" | "sources" | "data";
 export const SETTINGS_TABS: SettingsTab[] = ["appearance", "menu", "scores", "sources", "data"];
-export type Route = { screen: "home" } | { screen: "library" } | { screen: "work"; id: number } | { screen: "found"; found: Found } | { screen: "search" } | { screen: "settings"; tab: SettingsTab; source?: string } | { screen: "progress" } | { screen: "statistics" } | { screen: "collections" } | { screen: "journal"; day: string | null } | { screen: "collection"; id: number };
+export type Route = { screen: "home" } | { screen: "library" } | { screen: "work"; id: number } | { screen: "found"; found: Found } | { screen: "search" } | { screen: "settings"; tab: SettingsTab; source?: string } | { screen: "discover"; type: MediaType | "all" } | { screen: "progress" } | { screen: "statistics" } | { screen: "collections" } | { screen: "journal"; day: string | null } | { screen: "collection"; id: number };
 /** What the person wrote in the form to add a work. Without `title` or `type` the form follows the search. */
 export type AddFields = { title?: string; type?: MediaType; year: string; creator: string; synopsis: string; topics: string[]; status: Status; when: "unknown" | "today" | "another"; date: string };
 export const blankAdd = (): AddFields => ({ year: "", creator: "", synopsis: "", topics: [], status: "planned", when: "unknown", date: "" });
@@ -19,11 +20,15 @@ export const blankAnswers = (): Answers => ({ ran: null, sections: [], showAll: 
 // `adding`: the form to add a work stays open, whatever the search finds. `form` and `answers`: kept here, so that Back finds them.
 type Search = { text: string; type: MediaType | "all"; adding: boolean; form: AddFields; answers: Answers };
 const blankSearch = (): Search => ({ text: "", type: "all", adding: false, form: blankAdd(), answers: blankAnswers() });
+/** What Discover read for the session: the types that a Source serves, null until that is known, the Sources and Catalogs that were ready then, and the list of each type. */
+export const blankPopular = (): { types: MediaType[] | null; ready: string; of: Partial<Record<MediaType, Popular>> } => ({ types: null, ready: "", of: {} });
 // `undo`: what the Undo button of a notice runs.
 type Toast = { kind: "error" | "notice"; text: string; undo?: () => unknown };
 
 /** How many works a list draws at first, and how many more each time the person nears its end. Hundreds cost tens of ms. */
 export const PAGE = 200;
+/** Whether less than a screen of the page is left below what is in view. */
+export const nearEnd = (main: HTMLElement) => main.scrollHeight - main.scrollTop - main.clientHeight < main.clientHeight;
 
 class App {
   /** False until `start()` ends, so nothing is drawn before there is something true to show. */
@@ -45,13 +50,20 @@ class App {
   search = $state(blankSearch());
   /** The works added from a result of a Source, by `source/code`: the result's cover is then that work's. One that was already in the list is not here. */
   added = $state<Record<string, number>>({});
+  /** The results that turned out to be in the list under another code, by `source/code`. The list does not keep that code, so only this says it, to Discover. */
+  joined = $state<Record<string, number>>({});
+  /** The work of each code of the list, by `source/code`, as Discover read them last. */
+  codes = $state.raw<Record<string, number>>({});
+  popular = $state(blankPopular());
   toast = $state.raw<Toast | null>(null);
   /** Read out loud by a screen reader, never drawn. The region is always there, in App.svelte. */
   said = $state.raw("");
   /** How far the screen is scrolled. App.svelte writes it as the person scrolls and reads it after each navigation. */
   scroll = 0;
-  /** How many works the library and the search draw. App.svelte adds a page as the person nears the end. */
+  /** How many works the library, the search and Discover draw. App.svelte adds a page as the person nears the end. */
   limit = $state(PAGE);
+  /** How Discover shows one type: null by popularity; from A to Z, the letter its grid starts at, "" until one is pressed. */
+  letter = $state<string | null>(null);
   /** How many times the person asked to search the Sources (Enter in the field): the search screen answers each. */
   asked = $state(0);
   /** How many times the check in the background said it wrote into works: the page of a work reads it again. */
@@ -62,7 +74,7 @@ class App {
   preview = $state.raw<ThemeFile | null>(null);
   /** Whether Windows is in its light mode, written by App.svelte. */
   prefersLight = $state(false);
-  /** Asks for more of the list on screen when it is not a list of works (the Journal). App.svelte calls it near the end. */
+  /** Asks for more of the list on screen when it is not a list of works (the Journal, Discover). App.svelte calls it near the end. */
   more: (() => void) | null = null;
 }
 export const app = new App();
@@ -83,7 +95,7 @@ function dropGone() {
 
 // The places the person left, as in a browser: `past` for Back and `future` for Forward, the nearest last in both.
 // The order and the view of the library are preferences, not places. What the person did is never undone by them.
-type Place = { route: Route; filters: Pick<Filters, "type" | "status" | "topics" | "tags" | "tier">; search: Search; scroll: number; limit: number };
+type Place = { route: Route; filters: Pick<Filters, "type" | "status" | "topics" | "tags" | "tier">; search: Search; scroll: number; limit: number; letter: string | null };
 let past: Place[] = [];
 let future: Place[] = [];
 
@@ -125,9 +137,13 @@ export async function start() {
   app.filters = noFilters();
   app.search = blankSearch();
   app.added = {};
+  app.joined = {};
+  app.codes = {};
+  app.popular = blankPopular();
   app.toast = null;
   app.scroll = 0;
   app.limit = PAGE;
+  app.letter = null;
   app.ready = true;
 }
 
@@ -150,7 +166,7 @@ export async function refreshTags() {
 
 function here(): Place {
   const { type, status, topics, tags, tier } = $state.snapshot(app.filters);
-  return { route: app.route, filters: { type, status, topics, tags, tier }, search: $state.snapshot(app.search), scroll: app.scroll, limit: app.limit };
+  return { route: app.route, filters: { type, status, topics, tags, tier }, search: $state.snapshot(app.search), scroll: app.scroll, limit: app.limit, letter: app.letter };
 }
 
 export function go(route: Route) {
@@ -167,7 +183,9 @@ function show(route: Route) {
   dropUndo();
   app.route = route;
   // The Sources and the types may change there, and a kept answer would then be wrong.
-  if (route.screen === "settings") for (const place of [...past, ...future]) place.search.answers = blankAnswers();
+  if (route.screen !== "settings") return;
+  for (const place of [...past, ...future]) place.search.answers = blankAnswers();
+  app.popular = blankPopular();
 }
 
 /** A new place: there is nothing to go forward to any more. */
@@ -180,12 +198,14 @@ function open(route: Route) {
   app.search.answers = blankAnswers();
   app.scroll = 0;
   app.limit = PAGE;
+  app.letter = null;
 }
 
-/** A work of a type that is off is hidden everywhere, so nothing lands on its page, nor on the page of such a result or of one that is in the list by now. */
+/** A work of a type that is off is hidden everywhere, so nothing lands on its page, nor on the page of such a result or of one that is in the list by now, nor on that type of Discover. */
 function isGone({ route }: Place) {
   const on: string[] = onTypes(app.settings);
   if (route.screen === "found") return !on.includes(route.found.media_type) || app.added[keyOf(route.found)] !== undefined;
+  if (route.screen === "discover") return route.type !== "all" && !on.includes(route.type);
   return route.screen === "work" && app.works.some((w) => w.id === route.id && !on.includes(w.media_type));
 }
 
@@ -205,6 +225,7 @@ function step(from: Place[], to: Place[]) {
   if (place.route.screen === "search") app.search.type = place.search.type;
   app.scroll = place.scroll;
   app.limit = place.limit; // the works above that scroll are drawn again, so it lands on the same place
+  app.letter = place.letter;
   dropGone();
 }
 
@@ -265,19 +286,26 @@ export const openAdded = (id: number) => open({ screen: "work", id });
 /** Names a result of a Source, as in `app.added`. */
 export const keyOf = (f: Found) => `${f.source}/${f.code}`;
 
+/** Where the focus goes when its control went away: the search field on the search screen, otherwise the page. */
+export const landing = () => document.querySelector<HTMLElement>(app.route.screen === "search" ? "#search-field" : "main");
+
 /** Adds a result to the list with this status. One that was already there keeps its own. */
 export async function addResult(f: Found, status: Status) {
   const added = await api.addFromSource(f.media_type, f.source, f.code); // not queued: it only creates a work, and Rust serialises it
-  if (added.existing) return added;
+  if (added.existing) {
+    app.joined[keyOf(f)] = added.id;
+    return added;
+  }
   // Before the status: one that cannot be saved still leaves the work, which the cover then shows as it is.
   app.added[keyOf(f)] = added.id;
   if (status !== "planned") await inOrder(() => api.setStatus(added.id, status));
   return added;
 }
 
-/** A result that was in the list under another code: for Back, it joins the works of the list that its Source knew. */
+/** A result that was in the list under another code: for Back, it joins the works of the list that its Source knew, and is that work in Discover. */
 export function joinListed(f: Found, id: number) {
   if (app.added[keyOf(f)] === id) return; // added from its own row, which shows it as that work
+  app.joined[keyOf(f)] = id;
   const isIt = (x: Found) => keyOf(x) === keyOf(f);
   for (const { search } of [...past, ...future, app])
     for (const { rows } of search.answers.sections)
@@ -294,7 +322,8 @@ function drop(isIt: (route: Route) => boolean) {
 /** Takes a work that no longer exists out of the history and of what the searches found, and leaves its page when it is open. */
 export function dropWork(id: number) {
   // SQLite gives its id to the next work, which must not show in its place.
-  for (const key of Object.keys(app.added)) if (app.added[key] === id) delete app.added[key];
+  for (const found of [app.added, app.joined]) for (const key of Object.keys(found)) if (found[key] === id) delete found[key];
+  app.codes = Object.fromEntries(Object.entries(app.codes).filter(([, work]) => work !== id));
   // 0 is no work: its row can still say that all it found was in the list.
   for (const { search } of [...past, ...future, app]) for (const { rows } of search.answers.sections) for (const row of rows) row.in_list = row.in_list.map((w) => (w === id ? 0 : w));
   drop((route) => route.screen === "work" && route.id === id);

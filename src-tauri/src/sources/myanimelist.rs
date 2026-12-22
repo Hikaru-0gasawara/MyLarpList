@@ -7,6 +7,8 @@ use crate::net::{Fetch, NetError};
 use crate::works::MediaType;
 
 const API: &str = "https://api.myanimelist.net/v2";
+/// The `fields` a search and a popular list ask for.
+const FOUND_FIELDS: &str = "id,title,main_picture,alternative_titles,start_date,media_type,nsfw";
 /// The `fields` a work's details ask for.
 pub(crate) const DETAILS_FIELDS: &str = "id,title,main_picture,alternative_titles,start_date,synopsis,mean,num_scoring_users,genres,media_type,num_episodes,studios,num_chapters,status,authors{first_name,last_name},popularity,num_list_users,source,end_date,broadcast,average_episode_duration,rating";
 
@@ -34,8 +36,17 @@ pub fn search(f: &dyn Fetch, key: Option<&str>, t: MediaType, text: &str, page: 
     if text.trim().chars().count() < 3 {
         return Err(NetError::Said("MyAnimeList needs at least 3 letters to search."));
     }
+    found_in(&get(f, key, &format!("{}?q={}&limit={PAGE}&offset={}&nsfw={adult}&fields={FOUND_FIELDS}", kind(t), encode(text.trim()), offset(page, PAGE)))?, t, adult)
+}
+
+/// The works most people have in their lists, best known first.
+pub fn popular(f: &dyn Fetch, key: Option<&str>, t: MediaType, page: u32, adult: bool) -> Result<(Vec<Found>, bool), NetError> {
+    found_in(&get(f, key, &format!("{}/ranking?ranking_type=bypopularity&limit={PAGE}&offset={}&nsfw={adult}&fields={FOUND_FIELDS}", kind(t), offset(page, PAGE)))?, t, adult)
+}
+
+/// The works of a reply to `search` or `popular`, and whether there is another page.
+fn found_in(reply: &Value, t: MediaType, adult: bool) -> Result<(Vec<Found>, bool), NetError> {
     let k = kind(t);
-    let reply = get(f, key, &format!("{k}?q={}&limit={PAGE}&offset={}&nsfw={adult}&fields=id,title,main_picture,alternative_titles,start_date,media_type,nsfw", encode(text.trim()), offset(page, PAGE)))?;
     let hits = reply["data"].as_array().ok_or(NetError::Unreadable)?;
     let more = reply["paging"]["next"].is_string();
     let found = hits
@@ -247,6 +258,23 @@ mod tests {
         let rec = Recorded::new(&[(&url("manga", "one%20piece", true), 200, Some("myanimelist-search-manga.json"))]);
         let found = search(&rec, Some(KEY), Manga, "one piece", true).unwrap();
         assert_eq!(found.iter().map(|f| f.title.as_str()).collect::<Vec<_>>(), vec!["One Piece"]);
+    }
+
+    #[test]
+    fn mal_popular_reads_works_as_a_search_does() {
+        let url = |kind: &str, offset: u32, adult: bool| format!("{API}/{kind}/ranking?ranking_type=bypopularity&limit=50&offset={offset}&nsfw={adult}&{FIELDS}");
+        let rec = Recorded::new(&[
+            (&url("anime", 0, true), 200, Some("myanimelist-search-anime.json")),
+            (&url("anime", 0, false), 200, Some("myanimelist-search-anime.json")),
+            (&url("anime", 50, false), 200, Some("search-more-hand.json")),
+            (&url("manga", 0, true), 200, Some("myanimelist-search-manga.json")),
+        ]);
+        let popular = |t, page, adult| popular(&rec, Some(KEY), t, page, adult).unwrap();
+        let (found, more) = popular(Anime, 1, true);
+        assert_eq!((found[0].code.as_str(), found[0].title.as_str(), found[0].year, found.len(), more), ("anime/21", "One Piece", Some(1999), 4, false));
+        assert_eq!(popular(Anime, 1, false).0.len(), 3, "adult works only when asked");
+        assert!(popular(Anime, 2, false).1);
+        assert_eq!(popular(Manga, 1, true).0.iter().map(|f| f.title.as_str()).collect::<Vec<_>>(), ["One Piece"], "light novels are not manga");
     }
 
     #[test]

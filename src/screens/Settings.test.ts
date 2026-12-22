@@ -799,7 +799,7 @@ test("the last page of the menu cannot be hidden, and a move is saved at once", 
   await fireEvent.click(box);
   expect(sent()).toEqual([]);
   await press(t.collections.moveDown(t.pages.home));
-  await vi.waitFor(() => expect(stored.menu_top.map((x) => x.key).slice(0, 2)).toEqual(["progress", "home"]));
+  await vi.waitFor(() => expect(stored.menu_top.map((x) => x.key).slice(0, 2)).toEqual(["discover", "home"]));
   await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: t.collections.moveDown(t.pages.home) })));
 });
 

@@ -18,6 +18,7 @@
     journal: "M5 3h14v18H5zM9 8h6M9 12h6M9 16h3",
     collections: "M7 4h13v13H7zM4 7v13h13",
     home: "M4 11l8-7 8 7v9h-5v-6H9v6H4z",
+    discover: "M12 3a9 9 0 100 18 9 9 0 000-18zM15.5 8.5l-2 5-5 2 2-5z",
     // The ticket of the app icon, drawn as a stroke.
     logo: "M4 7.5a1.5 1.5 0 011.5-1.5h13A1.5 1.5 0 0120 7.5v3a1.5 1.5 0 000 3v3a1.5 1.5 0 01-1.5 1.5h-13A1.5 1.5 0 014 16.5v-3a1.5 1.5 0 000-3zM15 8v8",
     settings: "M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5",

@@ -23,7 +23,8 @@ use tauri_plugin_opener::OpenerExt;
 use crate::catalog::{self, CatalogError, CatalogState, Catalogs, CATALOGS};
 use crate::net::Fetch;
 use crate::parts::{self, PartUnit, Place};
-use crate::sources::order::{self, Added, Asked, CatalogTurn, Gathered, Preview, SearchReply};
+use crate::found::Found;
+use crate::sources::order::{self, Added, Asked, CatalogTurn, DiscoverReply, Gathered, Preview, SearchReply};
 use crate::sources::{self, Saved, SourceState};
 use crate::sync::SyncError;
 use crate::vault::Vault;
@@ -514,6 +515,41 @@ async fn search_live(state: &AppState, s: &Settings, before: Vec<String>, asked:
         let anime_on = order::hides_anime(c, state.vault.as_ref(), s).map_err(text)?;
         order::finish_search(c, before, &asked, result, anime_on, now()).map_err(text)
     })
+}
+
+/// One page (from 1) of the best known works of a type. `source`: none for the first page, and who gave it for the next ones.
+#[tauri::command]
+pub async fn discover(state: State<'_, AppState>, media_type: MediaType, source: Option<String>, page: u32) -> Result<DiscoverReply, String> {
+    let (s, asked) = with(&state, |c| {
+        let s = settings::load(c).map_err(text)?;
+        let asked = order::plan_popular(c, state.vault.as_ref(), &s, media_type, source.as_deref(), now().date()).map_err(text)?;
+        Ok((s, asked))
+    })?;
+    let (fetch, catalogs) = (state.fetch.clone(), state.catalogs.clone());
+    let (s, (reply, failed)) = tauri::async_runtime::spawn_blocking(move || {
+        let ran = order::run_popular(fetch.as_ref(), &catalogs, &s, asked, media_type, page);
+        (s, ran)
+    })
+    .await
+    .map_err(|_| "The list of works could not be read.".to_owned())?;
+    with(&state, |c| {
+        let anime_on = order::hides_anime(c, state.vault.as_ref(), &s).map_err(text)?;
+        order::finish_popular(c, reply, failed, anime_on, now()).map_err(text)
+    })
+}
+
+/// The works with the most votes in the Catalog on this computer, best known first. Nothing leaves it.
+#[tauri::command]
+pub async fn best_known(state: State<'_, AppState>, media_type: MediaType) -> Result<Vec<Found>, String> {
+    let s = with(&state, |c| settings::load(c).map_err(text))?;
+    let catalogs = state.catalogs.clone();
+    tauri::async_runtime::spawn_blocking(move || order::best_known(&s, &catalogs, media_type).map_err(text)).await.map_err(|_| "The list of works could not be read.".to_owned())?
+}
+
+/// Every (Source, code) of every work in the list, with its work.
+#[tauri::command]
+pub async fn list_codes(state: State<'_, AppState>) -> Result<Vec<(String, String, i64)>, String> {
+    with(&state, |c| Ok(works::codes_in_list(c).map_err(text)?.into_iter().map(|((source, code), id)| (source, code, id)).collect()))
 }
 
 /// What the Sources said of the result whose page was opened last, so that adding it asks nobody again.

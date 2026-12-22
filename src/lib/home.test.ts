@@ -58,6 +58,7 @@ test("pickPlanned takes a planned work by the random number, and null without an
 
 test("the first page is the first visible one of menu_top", () => {
   expect(pageRoute("home")).toEqual({ screen: "home" });
+  expect(pageRoute("discover")).toEqual({ screen: "discover", type: "all" });
   expect(firstPage(DEFAULTS)).toEqual({ screen: "home" });
   expect(firstPage({ ...DEFAULTS, menu_top: [{ key: "home", shown: false }] })).toEqual({ screen: "library" });
 });

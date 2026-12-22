@@ -27,7 +27,7 @@ pub struct Slot {
 
 // The origin of each list: every key it may hold, in its original order, with its default visibility.
 // Later tasks append their pages here.
-const PAGES: &[(&str, bool)] = &[("home", true), ("progress", true), ("statistics", true), ("journal", true), ("collections", true)];
+const PAGES: &[(&str, bool)] = &[("home", true), ("discover", true), ("progress", true), ("statistics", true), ("journal", true), ("collections", true)];
 const TYPE_SLOTS: &[(&str, bool)] = &[
     ("all", true), ("movie", true), ("series", true), ("anime", true), ("manga", true), ("book", true),
     ("comic", false), ("music", false), ("game", false), ("podcast", false), ("audiobook", false), ("board_game", false), ("video", false),
@@ -229,7 +229,7 @@ const DULL: [(&str, &str); 9] = [
     ("six_seven", "#ff6bb0"), ("bad", "#c23b2b"), ("garbage", "#7a3d9e"), ("juice", "#48450f"),
 ];
 
-/// A tier that still has its old original color takes the new one; a color the person chose stays.
+/// A tier that still has its old original color takes the new one; a color the person chose stays. Only for settings saved before the new ones: see `load`.
 fn brighten(tiers: &mut [Tier]) {
     for t in tiers {
         if DULL.iter().any(|&(key, color)| key == t.key && color.eq_ignore_ascii_case(&t.color)) {
@@ -420,6 +420,8 @@ pub fn load(conn: &Connection) -> Result<Settings, SettingsError> {
     // The theme is checked against my_themes, so it goes last.
     entries.sort_by_key(|(k, _)| k == "theme");
     let mut settings = Settings::default();
+    // Discover came to the menu together with the new colors, and every save since writes it: an old color saved with it was chosen.
+    let dull = !entries.iter().any(|(k, v)| k == "menu_top" && v.to_string().contains("\"discover\""));
     let mut dropped: Vec<MyTheme> = vec![];
     for (key, mut value) in entries {
         // The theme in use was one that is gone: the preset of its base stands in.
@@ -430,7 +432,9 @@ pub fn load(conn: &Connection) -> Result<Settings, SettingsError> {
         let mut trial = serde_json::to_value(&settings).unwrap();
         trial[&key] = value;
         if let Ok(mut s) = serde_json::from_value::<Settings>(trial) {
-            brighten(&mut s.tiers);
+            if dull {
+                brighten(&mut s.tiers);
+            }
             s.menu_top = normalize(s.menu_top, PAGES);
             s.menu_types = normalize(s.menu_types, TYPE_SLOTS);
             s.home_rows = normalize(s.home_rows, ROWS);
@@ -584,10 +588,19 @@ mod tests {
     }
 
     #[test]
-    fn a_menu_saved_with_only_home_gets_progress_after_it() {
+    fn a_menu_saved_with_only_home_gets_the_others_after_it() {
         let (_d, conn) = setup();
         put(&conn, r#"{"menu_top":[{"key":"home","shown":false}]}"#);
-        assert_eq!(load(&conn).unwrap().menu_top, [Slot { key: "home".into(), shown: false }, Slot { key: "progress".into(), shown: true }, Slot { key: "statistics".into(), shown: true }, Slot { key: "journal".into(), shown: true }, Slot { key: "collections".into(), shown: true }]);
+        assert_eq!(load(&conn).unwrap().menu_top, [Slot { key: "home".into(), shown: false }, Slot { key: "discover".into(), shown: true }, Slot { key: "progress".into(), shown: true }, Slot { key: "statistics".into(), shown: true }, Slot { key: "journal".into(), shown: true }, Slot { key: "collections".into(), shown: true }]);
+    }
+
+    #[test]
+    fn a_menu_saved_without_discover_gets_it_right_after_home() {
+        let (_d, conn) = setup();
+        put(&conn, r#"{"menu_top":[{"key":"collections","shown":true},{"key":"home","shown":true},{"key":"journal","shown":false},{"key":"progress","shown":true},{"key":"statistics","shown":true}]}"#);
+        let top = load(&conn).unwrap().menu_top;
+        assert_eq!(names(&top), ["collections", "home", "discover", "journal", "progress", "statistics"]);
+        assert!(top[2].shown && !top[3].shown);
     }
 
     #[test]
@@ -602,7 +615,7 @@ mod tests {
         let (_d, conn) = setup();
         put(&conn, r#"{"menu_top":[{"key":"collections","shown":true},{"key":"progress","shown":false},{"key":"home","shown":true}]}"#);
         let keys: Vec<_> = load(&conn).unwrap().menu_top.into_iter().map(|s| s.key).collect();
-        assert_eq!(keys, ["collections", "progress", "statistics", "journal", "home"]);
+        assert_eq!(keys, ["collections", "progress", "statistics", "journal", "home", "discover"]);
     }
 
     #[test]
@@ -611,7 +624,7 @@ mod tests {
         put(&conn, r#"{"menu_top":[{"key":"collections","shown":true},{"key":"journal","shown":false},{"key":"progress","shown":true},{"key":"home","shown":true}]}"#);
         let top = load(&conn).unwrap().menu_top;
         let keys: Vec<_> = top.iter().map(|s| s.key.as_str()).collect();
-        assert_eq!(keys, ["collections", "journal", "progress", "statistics", "home"]);
+        assert_eq!(keys, ["collections", "journal", "progress", "statistics", "home", "discover"]);
         assert!(top[3].shown);
     }
 
@@ -711,11 +724,17 @@ mod tests {
         tier(&mut s, "good").color = "#123456".into();
         // The old color of another tier is a choice too.
         tier(&mut s, "cinema").color = "#48450f".into();
-        save(&conn, &s).unwrap();
+        // As a version without Discover saved them.
+        let mut old = s.clone();
+        old.menu_top.retain(|x| x.key != "discover");
+        put(&conn, &serde_json::to_string(&old).unwrap());
         let mut want = Settings::default();
         tier(&mut want, "good").color = "#123456".into();
         tier(&mut want, "cinema").color = "#48450f".into();
         assert_eq!(load(&conn).unwrap().tiers, want.tiers);
+        // From then on, an old color is one the person went back to.
+        save(&conn, &s).unwrap();
+        assert_eq!(load(&conn).unwrap().tiers, s.tiers);
     }
 
     #[test]

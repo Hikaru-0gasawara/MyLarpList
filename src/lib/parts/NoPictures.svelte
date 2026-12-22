@@ -1,11 +1,15 @@
+<script module lang="ts">
+  let last = false; // the last answer, drawn at once: on Back, a line that came later would move the covers away from the scroll they had
+</script>
+
 <script lang="ts">
   import * as api from "../api";
   import { go } from "../state.svelte";
   import { t } from "../strings";
 
   // Why a movie from IMDb has no picture, while TMDB waits for a key. With TMDB ready there is nothing to say, and with it off the person chose so.
-  let waits = $state(false);
-  api.sourcesState().then((all) => (waits = all.some((s) => s.id === "tmdb" && s.on && s.needs_key && (!s.key_saved || s.auth_failed))), () => {});
+  let waits = $state(last);
+  api.sourcesState().then((all) => (waits = last = all.some((s) => s.id === "tmdb" && s.on && s.needs_key && (!s.key_saved || s.auth_failed))), () => {});
 </script>
 
 {#if waits}

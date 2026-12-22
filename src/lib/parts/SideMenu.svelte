@@ -9,6 +9,12 @@
   const slots = $derived(app.settings.menu_types.filter((x) => x.shown).map((x) => x.key as MediaType | "all"));
   const shown = $derived(shownWorks());
   const count = (type: MediaType) => shown.filter((w) => w.media_type === type).length;
+
+  /** The page that is open is not another place, but one type of Discover leads to all of them. */
+  function open(key: string) {
+    const { route } = app;
+    if (route.screen !== pageRoute(key).screen || (route.screen === "discover" && route.type !== "all")) go(pageRoute(key));
+  }
 </script>
 
 <nav aria-label={t.menu}>
@@ -19,7 +25,7 @@
     </div>
   {/if}
   {#each pages as key (key)}
-    <button title={t.pages[key]} aria-current={app.route.screen === pageRoute(key).screen ? "page" : undefined} onclick={() => app.route.screen === pageRoute(key).screen || go(pageRoute(key))}>
+    <button title={t.pages[key]} aria-current={app.route.screen === pageRoute(key).screen ? "page" : undefined} onclick={() => open(key)}>
       <Icon name={key as IconName} />
       <span>{t.pages[key]}</span>
     </button>

@@ -6,10 +6,11 @@
   import SideMenu from "./lib/parts/SideMenu.svelte";
   import TopBar from "./lib/parts/TopBar.svelte";
   import { derive, resolve } from "./lib/themes";
-  import { app, back, drafts, fail, forward, keyOf, PAGE, refreshWorks, saveAll, start, type Route } from "./lib/state.svelte";
+  import { app, back, drafts, fail, forward, keyOf, landing, nearEnd, PAGE, refreshWorks, saveAll, start, type Route } from "./lib/state.svelte";
   import { t } from "./lib/strings";
   import Collection from "./screens/Collection.svelte";
   import Collections from "./screens/Collections.svelte";
+  import Discover from "./screens/Discover.svelte";
   import FoundPage from "./screens/FoundPage.svelte";
   import Home from "./screens/Home.svelte";
   import Journal from "./screens/Journal.svelte";
@@ -94,9 +95,6 @@
     main.scrollTop = app.scroll;
   });
 
-  /** Where the focus goes when its control went away: the search field on the search screen, otherwise the page. */
-  const landing = () => (app.route.screen === "search" ? document.getElementById("search-field") : null) ?? main;
-
   // A notice waits while the pointer is over it or the focus is in it, and gets its whole time again once left.
   // The pointer holds the notice it names, so that a new one under a still pointer is not held by mistake.
   // The focus holds whatever notice is there: one that replaces it keeps the button that has the focus.
@@ -144,7 +142,7 @@
   function onScroll(main: HTMLElement) {
     app.scroll = main.scrollTop;
     const cut = main.querySelectorAll("[data-work]").length >= app.limit; // more: the works a search added also show in its Source rows
-    const near = main.scrollHeight - main.scrollTop - main.clientHeight < main.clientHeight;
+    const near = nearEnd(main);
     if (cut && near) app.limit += PAGE;
     if (near) app.more?.();
   }
@@ -195,6 +193,8 @@
           <div class="wrap">
             {#if app.route.screen === "home"}
               <Home />
+            {:else if app.route.screen === "discover"}
+              <Discover type={app.route.type} />
             {:else if app.route.screen === "library"}
               <Library />
             {:else if app.route.screen === "progress"}

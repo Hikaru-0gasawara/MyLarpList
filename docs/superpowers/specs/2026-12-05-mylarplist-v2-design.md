@@ -347,6 +347,15 @@ Estimativas iniciais. São suposições, editáveis nos ajustes **(minha, aceita
   - Um catálogo baixado preenche no computador as fileiras de mais bem avaliados, por gênero e por ano. Ele não tem imagens; a capa vem pelo código, de uma Source ligada, ou é desenhada.
 - Uma maquete é mostrada antes de construir.
 
+**O que já está construído (maquete aprovada em 2026-12-21, você).** A primeira parte do Discover veio antes da etapa D ([maquete](../../mockups/2026-12-07-discover.html)):
+
+- "All" tem uma fileira de populares por tipo, com "See all"; cada tipo tem uma grade grande que cresce conforme a pessoa desce.
+- Os populares vêm da primeira fonte pronta que tem essa lista, na ordem da pessoa: TMDB, Kitsu, MyAnimeList ou Open Library. O TVmaze e o MangaDex não entram: não têm lista de populares que sirva. Sem o TMDB pronto, o catálogo do IMDb responde por filmes e séries, com os mais votados.
+- Com o catálogo do IMDb ou da Open Library no computador, filmes, séries e livros também aparecem **de A a Z**: os 5.000 mais conhecidos, com uma barra de letras. "The", "A" e "An" não contam. Uma letra faz a lista começar nela, em vez de rolar até ela: desenhar milhares de capas acima travaria a tela **(minha)**.
+- Uma obra que já está na lista fica no lugar dela, com a situação e a nota.
+- As listas ficam na memória até o programa fechar, os ajustes abrirem ou outra fonte ou catálogo ficar pronto, para o Voltar ser imediato **(minha)**.
+- Ainda não tem: destaque no alto, "Hide from Discover", mais bem avaliados, lançamentos, "Because you liked" e gêneros. Ficam para a etapa D.
+
 **A busca no mesmo estilo (você).** O resultado da barra de busca também vira fileiras de capas, com as mesmas três ações. "In your list" vem primeiro, e depois até duas fileiras por tipo: a primeira fonte pronta (ou o catálogo) e a próxima. Quando a fonte ao vivo tem mais resultados, "Show more" pede a página seguinte só a ela. Um resultado que já está na lista aparece em "In your list", mesmo quando só a Source reconheceu o título digitado. Clicar na capa de um resultado abre a página dele só para olhar: nada entra na lista até a pessoa escolher a situação ali, ou usar o Bookmark ou o "Add as" da capa **(você)**. Abrir uma página e voltar mantém os resultados **(você)**. Capa vem antes do texto; o texto fica curto: título, ano e o tipo.
 
 ## Importar
@@ -456,7 +465,7 @@ Cada etapa termina utilizável e testada, e ganha o próprio plano antes de come
 | A | menu em duas ilhas; Home, Journal, Statistics e Progress com o que já existe; cores e paletas; ajustes pequenos; tags e coleções; migração 002 | não |
 | B | página de provedores com todos os cartões; busca e adição de filme, série, anime, mangá e livro, sem chave onde der; TMDB, MyAnimeList e MDBList para quem colar a chave; catálogos do IMDb, da Open Library e do manami, com busca local; página da obra nova, Home nova, busca em capas e regra das três cores (maquetes primeiro); créditos; sincronizar e checagem ao abrir; lista de testes com umas 100 obras conhecidas | sim |
 | C | temporadas, episódios e volumes com nota; +1; grade de episódios vistos e mapa de notas dos episódios; Progress completo; calendário | sim |
-| D | Discover: sugestões, avisos, "New for you", "New releases" e a navegação em fileiras de capas | sim |
+| D | o resto do Discover: sugestões, avisos, "New for you", "New releases" e a navegação em fileiras de capas | sim |
 | E | importação | só para casar obras |
 | F | os sete tipos novos, com as fontes deles e os catálogos do VNDB e do Podcast Index | sim |
 | G | estatísticas completas com tempo gasto; polimento, logo e animações | não |

@@ -7,6 +7,8 @@ use crate::net::{Fetch, NetError};
 use crate::works::MediaType;
 
 const SITE: &str = "https://openlibrary.org";
+/// The `fields` a search and a popular list ask for.
+const FOUND_FIELDS: &str = "key%2Ctitle%2Cauthor_name%2Cfirst_publish_year%2Ccover_i";
 
 fn authors(doc: &Value) -> String {
     let names = doc["author_name"].as_array().map(|a| a.iter().filter_map(Value::as_str).take(3).collect::<Vec<_>>());
@@ -18,8 +20,16 @@ fn cover(id: i64, size: char) -> String {
 }
 
 pub fn search(f: &dyn Fetch, _key: Option<&str>, t: MediaType, text: &str, page: u32, _adult: bool) -> Result<(Vec<Found>, bool), NetError> {
-    let url = format!("{SITE}/search.json?q={}&limit={PAGE}&page={page}&fields=key%2Ctitle%2Cauthor_name%2Cfirst_publish_year%2Ccover_i", encode(text));
-    let reply = get_json(f, &url)?;
+    found_in(&get_json(f, &format!("{SITE}/search.json?q={}&limit={PAGE}&page={page}&fields={FOUND_FIELDS}", encode(text)))?, t, page)
+}
+
+/// The works most people have in their reading logs, best known first.
+pub fn popular(f: &dyn Fetch, _key: Option<&str>, t: MediaType, page: u32, _adult: bool) -> Result<(Vec<Found>, bool), NetError> {
+    found_in(&get_json(f, &format!("{SITE}/search.json?q=*%3A*&sort=readinglog&limit={PAGE}&page={page}&fields={FOUND_FIELDS}"))?, t, page)
+}
+
+/// The works of a reply to `search` or `popular`, and whether there is another page.
+fn found_in(reply: &Value, t: MediaType, page: u32) -> Result<(Vec<Found>, bool), NetError> {
     let docs = reply["docs"].as_array().ok_or(NetError::Unreadable)?;
     let more = reply["numFound"].as_u64().is_some_and(|n| u64::from(page) * (PAGE as u64) < n);
     let found = docs
@@ -119,6 +129,16 @@ mod tests {
         assert_eq!((f.source.as_str(), f.code.as_str(), f.title.as_str(), f.year, f.creator.as_str()), ("openlibrary", "OL893414W", "Dune", Some(1965), "Frank Herbert"));
         assert_eq!(f.thumb.as_deref(), Some("https://covers.openlibrary.org/b/id/11481354-M.jpg"));
         assert_eq!(f.media_type, Book);
+    }
+
+    #[test]
+    fn openlibrary_popular_reads_works_as_a_search_does() {
+        let url = |page: u32| format!("https://openlibrary.org/search.json?q=*%3A*&sort=readinglog&limit=50&page={page}&fields={FIELDS}");
+        let rec = Recorded::new(&[(&url(1), 200, Some("openlibrary-search-dune.json")), (&url(2), 200, Some("search-more-hand.json")), (&url(3), 200, Some("search-more-hand.json"))]);
+        let popular = |page| popular(&rec, None, Book, page, false).unwrap();
+        let (found, _) = popular(1);
+        assert_eq!((found.len(), found[0].code.as_str(), found[0].title.as_str(), found[0].creator.as_str()), (3, "OL893414W", "Dune", "Frank Herbert"));
+        assert_eq!([popular(2).1, popular(3).1], [true, false], "120 works are three pages");
     }
 
     #[test]

@@ -73,6 +73,7 @@
     const ids = app.works.filter((w) => w.media_type === type).map((w) => w.id);
     try {
       const [n, copy] = await inOrder(() => api.deleteType(type));
+      app.codes = {}; // of Discover, which reads them again when it opens: to take thousands of works out of them one by one takes seconds
       for (const id of ids) {
         drafts.delete(id);
         dropWork(id);

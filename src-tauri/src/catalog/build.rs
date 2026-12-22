@@ -21,11 +21,12 @@ CREATE TABLE work (id INTEGER PRIMARY KEY, media_type TEXT NOT NULL, title TEXT 
   genres TEXT NOT NULL DEFAULT '', total INTEGER, rating REAL, votes INTEGER, adult INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE code (source TEXT NOT NULL, code TEXT NOT NULL, work INTEGER NOT NULL, PRIMARY KEY (source, code)) WITHOUT ROWID;
 CREATE INDEX code_work ON code (work);
+CREATE INDEX work_votes ON work (media_type, votes DESC, id) WHERE votes > 0;
 CREATE VIRTUAL TABLE work_text USING fts5(title, original_title, creator, also,
   content='work', content_rowid='id', tokenize='unicode61 remove_diacritics 2');
 ";
 
-/// Written in `meta` as `schema`. A Catalog of any other version reads as not downloaded: raise it when `SCHEMA` changes.
+/// Written in `meta` as `schema`. A Catalog of any other version reads as not downloaded: raise it when `SCHEMA` changes, but not for an index, without which the older ones still read, only slower.
 pub const VERSION: &str = "1";
 
 const BUF: usize = 1 << 20;

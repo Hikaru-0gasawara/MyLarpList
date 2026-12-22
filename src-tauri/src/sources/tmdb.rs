@@ -54,8 +54,19 @@ pub(crate) fn details_path(kind: &str, id: &str) -> String {
 }
 
 pub fn search(f: &dyn Fetch, key: Option<&str>, t: MediaType, text: &str, page: u32, adult: bool) -> Result<(Vec<Found>, bool), NetError> {
+    found_in(&get(f, key, &format!("search/{}?query={}&include_adult={adult}&language=en-US&page={page}", kind(t), encode(text)))?, t, page, adult)
+}
+
+/// The works most looked at now, best known first.
+pub fn popular(f: &dyn Fetch, key: Option<&str>, t: MediaType, page: u32, adult: bool) -> Result<(Vec<Found>, bool), NetError> {
+    let (found, more) = found_in(&get(f, key, &format!("{}/popular?language=en-US&page={page}", kind(t)))?, t, page, adult)?;
+    // TMDB counts more pages than it gives: it refuses every one after the 500th.
+    Ok((found, more && page < 500))
+}
+
+/// The works of a reply to `search` or `popular`, and whether there is another page.
+fn found_in(reply: &Value, t: MediaType, page: u32, adult: bool) -> Result<(Vec<Found>, bool), NetError> {
     let k = kind(t);
-    let reply = get(f, key, &format!("search/{k}?query={}&include_adult={adult}&language=en-US&page={page}", encode(text)))?;
     let hits = reply["results"].as_array().ok_or(NetError::Unreadable)?;
     let more = reply["total_pages"].as_u64().is_some_and(|n| n > page.into());
     let found = hits
@@ -298,6 +309,25 @@ mod tests {
         let found = search(&rec, Some(V3), Movie, "matrix", true).unwrap();
         assert_eq!(found.len(), 3);
         assert!(found[2].adult && found[2].year.is_none() && found[2].thumb.is_none());
+    }
+
+    #[test]
+    fn tmdb_popular_reads_movies_and_series_as_a_search_does() {
+        let rec = Recorded::new(&[
+            (&format!("{API}/movie/popular?language=en-US&page=1&api_key="), 200, Some("tmdb-search-movie.json")),
+            (&format!("{API}/tv/popular?language=en-US&page=1&api_key="), 200, Some("tmdb-search-tv.json")),
+        ]);
+        let popular = |t, adult| super::popular(&rec, Some(V3), t, 1, adult).unwrap().0;
+        assert_eq!(popular(Movie, false), search(&rec_search_movie(), Some(V3), Movie, "matrix", false).unwrap());
+        assert_eq!(popular(Movie, true).len(), 3, "adult works only when asked");
+        assert_eq!(popular(Series, false).iter().map(|f| (f.code.as_str(), f.year)).collect::<Vec<_>>(), [("tv/1396", Some(2008))]);
+    }
+
+    #[test]
+    fn tmdb_popular_stops_at_the_last_page_tmdb_gives() {
+        // The reply counts 40,000 pages.
+        let more = |page: u32| popular(&Recorded::new(&[(&format!("{API}/movie/popular?language=en-US&page={page}&api_key="), 200, Some("popular-more-hand.json"))]), Some(V3), Movie, page, false).unwrap().1;
+        assert_eq!([more(1), more(499), more(500)], [true, true, false]);
     }
 
     #[test]

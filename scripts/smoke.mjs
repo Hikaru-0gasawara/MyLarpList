@@ -378,6 +378,29 @@ check(pages, "the side buttons of the mouse go back and forward between the tabs
   return opened("Scores");
 });
 
+// Offline: no Source gives its popular works, and the invented Catalog still gives the books from A to Z.
+check(pages, "Discover says why it has no covers, and shows the books of the Catalog from A to Z, one of them added and undone", async (evaluate, dir, send) => {
+  const planted = plantCatalog(dir);
+  try {
+    await click(evaluate, send, "nav button", "Discover");
+    if (!(await until(evaluate, `${heading("Discover")} && document.querySelectorAll("main section").length === 5 && document.querySelectorAll("main .box").length === 5 && document.querySelector("main").textContent.includes("Movies need a free TMDB key")`))) return false;
+    await click(evaluate, send, "main .chip", "Books");
+    await until(evaluate, "!!document.querySelector('main .seg')");
+    await click(evaluate, send, "main .seg button", "A to Z");
+    const covers = `[...document.querySelectorAll("main .grid b")].map((b) => b.textContent)`;
+    if (!(await until(evaluate, `${covers}.length === ${INVENTED_BOOKS.length + 1} && ${covers}[0] === "Cinza em Órbita"`))) return false;
+    await click(evaluate, send, "main .letters button", "H");
+    if (!(await until(evaluate, `${covers}.join() === "A House of Green Glass,Sea Glass Weather" && document.activeElement?.dataset.found?.startsWith("openlibrary/")`))) return false;
+    await press(send, "Tab", 9);
+    await enter(send);
+    if (!(await until(evaluate, `document.querySelectorAll("main .grid [data-work]").length === 1 && !!document.querySelector(".toasts .btn")`))) return false;
+    await click(evaluate, send, ".toasts .btn", "Undo");
+    return await until(evaluate, `document.querySelectorAll("main .grid [data-work]").length === 0 && document.activeElement?.dataset.act === "bookmark"`);
+  } finally {
+    rmSync(planted);
+  }
+});
+
 check(damaged, "the window shows the problem and nothing else", async (evaluate, dir) => {
   const text = await evaluate("document.body.innerText");
   return text.includes(join(dir, "mylarplist.db")) && text.includes("Your list was not changed.") && !(await evaluate("!!document.querySelector('nav, input')"));
@@ -793,6 +816,15 @@ async function shots(evaluate, send, out, dir) {
     await click(evaluate, send, ".toasts .btn", "Undo");
     if (!(await until(evaluate, `document.activeElement?.dataset.act === "bookmark" && document.querySelector(".toasts")?.textContent.includes("Undone.")`))) throw new Error("Undo did not take the book out");
     await sleep(6500); // "Undone." goes by itself: no shot after this one shows it
+    // Discover offline: what each type needs or why its Source failed, then the invented books from A to Z.
+    await open("Discover");
+    if (!(await until(evaluate, `document.querySelectorAll("main .box").length === 5`))) throw new Error("Discover did not show");
+    await snap("discover", label);
+    await click(evaluate, send, "main .chip", "Books");
+    await until(evaluate, "!!document.querySelector('main .seg')");
+    await click(evaluate, send, "main .seg button", "A to Z");
+    if (!(await until(evaluate, `document.querySelectorAll("main .grid li").length === ${INVENTED_BOOKS.length + 1}`))) throw new Error("the books from A to Z did not show");
+    await snap("discover-az", label);
     rmSync(planted);
     await evaluate(`(() => { const s = document.querySelector("header select"); s.value = "all"; s.dispatchEvent(new Event("change", { bubbles: true })); })()`);
 

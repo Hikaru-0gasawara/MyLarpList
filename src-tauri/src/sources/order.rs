@@ -19,6 +19,8 @@ use crate::works::{self, Created, MediaType, Work};
 
 /// The text, the page (from 1) and whether adult works count. Answers the page, and whether there is another.
 type Search = fn(&dyn Fetch, Option<&str>, MediaType, &str, u32, bool) -> Result<(Vec<Found>, bool), NetError>;
+/// The page (from 1) and whether adult works count. Answers the page, best known first, and whether there is another.
+type Popular = fn(&dyn Fetch, Option<&str>, MediaType, u32, bool) -> Result<(Vec<Found>, bool), NetError>;
 type Read = fn(&dyn Fetch, Option<&str>, MediaType, &str) -> Result<Details, NetError>;
 /// The address of the small picture of the work with this code.
 type Picture = fn(&dyn Fetch, Option<&str>, MediaType, &str) -> Result<Option<String>, NetError>;
@@ -34,6 +36,13 @@ static ANSWER: [(&str, Search, Read); 7] = [
     ("mangadex", mangadex::search, mangadex::details),
     ("mangaupdates", mangaupdates::search, mangaupdates::details),
     ("openlibrary", openlibrary::search, openlibrary::details),
+];
+/// The Sources that give a list of the best known works of a type.
+static POPULAR: [(&str, Popular); 4] = [
+    ("tmdb", tmdb::popular),
+    ("myanimelist", myanimelist::popular),
+    ("kitsu", kitsu::popular),
+    ("openlibrary", openlibrary::popular),
 ];
 /// The Sources that fill gaps: they find the work by a code another Source gave.
 static COMPLETE: [(&str, Lookup); 6] = [
@@ -55,6 +64,10 @@ static PICTURE: [(&str, &str, Picture); 4] = [
 
 fn answering(id: &str) -> Option<(Search, Read)> {
     ANSWER.iter().find(|a| a.0 == id).map(|a| (a.1, a.2))
+}
+
+fn listing(id: &str) -> Option<Popular> {
+    POPULAR.iter().find(|p| p.0 == id).map(|p| p.1)
 }
 
 fn completing(id: &str) -> Option<Lookup> {
@@ -214,9 +227,23 @@ pub(crate) fn failure(conn: &Connection, def: &SourceDef, e: NetError, now: Naiv
     }
 }
 
+/// The same, for a whole operation: it names the Source, so the screen can say which one failed.
+fn named_failure(conn: &Connection, def: &SourceDef, e: NetError, now: NaiveDateTime) -> SourceError {
+    match failure(conn, def, e, now) {
+        SourceError::Net(NetError::Said(s)) => SourceError::Said(s),
+        SourceError::Net(e) => SourceError::Search(def.name, e),
+        other => other,
+    }
+}
+
 /// The first ready Source of the type that answers, in the person's order, with its call counted, passing over those in `skip`. `None`: no Source of the type is ready.
 pub fn plan_search(conn: &Connection, vault: &dyn Vault, settings: &Settings, t: MediaType, today: NaiveDate, skip: &[String]) -> Result<Option<Asked>, SourceError> {
-    for def in in_order(settings, t).into_iter().filter(|d| answering(d.id).is_some() && !skip.iter().any(|s| s == d.id)) {
+    first_ready(conn, vault, settings, t, today, |id| answering(id).is_some() && !skip.iter().any(|s| s == id))
+}
+
+/// The first ready Source of the type, in the person's order, that is `wanted`, with its call counted.
+fn first_ready(conn: &Connection, vault: &dyn Vault, settings: &Settings, t: MediaType, today: NaiveDate, wanted: impl Fn(&str) -> bool) -> Result<Option<Asked>, SourceError> {
+    for def in in_order(settings, t).into_iter().filter(|d| wanted(d.id)) {
         if let Some(asked) = ready(conn, vault, settings, def)? {
             count_call(conn, def.id, today)?;
             return Ok(Some(asked));
@@ -248,11 +275,7 @@ fn each_once(mut ids: Vec<i64>) -> Vec<i64> {
 
 /// A live Source's answer. `before`: what the search asked until then (the Catalog, when it was searched). Japanese animation is left out while the anime type is on. A failure names the Source.
 pub fn finish_search(conn: &Connection, mut before: Vec<String>, asked: &Asked, result: Result<(Vec<Found>, bool), NetError>, anime_on: bool, now: NaiveDateTime) -> Result<SearchReply, SourceError> {
-    let (found, more) = result.map_err(|e| match failure(conn, asked.def, e, now) {
-        SourceError::Net(NetError::Said(s)) => SourceError::Said(s),
-        SourceError::Net(e) => SourceError::Search(asked.def.name, e),
-        other => other,
-    })?;
+    let (found, more) = result.map_err(|e| named_failure(conn, asked.def, e, now))?;
     let have = works::codes_in_list(conn)?;
     let mut in_list = vec![];
     let found = found
@@ -328,6 +351,73 @@ pub fn finish_catalog_search(conn: &Connection, def: &'static CatalogDef, hits: 
         .map(|h| h.found)
         .collect();
     Ok(SearchReply { source: Some(def.id), catalog: true, found, in_list: each_once(in_list), more: false, asked: vec![catalog_name(def)] })
+}
+
+/// What a list of the best known works answers. The works already in the list stay in it.
+#[derive(Debug, Serialize)]
+pub struct DiscoverReply {
+    /// Who gave `found`, or who failed. `None`: no Source of the type has a list, and no Catalog can give one.
+    pub source: Option<&'static str>,
+    /// Its Catalog, on this computer, gave it: `found` is then the whole list, and there is no other page.
+    pub catalog: bool,
+    pub found: Vec<Found>,
+    pub more: bool,
+    /// The Source whose Catalog, on this computer, knows the works of the type by votes: `best_known` reads it.
+    pub titles: Option<&'static str>,
+    /// Why there is no list, in a sentence.
+    pub problem: Option<String>,
+}
+
+/// The Catalog of `plan_catalog`, when it counts votes: manami does not.
+fn plan_known(settings: &Settings, catalogs: &Catalogs, t: MediaType) -> Option<&'static CatalogDef> {
+    plan_catalog(settings, catalogs, t).filter(|def| def.id != "manami")
+}
+
+/// The works with the most votes in the Catalog of the type. Reads the Catalog's own file: never with the list locked, never on the async thread.
+pub fn best_known(settings: &Settings, catalogs: &Catalogs, t: MediaType) -> Result<Vec<Found>, SourceError> {
+    let def = plan_known(settings, catalogs, t).ok_or(SourceError::Said("No Catalog on this computer has a list of these works. Download one in Settings › Sources."))?;
+    Ok(find::known(catalogs, def, t, settings.show_adult)?)
+}
+
+/// Who gives the list, with its call counted: for the first page (no `source`) the first ready Source that has one, in the person's order; for the next ones only the `source` of the first. `None`: the Catalog's turn.
+pub fn plan_popular(conn: &Connection, vault: &dyn Vault, settings: &Settings, t: MediaType, source: Option<&str>, today: NaiveDate) -> Result<Option<Asked>, SourceError> {
+    match source {
+        Some(source) => plan_more(conn, vault, settings, t, source, today).map(Some),
+        None => first_ready(conn, vault, settings, t, today, |id| listing(id).is_some()),
+    }
+}
+
+/// One page of the list, from the Source of the plan, or the whole list from the Catalog. A failed call comes beside the reply, for `finish_popular`. Needs no lock, and never runs on the async thread.
+pub fn run_popular(f: &dyn Fetch, catalogs: &Catalogs, settings: &Settings, asked: Option<Asked>, t: MediaType, page: u32) -> (DiscoverReply, Option<(Asked, NetError)>) {
+    let known = plan_known(settings, catalogs, t);
+    let reply = DiscoverReply { source: None, catalog: false, found: vec![], more: false, titles: known.map(|def| def.id), problem: None };
+    if let Some(asked) = asked {
+        let reply = DiscoverReply { source: Some(asked.source()), ..reply };
+        return match listing(asked.def.id).ok_or(NetError::Refused).and_then(|popular| popular(f, asked.key(), t, page, settings.show_adult)) {
+            Ok((found, more)) => (DiscoverReply { found, more, ..reply }, None),
+            Err(e) => (reply, Some((asked, e))),
+        };
+    }
+    let Some(def) = known else { return (reply, None) };
+    let reply = DiscoverReply { source: Some(def.id), catalog: true, ..reply };
+    let reply = match find::known(catalogs, def, t, settings.show_adult) {
+        Ok(found) => DiscoverReply { found, ..reply },
+        Err(e) => DiscoverReply { problem: Some(e.to_string()), ..reply },
+    };
+    (reply, None)
+}
+
+/// The list as the screen gets it. A failed call is said in `problem`, and its refused key is marked. Japanese animation is left out while the anime type is on.
+pub fn finish_popular(conn: &Connection, mut reply: DiscoverReply, failed: Option<(Asked, NetError)>, anime_on: bool, now: NaiveDateTime) -> Result<DiscoverReply, SourceError> {
+    if let Some((asked, e)) = failed {
+        match named_failure(conn, asked.def, e, now) {
+            // The list itself could not be written.
+            e @ SourceError::Sql(_) => return Err(e),
+            e => reply.problem = Some(e.to_string()),
+        }
+    }
+    reply.found.retain(|f| !(anime_on && f.anime_like));
+    Ok(reply)
 }
 
 /// What an add asks. A work already listed under the result's own code is answered without a call.
@@ -672,6 +762,9 @@ mod tests {
     const OL_EXTRA: &str = "https://openlibrary.org/search.json?q=key%3A%2Fworks%2FOL893414W&fields=author_name%2Cfirst_publish_year%2Cnumber_of_pages_median%2Cratings_average%2Cratings_count";
     const OL_COVER: &str = "https://covers.openlibrary.org/b/id/11481354-L.jpg";
     const OL_SEARCH: &str = "https://openlibrary.org/search.json?q=dune&limit=50&page=1&fields=key%2Ctitle%2Cauthor_name%2Cfirst_publish_year%2Ccover_i";
+    const TMDB_POPULAR: &str = "https://api.themoviedb.org/3/movie/popular?language=en-US&page=1&api_key=";
+    const TMDB_POPULAR_TV: &str = "https://api.themoviedb.org/3/tv/popular?language=en-US&page=1&api_key=";
+    const KITSU_POPULAR: &str = "https://kitsu.app/api/edge/anime?sort=popularityRank&page%5Blimit%5D=20&page%5Boffset%5D=0";
     const KITSU_ONE_PIECE: &str = "https://kitsu.app/api/edge/anime/12?include=categories,mappings";
 
     fn today() -> NaiveDate {
@@ -901,6 +994,130 @@ mod tests {
         assert_eq!(more(Movie, "tmdb"), Err("TMDB is not ready any more. Check it in Settings › Sources.".into()));
         assert_eq!(more(Movie, "mangadex"), Err("That Source does not serve this type of work.".into()));
         assert_eq!(calls("mangadex") + calls("tmdb"), 0);
+    }
+
+    /// The steps of a popular list, as the command runs them.
+    fn popular(conn: &Connection, vault: &MemoryVault, cat: &Catalogs, f: &dyn Fetch, t: MediaType, source: Option<&str>, page: u32) -> Result<DiscoverReply, SourceError> {
+        let s = settings(conn);
+        let asked = plan_popular(conn, vault, &s, t, source, today())?;
+        let (reply, failed) = run_popular(f, cat, &s, asked, t, page);
+        finish_popular(conn, reply, failed, hides_anime(conn, vault, &s)?, now())
+    }
+
+    fn no_catalogs() -> Catalogs {
+        Catalogs::new(tempfile::tempdir().unwrap().path().join("catalogs"))
+    }
+
+    #[test]
+    fn the_first_ready_source_with_a_list_gives_it_in_the_persons_order() {
+        let (_d, conn, vault) = setup();
+        let mal = format!("https://api.myanimelist.net/v2/anime/ranking?ranking_type=bypopularity&limit=50&offset=0&nsfw=false&fields={}", "id,title,main_picture,alternative_titles,start_date,media_type,nsfw");
+        let rec = Recorded::new(&[(KITSU_POPULAR, 200, Some("kitsu-search-anime-one-piece.json")), (&mal, 200, Some("myanimelist-search-anime.json")), (TMDB_POPULAR_TV, 200, Some("tmdb-search-tv.json"))]);
+        let from = |t| {
+            let r = popular(&conn, &vault, &no_catalogs(), &rec, t, None, 1).unwrap();
+            assert!(r.found.iter().all(|f| Some(f.source.as_str()) == r.source) && !r.catalog && r.titles.is_none() && r.problem.is_none());
+            (r.source, r.found.is_empty())
+        };
+        // MyAnimeList comes first, but it has no key yet.
+        assert_eq!((from(Anime), calls(&conn, "kitsu")), ((Some("kitsu"), false), 1));
+        vault.set("myanimelist", "mal-id").unwrap();
+        assert_eq!((from(Anime), calls(&conn, "kitsu"), calls(&conn, "myanimelist")), ((Some("myanimelist"), false), 1, 1));
+        change(&conn, |s| *s.source_order.get_mut(&Anime).unwrap() = vec!["kitsu".into(), "myanimelist".into(), "manami".into()]);
+        assert_eq!(from(Anime), (Some("kitsu"), false));
+        change(&conn, |s| s.sources_off = vec!["kitsu".into()]);
+        assert_eq!(from(Anime), (Some("myanimelist"), false));
+        // TVmaze is ready and first for series, but it has no list.
+        assert_eq!(from(Series), (None, true));
+        vault.set("tmdb", TMDB_KEY).unwrap();
+        assert_eq!((from(Series), calls(&conn, "tvmaze")), ((Some("tmdb"), false), 0));
+    }
+
+    #[test]
+    fn the_next_page_of_a_list_asks_only_the_source_of_the_first() {
+        let (_d, conn, vault) = setup();
+        vault.set("myanimelist", "mal-id").unwrap();
+        let rec = Recorded::new(&[("https://kitsu.app/api/edge/anime?sort=popularityRank&page%5Blimit%5D=20&page%5Boffset%5D=20", 200, Some("search-more-hand.json"))]);
+        let r = popular(&conn, &vault, &no_catalogs(), &rec, Anime, Some("kitsu"), 2).unwrap();
+        assert_eq!((r.source, r.more, calls(&conn, "kitsu"), calls(&conn, "myanimelist")), (Some("kitsu"), true, 1, 0));
+        change(&conn, |s| s.sources_off = vec!["kitsu".into()]);
+        let e = popular(&conn, &vault, &no_catalogs(), &rec, Anime, Some("kitsu"), 3).unwrap_err();
+        assert_eq!(e.to_string(), "Kitsu is not ready any more. Check it in Settings › Sources.");
+    }
+
+    #[test]
+    fn the_catalog_gives_the_list_when_no_live_source_is_ready() {
+        let (_d, conn, vault) = setup();
+        let (_c, cat) = catalogs_with(&["imdb", "openlibrary", "manami"]);
+        let none = Recorded::new(&[]); // panics on any call
+        let r = popular(&conn, &vault, &cat, &none, Movie, None, 1).unwrap();
+        assert_eq!((r.source, r.catalog, r.more, r.titles, r.problem), (Some("imdb"), true, false, Some("imdb"), None));
+        assert_eq!(r.found[0].code, "tt0100001");
+        assert_eq!(best_known(&settings(&conn), &cat, Movie).unwrap(), r.found);
+        // A live Source gives its list, and the Catalog is still named.
+        let rec = Recorded::new(&[("https://openlibrary.org/search.json?q=*%3A*&sort=readinglog&limit=50&page=1&fields=key%2Ctitle%2Cauthor_name%2Cfirst_publish_year%2Ccover_i", 200, Some("openlibrary-search-dune.json"))]);
+        let r = popular(&conn, &vault, &cat, &rec, Book, None, 1).unwrap();
+        assert_eq!((r.source, r.catalog, r.found.len(), r.titles), (Some("openlibrary"), false, 3, Some("openlibrary")));
+        // manami counts no votes, and a Source that is off gives neither its list nor its Catalog.
+        change(&conn, |s| s.sources_off = vec!["kitsu".into(), "openlibrary".into()]);
+        for t in [Anime, Book, Game] {
+            let r = popular(&conn, &vault, &cat, &none, t, None, 1).unwrap();
+            assert_eq!((r.source, r.catalog, r.found.len(), r.titles, r.problem), (None, false, 0, None, None), "{t:?}");
+            assert_eq!(best_known(&settings(&conn), &cat, t).unwrap_err().to_string(), "No Catalog on this computer has a list of these works. Download one in Settings › Sources.");
+        }
+    }
+
+    #[test]
+    fn a_catalog_that_cannot_be_read_is_the_problem_of_the_list() {
+        let (_d, conn, vault) = setup();
+        let (_c, cat) = broken_imdb();
+        let r = popular(&conn, &vault, &cat, &Recorded::new(&[]), Movie, None, 1).unwrap();
+        let said = "The IMDb Catalog could not be read. Download it again in Settings › Sources.";
+        assert_eq!((r.source, r.found.len(), r.problem.as_deref()), (Some("imdb"), 0, Some(said)));
+        assert_eq!(best_known(&settings(&conn), &cat, Movie).unwrap_err().to_string(), said);
+    }
+
+    #[test]
+    fn a_failed_list_is_a_problem_and_a_refused_key_is_marked() {
+        let (_d, conn, vault) = setup();
+        let (_c, cat) = catalogs_with(&["imdb"]);
+        vault.set("tmdb", TMDB_KEY).unwrap();
+        let ask = |status| popular(&conn, &vault, &cat, &Recorded::new(&[(TMDB_POPULAR, status, Some("tmdb-invalid-key-example.json"))]), Movie, None, 1).unwrap();
+        let r = ask(500);
+        assert_eq!((r.source, r.catalog, r.found.len(), r.more, r.titles), (Some("tmdb"), false, 0, false, Some("imdb")));
+        assert_eq!(r.problem.as_deref(), Some("TMDB could not be searched online. The site answered with an error (status 500). Try again later."));
+        assert!(!attention(&conn, "tmdb"));
+        assert_eq!(ask(401).problem.as_deref(), Some("TMDB refused the saved key. Check it in Settings › Sources."));
+        assert!(attention(&conn, "tmdb"));
+        // Its key refused, TMDB is not ready any more: the Catalog's turn.
+        assert_eq!(ask(401).source, Some("imdb"));
+        assert_eq!(calls(&conn, "tmdb"), 2);
+    }
+
+    #[test]
+    fn a_list_keeps_the_works_already_in_the_list() {
+        let (_d, mut conn, vault) = setup();
+        vault.set("tmdb", TMDB_KEY).unwrap();
+        listed(&mut conn, Movie, "tmdb", "movie/603");
+        let r = popular(&conn, &vault, &no_catalogs(), &Recorded::new(&[(TMDB_POPULAR, 200, Some("tmdb-search-movie.json"))]), Movie, None, 1).unwrap();
+        assert_eq!(r.found[0].code, "movie/603");
+    }
+
+    #[test]
+    fn japanese_animation_leaves_the_popular_movies_only_while_anime_has_its_own_list() {
+        let (_d, conn, vault) = setup();
+        vault.set("tmdb", TMDB_KEY).unwrap();
+        let rec = Recorded::new(&[(TMDB_POPULAR, 200, Some("tmdb-search-movie.json"))]);
+        let titles = || popular(&conn, &vault, &no_catalogs(), &rec, Movie, None, 1).unwrap().found.into_iter().map(|f| f.title).collect::<Vec<_>>();
+        assert_eq!(titles(), ["The Matrix"]);
+        change(&conn, |s| s.menu_types.iter_mut().filter(|x| x.key == "anime").for_each(|x| x.shown = false));
+        assert_eq!(titles(), ["The Matrix", "Spirited Away"]);
+    }
+
+    #[test]
+    fn the_screen_reads_a_list_by_these_names() {
+        let (_d, conn, vault) = setup();
+        let reply = popular(&conn, &vault, &no_catalogs(), &Recorded::new(&[]), Movie, None, 1).unwrap();
+        assert_eq!(serde_json::to_value(reply).unwrap(), serde_json::json!({ "source": null, "catalog": false, "found": [], "more": false, "titles": null, "problem": null }));
     }
 
     #[test]

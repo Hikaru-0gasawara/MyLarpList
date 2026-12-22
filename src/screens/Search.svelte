@@ -1,7 +1,8 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
+  import { addAs, bookmark, changeStatus } from "../lib/adding";
   import * as api from "../lib/api";
-  import { ofType, onTypes, searchWorks, statusName } from "../lib/library";
+  import { ofType, onTypes, searchWorks } from "../lib/library";
   import { whereSent } from "../lib/search";
   import { sourceName } from "../lib/sources";
   import FoundPoster from "../lib/parts/FoundPoster.svelte";
@@ -11,9 +12,9 @@
   import PosterRow from "../lib/parts/PosterRow.svelte";
   import WorkForm from "../lib/parts/WorkForm.svelte";
   import Icon from "../lib/parts/Icon.svelte";
-  import { addResult, app, blankAnswers, dropWork, fail, go, inOrder, keyOf, notify, openAdd, openAdded, refreshWorks, say, sentence, shownWorks, type AnswerRow, type Answers } from "../lib/state.svelte";
+  import { app, blankAnswers, go, inOrder, keyOf, notify, openAdd, openAdded, refreshWorks, say, sentence, shownWorks, type AnswerRow, type Answers } from "../lib/state.svelte";
   import { t } from "../lib/strings";
-  import type { Found, MediaType, NewWork, Status, WorkCard } from "../lib/types";
+  import type { MediaType, NewWork, WorkCard } from "../lib/types";
 
   const text = $derived(app.search.text.trim());
   // Kept in `app`, so that Back finds them.
@@ -141,57 +142,6 @@
   }
 
   const sourcesTab = () => go({ screen: "settings", tab: "sources" });
-
-  /** Bookmark and Add as: the result becomes a work, which Undo deletes. One that was already in the list only says so, and keeps its status. */
-  async function addFound(f: Found, status: Status, said: string) {
-    const mine = app.search.answers;
-    try {
-      const { id, existing, missed } = await addResult(f, status);
-      if (existing) return notify(t.found.already(f.title));
-      // Once the person left, even if they came back, or searched again, no Undo.
-      notify(missed.length ? t.found.missed(missed.map(sourceName).join(", ")) : said, mine === app.search.answers ? () => undo(keyOf(f), id) : undefined);
-    } catch (error) {
-      fail(error);
-    } finally {
-      await refreshWorks();
-    }
-  }
-  const bookmark = (f: Found) => addFound(f, "planned", t.found.bookmarked(f.title));
-  const addAs = (f: Found, status: Status) => addFound(f, status, t.found.addedAs(f.title, statusName(status, f.media_type)));
-
-  /** No Undo: going back would not undo the dates the change wrote. The same menu changes it again. */
-  async function changeStatus(work: WorkCard, status: Status) {
-    try {
-      await inOrder(() => api.setStatus(work.id, status));
-      notify(t.found.changed(work.title, statusName(status, work.media_type)));
-    } catch (error) {
-      fail(error);
-    }
-    await refreshWorks();
-    await refocus(work.id); // what changed last comes first in the list: its cover may have moved, and the focus in it was lost
-  }
-
-  /** Deletes the work just added. Its Undo button went with the notice, so the focus goes to the Bookmark of its cover, or to its Change status when the work is still there. */
-  async function undo(key: string, id: number) {
-    try {
-      await inOrder(() => api.deleteWork(id));
-      await refreshWorks();
-      dropWork(id); // only now: with the list not read yet, the work would show in your list for a moment
-      notify(t.found.undone);
-    } catch (error) {
-      fail(error);
-    }
-    await refocus(id, key);
-  }
-
-  /** Puts a focus that was lost on the Bookmark or the Change status of the cover of this work, or of this result (its key); in the search field when the cover is gone. */
-  async function refocus(id: number, key = "") {
-    await tick();
-    if (app.route.screen !== "search") return; // the person went elsewhere meanwhile, and the focus went with them
-    if (document.activeElement && !document.activeElement.matches("body, main")) return; // or put it somewhere meanwhile: it stays there
-    const cover = [...document.querySelectorAll<HTMLElement>("[data-found],[data-work]")].find((e) => e.dataset.found === key || e.dataset.work === String(id));
-    (cover?.parentElement?.querySelector<HTMLElement>("[data-act=bookmark],[data-act=status]") ?? document.getElementById("search-field"))?.focus();
-  }
 
   async function add(fields: NewWork) {
     const work = await inOrder(() => api.createWork(fields));

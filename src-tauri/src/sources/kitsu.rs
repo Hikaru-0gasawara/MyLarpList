@@ -24,7 +24,16 @@ fn title_of(attrs: &Value) -> Option<String> {
 }
 
 pub fn search(f: &dyn Fetch, _key: Option<&str>, t: MediaType, text: &str, page: u32, adult: bool) -> Result<(Vec<Found>, bool), NetError> {
-    let reply = get_json_with(f, &format!("{API}/{}?filter%5Btext%5D={}&page%5Blimit%5D=20&page%5Boffset%5D={}", kind(t), encode(text), offset(page, 20)), &ACCEPT)?;
+    found_in(&get_json_with(f, &format!("{API}/{}?filter%5Btext%5D={}&page%5Blimit%5D=20&page%5Boffset%5D={}", kind(t), encode(text), offset(page, 20)), &ACCEPT)?, t, adult)
+}
+
+/// The works most people have in their lists, best known first.
+pub fn popular(f: &dyn Fetch, _key: Option<&str>, t: MediaType, page: u32, adult: bool) -> Result<(Vec<Found>, bool), NetError> {
+    found_in(&get_json_with(f, &format!("{API}/{}?sort=popularityRank&page%5Blimit%5D=20&page%5Boffset%5D={}", kind(t), offset(page, 20)), &ACCEPT)?, t, adult)
+}
+
+/// The works of a reply to `search` or `popular`, and whether there is another page.
+fn found_in(reply: &Value, t: MediaType, adult: bool) -> Result<(Vec<Found>, bool), NetError> {
     let hits = reply["data"].as_array().ok_or(NetError::Unreadable)?;
     let more = reply["links"]["next"].is_string();
     let found = hits
@@ -142,6 +151,10 @@ mod tests {
         format!("{SEARCH}/{kind}?filter%5Btext%5D={text}&page%5Blimit%5D=20&page%5Boffset%5D=0")
     }
 
+    fn popular_url(kind: &str, offset: u32) -> String {
+        format!("{SEARCH}/{kind}?sort=popularityRank&page%5Blimit%5D=20&page%5Boffset%5D={offset}")
+    }
+
     /// The works of the first page.
     fn search(f: &dyn Fetch, key: Option<&str>, t: MediaType, text: &str, adult: bool) -> Result<Vec<Found>, NetError> {
         super::search(f, key, t, text, 1, adult).map(|(found, _)| found)
@@ -225,13 +238,14 @@ mod tests {
     #[test]
     fn kitsu_sends_the_json_api_accept_header() {
         let spy = Spy(
-            Recorded::new(&[(&url("anime", "x"), 200, Some("kitsu-search-anime-one-piece.json")), (&format!("{SEARCH}/anime/12?include=categories,mappings"), 200, Some("kitsu-anime-one-piece.json"))]),
+            Recorded::new(&[(&url("anime", "x"), 200, Some("kitsu-search-anime-one-piece.json")), (&popular_url("anime", 0), 200, Some("kitsu-search-anime-one-piece.json")), (&format!("{SEARCH}/anime/12?include=categories,mappings"), 200, Some("kitsu-anime-one-piece.json"))]),
             Mutex::new(vec![]),
         );
         search(&spy, None, Anime, "x", false).unwrap();
+        popular(&spy, None, Anime, 1, false).unwrap();
         details(&spy, None, Anime, "anime/12").unwrap();
         let seen = spy.1.lock().unwrap();
-        assert_eq!(seen.len(), 2);
+        assert_eq!(seen.len(), 3);
         assert!(seen.iter().all(|h| *h == vec![("Accept".to_string(), "application/vnd.api+json".to_string())]));
     }
 
@@ -241,6 +255,21 @@ mod tests {
         let titles = |adult| search(&rec, None, Manga, "x", adult).unwrap().into_iter().map(|f| (f.title, f.adult)).collect::<Vec<_>>();
         assert_eq!(titles(false), vec![("Nihon Only Example".to_string(), false)]);
         assert_eq!(titles(true).iter().map(|t| t.1).collect::<Vec<_>>(), vec![true, true, false]);
+    }
+
+    #[test]
+    fn kitsu_popular_reads_works_as_a_search_does() {
+        let rec = Recorded::new(&[
+            (&popular_url("anime", 0), 200, Some("kitsu-search-anime-one-piece.json")),
+            (&popular_url("anime", 20), 200, Some("search-more-hand.json")),
+            (&popular_url("manga", 0), 200, Some("kitsu-search-hand.json")),
+        ]);
+        let titles = |t, page, adult| popular(&rec, None, t, page, adult).map(|(found, more)| (found.into_iter().map(|f| f.title).collect::<Vec<_>>(), more)).unwrap();
+        assert_eq!(titles(Anime, 1, false).0[0], "One Piece");
+        assert!(titles(Anime, 2, false).1, "there is a next page while Kitsu gives its address");
+        // Neither the light novel nor, unless asked for, the adult works.
+        assert_eq!(titles(Manga, 1, false), (vec!["Nihon Only Example".to_string()], false));
+        assert_eq!(titles(Manga, 1, true).0.len(), 3);
     }
 
     #[test]

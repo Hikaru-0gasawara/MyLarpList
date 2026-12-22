@@ -27,7 +27,7 @@ Stage B1 adds the Sources tab in Settings: the list of every known Source, which
 
 - The search text is sent only when you press Enter or a button of the search, such as Show more, or go back to a search that was still waiting for an answer. It is never sent while you type.
 - When you open a search result or add a Work, the Work's codes (such as its TMDB or IMDb id) and the address of its cover are sent to the other ready Sources, to fill in what is missing. External ratings and the Source are shown on the Work's page.
-- Adult works are hidden in search by default. The switch is in Settings, Sources, "Show adult works in search".
+- Adult works are hidden in search and in Discover by default. The switch is in Settings, Sources, "Show adult works in search and in Discover".
 - A list of 100 well-known Works (20 for each of movies, series, anime, manga and books) can be checked against the real Sources. It uses the internet, so it never runs with the normal tests. Run it on purpose, from the repository folder:
 
   ```
@@ -52,6 +52,16 @@ A Catalog is a file of titles kept on your computer, so that a search is also an
 - A live Source with more results than its first page has a Show more button under its row. Each press asks only that Source for the next page of the same text.
 - A Catalog you downloaded renews itself when the app opens: IMDb at most once a week, Open Library once a month, and manami never (it no longer changes). Turn this off in Settings, Sources, "Refresh downloaded Catalogs when the app opens". A Source that is turned off is never renewed. An IMDb renewal downloads its files whole again, about 825 MB a week (more with cast and crew names). An IMDb Catalog downloaded before it had the Brazilian and Portuguese titles gets them at its next renewal, or when you press Update on its card.
 
+### Discover
+
+Discover is a page to look through movies, series, anime, manga and books, without typing anything.
+
+- "All" has a row of popular covers for each type. A type on its own is a large grid that grows as you go down.
+- What is popular comes from the first ready Source that has such a list, in the order you set: TMDB (movies and series, with a key), Kitsu or MyAnimeList (anime and manga), and Open Library (books, which takes a few seconds). While TMDB is not ready, the IMDb Catalog gives the movies and the series from your computer, with its most voted Works.
+- With the IMDb or the Open Library Catalog on your computer, movies, series and books can also be seen from A to Z: the 5,000 best known, with a bar of letters. "The" and "A" do not count, and a letter starts the list at it.
+- A Work already in your list stays in its place, with its status and score. The others have Bookmark (adds as Planned) and Add to list, both with Undo.
+- The lists are asked for when you open the page, and kept until the program closes, you open Settings, or another Source or Catalog is ready to answer.
+
 ### Sync and the check at open
 
 - The Sync button on a Work's page fetches the Work again from its Source and says what changed, such as "2 new episodes" or "Nothing new". It brings the release state, the latest episode or chapter, the total and the external ratings up to date, fills in the original title, year, creator or synopsis only where they are empty, and brings back a missing cover ("Cover added"). It never changes your score, review, status, progress, dates, topics, tags or collections, and never replaces a cover you chose.
@@ -64,6 +74,7 @@ What leaves your computer from stage B on:
 
 - Of what a Catalog finds, only the code of a result that shows on the screen leaves your computer, to bring its cover: one ready Source gets it (TMDB or TVmaze an IMDb id, Kitsu its own id, Open Library its own id). With none ready, nothing is sent and the cover is drawn. Downloading a Catalog talks only to that Catalog's own site.
 - Only the search text (when you press Enter or a button of the search, such as Show more, or go back to a search that was still waiting), Work codes (such as an IMDb or TMDB id), and the address of a cover or of a result's thumbnail, and only to the Sources that are on. A Sync and the check at open send only Work codes and the address of a missing cover; the TVmaze and TMDB lists of what changed are asked only for a span of days. Open Library covers come through archive.org. Topics are not sent. Your scores, reviews, statuses, dates, name and e-mail are never sent.
+- Discover asks for a page of popular Works, or gets a cover by its code or address. Nothing of yours goes with it.
 - The address of a photo of the cast or the crew, or of a service logo, goes to the Source that gave it (TMDB, TVmaze), only while that Source is on. The pictures are kept until the app opens again. A trailer opens in your browser.
 - Only the Rust side of the app talks to the internet. The screen itself cannot.
 - No key is required. A key only unlocks a Source that asks for one.

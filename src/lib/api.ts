@@ -1,7 +1,7 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import type { Added, Boot, CatalogState, CollectionCard, JournalDay, MediaType, NewWork, Period, Preview, Saved, SearchReply, Settings, PartUnit, SourceState, Stats, Status, Tag, Work, WorkCard, WorkEdit } from "./types";
+import type { Added, Boot, CatalogState, CollectionCard, DiscoverReply, Found, JournalDay, MediaType, NewWork, Period, Preview, Saved, SearchReply, Settings, PartUnit, SourceState, Stats, Status, Tag, Work, WorkCard, WorkEdit } from "./types";
 
 let coversDir = "";
 
@@ -102,6 +102,12 @@ export const openLink = (url: string) => invoke<void>("open_link", { url });
 export const searchSources = (mediaType: MediaType, text: string, skip: string[] = []) => invoke<SearchReply>("search_sources", { mediaType, text, skip });
 /** One more page (from 1) of what a live Source answered to the same text. Only it is asked; `found` and `in_list` are of that page. */
 export const searchMore = (mediaType: MediaType, text: string, source: string, page: number) => invoke<SearchReply>("search_more", { mediaType, text, source, page });
+/** One page (from 1) of the popular works of a type. `source`: null for the first page, where Rust picks the first ready Source or a Catalog; then the one that gave the first page, and only it is asked. */
+export const discover = (mediaType: MediaType, source: string | null, page: number) => invoke<DiscoverReply>("discover", { mediaType, source, page });
+/** The up to 5,000 works of a type with the most votes in its Catalog (`titles` of a DiscoverReply), the best known first. Nothing leaves this computer. */
+export const bestKnown = (mediaType: MediaType) => invoke<Found[]>("best_known", { mediaType });
+/** Every code of every work in the list, as [source, code, work id]. */
+export const listCodes = () => invoke<[string, string, number][]>("list_codes");
 /** All that the page of a result shows: it asks the same Sources as adding it, and writes nothing in the list. */
 export const previewFromSource = (mediaType: MediaType, source: string, code: string) => invoke<Preview>("preview_from_source", { mediaType, source, code });
 /** Adds a result as a Planned work; every other ready Source of the type fills the gaps, but none is asked again for the result whose page is open. A work already in the list answers with `existing`. */

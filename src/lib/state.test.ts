@@ -1,7 +1,7 @@
 import { beforeEach, expect, test, vi } from "vitest";
 import * as api from "./api";
 import { filterWorks, noFilters, searchWorks } from "./library";
-import { addResult, app, back, blankAdd, changeSettings, dropCollection, dropWork, fail, forward, go, inOrder, notify, openAdd, openAdded, openTag, openTier, openTopic, openType, PAGE, refreshWorks, resetTiers, setSearch, setTab, settled, shownWorks, start } from "./state.svelte";
+import { addResult, app, back, blankAdd, changeSettings, dropCollection, dropWork, fail, forward, go, inOrder, joinListed, notify, openAdd, openAdded, openTag, openTier, openTopic, openType, PAGE, refreshWorks, resetTiers, setSearch, setTab, settled, shownWorks, start } from "./state.svelte";
 import { DEFAULTS, LIBRARY } from "./test-settings";
 import { DUNE, HEREDITARY, POKEMON, SHINING, WORKS } from "./test-works";
 import type { Found, Settings } from "./types";
@@ -398,6 +398,34 @@ test("what a search ahead had found is forgotten in the settings, where the Sour
   forward();
   expect(app.search.text).toBe("dune");
   expect(app.search.answers.sections).toEqual([]);
+});
+
+test("a type of Discover is a place with its order, letter and number of works, and one that was turned off is gone", async () => {
+  vi.mocked(api.saveSettings).mockImplementation(async (s) => s);
+  const at = () => [app.route.screen === "discover" && app.route.type, app.letter, app.limit];
+  go({ screen: "discover", type: "all" });
+  go({ screen: "discover", type: "anime" });
+  go({ screen: "discover", type: "movie" });
+  Object.assign(app, { letter: "M", limit: 2 * PAGE });
+  go(work(DUNE.id));
+  expect(app.letter).toBeNull();
+  back();
+  expect(at()).toEqual(["movie", "M", 2 * PAGE]);
+  await changeSettings(turn("anime", false));
+  back();
+  expect(at()).toEqual(["all", null, PAGE]);
+  forward();
+  expect(at()).toEqual(["movie", "M", 2 * PAGE]);
+});
+
+test("a result found in the list under another code is remembered, until that work is deleted", async () => {
+  vi.mocked(api.addFromSource).mockResolvedValue({ id: DUNE.id, existing: true, missed: [] });
+  await addResult(hit, "planned");
+  expect([app.joined, app.added]).toEqual([{ "tmdb/1": DUNE.id }, {}]);
+  joinListed({ ...hit, code: "2" }, SHINING.id);
+  app.codes = { "imdb/3": DUNE.id, "imdb/4": SHINING.id };
+  dropWork(DUNE.id);
+  expect([app.joined, app.codes]).toEqual([{ "tmdb/2": SHINING.id }, { "imdb/4": SHINING.id }]);
 });
 
 // An Undo deletes the work just added: once the person has moved on, they may have opened it and changed it.

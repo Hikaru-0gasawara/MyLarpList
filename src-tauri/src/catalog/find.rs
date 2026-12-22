@@ -2,7 +2,7 @@
 
 use std::cmp::Reverse;
 
-use rusqlite::{params, Connection, OpenFlags};
+use rusqlite::{params, Connection, OpenFlags, Row};
 
 use super::{imdb, openlibrary, site_name, CatalogDef, CatalogError, Catalogs};
 use crate::found::{Details, Found};
@@ -12,6 +12,8 @@ use crate::works::MediaType;
 /// How many Works the list shows, and how many are read to order them.
 const SHOWN: usize = 100;
 const CANDIDATES: usize = 200;
+/// How many Works the list of the best known has.
+const KNOWN: usize = 5000;
 /// Words past these are not searched for.
 const WORDS: usize = 10;
 const WORD_LEN: usize = 64;
@@ -81,6 +83,20 @@ fn id_for(def: &CatalogDef, code: &str) -> Option<i64> {
     }
 }
 
+/// A Work of a row that starts with `id, title, year, creator, adult`.
+fn found_in(r: &Row, def: &CatalogDef, t: MediaType) -> rusqlite::Result<Found> {
+    Ok(Found { source: def.id.to_string(), code: code_for(def, r.get(0)?), media_type: t, title: r.get(1)?, year: r.get(2)?, creator: r.get(3)?, thumb: None, adult: r.get(4)?, anime_like: false })
+}
+
+/// The Works of the type with the most votes, most first. A Work nobody voted for is left out.
+pub fn known(catalogs: &Catalogs, def: &CatalogDef, t: MediaType, adult: bool) -> Result<Vec<Found>, CatalogError> {
+    read(catalogs, def, |conn| {
+        conn.prepare("SELECT id, title, year, creator, adult FROM work WHERE media_type = ?1 AND votes > 0 AND (?2 OR adult = 0) ORDER BY votes DESC, id LIMIT ?3")?
+            .query_map(params![type_name(t), adult, KNOWN as i64], |r| found_in(r, def, t))?
+            .collect()
+    })
+}
+
 /// The Work has a title equal to parameter `p`: its title, its original title or a line of `also`.
 // shortcut: with the cast option IMDb's `also` holds actors too, so a whole actor name counts as a title; split the column if that ever misranks.
 fn named(p: &str) -> String {
@@ -103,13 +119,13 @@ pub fn search(catalogs: &Catalogs, def: &CatalogDef, t: MediaType, text: &str, a
             named("?7"),
         ))?;
         let rows = q.query_map(params![expr, type_name(t), adult, text.trim(), CANDIDATES as i64, year, words], |r| {
-            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get::<_, Option<String>>(5)?, r.get::<_, String>(6)?, r.get::<_, Option<i64>>(7)?))
+            Ok((r.get::<_, i64>(0)?, found_in(r, def, t)?, r.get::<_, Option<String>>(5)?, r.get::<_, String>(6)?, r.get::<_, Option<i64>>(7)?))
         })?;
         let mut found = Vec::new();
         for row in rows {
-            let (id, title, year, creator, is_adult, original, also, votes) = row?;
-            let names: Vec<String> = [Some(title.as_str()), original.as_deref()].into_iter().flatten().chain(also.lines()).map(fold).collect();
-            found.push((id, Found { source: def.id.to_string(), code: code_for(def, id), media_type: t, title, year, creator, thumb: None, adult: is_adult, anime_like: false }, names, votes));
+            let (id, work, original, also, votes) = row?;
+            let names: Vec<String> = [Some(work.title.as_str()), original.as_deref()].into_iter().flatten().chain(also.lines()).map(fold).collect();
+            found.push((id, work, names, votes));
         }
         // Accents and punctuation do not count here. The first three keys are those of the ORDER BY: change both together. The SQL cannot see a title typed without its accents, so votes (None last, like `votes IS NULL`) and then the Work's own title over a synonym put the order right inside each group.
         found.sort_by_key(|(_, f, names, votes)| (!names.contains(&whole), !near(f.year), !names.contains(&wanted), Reverse(*votes), names[0] != wanted));
@@ -423,6 +439,23 @@ mod tests {
         assert!(shown[0].found.adult);
         assert!(find(&c, "manami", Anime, "adults only", false).is_empty());
         assert_eq!(find(&c, "manami", Anime, "adults only", true).len(), 1);
+    }
+
+    #[test]
+    fn the_best_known_works_come_by_votes() {
+        let (_d, c) = small(&[("Few", Some(5)), ("Tie A", Some(50)), ("Many", Some(900)), ("Tie B", Some(50)), ("No Votes", None), ("Zero", Some(0)), ("Adult", Some(9999)), ("Series", Some(7))]);
+        let conn = Connection::open(c.path("imdb")).unwrap();
+        conn.execute_batch("UPDATE work SET adult = 1 WHERE title = 'Adult'; UPDATE work SET media_type = 'series' WHERE title = 'Series'").unwrap();
+        let known = |t, adult| known(&c, def("imdb").unwrap(), t, adult).unwrap();
+        let titles = |t, adult| known(t, adult).into_iter().map(|f| f.title).collect::<Vec<_>>();
+        assert_eq!(titles(Movie, false), ["Many", "Tie A", "Tie B", "Few"]);
+        assert_eq!(titles(Movie, true)[0], "Adult");
+        assert_eq!(titles(Series, false), ["Series"]);
+        let first = &known(Movie, false)[0];
+        assert_eq!((first.source.as_str(), first.code.as_str(), first.media_type, first.adult), ("imdb", "tt0000003", Movie, false));
+        conn.execute_batch("INSERT INTO work (media_type, title, votes) WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i <= 5000) SELECT 'movie', 'More', 1000 FROM n").unwrap();
+        let all = titles(Movie, false);
+        assert_eq!((all.len(), all.contains(&"Many".to_string())), (KNOWN, false), "the least known are cut");
     }
 
     #[test]

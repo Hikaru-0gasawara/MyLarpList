@@ -46,7 +46,7 @@ export const t = {
   },
   unitNames: { episode: "episode", chapter: "chapter", page: "page", issue: "issue", hour: "hour", minute: "minute" },
   menu: "Menu",
-  pages: { home: "Home", progress: "Progress", statistics: "Statistics", journal: "Journal", collections: "Collections" } as Record<string, string>,
+  pages: { home: "Home", discover: "Discover", progress: "Progress", statistics: "Statistics", journal: "Journal", collections: "Collections" } as Record<string, string>,
   home: {
     seeAll: (row: string) => `See all: ${row}`,
     seeAllShort: "See all",
@@ -260,6 +260,35 @@ export const t = {
     addedAs: (title: string, status: string) => `${title} added as ${status}.`,
     changed: (title: string, status: string) => `${title}: ${status}.`,
     undone: "Undone.",
+  },
+  // A `kind` is a type in lower case: "movies".
+  discover: {
+    type: "Media type",
+    popular: (kind: string) => `Popular ${kind}`,
+    seeAll: (kind: string) => `See all ${kind}`,
+    via: (source: string, here: boolean) => (here ? `${source}, on this computer` : `via ${source}`),
+    loading: (kind: string) => `Loading popular ${kind}…`,
+    loadingOrder: (kind: string) => `Loading ${kind} from A to Z…`,
+    loadingMore: "Loading more…",
+    // Only read out loud, as the works arrive.
+    arrived: (kind: string, via: string) => `Popular ${kind}, ${via}.`,
+    soFar: (n: number, kind: string) => `${n.toLocaleString("en-US")} ${kind} so far.`,
+    order: "Order",
+    byPopularity: "Popular",
+    fromAToZ: "A to Z",
+    inOrder: (n: number, kind: string) => `The ${n.toLocaleString("en-US")} best known ${kind}, in order. “The” and “A” do not count.`,
+    listOf: (type: string) => `${type} from A to Z`,
+    letters: "Go to a letter",
+    numbers: "Numbers and signs",
+    unaffected: "Your list is not affected.",
+    // Nobody can give the list of the type.
+    needs: {
+      movie: "Movies need a free TMDB key, or the IMDb Catalog on this computer.",
+      series: "Series need a free TMDB key, or the IMDb Catalog on this computer.",
+      anime: "Anime needs Kitsu turned on, or MyAnimeList turned on with a key.",
+      manga: "Manga needs Kitsu turned on, or MyAnimeList turned on with a key.",
+      book: "Books need Open Library turned on.",
+    } as Partial<Record<string, string>>,
   },
   library: {
     status: "Status",
@@ -704,7 +733,7 @@ export const t = {
     items: { search: "Search", details: "Details", cover: "Cover", logo: "Logo", backdrop: "Backdrop", cast: "Cast", score: "Score", releases: "Releases" },
     marks: { works: "Works now", key: "Needs a key", failed: "Key failed", off: "Off", none: "Not provided" },
     order: "Source order",
-    adult: "Show adult works in search",
+    adult: "Show adult works in search and in Discover",
     adultHint: "Off by default. Applies to TMDB, MyAnimeList, Kitsu, MangaDex and MangaUpdates, and to the IMDb and manami Catalogs.",
     checkAtOpen: "Check for news when the app opens",
     checkAtOpenHint: "Works from a Source are checked in the background: shows and manga airing now every day, finished works every month.",

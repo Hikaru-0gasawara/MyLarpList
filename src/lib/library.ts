@@ -59,7 +59,8 @@ function foldedOf(w: WorkCard) {
   return f;
 }
 
-const collator = new Intl.Collator("en", { sensitivity: "base", numeric: true });
+/** The order of titles: neither case nor accents count, and "2" comes before "10". */
+export const collator = new Intl.Collator("en", { sensitivity: "base", numeric: true });
 
 // Most recent is missing on purpose: it is the order that Rust sends.
 const ORDER = {

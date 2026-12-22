@@ -1,10 +1,11 @@
 <script lang="ts">
   import { tick, untrack, type Snippet } from "svelte";
+  import { onCovers } from "../lib/adding";
   import * as api from "../lib/api";
   import { STATUSES, statusName } from "../lib/library";
   import NoPictures from "../lib/parts/NoPictures.svelte";
   import { sourceName } from "../lib/sources";
-  import { addResult, app, fail, joinListed, keyOf, notify, openAdded, refreshWorks, sentence } from "../lib/state.svelte";
+  import { addResult, app, fail, joinListed, keyOf, landing, notify, openAdded, refreshWorks, sentence } from "../lib/state.svelte";
   import { t } from "../lib/strings";
   import type { Found, Preview, Status, Work } from "../lib/types";
   import { sectionsOf, type SectionKey } from "../lib/work";
@@ -84,7 +85,7 @@
     if (document.activeElement !== document.body) return;
     if (!left) button.focus(); // a button that is off loses the focus
     // The person went back to the results, and the cover with the focus is now another one, of the work.
-    else if (id !== undefined && app.route.screen === "search") (document.querySelector<HTMLElement>(`[data-work="${id}"]`) ?? document.getElementById("search-field"))?.focus();
+    else if (id !== undefined && onCovers()) (document.querySelector<HTMLElement>(`[data-work="${id}"]`) ?? landing())?.focus();
   }
 
   const DRAWN: Partial<Record<SectionKey, Snippet<[Work]>>> = { scores, story, facts, watch, people };

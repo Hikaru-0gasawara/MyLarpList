@@ -391,6 +391,21 @@ export interface SearchReply {
   asked: string[];
 }
 
+/** The popular works of a type. `source`: who gave `found`, or who failed; null when no Source of the type has a list and no Catalog can give one. */
+export interface DiscoverReply {
+  source: string | null;
+  /** The Source's Catalog, on this computer, answered: `found` is the whole list, the best known first, and there is no other page. */
+  catalog: boolean;
+  /** Works that are in the list too. */
+  found: Found[];
+  /** The live Source has another page. */
+  more: boolean;
+  /** The Source whose Catalog knows the works of the type by votes, for `bestKnown`. */
+  titles: string | null;
+  /** Why the Source gave nothing, in a sentence. */
+  problem: string | null;
+}
+
 /** A result as its page shows it, before the person decides. Nothing of it is in the list. */
 export interface Preview {
   /** As it would be added, with `id` 0 and no `cover`. Null when `listed`. */
