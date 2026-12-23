@@ -1,7 +1,7 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import type { Added, Boot, CalendarDates, CatalogState, CollectionCard, Credit, DiscoverReply, Edition, Found, KeyRead, JournalDay, MediaType, Narrow, News, NewWork, Note, Period, Preview, Queue, Releases, Rule, Saved, Schedule, SearchReply, Settings, PartUnit, SourceState, Stats, Status, Suggested, Tag, Work, WorkCard, WorkEdit } from "./types";
+import type { Added, Boot, CalendarDates, CatalogState, CollectionCard, Credit, DiscoverReply, Edition, Found, KeyRead, JournalDay, MediaType, Narrow, News, NewWork, Note, Period, Preview, Queue, Released, Releases, Rule, Saved, Schedule, SearchReply, Settings, PartUnit, SourceState, Stats, Status, Suggested, Tag, Work, WorkCard, WorkEdit } from "./types";
 
 let coversDir = "";
 
@@ -132,6 +132,10 @@ export const discover = (mediaType: MediaType, source: string | null, page: numb
 export const suggested = (mediaType: MediaType, liked: number[], topics: string[], again = false) => invoke<Suggested>("suggested", { mediaType, liked, topics, again });
 /** What is new of a type, asked once a day, or now with `again`. */
 export const releases = (mediaType: MediaType, again = false) => invoke<Releases>("releases", { mediaType, again });
+/** What comes out of a type from one day to another, in the list or not, asked once a day, or now with `again`. */
+export const released = (mediaType: MediaType, from: string, to: string, again = false) => invoke<Released>("released", { mediaType, from, to, again });
+/** The works of the season that `day` is in. */
+export const season = (mediaType: MediaType, day: string, again = false) => invoke<Released>("season", { mediaType, day, again });
 export const hideWork = (found: Found) => invoke<void>("hide_work", { found });
 export const unhideWork = (source: string, code: string) => invoke<void>("unhide_work", { source, code });
 export const listHidden = () => invoke<Found[]>("list_hidden");

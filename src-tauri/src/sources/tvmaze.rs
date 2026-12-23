@@ -1,9 +1,10 @@
 //! TVmaze: series, no key.
 use std::collections::HashSet;
 
-use chrono::Days;
+use chrono::{DateTime, Days, NaiveDate, Utc};
 use serde_json::Value;
 
+use super::dated::{Asking, Out};
 use super::lists::Wanted;
 use super::text::{crew, encode, facts, get_json, minutes, plain, rating, schedule, year_of};
 use crate::found::{Details, Episode, Extra, Found, Person, Release, PEOPLE_MAX};
@@ -44,7 +45,7 @@ fn one(show: &Value, t: MediaType) -> Option<Found> {
     })
 }
 
-/// How many days ahead the premieres are read, and how many of them at most.
+/// How many days ahead the premieres of Discover are read, and how many of them at most.
 const AHEAD: u64 = 60;
 const PREMIERES: usize = 50;
 
@@ -56,20 +57,46 @@ pub fn gives(t: MediaType, w: &Wanted) -> bool {
 /// The shows whose first season, or next one, starts in the coming weeks: the best known of them, the next to start first.
 pub fn listed(f: &dyn Fetch, _key: Option<&str>, t: MediaType, w: &Wanted, _page: u32, _adult: bool) -> Result<(Vec<Found>, bool), NetError> {
     let Wanted::Soon(day) = w else { return Err(NetError::Refused) };
-    let (from, to) = (day.to_string(), (*day + Days::new(AHEAD)).to_string());
-    let reply = get_json(f, &format!("{API}/schedule/full"))?;
-    let mut soon: Vec<(u64, Found)> = vec![];
-    for episode in reply.as_array().ok_or(NetError::Unreadable)?.iter().filter(|e| e["number"] == 1) {
-        let show = &episode["_embedded"]["show"];
-        let Some(on) = str_at(episode, &["airdate"]).filter(|on| **on > *from && **on <= *to) else { continue };
-        if let Some(found) = one(show, t).filter(|f| !soon.iter().any(|(_, s)| s.code == f.code)) {
-            soon.push((show["weight"].as_u64().unwrap_or(0), Found { on: Some(on.to_string()), ..found }));
+    let mut soon: Vec<Found> = vec![];
+    for found in premieres(f, t, *day + Days::new(1), *day + Days::new(AHEAD))?.into_iter().map(|o| o.found) {
+        if soon.len() < PREMIERES && !soon.iter().any(|s| s.code == found.code) {
+            soon.push(found);
         }
     }
-    soon.sort_by_key(|(weight, _)| std::cmp::Reverse(*weight));
-    soon.truncate(PREMIERES);
-    soon.sort_by(|(_, a), (_, b)| a.on.cmp(&b.on));
-    Ok((soon.into_iter().map(|(_, f)| f).collect(), false))
+    soon.sort_by(|a, b| a.on.cmp(&b.on));
+    Ok((soon, false))
+}
+
+/// What is not a story nor a documentary (the news, a match, a talk show) starts no season worth a day.
+const KINDS: [&str; 4] = ["Scripted", "Animation", "Documentary", "Reality"];
+
+/// The seasons that start in these days, the best known shows first.
+fn premieres(f: &dyn Fetch, t: MediaType, from: NaiveDate, to: NaiveDate) -> Result<Vec<Out>, NetError> {
+    let reply = get_json(f, &format!("{API}/schedule/full"))?;
+    let mut all: Vec<(u64, Out)> = vec![];
+    for episode in reply.as_array().ok_or(NetError::Unreadable)?.iter().filter(|e| e["number"] == 1) {
+        let show = &episode["_embedded"]["show"];
+        // What airs all year long has a season for each year: "Season 2027" starts nothing.
+        let Some(season) = episode["season"].as_u64().filter(|n| *n < 1900 && KINDS.iter().any(|k| show["type"] == *k)) else { continue };
+        let Some(on) = str_at(episode, &["airdate"]).and_then(|d| d.parse::<NaiveDate>().ok()).filter(|d| (from..=to).contains(d)) else { continue };
+        if let Some(found) = one(show, t) {
+            let found = Found { on: Some(on.to_string()), ..found };
+            let new = if season > 1 { Out { part: Some(season.to_string()), ..Out::new(found, "season") } } else { Out::new(found, "work") };
+            all.push((show["weight"].as_u64().unwrap_or(0), Out { at: airs_at(episode), ..new }));
+        }
+    }
+    all.sort_by_key(|(weight, _)| std::cmp::Reverse(*weight));
+    Ok(all.into_iter().map(|(_, o)| o).collect())
+}
+
+pub fn ahead(f: &dyn Fetch, _key: Option<&str>, t: MediaType, a: &Asking) -> Result<Vec<Out>, NetError> {
+    let (from, to) = a.span.days(a.today);
+    premieres(f, t, from, to)
+}
+
+/// The moment of an episode. Without an hour, as for most of what is streamed, the stamp is a noon that means nothing.
+fn airs_at(e: &Value) -> Option<DateTime<Utc>> {
+    str_at(e, &["airtime"]).filter(|t| !t.is_empty()).and_then(|_| str_at(e, &["airstamp"])).and_then(|s| s.parse().ok())
 }
 
 /// The path and query of a show's details, every part of the work's page included.
@@ -121,8 +148,7 @@ fn episodes(show: &Value) -> Vec<Episode> {
                 number: n(e, "number")?,
                 title: str_at(e, &["name"]).unwrap_or_default().trim().to_string(),
                 aired_on: str_at(e, &["airdate"]).and_then(|d| d.parse().ok()),
-                // Without an hour, as for most of what is streamed, the stamp is a noon that means nothing.
-                airs_at: str_at(e, &["airtime"]).filter(|t| !t.is_empty()).and_then(|_| str_at(e, &["airstamp"])).and_then(|s| s.parse().ok()),
+                airs_at: airs_at(e),
                 rating: e["rating"]["average"].as_f64(),
             })
         })
@@ -369,5 +395,23 @@ mod tests {
         assert_eq!(soon("2026-12-25")[0].title, "The Pitt");
         assert_eq!(soon("2026-12-22")[0].topics, ["Fantasy", "Supernatural"]);
         assert!(!gives(Series, &Wanted::Best));
+    }
+
+    #[test]
+    fn what_is_ahead_are_the_seasons_that_start_with_their_hour_when_there_is_one() {
+        use crate::sources::dated::{asking, told, Span};
+        let rec = Recorded::new(&[(&format!("{API}/schedule/full"), 200, Some("tvmaze-ahead.json"))]);
+        let all = ahead(&rec, None, Series, &asking(Span::Ahead)).unwrap();
+        // Neither a talk show, nor a season named after its year, nor a second episode.
+        assert_eq!(told(&all), [
+            ("Neuromancer", "work", None, Some("2027-01-22")),
+            ("The Pitt", "season", Some("3"), Some("2027-01-07")),
+            ("Mashle", "season", Some("3"), Some("2027-01-10")),
+            ("Waterloo Road", "season", Some("18"), Some("2027-01-12")),
+        ]);
+        assert_eq!((all[1].at, all[2].at), (None, "2027-01-10T14:30:00Z".parse().ok()));
+        assert!(all[2].found.anime_like, "the screen has it among the anime");
+        let soon: Vec<String> = listed(&rec, None, Series, &Wanted::Soon("2026-12-23".parse().unwrap()), 1, false).unwrap().0.into_iter().map(|f| f.title).collect();
+        assert_eq!(soon, ["The Pitt", "Mashle", "Waterloo Road", "Neuromancer"]);
     }
 }

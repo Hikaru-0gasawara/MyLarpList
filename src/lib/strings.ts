@@ -10,6 +10,11 @@ function counted(byType: [string, number][], names: Record<string, { one: string
   return shown.length > 1 ? `${shown.slice(0, -1).join(", ")} and ${shown[shown.length - 1]}` : shown[0];
 }
 
+const COMES: Record<string, string> = { movie: "Movie in theaters", series: "Series premiere", anime: "Anime premiere", game: "Game release", music: "New album" };
+/** "Volume 6 (Omnibus Edition)". A volume without a number has a name instead: "Complete Edition". */
+const volume = (part: string | null) => (/^\d/.test(part ?? "") ? `Volume ${part}` : (part ?? "New volume"));
+const SEASON = { winter: { name: "Winter", months: "January to March" }, spring: { name: "Spring", months: "April to June" }, summer: { name: "Summer", months: "July to September" }, fall: { name: "Fall", months: "October to December" } };
+
 export const t = {
   appName: "MyLarpList",
   back: "Back",
@@ -57,7 +62,7 @@ export const t = {
   },
   unitNames: { episode: "episode", chapter: "chapter", page: "page", issue: "issue", hour: "hour", minute: "minute" },
   menu: "Menu",
-  pages: { home: "Home", discover: "Discover", progress: "Progress", calendar: "Calendar", statistics: "Statistics", journal: "Journal", collections: "Collections" } as Record<string, string>,
+  pages: { home: "Home", discover: "Discover", progress: "Progress", calendar: "Calendar", season: "Season", statistics: "Statistics", journal: "Journal", collections: "Collections" } as Record<string, string>,
   home: {
     seeAll: "See all",
     works: (n: number) => `${n.toLocaleString("en-US")} ${n === 1 ? "work" : "works"}`,
@@ -94,16 +99,20 @@ export const t = {
   calendar: {
     type: "Type",
     view: "View",
-    views: { month: "Month", list: "List" },
+    views: { month: "Month", weeks: "3 weeks", list: "List" },
     before: "Previous month",
     after: "Next month",
+    beforeWeeks: "Previous 3 weeks",
+    afterWeeks: "Next 3 weeks",
+    fromTo: (from: string, to: string) => `${from} to ${to}`,
     today: "Today",
+    tomorrow: "Tomorrow",
     isToday: "today",
     new: "New schedule",
     export: "Export",
-    exportHint: "Save the next 12 months as a file for Google Calendar or Outlook",
+    exportHint: "Save the next 12 months of your list as a file for Google Calendar or Outlook, without the new releases",
     exported: (n: number, path: string) => `${n.toLocaleString("en-US")} ${n === 1 ? "date" : "dates"} saved to ${path}`,
-    nothingToExport: "There are no dates in the next 12 months.",
+    nothingToExport: "Your list has no dates in the next 12 months.",
     loading: "Reading your calendar…",
     more: (n: number) => `${n} more`,
     moreOn: (n: number, day: string) => `${n} more on ${day}, in the list`,
@@ -111,6 +120,27 @@ export const t = {
     legend: "A dashed line marks a date that comes from a source. It is expected, and can change.",
     emptyMonth: (month: string) => `No dates in ${month}.`,
     emptyRest: (month: string) => `No more dates in ${month}.`,
+    // What comes out besides the works in the list.
+    releases: "New releases",
+    releasesHint: "Shows what comes out, also of works that are not in your list. Off, no Source is asked.",
+    releaseTypes: "Types to show the releases of",
+    releasesLegend: "Without a frame: what comes out besides your list, the best known first. Only what has an exact day shows, and it can change.",
+    allReleases: (day: string) => `New releases, ${day}`,
+    noneKnown: (kind: string) => `No Source tells the day new ${kind} come out.`,
+    needs: {
+      movie: "The releases of movies need a free TMDB key.",
+      series: "The releases of series need TVmaze turned on, or a free TMDB key.",
+      anime: "The releases of anime need Kitsu turned on, or MyAnimeList turned on with a key.",
+      manga: "The releases of manga need MangaBaka turned on.",
+      game: "The releases of games need Steam or VNDB turned on, or IGDB turned on with its keys.",
+      music: "The releases of music need MusicBrainz turned on.",
+    } as Partial<Record<string, string>>,
+    // "Volume 40 in English", "Season 3 premiere", "Game release"
+    comes: (type: string, kind: string, part: string | null) =>
+      kind === "volume" ? `${volume(part)} in English` : kind === "season" ? `Season ${part} premiere` : kind === "early" ? "Game in early access" : kind === "abroad" ? "Movie in theaters abroad" : (COMES[type] ?? "Release"),
+    // The same in a word or two, under a title on a day of the month.
+    comesShort: (one: string, kind: string, part: string | null) => (kind === "volume" ? volume(part) : kind === "season" ? `Season ${part}` : kind === "early" ? "Early access" : one),
+    album: "Album",
     release: "Release",
     episode: "New episode",
     mine: "Your schedule",
@@ -169,6 +199,33 @@ export const t = {
       add: "Add schedule",
       remove: "Delete schedule",
     },
+  },
+  season: {
+    // "Winter 2027"
+    name: (key: "winter" | "spring" | "summer" | "fall", year: string) => `${SEASON[key].name} ${year}`,
+    names: { winter: "Winter", spring: "Spring", summer: "Summer", fall: "Fall" },
+    before: "Previous season",
+    after: "Next season",
+    now: "This season",
+    ofYear: (year: string) => `Seasons of ${year}`,
+    type: "Type",
+    sort: "Sort by",
+    sorts: { popular: "Most popular", day: "Day", title: "Title" },
+    about: {
+      // Only the season of today has what goes on.
+      anime: (key: "winter" | "spring" | "summer" | "fall", now: boolean) => `Anime of ${SEASON[key].months}${now ? ", and what goes on from the seasons before" : ""}.`,
+      manga: (key: "winter" | "spring" | "summer" | "fall") => `Manga that began in ${SEASON[key].months}: the best known of Japan, Korea and China.`,
+    } as Partial<Record<string, (key: "winter" | "spring" | "summer" | "fall", now: boolean) => string>>,
+    kinds: { tv: "Series", continuing: "Still on the air", movie: "Movies", ona: "Made for the web", other: "OVAs and specials", manga: "Manga", manhwa: "Manhwa, from Korea", manhua: "Manhua, from China" } as Record<string, string>,
+    noDay: "No day yet",
+    next: (day: string) => `Next episode ${day}`,
+    loading: "Reading the season…",
+    none: (kind: string, name: string) => `No ${kind} of ${name} yet.`,
+    needs: {
+      anime: "Anime needs Kitsu turned on, or MyAnimeList turned on with a key.",
+      manga: "Manga needs MangaBaka turned on.",
+    } as Partial<Record<string, string>>,
+    typesOff: "Anime and manga come out in seasons, and both are turned off.",
   },
   journal: {
     allDays: "All days",

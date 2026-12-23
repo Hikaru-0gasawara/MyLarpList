@@ -348,6 +348,9 @@ export interface Settings {
   catalogs_offered: string[];
   /** Whether works from a Source are checked in the background when the app opens. */
   check_at_open: boolean;
+  /** Whether the Calendar shows what comes out besides the works in the list, and the types it does not. */
+  releases: boolean;
+  releases_off: MediaType[];
   /** Whether Discover and the Home suggest works, and whether those with a warning are among them. */
   suggestions: boolean;
   warned: boolean;
@@ -525,6 +528,23 @@ export interface ReleaseList {
 export interface Releases {
   asked_at: string | null;
   lists: ReleaseList[];
+  problem: string | null;
+}
+
+/** One thing that comes out, in the list or not, with its day in `on` (see `dated::Out` in Rust). `kind`: "work", "early" (early access), "abroad" (its first day anywhere), "season" or "volume", with their number in `part`; in the list of a season, the format of its Source ("tv", "manhwa") or "continuing". */
+export type Out = Found & {
+  kind: string;
+  part: string | null;
+  /** The very moment in UTC, when it is known. */
+  at: string | null;
+  /** Of an anime with an episode a week, and until when, as in its facts. */
+  airs: string | null;
+  until: string | null;
+};
+/** What Rust keeps of some days, or of a season. `asked_at`: null when no Source could be asked yet. */
+export interface Released {
+  asked_at: string | null;
+  out: Out[];
   problem: string | null;
 }
 

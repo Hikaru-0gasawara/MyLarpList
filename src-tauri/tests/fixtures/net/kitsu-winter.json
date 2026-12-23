@@ -1,0 +1,200 @@
+{
+ "data": [
+  {
+   "id": "49217",
+   "type": "anime",
+   "attributes": {
+    "titles": {
+     "en": "Alya Sometimes Hides Her Feelings in Russian Season 2",
+     "en_jp": "Tokidoki Bosotto Russiago de Dereru Tonari no Alya-san Season 2",
+     "ja_jp": "時々ボソッとロシア語でデレる隣のアーリャさん Season 2"
+    },
+    "canonicalTitle": "Tokidoki Bosotto Russiago de Dereru Tonari no Alya-san Season 2",
+    "startDate": "2026-12-31",
+    "endDate": null,
+    "nextRelease": null,
+    "tba": "2026",
+    "status": "upcoming",
+    "subtype": "TV",
+    "episodeCount": null,
+    "nsfw": false,
+    "ageRating": null,
+    "posterImage": {
+     "small": "https://media.kitsu.app/anime/49217/poster_image/small-82f184d3279f6c1a83b89f10c7eed53c.jpeg"
+    }
+   },
+   "relationships": {
+    "categories": {
+     "data": [
+      {
+       "type": "categories",
+       "id": "160"
+      },
+      {
+       "type": "categories",
+       "id": "22"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "49778",
+   "type": "anime",
+   "attributes": {
+    "titles": {
+     "en": "Shangri-La Frontier Season 3",
+     "en_jp": "Shangri-La Frontier 3rd Season",
+     "ja_jp": "シャングリラ・フロンティア 3rd season"
+    },
+    "canonicalTitle": "Shangri-La Frontier 3rd Season",
+    "startDate": "2027-01-10",
+    "endDate": null,
+    "nextRelease": null,
+    "tba": null,
+    "status": "upcoming",
+    "subtype": "TV",
+    "episodeCount": null,
+    "nsfw": false,
+    "ageRating": null,
+    "posterImage": {
+     "small": "https://media.kitsu.app/anime/49778/poster_image/small-1bad5ead15036631bbf0f62f1074590c.jpeg"
+    }
+   },
+   "relationships": {
+    "categories": {
+     "data": [
+      {
+       "type": "categories",
+       "id": "150"
+      },
+      {
+       "type": "categories",
+       "id": "157"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "50104",
+   "type": "anime",
+   "attributes": {
+    "titles": {
+     "en": "Sekiro: No Defeat",
+     "en_jp": "Sekiro: No Defeat",
+     "ja_jp": "Sekiro: No Defeat"
+    },
+    "canonicalTitle": "Sekiro: No Defeat",
+    "startDate": "2027-01-08",
+    "endDate": null,
+    "nextRelease": null,
+    "tba": null,
+    "status": "upcoming",
+    "subtype": "TV",
+    "episodeCount": 8,
+    "nsfw": false,
+    "ageRating": "R",
+    "posterImage": {
+     "small": "https://media.kitsu.app/anime/50104/poster_image/small-71698fc7d9bec0db1eddbc752d2ba4c9.jpeg"
+    }
+   },
+   "relationships": {
+    "categories": {
+     "data": [
+      {
+       "type": "categories",
+       "id": "150"
+      },
+      {
+       "type": "categories",
+       "id": "233"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "48708",
+   "type": "anime",
+   "attributes": {
+    "titles": {
+     "en_jp": "KILLTUBE"
+    },
+    "canonicalTitle": "KILLTUBE",
+    "startDate": "2026-12-01",
+    "endDate": "2026-12-01",
+    "nextRelease": null,
+    "tba": "2026",
+    "status": "finished",
+    "subtype": "movie",
+    "episodeCount": 1,
+    "nsfw": false,
+    "ageRating": null,
+    "posterImage": {
+     "small": "https://media.kitsu.app/anime/48708/poster_image/small-1691450ab12d354ddb9c4380af168c43.jpeg"
+    }
+   },
+   "relationships": {
+    "categories": {
+     "data": [
+      {
+       "type": "categories",
+       "id": "150"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "1",
+   "type": "anime",
+   "attributes": {
+    "titles": {},
+    "canonicalTitle": "A song",
+    "startDate": "2027-01-05",
+    "status": "upcoming",
+    "subtype": "music"
+   },
+   "relationships": {}
+  }
+ ],
+ "included": [
+  {
+   "id": "160",
+   "type": "categories",
+   "attributes": {
+    "title": "Comedy"
+   }
+  },
+  {
+   "id": "22",
+   "type": "categories",
+   "attributes": {
+    "title": "High School"
+   }
+  },
+  {
+   "id": "150",
+   "type": "categories",
+   "attributes": {
+    "title": "Action"
+   }
+  },
+  {
+   "id": "157",
+   "type": "categories",
+   "attributes": {
+    "title": "Adventure"
+   }
+  },
+  {
+   "id": "233",
+   "type": "categories",
+   "attributes": {
+    "title": "Supernatural"
+   }
+  }
+ ],
+ "links": {}
+}

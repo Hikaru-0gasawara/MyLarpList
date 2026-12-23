@@ -1,0 +1,61 @@
+{
+ "more": false,
+ "results": [
+  {
+   "developers": [
+    {
+     "id": "p22627",
+     "name": "sourmilk"
+    }
+   ],
+   "id": "v54895",
+   "image": {
+    "sexual": 0,
+    "thumbnail": "https://t.vndb.org/cv.t/14/104114.jpg",
+    "violence": 0
+   },
+   "released": "2027-01-05",
+   "title": "Online Obsession",
+   "titles": [
+    {
+     "lang": "en",
+     "latin": null,
+     "official": true,
+     "title": "Online Obsession"
+    }
+   ],
+   "votecount": 31
+  },
+  {
+   "developers": [
+    {
+     "id": "p25642",
+     "name": "Qiushengzheng Zhizuozu"
+    }
+   ],
+   "id": "v58374",
+   "image": {
+    "sexual": 0,
+    "thumbnail": "https://t.vndb.org/cv.t/86/118986.jpg",
+    "violence": 0.08
+   },
+   "released": "2027-01-07",
+   "title": "Qiushengzheng",
+   "titles": [
+    {
+     "lang": "en",
+     "latin": null,
+     "official": true,
+     "title": "Cyber Paranoia"
+    },
+    {
+     "lang": "zh-Hans",
+     "latin": "Qiushengzheng",
+     "official": true,
+     "title": "囚生症"
+    }
+   ],
+   "votecount": 5
+  }
+ ]
+}

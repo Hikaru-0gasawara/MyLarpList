@@ -1,7 +1,8 @@
 //! Steam: the games of its store, no key. Its Web API gives almost all, and asks for no key in these calls; the store itself gives the genres and the score of Metacritic.
-use chrono::{DateTime, Days};
+use chrono::{DateTime, Days, NaiveDate, NaiveTime};
 use serde_json::{json, Value};
 
+use super::dated::{Asking, Out};
 use super::lists::{topics, word, Wanted};
 use super::order::{empty, TITLE, YEAR};
 use super::synopsis::portuguese;
@@ -17,8 +18,8 @@ const PICTURES: &str = "https://shared.akamai.steamstatic.com/store_item_assets"
 const ADULT: [u64; 2] = [3, 4];
 
 /// One call of the Web API, which reads what is asked from a JSON in the address. The country says which age rating comes, and which games are sold there.
-fn ask(f: &dyn Fetch, method: &str, language: &str, mut input: Value) -> Result<Value, NetError> {
-    input["context"] = json!({ "language": language, "country_code": "BR" });
+fn ask(f: &dyn Fetch, method: &str, (country, language): (&str, &str), mut input: Value) -> Result<Value, NetError> {
+    input["context"] = json!({ "language": language, "country_code": country });
     let mut reply = get_json(f, &format!("{API}/{method}/v1/?input_json={}", encode(&input.to_string())))?;
     let answer = take(&mut reply, "response");
     if answer.is_object() { Ok(answer) } else { Err(NetError::Unreadable) }
@@ -40,7 +41,7 @@ fn found_data() -> Value {
 /// Its search has no place to start from, so each page asks for those before it too, and it never gives more than the first 1000.
 pub fn search(f: &dyn Fetch, _key: Option<&str>, t: MediaType, text: &str, page: u32, adult: bool) -> Result<(Vec<Found>, bool), NetError> {
     let before = offset(page, PAGE);
-    let reply = ask(f, "IStoreQueryService/SearchSuggestions", "english", json!({ "search_term": text, "max_results": before + PAGE, "filters": games(adult), "data_request": found_data() }))?;
+    let reply = ask(f, "IStoreQueryService/SearchSuggestions", ("BR", "english"), json!({ "search_term": text, "max_results": before + PAGE, "filters": games(adult), "data_request": found_data() }))?;
     Ok((exact_first(found_in(&reply, t, before), text), before + PAGE < total(&reply).min(1000)))
 }
 
@@ -52,8 +53,10 @@ pub fn popular(f: &dyn Fetch, _key: Option<&str>, t: MediaType, page: u32, adult
 /// The orders of its lists, by their numbers.
 const MOST_PLAYED: u32 = 30;
 const BEST_REVIEWED: u32 = 21;
-/// Of what is not out, the most wished for.
+/// Of what is not out, the ones sold before.
 const MOST_SOLD: u32 = 12;
+/// Only of what is not out: how many people wait for it.
+const MOST_AWAITED: u32 = 23;
 /// The numbers of its tags, by the topic each one is.
 const TAGS: [(&str, u64); 42] = [
     ("Action", 19), ("Adventure", 21), ("Sports", 701), ("Music", 1621), ("Western", 1647), ("Satire", 1651), ("Zombies", 1659), ("Survival", 1662), ("Horror", 1667), ("Superheroes", 1671), ("War", 1678),
@@ -89,16 +92,45 @@ pub fn listed(f: &dyn Fetch, _key: Option<&str>, t: MediaType, w: &Wanted, page:
     Ok((found, false))
 }
 
+/// The games with a day in this month: of those to come the most awaited, and of those that are out the most sold.
+/// The day is the one of Steam: a game may have come out before on another console.
+pub fn month(f: &dyn Fetch, _key: Option<&str>, t: MediaType, a: &Asking) -> Result<Vec<Out>, NetError> {
+    let (first, last) = a.span.days(a.today);
+    let second = |day: NaiveDate| day.and_time(NaiveTime::MIN).and_utc().timestamp();
+    let days = json!({ "release_date_type": 1, "start_date": second(first), "end_date": second(last + Days::new(1)) });
+    let mut out = vec![];
+    for (sort, which, any) in [(MOST_AWAITED, "coming_soon_only", last >= a.today), (MOST_SOLD, "released_only", first <= a.today)] {
+        if !any {
+            continue;
+        }
+        let reply = page_of(f, a.country, sort, json!({ which: true, "release_date_filter": days }), 0, 100, a.adult)?;
+        // One with only its month says a day too, the last one.
+        let all = items(&reply).iter().filter(|g| matches!(g["release"]["coming_soon_display"].as_str(), None | Some("date_full"))).filter_map(|g| {
+            let at = DateTime::from_timestamp(g["release"]["steam_release_date"].as_i64()?, 0)?;
+            let found = Found { on: Some(at.date_naive().to_string()), ..one(g, t)? };
+            Some(Out { at: Some(at), ..Out::new(found, if g["release"]["is_early_access"] == true { "early" } else { "work" }) })
+        });
+        out.extend(all.enumerate());
+    }
+    // One of each in turn: only the first ones of a month show, and neither list may fill it alone.
+    out.sort_by_key(|(place, _)| *place);
+    Ok(out.into_iter().map(|(_, o)| o).collect())
+}
+
 /// A page of `count` games in this order, each with its first tags, and whether there is another.
 fn list(f: &dyn Fetch, t: MediaType, sort: u32, only: Value, page: u32, count: usize, adult: bool) -> Result<(Vec<Found>, bool), NetError> {
     let before = offset(page, count);
+    let reply = page_of(f, "BR", sort, only, before, count, adult)?;
+    Ok((found_in(&reply, t, 0), before + count < total(&reply)))
+}
+
+fn page_of(f: &dyn Fetch, country: &str, sort: u32, only: Value, before: usize, count: usize, adult: bool) -> Result<Value, NetError> {
     let (mut filters, mut data) = (games(adult), found_data());
     for (name, value) in only.as_object().into_iter().flatten() {
         filters[name] = value.clone();
     }
     data["include_tag_count"] = json!(8);
-    let reply = ask(f, "IStoreQueryService/Query", "english", json!({ "query": { "start": before, "count": count, "sort": sort, "filters": filters }, "data_request": data }))?;
-    Ok((found_in(&reply, t, 0), before + count < total(&reply)))
+    ask(f, "IStoreQueryService/Query", (country, "english"), json!({ "query": { "start": before, "count": count, "sort": sort, "filters": filters }, "data_request": data }))
 }
 
 fn total(reply: &Value) -> usize {
@@ -107,29 +139,27 @@ fn total(reply: &Value) -> usize {
 
 /// The games of a reply past the first `skip`.
 fn found_in(reply: &Value, t: MediaType, skip: usize) -> Vec<Found> {
-    items(reply)
-        .iter()
-        .skip(skip)
-        .filter_map(|item| {
-            // 0 is a game.
-            (item["type"].as_u64().unwrap_or(0) == 0).then_some(())?;
-            let day = start(&item["release"]);
-            let year = day.as_deref().and_then(year_of);
-            Some(Found {
-                source: "steam".into(),
-                code: item["appid"].as_u64()?.to_string(),
-                media_type: t,
-                title: name(item, year)?,
-                year,
-                creator: makers(item, "developers").unwrap_or_default(),
-                thumb: picture(item, &["library_capsule", "hero_capsule"]),
-                adult: item["content_descriptorids"].as_array().is_some_and(|all| all.iter().any(|d| d.as_u64().is_some_and(|d| ADULT.contains(&d)))),
-                anime_like: false,
-                topics: topics(&TAGS, |id| item["tagids"].as_array().is_some_and(|all| all.iter().any(|tag| *tag == id))),
-                on: day.filter(|d| d.len() == 10),
-            })
-        })
-        .collect()
+    items(reply).iter().skip(skip).filter_map(|item| one(item, t)).collect()
+}
+
+fn one(item: &Value, t: MediaType) -> Option<Found> {
+    // 0 is a game.
+    (item["type"].as_u64().unwrap_or(0) == 0).then_some(())?;
+    let day = start(&item["release"]);
+    let year = day.as_deref().and_then(year_of);
+    Some(Found {
+        source: "steam".into(),
+        code: item["appid"].as_u64()?.to_string(),
+        media_type: t,
+        title: name(item, year)?,
+        year,
+        creator: makers(item, "developers").unwrap_or_default(),
+        thumb: picture(item, &["library_capsule", "hero_capsule"]),
+        adult: item["content_descriptorids"].as_array().is_some_and(|all| all.iter().any(|d| d.as_u64().is_some_and(|d| ADULT.contains(&d)))),
+        anime_like: false,
+        topics: topics(&TAGS, |id| item["tagids"].as_array().is_some_and(|all| all.iter().any(|tag| *tag == id))),
+        on: day.filter(|d| d.len() == 10),
+    })
 }
 
 /// None at all is no list of theirs, only an answer without one.
@@ -184,7 +214,7 @@ fn in_portuguese(text: &str, english: &str) -> bool {
 pub fn details(f: &dyn Fetch, _key: Option<&str>, t: MediaType, code: &str) -> Result<Details, NetError> {
     let id: u64 = code.parse().map_err(|_| GONE)?;
     let data = json!({ "include_assets": true, "include_basic_info": true, "include_platforms": true, "include_ratings": true, "include_release": true, "include_reviews": true });
-    let reply = ask(f, "IStoreBrowseService/GetItems", "brazilian", json!({ "ids": [{ "appid": id }], "data_request": data }))?;
+    let reply = ask(f, "IStoreBrowseService/GetItems", ("BR", "brazilian"), json!({ "ids": [{ "appid": id }], "data_request": data }))?;
     let item = items(&reply).first().filter(|i| i["success"] == 1).ok_or(GONE)?;
     // The page in English has the genres, the score of Metacritic and the first title. Without it the rest stays.
     let page = get_json(f, &format!("{STORE}/appdetails?appids={id}&l=english&cc=br&filters=basic,genres,metacritic")).map(|mut r| take(&mut take(&mut r, code), "data")).unwrap_or_default();
@@ -368,5 +398,27 @@ mod tests {
         assert_eq!((new.iter().map(|g| (g.title.as_str(), g.on.as_deref())).collect::<Vec<_>>(), more), (vec![("Call of Duty: Modern Warfare 4", Some("2026-10-23")), ("Warhammer 40,000: Dawn of War IV", Some("2026-12-03"))], false));
         assert_eq!(new[0].topics, ["Action"]);
         assert!(!gives(Game, &Wanted::Like("10".into())) && !gives(Game, &Wanted::Topic("Biography".into())));
+    }
+
+    #[test]
+    fn the_games_of_a_month_are_those_with_a_day_and_of_the_month_of_today_come_what_is_out_too() {
+        use crate::sources::dated::{asking, told, Span};
+        let ask = |sort: u32, which: &str, from: i64, to: i64| {
+            let filters = if which == "coming_soon_only" { format!(r#""coming_soon_only":true,"content_descriptors_excluded":[3,4],"release_date_filter":{{"end_date":{to},"release_date_type":1,"start_date":{from}}}"#) } else { format!(r#""content_descriptors_excluded":[3,4],"release_date_filter":{{"end_date":{to},"release_date_type":1,"start_date":{from}}},"released_only":true"#) };
+            call("IStoreQueryService/Query", &format!(r#"{{"context":{{"country_code":"BR","language":"english"}},"data_request":{{"include_assets":true,"include_basic_info":true,"include_release":true,"include_tag_count":8}},"query":{{"count":100,"filters":{{{filters},"type_filters":{{"include_games":true}}}},"sort":{sort},"start":0}}}}"#))
+        };
+        let of = |month: &str| Span::month(month.parse().unwrap());
+        let rec = Recorded::new(&[(&ask(23, "coming_soon_only", 1801440000, 1803859200), 200, Some("steam-month.json"))]);
+        let february = month(&rec, None, Game, &asking(of("2027-02-01"))).unwrap();
+        // The one that says only its month is left out.
+        assert_eq!(told(&february), [("Persona 4 Revival", "work", None, Some("2027-02-18")), ("Outward 2", "early", None, Some("2027-02-08")), ("Fable", "work", None, Some("2027-02-23"))]);
+        assert_eq!(february[0].at, "2027-02-18T05:00:00Z".parse().ok());
+        // Of December both are asked, and of November only what is out.
+        let (soon, out) = (ask(23, "coming_soon_only", 1796083200, 1798761600), ask(12, "released_only", 1796083200, 1798761600));
+        let rec = Recorded::new(&[(&soon, 200, Some("steam-month.json")), (&out, 200, Some("steam-month.json"))]);
+        let december: Vec<String> = month(&rec, None, Game, &asking(of("2026-12-01"))).unwrap().into_iter().map(|o| o.found.title).collect();
+        assert_eq!(december, ["Persona 4 Revival", "Persona 4 Revival", "Outward 2", "Outward 2", "Fable", "Fable"]);
+        let rec = Recorded::new(&[(&ask(12, "released_only", 1793491200, 1796083200), 200, Some("steam-month.json"))]);
+        assert_eq!(month(&rec, None, Game, &asking(of("2026-11-01"))).unwrap().len(), 3);
     }
 }

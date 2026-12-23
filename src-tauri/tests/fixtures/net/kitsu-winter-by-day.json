@@ -1,0 +1,154 @@
+{
+ "data": [
+  {
+   "id": "48708",
+   "type": "anime",
+   "attributes": {
+    "titles": {
+     "en_jp": "KILLTUBE"
+    },
+    "canonicalTitle": "KILLTUBE",
+    "startDate": "2026-12-01",
+    "endDate": "2026-12-01",
+    "nextRelease": null,
+    "tba": "2026",
+    "status": "finished",
+    "subtype": "movie",
+    "episodeCount": 1,
+    "nsfw": false,
+    "ageRating": null,
+    "posterImage": {
+     "small": "https://media.kitsu.app/anime/48708/poster_image/small-1691450ab12d354ddb9c4380af168c43.jpeg"
+    },
+    "popularityRank": 13488
+   },
+   "relationships": {
+    "categories": {
+     "data": []
+    }
+   }
+  },
+  {
+   "id": "50842",
+   "type": "anime",
+   "attributes": {
+    "titles": {
+     "en": "The Apothecary Diaries: The Late Lady’s Treasure",
+     "en_jp": "Kusuriya no Hitorigoto: Bouhi no Hihou",
+     "ja_jp": "薬屋のひとりごと 亡妃の秘宝"
+    },
+    "canonicalTitle": "Kusuriya no Hitorigoto: Bouhi no Hihou",
+    "startDate": "2026-12-11",
+    "endDate": "2026-12-11",
+    "nextRelease": null,
+    "tba": null,
+    "status": "finished",
+    "subtype": "movie",
+    "episodeCount": 1,
+    "nsfw": false,
+    "ageRating": "PG",
+    "posterImage": {
+     "small": "https://media.kitsu.app/anime/50842/poster_image/small-403b5c89f4c11defb1e82455f46d82c2.jpeg"
+    },
+    "popularityRank": 10321
+   },
+   "relationships": {
+    "categories": {
+     "data": []
+    }
+   }
+  },
+  {
+   "id": "51168",
+   "type": "anime",
+   "attributes": {
+    "titles": {
+     "en": "Spirit Circle",
+     "en_jp": "Spirit Circle",
+     "ja_jp": "スピリットサークル"
+    },
+    "canonicalTitle": "Spirit Circle",
+    "startDate": "2026-12-27",
+    "endDate": null,
+    "nextRelease": null,
+    "tba": null,
+    "status": "upcoming",
+    "subtype": "TV",
+    "episodeCount": 18,
+    "nsfw": false,
+    "ageRating": null,
+    "posterImage": {
+     "small": "https://media.kitsu.app/anime/51168/poster_image/small-8e09f30d1afc0dc5ba93cd5caebb7e51.jpeg"
+    },
+    "popularityRank": 15874
+   },
+   "relationships": {
+    "categories": {
+     "data": []
+    }
+   }
+  },
+  {
+   "id": "50355",
+   "type": "anime",
+   "attributes": {
+    "titles": {
+     "en_jp": "Majutsu wo Kiwamete Tabi ni Deta Tensei Elf, Moteamashita Jumyou de Ikeru Densetsu to Naru",
+     "ja_jp": "魔術を極めて旅に出た転生エルフ、持て余した寿命で生ける伝説となる"
+    },
+    "canonicalTitle": "Majutsu wo Kiwamete Tabi ni Deta Tensei Elf, Moteamashita Jumyou de Ikeru Densetsu to Naru",
+    "startDate": "2026-12-31",
+    "endDate": null,
+    "nextRelease": null,
+    "tba": null,
+    "status": "upcoming",
+    "subtype": "TV",
+    "episodeCount": null,
+    "nsfw": false,
+    "ageRating": null,
+    "posterImage": {
+     "small": "https://media.kitsu.app/anime/50355/poster_image/small-555914c607f459022891974cb9a2ee34.jpeg"
+    },
+    "popularityRank": 15875
+   },
+   "relationships": {
+    "categories": {
+     "data": []
+    }
+   }
+  },
+  {
+   "id": "49432",
+   "type": "anime",
+   "attributes": {
+    "titles": {
+     "en_jp": "Ramen Aka Neko 2nd Season",
+     "ja_jp": "ラーメン赤猫 第2期"
+    },
+    "canonicalTitle": "Ramen Aka Neko 2nd Season",
+    "startDate": "2027-01-01",
+    "endDate": null,
+    "nextRelease": null,
+    "tba": "2027",
+    "status": "upcoming",
+    "subtype": "TV",
+    "episodeCount": null,
+    "nsfw": false,
+    "ageRating": null,
+    "posterImage": {
+     "small": "https://media.kitsu.app/anime/49432/poster_image/small-afb00901c280e99ac35621016f79fb24.jpeg"
+    },
+    "popularityRank": 21173
+   },
+   "relationships": {
+    "categories": {
+     "data": []
+    }
+   }
+  }
+ ],
+ "included": [],
+ "links": {
+  "next": "https://kitsu.app/api/edge/anime?fields%5Bcategories%5D=title&filter%5Bseason%5D=winter&filter%5BseasonYear%5D=2027&include=categories&page%5Blimit%5D=20&page%5Boffset%5D=20&sort=startDate"
+ }
+}

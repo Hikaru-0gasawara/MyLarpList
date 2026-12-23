@@ -1,0 +1,155 @@
+{
+ "response": {
+  "metadata": {
+   "total_matching_records": 4,
+   "start": 0,
+   "count": 4
+  },
+  "store_items": [
+   {
+    "appid": 2963950,
+    "name": "Persona 4 Revival ",
+    "type": 0,
+    "tagids": [
+     4434,
+     122,
+     1742,
+     21,
+     4325,
+     4085,
+     1756,
+     4182
+    ],
+    "content_descriptorids": [
+     1,
+     2,
+     5
+    ],
+    "release": {
+     "steam_release_date": 1802926800,
+     "is_coming_soon": true,
+     "coming_soon_display": "date_full"
+    },
+    "basic_info": {
+     "developers": [
+      {
+       "name": "ATLUS",
+       "creator_clan_account_id": 37895402
+      }
+     ]
+    },
+    "assets": {
+     "asset_url_format": "steam/apps/2963950/${FILENAME}?t=1797468185",
+     "library_capsule": "8770541e86163e33ffc246c54aa7edd975c81326/library_capsule.jpg",
+     "hero_capsule": "3b1f89dfca953273be35536382a71ccc52e49b41/hero_capsule.jpg"
+    }
+   },
+   {
+    "appid": 2849490,
+    "name": "Outward 2",
+    "type": 0,
+    "tagids": [
+     122,
+     4182,
+     3843,
+     1662,
+     21,
+     29482,
+     6730,
+     6276
+    ],
+    "content_descriptorids": [
+     1,
+     5
+    ],
+    "release": {
+     "steam_release_date": 1802062800,
+     "is_coming_soon": true,
+     "coming_soon_display": "date_full",
+     "is_early_access": true
+    },
+    "basic_info": {
+     "developers": [
+      {
+       "name": "Nine Dots Studio"
+      }
+     ]
+    },
+    "assets": {
+     "asset_url_format": "steam/apps/2849490/${FILENAME}?t=1797613947",
+     "library_capsule": "8638278b241cc2a2fb7c579df37ffd1188077662/library_capsule.jpg",
+     "hero_capsule": "a933b760c4b445b68747976c0941d740a427f2f2/hero_capsule.jpg"
+    }
+   },
+   {
+    "appid": 1402820,
+    "name": "Hostile Mars",
+    "type": 0,
+    "tagids": [
+     1662,
+     1643,
+     1645,
+     7332,
+     8945,
+     9,
+     3810,
+     255534
+    ],
+    "release": {
+     "steam_release_date": 1801382400,
+     "original_release_date": 0,
+     "is_coming_soon": true,
+     "coming_soon_display": "date_month"
+    },
+    "basic_info": {
+     "developers": [
+      {
+       "name": "Big Rook Games"
+      }
+     ]
+    },
+    "assets": {
+     "asset_url_format": "steam/apps/1402820/${FILENAME}?t=1796830012",
+     "library_capsule": "library_600x900.jpg",
+     "hero_capsule": "hero_capsule.jpg"
+    }
+   },
+   {
+    "appid": 2769570,
+    "name": "Fable",
+    "type": 0,
+    "tagids": [
+     122,
+     19,
+     21,
+     1684,
+     44868,
+     4182,
+     1695,
+     4106
+    ],
+    "content_descriptorids": [
+     5
+    ],
+    "release": {
+     "steam_release_date": 1803398400,
+     "is_coming_soon": true,
+     "coming_soon_display": "date_full"
+    },
+    "basic_info": {
+     "developers": [
+      {
+       "name": "Playground Games",
+       "creator_clan_account_id": 44451136
+      }
+     ]
+    },
+    "assets": {
+     "asset_url_format": "steam/apps/2769570/${FILENAME}?t=1796847027",
+     "library_capsule": "2ec61bc4af6cbd99d7a25ad392e66f17bb6cb0fb/library_capsule.jpg",
+     "hero_capsule": "ce95f9df7a9b9a6a6df82266b66acf7565868a26/hero_capsule.jpg"
+    }
+   }
+  ]
+ }
+}

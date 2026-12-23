@@ -30,6 +30,8 @@ use crate::net::Fetch;
 use crate::notes::{self, Note};
 use crate::parts::{self, PartUnit, Place};
 use crate::found::Found;
+use crate::released::{self, Released};
+use crate::sources::dated;
 use crate::sources::lists::Filter;
 use crate::sources::order::{self, Added, Asked, CatalogTurn, DiscoverReply, Gathered, Preview, SearchReply};
 use crate::sources::{self, Saved, SourceState};
@@ -50,6 +52,8 @@ pub struct AppState {
     pub seen: Mutex<Option<Seen>>,
     /// How many times the list was restored: an answer asked for before is of another list.
     pub restores: AtomicU32,
+    /// Of each type, whether what comes out is being asked: who comes after waits, and finds the answers kept.
+    pub asking: [tauri::async_runtime::Mutex<()>; MediaType::ALL.len()],
 }
 
 #[derive(Serialize)]
@@ -748,6 +752,43 @@ pub async fn releases(state: State<'_, AppState>, media_type: MediaType, again: 
     with(&state, |c| discover::finish_releases(c, &state.data_dir, &s, anime_on, media_type, answers, now()).map_err(text))
 }
 
+/// What comes out from one day to the other, asked once a day, or now with `again`.
+#[tauri::command]
+pub async fn released(state: State<'_, AppState>, media_type: MediaType, from: NaiveDate, to: NaiveDate, again: bool) -> Result<Released, String> {
+    // Each month is a call or two to every Source: more than what a screen shows is a mistake.
+    // A day more on each side, as the moment of a thing may fall on another day here.
+    let (Some(from), Some(to), true) = (from.pred_opt(), to.succ_opt(), from <= to && (to - from).num_days() <= 62) else { return Err("Those days cannot be shown at once.".into()) };
+    what_comes_out(state, media_type, dated::spans(media_type, from, to), Some((from, to)), again).await
+}
+
+/// The works of the season this day is in.
+#[tauri::command]
+pub async fn season(state: State<'_, AppState>, media_type: MediaType, day: NaiveDate, again: bool) -> Result<Released, String> {
+    what_comes_out(state, media_type, vec![dated::Span::season(day)], None, again).await
+}
+
+async fn what_comes_out(state: State<'_, AppState>, t: MediaType, spans: Vec<dated::Span>, within: Option<(NaiveDate, NaiveDate)>, again: bool) -> Result<Released, String> {
+    let _alone = state.asking[t as usize].lock().await;
+    let (s, anime_on) = with(&state, |c| {
+        let s = settings::load(c).map_err(text)?;
+        let anime_on = order::hides_anime(c, state.vault.as_ref(), &s).map_err(text)?;
+        Ok((s, anime_on))
+    })?;
+    let read = |s: &Settings| with(&state, |c| released::read(c, &state.data_dir, s, anime_on, t, &spans, within, now()).map_err(text));
+    let jobs = with(&state, |c| released::plan(c, state.vault.as_ref(), &state.data_dir, &s, t, &spans, again, now()).map_err(text))?;
+    if jobs.is_empty() {
+        return read(&s);
+    }
+    let fetch = state.fetch.clone();
+    let (s, answers) = blocking("What comes out could not be read.", move || {
+        let answers = released::run(fetch.as_ref(), &s, t, now().date(), jobs);
+        (s, answers)
+    })
+    .await?;
+    let problem = with(&state, |c| released::finish(c, &state.data_dir, &s, t, answers, now()).map_err(text))?;
+    Ok(Released { problem, ..read(&s)? })
+}
+
 /// "Not interested": the work leaves Discover.
 #[tauri::command]
 pub async fn hide_work(state: State<'_, AppState>, found: Found) -> Result<(), String> {
@@ -1404,6 +1445,7 @@ mod tests {
             synced: Default::default(),
             seen: Default::default(),
             restores: Default::default(),
+            asking: Default::default(),
         };
         let _ = std::thread::scope(|s| s.spawn(|| with(&state, |_| -> Result<(), String> { panic!("boom") })).join());
         assert!(state.conn.is_poisoned());
@@ -1423,6 +1465,7 @@ mod tests {
             synced: Default::default(),
             seen: Default::default(),
             restores: Default::default(),
+            asking: Default::default(),
         };
         assert_eq!(with(&state, |c| works::list(c).map_err(text)).unwrap_err(), "Nope.");
     }
@@ -1487,6 +1530,7 @@ mod tests {
             synced: Default::default(),
             seen: Default::default(),
             restores: Default::default(),
+            asking: Default::default(),
         };
         let g = manami_downloading(&state.catalogs);
         restore_from(&state, &zip).unwrap();
@@ -1517,6 +1561,7 @@ mod tests {
             synced: Default::default(),
             seen: Default::default(),
             restores: Default::default(),
+            asking: Default::default(),
         };
         std::fs::create_dir_all(d.path().join("discover")).unwrap();
         std::fs::write(d.path().join("discover/suggested-movie.json"), "{}").unwrap();
@@ -1540,6 +1585,7 @@ mod tests {
             synced: Default::default(),
             seen: Default::default(),
             restores: Default::default(),
+            asking: Default::default(),
         };
         let url = "https://static.tvmaze.com/uploads/images/medium_portrait/501/1253519.jpg";
         assert_eq!(tauri::async_runtime::block_on(thumb_for(&state, "tvmaze".into(), url.into())), Err("That Source is off.".to_owned()));
@@ -1561,6 +1607,7 @@ mod tests {
             synced: Default::default(),
             seen: Default::default(),
             restores: Default::default(),
+            asking: Default::default(),
         }
     }
 

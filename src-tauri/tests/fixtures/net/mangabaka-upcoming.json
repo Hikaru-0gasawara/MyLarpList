@@ -1,0 +1,171 @@
+{
+ "status": 200,
+ "data": [
+  {
+   "id": "01a1a8c4-5fb5-7eb5-9dde-b2f7d382e926",
+   "series_id": 104397,
+   "count_type": "main",
+   "release_date": "2026-12-24",
+   "sequence_string": "4",
+   "collections": [
+    {
+     "title": "Chronicles of an Aristocrat Reborn in Another World",
+     "medium": "digital",
+     "edition": {
+      "name": "Standard Edition"
+     }
+    }
+   ]
+  },
+  {
+   "id": "019e7e5d-5c21-7ac7-bd81-ebb80b3dd5b2",
+   "series_id": 61722,
+   "count_type": "main",
+   "release_date": "2026-12-29",
+   "sequence_string": "8",
+   "collections": [
+    {
+     "title": "For Grown-ups Only",
+     "medium": "paperback",
+     "edition": {
+      "name": "Standard Edition"
+     }
+    }
+   ]
+  },
+  {
+   "id": "019e7e5e-65bc-7583-9de0-0074e0f38c3c",
+   "series_id": 57790,
+   "count_type": "main",
+   "release_date": "2026-12-29",
+   "sequence_string": "7",
+   "collections": [
+    {
+     "title": "Dungeon People",
+     "medium": "paperback",
+     "edition": {
+      "name": "Standard Edition"
+     }
+    }
+   ]
+  },
+  {
+   "id": "01a1b6a1-f6b4-78b0-837d-c94e304514e0",
+   "series_id": 83,
+   "count_type": "main",
+   "release_date": "2026-12-29",
+   "sequence_string": "6",
+   "collections": [
+    {
+     "title": "Blue Lock",
+     "medium": "paperback",
+     "edition": {
+      "name": "Omnibus Edition"
+     }
+    }
+   ]
+  },
+  {
+   "id": "01a1b872-58d6-7e14-ac5c-330cc2d9496e",
+   "series_id": 69738,
+   "count_type": "main",
+   "release_date": "2026-12-29",
+   "sequence_string": "0",
+   "collections": [
+    {
+     "title": "In Such a Small World",
+     "medium": "paperback",
+     "edition": {
+      "name": "Complete Edition"
+     }
+    }
+   ]
+  },
+  {
+   "id": "01a1b872-58fe-7f62-b77b-56513e453d25",
+   "series_id": 69738,
+   "count_type": "main",
+   "release_date": "2026-12-29",
+   "sequence_string": "0",
+   "collections": [
+    {
+     "title": "In Such a Small World",
+     "medium": "digital",
+     "edition": {
+      "name": "Complete Edition"
+     }
+    }
+   ]
+  },
+  {
+   "id": "01a1b9d7-ad9d-7e18-8f09-5f1d63a4e5d3",
+   "series_id": 2199,
+   "count_type": "main",
+   "release_date": "2026-12-29",
+   "sequence_string": "5",
+   "collections": [
+    {
+     "title": "Kirio Fan Club",
+     "medium": "paperback",
+     "edition": {
+      "name": "Standard Edition"
+     }
+    }
+   ]
+  },
+  {
+   "id": "01a1b9d7-adb4-7f2e-8657-b6de21836bd5",
+   "series_id": 2199,
+   "count_type": "main",
+   "release_date": "2026-12-29",
+   "sequence_string": "5",
+   "collections": [
+    {
+     "title": "Kirio Fan Club",
+     "medium": "digital",
+     "edition": {
+      "name": "Standard Edition"
+     }
+    }
+   ]
+  },
+  {
+   "id": "01a1b9da-da47-7f30-96a4-2b3ba35bf1c2",
+   "series_id": 512,
+   "count_type": "main",
+   "release_date": "2026-12-29",
+   "sequence_string": "40",
+   "collections": [
+    {
+     "title": "Rent-A-Girlfriend",
+     "medium": "paperback",
+     "edition": {
+      "name": "Standard Edition"
+     }
+    }
+   ]
+  },
+  {
+   "id": "01a1b9da-da92-7f27-bbde-691e017158f0",
+   "series_id": 512,
+   "count_type": "main",
+   "release_date": "2026-12-29",
+   "sequence_string": "40",
+   "collections": [
+    {
+     "title": "Rent-A-Girlfriend",
+     "medium": "digital",
+     "edition": {
+      "name": "Standard Edition"
+     }
+    }
+   ]
+  }
+ ],
+ "pagination": {
+  "count": 11,
+  "next": null,
+  "page": 1,
+  "limit": 50
+ }
+}

@@ -4,6 +4,7 @@ use std::collections::HashSet;
 use chrono::{Days, NaiveDate};
 use serde_json::Value;
 
+use super::dated::{Asking, Out};
 use super::lists::{is_number, topics, whole_day, word, Wanted};
 use super::order::empty;
 use super::synopsis::better;
@@ -106,6 +107,36 @@ pub fn listed(f: &dyn Fetch, key: Option<&str>, t: MediaType, w: &Wanted, page: 
     let path = path(t, w).ok_or(NetError::Refused)?;
     let (found, more) = found_in(&get(f, key, &format!("{path}language=en-US&page={page}"))?, t, page, adult)?;
     Ok((found, more && page < 500))
+}
+
+/// The movies that come to the theaters of the country in this month, and those that come to theaters for the first time, abroad; or the series that start in it. The most looked at first.
+pub fn month(f: &dyn Fetch, key: Option<&str>, t: MediaType, a: &Asking) -> Result<Vec<Out>, NetError> {
+    let (first, last) = a.span.days(a.today);
+    let between = |date: &str| format!("{date}.gte={first}&{date}.lte={last}");
+    let lists = if t == MediaType::Movie {
+        // 3 and 2 are the theaters, everywhere or in a few cities.
+        const THEATERS: &str = "with_release_type=3%7C2";
+        vec![("work", format!("region={}&{}&{THEATERS}", encode(a.country), between("release_date"))), ("abroad", format!("{}&{THEATERS}", between("primary_release_date")))]
+    } else {
+        vec![("work", between("first_air_date"))]
+    };
+    let mut out: Vec<Out> = vec![];
+    for (kind, only) in lists {
+        for page in 1..=2 {
+            let (found, more) = found_in(&get(f, key, &format!("discover/{}?sort_by=popularity.desc&{only}&language=en-US&page={page}", self::kind(t)))?, t, page, a.adult)?;
+            // A film of which only the year is known is often written as of its first day.
+            let real = |f: &Found| f.on.as_ref().is_some_and(|on| kind != "abroad" || !on.ends_with("-01-01"));
+            for f in found.into_iter().filter(real) {
+                if !out.iter().any(|o| o.found.code == f.code) {
+                    out.push(Out::new(f, kind));
+                }
+            }
+            if !more {
+                break;
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// The works of a reply to `search`, `popular` or `listed`, and whether there is another page.
@@ -625,5 +656,19 @@ mod tests {
         assert_eq!((found[2].topics.len(), &found[2].on), (0, &None), "no date is no day");
         // A code of the other kind, or not of a work, is never put in an address.
         assert!(!gives(Movie, &Wanted::Like("tv/1399".into())) && !gives(Movie, &Wanted::Like("movie/1/../2".into())) && !gives(Series, &Wanted::Topic("Romance".into())));
+    }
+
+    #[test]
+    fn a_movie_has_the_day_of_the_country_or_else_the_first_one_abroad() {
+        use crate::sources::dated::{asking, told, Span};
+        let of = |only: &str| format!("{API}/discover/{only}&language=en-US&page=1&api_key=");
+        let here = of("movie?sort_by=popularity.desc&region=BR&release_date.gte=2027-01-01&release_date.lte=2027-01-31&with_release_type=3%7C2");
+        let abroad = of("movie?sort_by=popularity.desc&primary_release_date.gte=2027-01-01&primary_release_date.lte=2027-01-31&with_release_type=3%7C2");
+        let series = of("tv?sort_by=popularity.desc&first_air_date.gte=2027-01-01&first_air_date.lte=2027-01-31");
+        let rec = Recorded::new(&[(&here, 200, Some("tmdb-month-here-hand.json")), (&abroad, 200, Some("tmdb-month-abroad-hand.json")), (&series, 200, Some("tmdb-month-series-hand.json"))]);
+        let january = asking(Span::month("2027-01-01".parse().unwrap()));
+        // The one of the first of January is a movie whose day nobody knows.
+        assert_eq!(told(&month(&rec, Some(V3), Movie, &january).unwrap()), [("Here in January", "work", None, Some("2027-01-14")), ("Not Here Yet", "abroad", None, Some("2027-01-22"))]);
+        assert_eq!(told(&month(&rec, Some(V3), Series, &january).unwrap()), [("Neuromancer", "work", None, Some("2027-01-22"))]);
     }
 }

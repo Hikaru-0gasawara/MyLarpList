@@ -353,6 +353,24 @@ check(pages, "a schedule made on the Calendar shows its dates, survives a new st
   return until(evaluate, `!document.querySelector(".own") && document.activeElement?.tagName === "H1"`);
 });
 
+check(pages, "what comes out shows on the Calendar and by season, and the switch hides it for good", async (evaluate, dir, send) => {
+  plantReleased(dir);
+  await evaluate("location.reload()");
+  await until(evaluate, "!!document.querySelector('nav')");
+  await click(evaluate, send, "nav button", "Season");
+  if (!(await until(evaluate, `document.querySelectorAll("main section .poster").length >= 10 && document.body.textContent.includes("Endless Harbor")`))) return false;
+  await click(evaluate, send, "nav button", "Calendar");
+  if (!(await until(evaluate, `document.querySelectorAll("main .new").length > 5 && document.body.textContent.includes("Harbor Lights")`))) return false;
+  await click(evaluate, send, ".coming .switch", "New releases");
+  if (!(await until(evaluate, `!document.querySelector("main .new")`))) return false;
+  await evaluate("location.reload()");
+  await until(evaluate, "!!document.querySelector('nav')");
+  await click(evaluate, send, "nav button", "Calendar");
+  const off = await until(evaluate, `!!document.querySelector("main table") && !document.querySelector("main .new") && !document.querySelector(".coming input").checked`);
+  await click(evaluate, send, ".coming .switch", "New releases");
+  return off && until(evaluate, `document.querySelectorAll("main .new").length > 5`);
+});
+
 check(pages, "the volumes of a manga are counted, one gets a score and a review, and both are stored", async (evaluate, _dir, send) => {
   const { ok } = await call(evaluate, "create_work", fresh("manga", "Lantern Road"));
   await evaluate("location.reload()");
@@ -765,6 +783,39 @@ function plantDiscover(dir) {
   keep("releases", "series", [list("soon", "tvmaze", found("series", "Second Watch", 2019, ["Crime"], { on: daysAgo(-3) }), found("series", "Open Water", 2027, ["Drama"], { on: daysAgo(-9) }))]);
   keep("releases", "book", [list("new", "openlibrary", found("book", "The Cartographer's Winter", 2023, []), found("book", "Small Rooms by the Sea", 2020, []))]);
 }
+// What comes out around today and in three seasons, as src-tauri/src/released.rs keeps it: all invented, so that the Calendar and Season show offline.
+function plantReleased(dir) {
+  mkdirSync(join(dir, "discover"), { recursive: true });
+  const SOURCE = { movie: "tmdb", series: "tvmaze", anime: "kitsu", manga: "mangabaka", game: "steam", music: "musicbrainz" };
+  const out = (media_type, title, on, more = {}) => ({ source: SOURCE[media_type], code: title.toLowerCase().replace(/\W+/g, "-"), media_type, title, year: null, creator: "", thumb: null, adult: false, anime_like: false, topics: [], on, kind: "work", ...more });
+  const keep = (key, type, lists) => writeFileSync(join(dir, "discover", `${key}-${SOURCE[type]}${key.startsWith("month") ? "-BR" : ""}-${type}.json`), JSON.stringify({ asked_at: new Date().toLocaleString("sv").replace(" ", "T"), lists }));
+  const all = {
+    game: [out("game", "Ember Road", daysAgo(-1)), out("game", "Nine Lanterns", daysAgo(-3), { kind: "early" }), out("game", "The Glass Orchard", daysAgo(-8)), out("game", "Tidebreaker Online", daysAgo(5)), out("game", "Hollow Parade", daysAgo(-17))],
+    movie: [out("movie", "Harbor Lights", daysAgo(-1)), out("movie", "Iron Winter", daysAgo(-9)), out("movie", "Ash and Orbit", daysAgo(-9), { kind: "abroad" }), out("movie", "The Long Tide", daysAgo(6))],
+    music: [out("music", "Songs for a Drowned City", daysAgo(-2), { creator: "Marrow & Pine" }), out("music", "Slow Electricity", daysAgo(-9), { creator: "Kestrel Ave" })],
+    series: [],
+  };
+  const today = new Date();
+  for (const by of [-1, 0, 1, 2]) {
+    const month = isoDay(new Date(today.getFullYear(), today.getMonth() + by, 15)).slice(0, 7);
+    for (const [type, list] of Object.entries(all)) keep(`month-${month}`, type, list.filter((o) => o.on.startsWith(month)));
+  }
+  keep("ahead", "series", [out("series", "Second Watch", daysAgo(-1), { kind: "season", part: "4" }), out("series", "Open Water", daysAgo(-10)), out("series", "Vesper Street", daysAgo(-4), { kind: "season", part: "2" })]);
+  keep("ahead", "manga", ["Paper Foxes", "The Well at Kirigaya", "Ink and Iron", "Moon Over Dorm 9", "A Quiet Forge", "Kite Season", "Salt Princess", "Two Left Hands", "Garden of Wires", "The Last Umbrella", "Ghost Post Office"].map((title, i) => out("manga", title, daysAgo(-6), { kind: "volume", part: String(3 + i * 4) })));
+  const anime = (title, day, kind = "tv", more = {}) => out("anime", title, day, { kind, year: 2026, ...(kind === "tv" && day ? { airs: `${day}T23:30`, until: null } : {}), ...more });
+  for (const by of [-3, 0, 3]) {
+    const first = new Date(today.getFullYear(), Math.floor(today.getMonth() / 3) * 3 + by, 1);
+    const season = ["winter", "spring", "summer", "fall"][first.getMonth() / 3];
+    const [name, on] = [by < 0 ? "Before" : by ? "Next" : "Now", (n) => isoDay(new Date(first.getFullYear(), first.getMonth(), n))];
+    keep(`season-${first.getFullYear()}-${season}`, "anime", [
+      anime(`Lamplighter Garden ${name}`, on(3)), anime(`Hours of Rain ${name}`, on(5)), anime(`Paper Lantern Parade ${name}`, on(8)), anime(`Clockwork Shrine ${name}`, null), anime(`Seven Bridges to Kyo ${name}`, on(11)), anime(`Tin Whale ${name}`, on(14)), anime(`Bento Detective ${name}`, on(16)), anime(`Star Ferry ${name}`, on(20)),
+      ...(by ? [] : [anime("Endless Harbor", "1999-10-20", "continuing", { year: 1999, airs: "1999-10-20T09:30" })]),
+      anime(`The Moth Princess ${name}`, on(40), "movie"), anime(`Little Static ${name}`, on(9), "ona"), anime(`Hours of Rain: Extra ${name}`, null, "ova"),
+    ]);
+    keep(`season-${first.getFullYear()}-${season}`, "manga", [out("manga", `Crow Letters ${name}`, on(4), { kind: "manga" }), out("manga", `My Neighbor the Volcano ${name}`, on(12), { kind: "manga" }), out("manga", `Tower of Rust ${name}`, on(6), { kind: "manhwa" }), out("manga", `Jade Accountant ${name}`, on(15), { kind: "manhua" })]);
+  }
+}
+
 // "New for you": a season of one work and the sequel of another.
 function plantNews(dir, season, sequel) {
   const db = new DatabaseSync(join(dir, "mylarplist.db"));
@@ -881,6 +932,7 @@ async function shots(evaluate, send, out, dir) {
   await seed(evaluate);
   dated(dir);
   plantDiscover(dir);
+  plantReleased(dir);
   plantNews(dir, "The Last Orbit", "Winter Moth");
   const frame = async (width, height) => send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
   const ready = () => until(evaluate, "!!document.querySelector('nav') && performance.getEntriesByType('paint').length > 0");
@@ -1091,7 +1143,7 @@ async function shots(evaluate, send, out, dir) {
     rmSync(planted);
     await evaluate(`(() => { const s = document.querySelector("header select"); s.value = "all"; s.dispatchEvent(new Event("change", { bubbles: true })); })()`);
 
-    for (const page of ["Progress", "Statistics", "Journal", "Collections", "Calendar"]) {
+    for (const page of ["Progress", "Statistics", "Journal", "Collections", "Season", "Calendar"]) {
       await open(page);
       await snap(page.toLowerCase(), label);
     }
@@ -1106,6 +1158,8 @@ async function shots(evaluate, send, out, dir) {
     await evaluate("document.querySelector('main').scrollTop = 0");
     await click(evaluate, send, "main .seg button", "List");
     await snap("calendar-list", label);
+    await click(evaluate, send, "main .seg button", "3 weeks");
+    await snap("calendar-weeks", label);
     await click(evaluate, send, "main .seg button", "Month");
     await open("Collections");
     await mark("main button", "Midnight Marathon");

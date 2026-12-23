@@ -4,13 +4,13 @@ import type { Answer, Popular } from "./discover.svelte";
 import { firstPage } from "./home";
 import { noFilters, onTypes, type Filters } from "./library";
 import type { ThemeFile } from "./themes";
-import type { Found, MediaType, Narrow, News, Queue, Releases, Settings, Status, Suggested, Tag, WorkCard } from "./types";
+import type { Found, MediaType, Narrow, News, Queue, Released, Releases, Settings, Status, Suggested, Tag, WorkCard } from "./types";
 
 /** The parts of Discover. Without one, the lists to browse. */
 export type DiscoverView = "suggestions" | "new";
 export type SettingsTab = "appearance" | "menu" | "scores" | "sources" | "data";
 export const SETTINGS_TABS: SettingsTab[] = ["appearance", "menu", "scores", "sources", "data"];
-export type Route = { screen: "home" } | { screen: "library" } | { screen: "work"; id: number } | { screen: "found"; found: Found } | { screen: "search" } | { screen: "settings"; tab: SettingsTab; source?: string } | { screen: "discover"; type: MediaType | "all"; view?: DiscoverView } | { screen: "progress" } | { screen: "calendar" } | { screen: "statistics" } | { screen: "collections" } | { screen: "journal"; day: string | null } | { screen: "collection"; id: number };
+export type Route = { screen: "home" } | { screen: "library" } | { screen: "work"; id: number } | { screen: "found"; found: Found } | { screen: "search" } | { screen: "settings"; tab: SettingsTab; source?: string } | { screen: "discover"; type: MediaType | "all"; view?: DiscoverView } | { screen: "progress" } | { screen: "calendar" } | { screen: "season" } | { screen: "statistics" } | { screen: "collections" } | { screen: "journal"; day: string | null } | { screen: "collection"; id: number };
 /** What the person wrote in the form to add a work. Without `title` or `type` the form follows the search. */
 export type AddFields = { title?: string; type?: MediaType; year: string; creator: string; synopsis: string; topics: string[]; status: Status; when: "unknown" | "today" | "another"; date: string };
 export const blankAdd = (): AddFields => ({ year: "", creator: "", synopsis: "", topics: [], status: "planned", when: "unknown", date: "" });
@@ -65,8 +65,12 @@ class App {
   hidden = $state.raw<ReadonlySet<string>>(new Set());
   /** "New for you", as Rust sent it last. */
   news = $state.raw<News[]>([]);
-  /** Where the person left the Calendar: a month as `YYYY-MM`, none for the one of today, and the view, none for the one that fits the window. */
-  calendar = $state<{ month: string | null; view: "month" | "list" | null; type: MediaType | "all"; whole: boolean }>({ month: null, view: null, type: "all", whole: false });
+  /** Where the person left the Calendar: a month as `YYYY-MM`, none for the one of today, the first day of the 3 weeks, none for this week, and the view, none for the one that fits the window. `open`: the days whose releases all show in the list. */
+  calendar = $state<{ month: string | null; week: string | null; view: "month" | "weeks" | "list" | null; type: MediaType | "all"; whole: boolean; open: string[] }>({ month: null, week: null, view: null, type: "all", whole: false, open: [] });
+  /** Where the person left Season: its first day, none for the one of today. */
+  season = $state<{ day: string | null; type: MediaType; sort: "popular" | "day" | "title" }>({ day: null, type: "anime", sort: "popular" });
+  /** What comes out, by type and days (see `released.svelte.ts`). */
+  released = $state<Record<string, Answer<Released>>>({});
   toast = $state.raw<Toast | null>(null);
   /** Read out loud by a screen reader, never drawn. The region is always there, in App.svelte. */
   said = $state.raw("");
@@ -173,6 +177,7 @@ export async function start() {
   app.route = app.problem ? { screen: "library" } : firstPage(app.settings);
   app.filters = noFilters();
   app.search = blankSearch();
+  app.released = {};
   app.added = {};
   app.joined = {};
   app.codes = {};
@@ -228,6 +233,7 @@ function show(route: Route) {
   if (route.screen !== "settings") return;
   for (const place of [...past, ...future]) place.search.answers = blankAnswers();
   app.popular = blankPopular();
+  app.released = {};
 }
 
 /** A new place: there is nothing to go forward to any more. */

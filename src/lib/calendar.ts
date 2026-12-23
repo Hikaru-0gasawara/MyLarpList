@@ -1,7 +1,7 @@
 import { formatDay, formatTime } from "./dates";
 import { sourceName } from "./sources";
 import { t } from "./strings";
-import type { CalendarDates, PartDate, Rule, Schedule, Settings, WorkCard } from "./types";
+import type { CalendarDates, Out, PartDate, Rule, Schedule, Settings, WorkCard } from "./types";
 
 // shortcut: `Temporal` needs WebView2 144, from January 2026, which updates by itself. Without it only the Calendar stays closed, so nothing here may read it while the module loads.
 export const canCount = () => typeof Temporal !== "undefined";
@@ -23,7 +23,7 @@ type Known = Pick<WorkCard, "id" | "media_type" | "title" | "cover">;
 export interface Entry {
   /** The same each time for the same date, so that a file imported again repeats nothing. */
   id: string;
-  kind: "schedule" | "part" | "release" | "airing";
+  kind: "schedule" | "part" | "release" | "airing" | "out";
   title: string;
   work: Known | null;
   schedule: Schedule | null;
@@ -35,6 +35,8 @@ export interface Entry {
   source: string | null;
   /** The episodes that come out together. */
   parts: PartDate[];
+  /** What comes out, of a date that is not of the list: `kind` is then "out", or "airing" for its next episodes. */
+  out: Out | null;
 }
 
 type When = Pick<Entry, "day" | "time" | "at">;
@@ -78,6 +80,15 @@ const datesOf = (r: Rule, from: string, to: string, zone: string) =>
     .map((day) => ({ day, when: when(day, r.time, r.zone, zone) }))
     .filter((x) => x.when.day >= from && x.when.day <= to && !(r.paused_on && r.paused_until && x.when.day >= r.paused_on && x.day < r.paused_until));
 
+/** The next episodes of an anime with one a week, here. A guess only looks ahead: what already aired may have skipped a week. */
+function weekly(airs: string, until: string | null, from: string, to: string, zone: string, today: string): (When & { on: string })[] {
+  const [starts_on, time = null] = airs.split("T");
+  // The end may have been counted without a week that was skipped: the date that is known still shows.
+  const ends_on = until ? (until > starts_on ? until : starts_on) : plus(today, GUESS_DAYS);
+  const rule: Rule = { work_id: null, title: "", repeat: "every", weekdays: [], every_days: 7, time, zone: TOKYO, starts_on, ends_on, paused_on: null, paused_until: null };
+  return datesOf(rule, from > today ? from : today, to, zone).map((x) => ({ on: x.day, ...x.when }));
+}
+
 /** Everything on the Calendar from one day to another. `works`: those that show; what is of another is left out. */
 export function entriesOf(c: CalendarDates, works: Known[], from: string, to: string, zone = localZone(), now = rightNow()): Entry[] {
   const byId = new Map(works.map((w) => [w.id, w]));
@@ -89,7 +100,7 @@ export function entriesOf(c: CalendarDates, works: Known[], from: string, to: st
   const mine = c.schedules.flatMap((schedule): Entry[] => {
     const work = byId.get(schedule.work_id ?? -1) ?? null;
     if (schedule.work_id !== null && !work) return [];
-    return datesOf(schedule, from, to, zone).map((x) => ({ id: `schedule-${schedule.id}-${x.day}`, kind: "schedule", title: work?.title ?? schedule.title, work, schedule, ...x.when, source: null, parts: [] }));
+    return datesOf(schedule, from, to, zone).map((x) => ({ id: `schedule-${schedule.id}-${x.day}`, kind: "schedule", title: work?.title ?? schedule.title, work, schedule, ...x.when, source: null, parts: [], out: null }));
   });
 
   const told = new Map<string, Entry>();
@@ -100,20 +111,15 @@ export function entriesOf(c: CalendarDates, works: Known[], from: string, to: st
     const key = [work.id, part.unit, at.day, at.time].join();
     const same = told.get(key);
     if (same) same.parts.push(part);
-    else told.set(key, { id: `work-${work.id}-${part.unit}-${part.season}-${part.number}`, kind: "part", title: work.title, work, schedule: null, ...at, source: part.source, parts: [part] });
+    else told.set(key, { id: `work-${work.id}-${part.unit}-${part.season}-${part.number}`, kind: "part", title: work.title, work, schedule: null, ...at, source: part.source, parts: [part], out: null });
   }
 
-  // A guess only looks ahead: what already aired may have skipped a week.
   for (const { work_id, airs, until, source } of c.airing) {
     const work = byId.get(work_id);
     if (!work) continue;
-    const [starts_on, time = null] = airs.split("T");
-    // The end may have been counted without a week that was skipped: the date that is known still shows.
-    const ends_on = until ? (until > starts_on ? until : starts_on) : plus(today, GUESS_DAYS);
-    const rule: Rule = { work_id, title: "", repeat: "every", weekdays: [], every_days: 7, time, zone: TOKYO, starts_on, ends_on, paused_on: null, paused_until: null };
-    for (const x of datesOf(rule, from > today ? from : today, to, zone)) {
-      const id = `work-${work_id}-${x.day}`;
-      if (!ruled(work_id, x.when.day)) told.set(id, { id, kind: "airing", title: work.title, work, schedule: null, ...x.when, source, parts: [] });
+    for (const { on, ...at } of weekly(airs, until, from, to, zone, today)) {
+      const id = `work-${work_id}-${on}`;
+      if (!ruled(work_id, at.day)) told.set(id, { id, kind: "airing", title: work.title, work, schedule: null, ...at, source, parts: [], out: null });
     }
   }
 
@@ -124,10 +130,48 @@ export function entriesOf(c: CalendarDates, works: Known[], from: string, to: st
     const at = when(on, c.airing.find((a) => a.work_id === work_id && a.airs.startsWith(`${on}T`))?.airs.slice(11) ?? null, TOKYO, zone);
     // The first episode already says it.
     if (!work || !inside(at) || ruled(work_id, at.day) || known.some((e) => e.work === work && e.day >= plus(at.day, -1) && e.day <= plus(at.day, 1))) continue;
-    told.set(`release-${work_id}`, { id: `work-${work_id}-release`, kind: "release", title: work.title, work, schedule: null, ...at, source, parts: [] });
+    told.set(`release-${work_id}`, { id: `work-${work_id}-release`, kind: "release", title: work.title, work, schedule: null, ...at, source, parts: [], out: null });
   }
   return [...mine, ...told.values()].sort((a, b) => (a.day + (a.time ?? "")).localeCompare(b.day + (b.time ?? "")) || cmpTitle(a.title, b.title));
 }
+
+/** One thing that comes out, and the work of the list that it is. */
+export type Coming = { out: Out; work: Known | null };
+
+/** When it comes out here. The hour shows only for what airs at one: a game comes out in the middle of the night. */
+function dayOut(o: Out, zone: string): When | null {
+  if (!o.on) return null;
+  const at = o.at ? here(Temporal.Instant.from(o.at), zone) : when(o.on, o.airs?.startsWith(`${o.on}T`) ? o.airs.slice(11) : null, TOKYO, zone);
+  return o.media_type === "series" || o.media_type === "anime" ? at : { day: at.day, time: null, at: null };
+}
+
+/** What comes out from one day to another besides `mine`, what the Calendar already has. `lists`: of each type, the best known first. That order is kept, one type after the other, and the next episodes of what is on the air come last. */
+export function comingOf(lists: Coming[][], mine: Entry[], from: string, to: string, zone = localZone(), now = rightNow()): Entry[] {
+  const today = here(now, zone).day;
+  const [first, later]: [rank: number, Entry][][] = [[], []];
+  const ids = new Set<string>(); // one that its Source renamed may come under both names
+  for (const list of lists) {
+    for (const [rank, { out, work }] of list.entries()) {
+      const id = ["out", out.media_type, out.source, out.code, out.part].filter(Boolean).join("-");
+      if (ids.has(id)) continue;
+      ids.add(id);
+      const known = { title: out.title, work, schedule: null, source: out.source, parts: [], out };
+      const day = dayOut(out, zone);
+      // The list already says it, maybe on the day before. A Schedule says when there is more, not which volume.
+      const said = !!day && !!work && mine.some((e) => e.work?.id === work.id && !(out.kind === "volume" && e.kind === "schedule") && e.day >= plus(day.day, -1) && e.day <= plus(day.day, 1));
+      if (day && day.day >= from && day.day <= to && !said) first.push([rank, { id, kind: "out", ...known, ...day }]);
+      if (!out.airs || work) continue; // those of a work in the list are its own matter
+      for (const { on, ...at } of weekly(out.airs, out.until, from, to, zone, today)) if (at.day !== day?.day) later.push([rank, { id: `${id}-${on}`, kind: "airing", ...known, ...at }]);
+    }
+  }
+  return [first, later].flatMap((all) => all.sort((a, b) => a[0] - b[0]).map(([, e]) => e));
+}
+
+/** The next episode of what has one a week, in the 7 days from now. */
+export const nextEpisode = (o: Out, zone = localZone(), now = rightNow()): When | null => {
+  const today = here(now, zone).day;
+  return (o.airs && weekly(o.airs, o.until, today, plus(today, 6), zone, today)[0]) || null;
+};
 
 /** The next date of a Schedule, or null when it has none left. */
 export function nextOf(r: Rule, zone = localZone(), now = rightNow()): When | null {
@@ -154,6 +198,7 @@ export function sayRule(r: Rule, s: Settings, zone = localZone()): string {
 /** What comes out: "Season 2, episodes 5 to 8". */
 export function sayWhat(e: Entry): string {
   const x = t.calendar;
+  if (e.kind === "out") return x.comes(e.out!.media_type, e.out!.kind, e.out!.part);
   if (!e.parts.length) return { schedule: x.mine, release: x.release, airing: x.episode, part: "" }[e.kind];
   const [first, last] = [e.parts[0], e.parts.at(-1)!];
   const words = t.work.part;
@@ -170,6 +215,21 @@ export function weeksOf(month: string, weekStart: number): string[][] {
   const lead = ((first.dayOfWeek % 7) - weekStart + 7) % 7;
   return Array.from({ length: Math.ceil((lead + first.daysInMonth) / 7) }, (_, week) => Array.from({ length: 7 }, (_, i) => first.add({ days: week * 7 + i - lead }).toString()));
 }
+
+/** This many weeks from the one that `day` is in. */
+export function weeksFrom(day: string, count: number, weekStart: number): string[][] {
+  const first = plus(day, -((weekdayOf(day) - weekStart + 7) % 7));
+  return Array.from({ length: count }, (_, week) => Array.from({ length: 7 }, (_, i) => plus(first, week * 7 + i)));
+}
+
+const SEASONS = ["winter", "spring", "summer", "fall"] as const;
+/** The season that a day is in: the seasons of anime are the quarters of the year. */
+export function seasonOf(day: string) {
+  const [year, at] = [day.slice(0, 4), Math.floor((Number(day.slice(5, 7)) - 1) / 3)];
+  return { year, key: SEASONS[at], first: `${year}-${String(at * 3 + 1).padStart(2, "0")}-01` };
+}
+/** The first days of the four seasons of a year. */
+export const seasonsOf = (year: string) => SEASONS.map((key, at) => ({ key, first: `${year}-${String(at * 3 + 1).padStart(2, "0")}-01` }));
 
 export const otherMonth = (month: string, by: number) => Temporal.PlainDate.from(`${month}-01`).add({ months: by }).toString().slice(0, 7);
 export const weekdayOf = (day: string) => Temporal.PlainDate.from(day).dayOfWeek % 7;

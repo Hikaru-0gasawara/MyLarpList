@@ -2,6 +2,7 @@
 use chrono::{Datelike, NaiveDate, NaiveTime, Weekday};
 use serde_json::{json, Value};
 
+use super::dated::{Asking, Out, Span};
 use super::lists::{is_number, next_season, whole_day, Wanted};
 use super::text::{encode, facts, get_json_with, minutes, offset, pretty, rating, schedule, take, weekly, year_of, PAGE};
 use crate::found::{Details, Extra, Found, Popularity, Release};
@@ -76,37 +77,77 @@ pub fn listed(f: &dyn Fetch, key: Option<&str>, t: MediaType, w: &Wanted, page: 
     found_in(&get(f, key, &format!("{path}&limit={PAGE}&offset={}&nsfw={adult}", offset(page, PAGE)))?, t, adult)
 }
 
+/// The anime of a season, the best known first. Of the one that is on now, those that began before it and are still on the air too.
+pub fn season(f: &dyn Fetch, key: Option<&str>, t: MediaType, a: &Asking) -> Result<Vec<Out>, NetError> {
+    const MORE: &str = "end_date,broadcast,num_episodes,status,start_season";
+    let Span::Season(first) = a.span else { return Err(NetError::Refused) };
+    let (year, name) = super::lists::season(first);
+    let mut lists = vec![format!("anime/season/{year}/{name}?sort=anime_num_list_users&fields={FOUND_FIELDS},{MORE}&limit=500&nsfw={}", a.adult)];
+    if a.span.days(a.today).0 <= a.today && a.today <= a.span.days(a.today).1 {
+        lists.push(format!("anime/ranking?ranking_type=airing&fields={FOUND_FIELDS},{MORE}&limit=100&nsfw={}", a.adult));
+    }
+    let mut out: Vec<Out> = vec![];
+    for path in lists {
+        let reply = get(f, key, &path)?;
+        for hit in reply["data"].as_array().ok_or(NetError::Unreadable)? {
+            let n = &hit["node"];
+            // A clip of a song and an ad are no anime to follow.
+            let Some(kind) = str_at(n, "media_type").filter(|k| !matches!(*k, "music" | "cm" | "pv")) else { continue };
+            let Some(found) = one(n, t, a.adult).filter(|f| !out.iter().any(|o| o.found.code == f.code)) else { continue };
+            let here = n["start_season"]["year"] == year && n["start_season"]["season"] == name;
+            let [(_, airs), (_, until)] = on_air(n, str_at(n, "status") == Some("finished_airing"));
+            // Only what comes by the week goes on from one season to the next.
+            if here || airs.is_some() {
+                out.push(Out { airs, until, ..Out::new(found, if here { kind } else { "continuing" }) });
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// The works of a reply to `search`, `popular` or `listed`, and whether there is another page.
 fn found_in(reply: &Value, t: MediaType, adult: bool) -> Result<(Vec<Found>, bool), NetError> {
-    let k = kind(t);
     let hits = reply["data"].as_array().ok_or(NetError::Unreadable)?;
     let more = reply["paging"]["next"].is_string();
     let found = hits
         .iter()
-        .filter_map(|hit| {
-            let n = &hit["node"];
-            if t == MediaType::Manga && matches!(str_at(n, "media_type"), Some("light_novel" | "novel")) {
-                return None;
-            }
-            let is_adult = n["nsfw"] == "black";
-            (adult || !is_adult).then_some(())?;
-            Some(Found {
-                source: "myanimelist".into(),
-                code: format!("{k}/{}", n["id"].as_u64()?),
-                media_type: t,
-                title: title_of(n)?,
-                year: str_at(n, "start_date").and_then(year_of),
-                creator: String::new(),
-                thumb: str_at(&n["main_picture"], "medium").map(str::to_string),
-                adult: is_adult,
-                anime_like: false,
-                topics: n["genres"].as_array().into_iter().flatten().filter_map(|g| str_at(g, "name")).map(str::to_string).collect(),
-                on: whole_day(&n["start_date"]),
-            })
-        })
+        .filter_map(|hit| one(&hit["node"], t, adult))
         .take(PAGE)
         .collect();
     Ok((found, more))
+}
+
+fn one(n: &Value, t: MediaType, adult: bool) -> Option<Found> {
+    if t == MediaType::Manga && matches!(str_at(n, "media_type"), Some("light_novel" | "novel")) {
+        return None;
+    }
+    let is_adult = n["nsfw"] == "black";
+    (adult || !is_adult).then_some(())?;
+    Some(Found {
+        source: "myanimelist".into(),
+        code: format!("{}/{}", kind(t), n["id"].as_u64()?),
+        media_type: t,
+        title: title_of(n)?,
+        year: str_at(n, "start_date").and_then(year_of),
+        creator: String::new(),
+        thumb: str_at(&n["main_picture"], "medium").map(str::to_string),
+        adult: is_adult,
+        anime_like: false,
+        topics: n["genres"].as_array().into_iter().flatten().filter_map(|g| str_at(g, "name")).map(str::to_string).collect(),
+        on: whole_day(&n["start_date"]),
+    })
+}
+
+/// The day of the week of an anime that did not end, as facts.
+fn on_air(d: &Value, ended: bool) -> [(&'static str, Option<String>); 2] {
+    let (broadcast, count) = (&d["broadcast"], d["num_episodes"].as_u64().filter(|n| *n > 0));
+    let start = str_at(d, "start_date").and_then(|d| d.parse::<NaiveDate>().ok());
+    let hour = str_at(broadcast, "start_time").filter(|h| NaiveTime::parse_from_str(h, "%H:%M").is_ok()).map(|h| format!("T{h}")).unwrap_or_default();
+    // The first broadcast day from the start on. Without one, the start says the weekday only of what has an end or a count: something on the air for years has moved since.
+    let known = str_at(d, "end_date").is_some() || count.is_some();
+    let weekday = str_at(broadcast, "day_of_the_week").and_then(|d| d.parse::<Weekday>().ok());
+    let first = start.and_then(|start| weekday.and_then(|day| start.iter_days().take(7).find(|d| d.weekday() == day)).or(known.then_some(start)));
+    weekly(str_at(d, "media_type"), first.filter(|_| !ended).map(|on| format!("{on}{hour}")), first, str_at(d, "end_date"), count)
 }
 
 /// The sections of the work's page: the popularity and the facts. One with nothing in it is left out.
@@ -119,13 +160,6 @@ fn extras(d: &Value, ended: bool) -> Vec<(String, Extra)> {
     let (broadcast, titles) = (&d["broadcast"], &d["alternative_titles"]);
     let synonyms = titles["synonyms"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|s| !s.is_empty());
     let others: Vec<&str> = str_at(titles, "ja").into_iter().chain(synonyms).take(3).collect();
-    let start = str_at(d, "start_date").and_then(|d| d.parse::<NaiveDate>().ok());
-    let hour = str_at(broadcast, "start_time").filter(|h| NaiveTime::parse_from_str(h, "%H:%M").is_ok()).map(|h| format!("T{h}")).unwrap_or_default();
-    // The first broadcast day from the start on. Without one, the start says the weekday only of what has an end or a count: something on the air for years has moved since.
-    let known = str_at(d, "end_date").is_some() || count("num_episodes").is_some();
-    let weekday = str_at(broadcast, "day_of_the_week").and_then(|d| d.parse::<Weekday>().ok());
-    let first = start.and_then(|start| weekday.and_then(|day| start.iter_days().take(7).find(|d| d.weekday() == day)).or(known.then_some(start)));
-    let airs = weekly(str_at(d, "media_type"), first.filter(|_| !ended).map(|on| format!("{on}{hour}")), first, str_at(d, "end_date"), d["num_episodes"].as_u64());
     let facts = facts([
         ("format", str_at(d, "media_type").filter(|m| *m != "unknown").map(pretty)),
         ("schedule", schedule(&[str_at(broadcast, "day_of_the_week").unwrap_or_default()], str_at(broadcast, "start_time").unwrap_or_default(), Some("JST"))),
@@ -136,7 +170,7 @@ fn extras(d: &Value, ended: bool) -> Vec<(String, Extra)> {
         ("based_on", str_at(d, "source").filter(|s| *s != "unknown").map(pretty)),
         ("age_rating", str_at(d, "rating").map(|r| r.to_uppercase().replace('_', "-"))),
         ("also_known_as", Some(others.join("; ")).filter(|s| !s.is_empty())),
-    ].into_iter().chain(airs));
+    ].into_iter().chain(on_air(d, ended)));
     [popularity, facts].into_iter().flatten().map(|e| ("myanimelist".to_string(), e)).collect()
 }
 
@@ -407,5 +441,18 @@ mod tests {
         assert_eq!((&found[0].topics, found[0].on.as_deref()), (&vec!["Sci-Fi".to_string(), "Psychological".into()], Some("2026-10-01")));
         assert_eq!((found[1].year, &found[1].on), (Some(1998), &None), "a year is no day");
         assert!(!gives(Manga, &Wanted::New(day)) && !gives(Anime, &Wanted::Like("manga/7".into())) && !gives(Anime, &Wanted::Topic("Horror".into())));
+    }
+
+    #[test]
+    fn a_season_has_its_anime_by_format_and_what_goes_on_from_the_ones_before() {
+        use crate::sources::dated::{asking, told, Span};
+        let more = format!("fields={FOUND_FIELDS},end_date,broadcast,num_episodes,status,start_season");
+        let of = |name: &str| format!("{API}/anime/season/{name}?sort=anime_num_list_users&{more}&limit=500&nsfw=false");
+        let airing = format!("{API}/anime/ranking?ranking_type=airing&{more}&limit=100&nsfw=false");
+        let rec = Recorded::new(&[(&of("2026/fall"), 200, Some("myanimelist-month-hand.json")), (&airing, 200, Some("myanimelist-airing-hand.json"))]);
+        let all = season(&rec, Some(KEY), Anime, &asking(Span::season("2026-12-23".parse().unwrap()))).unwrap();
+        assert_eq!(told(&all), [("Example of Fall", "tv", None, Some("2026-10-04")), ("Example Movie", "movie", None, None), ("Example Without End", "continuing", None, Some("1999-10-20"))]);
+        assert_eq!((all[0].airs.as_deref(), all[0].until.as_deref()), (Some("2026-10-04T00:30"), Some("2026-12-27")));
+        assert_eq!((all[2].airs.as_deref(), &all[2].until), (Some("1999-10-24T23:15"), &None));
     }
 }

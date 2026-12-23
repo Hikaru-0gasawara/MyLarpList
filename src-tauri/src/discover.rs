@@ -26,7 +26,7 @@ const TOPICS: usize = 4;
 /// The most of one list of releases.
 const RELEASES: usize = 50;
 /// A list older than this is not shown any more, not even when nobody answers.
-const KEPT_DAYS: i64 = 30;
+pub(crate) const KEPT_DAYS: i64 = 30;
 
 /// A work that may be suggested.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -61,16 +61,16 @@ pub struct Releases {
 }
 
 #[derive(Serialize, Deserialize)]
-struct Kept<T> {
-    asked_at: NaiveDateTime,
+pub(crate) struct Kept<T> {
+    pub asked_at: NaiveDateTime,
     /// Some list did not come, and what it had said before is still here: the next opening asks again.
     #[serde(default)]
-    partial: bool,
-    lists: T,
+    pub partial: bool,
+    pub lists: T,
 }
 
 impl<T> Kept<T> {
-    fn fresh(&self, now: NaiveDateTime) -> bool {
+    pub fn fresh(&self, now: NaiveDateTime) -> bool {
         !self.partial && now - self.asked_at < Duration::days(1)
     }
 }
@@ -80,20 +80,25 @@ fn file(data_dir: &Path, what: &str, t: MediaType) -> PathBuf {
 }
 
 /// What was kept of the last time. One that is not there, too old, or not readable, is none: it is asked again.
-fn kept<T: DeserializeOwned>(data_dir: &Path, what: &str, t: MediaType, now: NaiveDateTime) -> Option<Kept<T>> {
+pub(crate) fn kept<T: DeserializeOwned>(data_dir: &Path, what: &str, t: MediaType, now: NaiveDateTime) -> Option<Kept<T>> {
+    kept_for(data_dir, what, t, now, KEPT_DAYS)
+}
+
+/// The same, not older than these days.
+pub(crate) fn kept_for<T: DeserializeOwned>(data_dir: &Path, what: &str, t: MediaType, now: NaiveDateTime, days: i64) -> Option<Kept<T>> {
     let kept: Kept<T> = serde_json::from_slice(&std::fs::read(file(data_dir, what, t)).ok()?).ok()?;
-    (kept.asked_at <= now && now - kept.asked_at < Duration::days(KEPT_DAYS)).then_some(kept)
+    (kept.asked_at <= now && now - kept.asked_at < Duration::days(days)).then_some(kept)
 }
 
 /// A list that cannot be kept is only asked for again.
-fn keep<T: Serialize>(data_dir: &Path, what: &str, t: MediaType, lists: Kept<T>) {
+pub(crate) fn keep<T: Serialize>(data_dir: &Path, what: &str, t: MediaType, lists: Kept<T>) {
     let path = file(data_dir, what, t);
     let _ = std::fs::create_dir_all(data_dir.join("discover"));
     let _ = serde_json::to_vec(&lists).map(|json| std::fs::write(path, json));
 }
 
 /// Whether a result is shown: neither adult ones without the setting, nor Japanese animation among the movies while the anime type is on.
-fn shown(f: &Found, settings: &Settings, anime_on: bool) -> bool {
+pub(crate) fn shown(f: &Found, settings: &Settings, anime_on: bool) -> bool {
     (settings.show_adult || !f.adult) && !(anime_on && f.anime_like)
 }
 
@@ -319,12 +324,12 @@ pub fn finish_releases(conn: &Connection, data_dir: &Path, settings: &Settings, 
 }
 
 /// Who a release is by: the names in "Milton Nascimento & Lô Borges", and the whole of it.
-fn each_artist(creator: &str) -> impl Iterator<Item = String> + '_ {
+pub(crate) fn each_artist(creator: &str) -> impl Iterator<Item = String> + '_ {
     std::iter::once(creator).chain(creator.split(['&', ',']).flat_map(|name| name.split(" feat. "))).map(|name| fold(name.trim())).filter(|name| !name.is_empty())
 }
 
 /// Who made the music of the list, each name whole: "Earth, Wind & Fire" is one band, and "Fire" is another.
-fn artists(conn: &Connection) -> rusqlite::Result<HashSet<String>> {
+pub(crate) fn artists(conn: &Connection) -> rusqlite::Result<HashSet<String>> {
     let creators: Vec<String> = conn.prepare("SELECT DISTINCT creator FROM work WHERE media_type = 'music' AND status <> 'dropped'")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
     // "Various Artists" signs hundreds a month.
     Ok(creators.iter().map(|c| fold(c.trim())).filter(|name| !name.is_empty() && name != "various artists").collect())

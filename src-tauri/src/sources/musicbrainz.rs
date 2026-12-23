@@ -1,12 +1,13 @@
 //! MusicBrainz: albums, no key, with the covers of the Cover Art Archive and the lists of ListenBrainz.
 use std::cmp::Reverse;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
-use serde_json::Value;
+use serde_json::{json, Value};
 
+use super::dated::{Asking, Out};
 use super::lists::{whole_day, Wanted};
 use super::order::empty;
-use super::text::{credits, encode, facts, get_json, minutes, offset, optional, rating, sounds, take, year_of, PAGE};
+use super::text::{credits, encode, facts, get_json, minutes, offset, optional, post_json, rating, sounds, take, year_of, PAGE};
 use crate::found::{Details, Episode, Extra, Found};
 use crate::net::{Fetch, NetError};
 use crate::works::MediaType;
@@ -88,19 +89,56 @@ pub fn gives(t: MediaType, w: &Wanted) -> bool {
 /// Every album and EP of the last month that MusicBrainz knows of: thousands, the same for everyone. Whose they are is looked up on this computer, so no name of an artist leaves it.
 pub fn listed(f: &dyn Fetch, _key: Option<&str>, t: MediaType, w: &Wanted, _page: u32, _adult: bool) -> Result<(Vec<Found>, bool), NetError> {
     let Wanted::New(day) = w else { return Err(NetError::Refused) };
-    let reply = get_json(f, &format!("{LISTENS}/explore/fresh-releases/?release_date={day}&days=30&sort=release_date&past=true&future=false"))?;
-    let mut out: Vec<Found> = vec![];
+    let all = fresh(f, &format!("release_date={day}&days=30&sort=release_date&past=true&future=false"))?;
     let mut seen = HashSet::new();
-    for r in list(&take(&mut { reply }["payload"], "releases")).iter().rev() {
-        let kind = |key: &str| r[key].as_str().unwrap_or_default();
-        let Some(code) = r["release_group_mbid"].as_str().filter(|_| matches!(kind("release_group_primary_type"), "Album" | "EP") && !SPOKEN.contains(&kind("release_group_secondary_type"))) else { continue };
-        let (Some(title), Some(by)) = (r["release_name"].as_str(), r["artist_credit_name"].as_str()) else { continue };
-        if seen.insert(code.to_string()) {
-            let date = r["release_date"].as_str().unwrap_or_default();
-            out.push(Found { on: whole_day(&r["release_date"]), ..found(t, code, title, by.into(), date) });
-        }
-    }
+    let out = all.iter().rev().filter(|r| !SPOKEN.contains(&second_kind(r))).filter_map(|r| album(r, t)).filter(|a| seen.insert(a.code.clone())).collect();
     Ok((out, false))
+}
+
+/// The releases of these days, of every kind.
+fn fresh(f: &dyn Fetch, query: &str) -> Result<Vec<Value>, NetError> {
+    let mut reply = get_json(f, &format!("{LISTENS}/explore/fresh-releases/?{query}"))?;
+    take(&mut take(&mut reply, "payload"), "releases").as_array_mut().map(std::mem::take).ok_or(NetError::Unreadable)
+}
+
+fn second_kind(r: &Value) -> &str {
+    r["release_group_secondary_type"].as_str().unwrap_or_default()
+}
+
+/// An album or an EP among them.
+fn album(r: &Value, t: MediaType) -> Option<Found> {
+    let code = r["release_group_mbid"].as_str().filter(|_| r["release_group_primary_type"] == "Album" || r["release_group_primary_type"] == "EP")?;
+    let on = whole_day(&r["release_date"]);
+    Some(Found { on, ..found(t, code, r["release_name"].as_str()?, r["artist_credit_name"].as_str()?.into(), r["release_date"].as_str().unwrap_or_default()) })
+}
+
+/// An album is well known when this many people on ListenBrainz listened to who made it.
+const LISTENERS: u64 = 5000;
+/// "Various Artists", who signs hundreds a month.
+const VARIOUS: &str = "89ad4ac3-39f7-470e-963a-56509c546377";
+
+/// The new albums and EPs of a month, those of the best known artists first. The others come too, marked: they are for who has the artist in the list, which is looked up on this computer.
+pub fn month(f: &dyn Fetch, _key: Option<&str>, t: MediaType, a: &Asking) -> Result<Vec<Out>, NetError> {
+    let (first, last) = a.span.days(a.today);
+    let by = |r: &Value| -> Vec<String> { list(&r["artist_mbids"]).iter().filter_map(Value::as_str).filter(|id| *id != VARIOUS).map(str::to_string).collect() };
+    // Another edition, a concert or a collection of an album is not a new one.
+    let all: Vec<(Vec<String>, Found)> = fresh(f, &format!("release_date={first}&days={}&sort=release_date&past=false&future=true", (last - first).num_days()))?
+        .iter()
+        .filter(|r| second_kind(r).is_empty())
+        .filter_map(|r| Some((by(r), album(r, t).filter(|a| a.on.is_some())?)))
+        .collect();
+    let mut artists: Vec<&String> = all.iter().flat_map(|(by, _)| by).collect();
+    artists.sort_unstable();
+    artists.dedup();
+    let mut known: HashMap<String, u64> = HashMap::new();
+    for some in artists.chunks(500) {
+        let reply = post_json(f, &format!("{LISTENS}/popularity/artist"), &json!({ "artist_mbids": some }).to_string())?;
+        known.extend(list(&reply).iter().filter_map(|a| Some((a["artist_mbid"].as_str()?.to_string(), a["total_user_count"].as_u64()?))));
+    }
+    let mut seen = HashSet::new();
+    let mut out: Vec<(u64, Found)> = all.into_iter().filter(|(_, a)| seen.insert(a.code.clone())).map(|(by, a)| (by.iter().filter_map(|id| known.get(id)).max().copied().unwrap_or(0), a)).collect();
+    out.sort_by_key(|(people, _)| Reverse(*people));
+    Ok(out.into_iter().map(|(people, a)| Out { little_known: people < LISTENERS, ..Out::new(a, "work") }).collect())
 }
 
 /// The albums everyone on ListenBrainz listened to the most, of all time.
@@ -340,5 +378,17 @@ mod tests {
         let rows: Vec<_> = found.iter().map(|f| (f.title.as_str(), f.creator.as_str(), f.year, f.on.as_deref())).collect();
         assert_eq!((&rows[..], more), (&[("Déjà Entendu", "1911ATNL", Some(2026), Some("2026-12-02")), ("2026-11-21: Blue Cross Arena, Rochester, NY", "Goose", Some(2026), Some("2026-11-22")), ("Life on Earth", "1911ATNL", Some(2026), Some("2026-11-22"))][..], false));
         assert!(!gives(Music, &Wanted::Best));
+    }
+
+    #[test]
+    fn the_albums_of_a_month_come_by_how_known_the_artist_is() {
+        use crate::sources::dated::{asking, told, Span};
+        let fresh = format!("{LISTENS}/explore/fresh-releases/?release_date=2027-01-01&days=30&sort=release_date&past=false&future=true");
+        let people = format!(r#"POST {LISTENS}/popularity/artist {{"artist_mbids":["1f43d76f-8edf-44f6-aaf1-b65f05ad9402","6a93afbb-257f-4166-b389-9f2a1e5c5df8"]}}"#);
+        let rec = Recorded::new(&[(&fresh, 200, Some("musicbrainz-month.json")), (&people, 200, Some("musicbrainz-listeners.json"))]);
+        let all = month(&rec, None, Music, &asking(Span::month("2027-01-01".parse().unwrap()))).unwrap();
+        // Neither a single nor a concert.
+        assert_eq!(told(&all), [("The Teardrop Throbs", "work", None, Some("2027-01-22")), ("All the King's Men", "work", None, Some("2027-01-22"))]);
+        assert!(!all[1].little_known);
     }
 }

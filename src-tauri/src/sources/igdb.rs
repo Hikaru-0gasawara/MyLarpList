@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use chrono::{DateTime, Datelike, Days, NaiveDate, Utc};
 use serde_json::Value;
 
+use super::dated::{Asking, Out};
 use super::lists::{is_number, topics, word, Wanted};
 use super::order::{empty, TITLE, YEAR};
 use super::text::{encode, facts, fold, offset, rating, year_of, youtube, PAGE};
@@ -85,12 +86,15 @@ pub fn popular(f: &dyn Fetch, key: Option<&str>, t: MediaType, page: u32, adult:
 /// The numbers of its themes, by the topic each one is.
 const THEMES: [(&str, u64); 12] = [("Action", 1), ("Fantasy", 17), ("Sci-fi", 18), ("Horror", 19), ("Thriller", 20), ("Survival", 21), ("History", 22), ("Comedy", 27), ("Drama", 31), ("War", 39), ("Mystery", 43), ("Romance", 44)];
 
+fn second(day: NaiveDate) -> i64 {
+    day.and_time(chrono::NaiveTime::MIN).and_utc().timestamp()
+}
+
 /// The order of a list and what narrows it.
 fn query(t: MediaType, w: &Wanted) -> Option<(String, String)> {
     if t != MediaType::Game {
         return None;
     }
-    let second = |day: NaiveDate| day.and_time(chrono::NaiveTime::MIN).and_utc().timestamp();
     // Before a game is out there are only those who wait for it, which it calls hypes.
     let awaited = |only: String| Some(("sort hypes desc;".to_string(), format!(" & hypes > 0 & {only}")));
     match w {
@@ -115,6 +119,14 @@ pub fn listed(f: &dyn Fetch, key: Option<&str>, t: MediaType, w: &Wanted, page: 
     let reply = ask(f, key, "games", &format!("fields {}; where id = {code}; limit 1;", fields.join(",")))?;
     let found = each(&reply.as_array().ok_or(NetError::Unreadable)?.first().unwrap_or(&Value::Null)["similar_games"]).filter_map(|game| one(game, t)).filter(|f| adult || !f.adult).collect();
     Ok((found, false))
+}
+
+/// The games that come out on a day of this month for the first time, the most awaited first.
+pub fn month(f: &dyn Fetch, key: Option<&str>, t: MediaType, a: &Asking) -> Result<Vec<Out>, NetError> {
+    let (first, last) = a.span.days(a.today);
+    let only = format!(" & (hypes > 0 | total_rating_count > 0) & first_release_date >= {} & first_release_date < {}", second(first), second(last + Days::new(1)));
+    let (found, _) = list(f, key, t, 1, a.adult, "sort hypes desc;", &only)?;
+    Ok(found.into_iter().filter(|g| g.on.is_some()).map(|g| Out::new(g, "work")).collect())
 }
 
 /// A page of games, and whether there is another. An edition of a game is not one more game.
@@ -465,5 +477,14 @@ mod tests {
         let titles = |adult| listed(&rec, Some(KEY), Game, &Wanted::Like("7".into()), 1, adult).unwrap().0.into_iter().map(|f| f.title).collect::<Vec<_>>();
         assert_eq!((titles(false), titles(true).len()), (vec!["Example Quest".to_string()], 2));
         assert!(!gives(Game, &Wanted::Like("7; fields *".into())) && !gives(Game, &Wanted::Topic("Cyberpunk".into())));
+    }
+
+    #[test]
+    fn the_games_of_a_month_are_those_with_a_day() {
+        use crate::sources::dated::{asking, told, Span};
+        let only = " & (hypes > 0 | total_rating_count > 0) & first_release_date >= 1801440000 & first_release_date < 1803859200 & (themes = null | themes != (42))";
+        let rec = Recorded::new(&[(TOKEN_CALL, 200, Some("igdb-token.json")), (&games("sort hypes desc;", only, 0), 200, Some("igdb-month-hand.json"))]);
+        let all = month(&rec, Some(KEY), Game, &asking(Span::month("2027-02-01".parse().unwrap()))).unwrap();
+        assert_eq!(told(&all), [("Persona 4 Revival", "work", None, Some("2027-02-18")), ("Only on a Console", "work", None, Some("2027-02-19"))]);
     }
 }

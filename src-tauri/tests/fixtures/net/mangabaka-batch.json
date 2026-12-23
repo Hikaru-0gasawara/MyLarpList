@@ -1,0 +1,314 @@
+{
+ "status": 200,
+ "data": [
+  {
+   "id": 104397,
+   "title": "Chronicles of an Aristocrat Reborn in Another World",
+   "type": "novel",
+   "content_rating": "safe",
+   "year": 2017,
+   "authors": [
+    "Yashu"
+   ],
+   "status": "releasing",
+   "titles": [
+    {
+     "language": "en",
+     "traits": [
+      "official"
+     ],
+     "title": "Chronicles of an Aristocrat Reborn in Another World",
+     "note": null,
+     "is_primary": true
+    },
+    {
+     "language": "en",
+     "traits": [],
+     "title": "Chronicles of an Aristocrat Reborn in Another World: The Apostle of the Gods Who Know No Self-Restraint",
+     "note": null,
+     "is_primary": false
+    }
+   ],
+   "published": {
+    "start_date": "2017-06-15",
+    "end_date": null,
+    "start_date_is_estimated": false,
+    "end_date_is_estimated": null
+   },
+   "cover": {
+    "url_template": "https://cdn.mangabaka.org/plain/w{width}/aHR0cHM6Ly9pbWFnZXMubWFuZ2FiYWthLmRldi9lL2YvOS8xL2YvNy83L2UvMzE0Mi80OWFmL2FmZDMvZGRhMWRiZTAzM2E2.{format}"
+   },
+   "popularity": {
+    "global": {
+     "current": 32420
+    }
+   }
+  },
+  {
+   "id": 2199,
+   "title": "Kirio Fan Club",
+   "type": "manga",
+   "content_rating": "safe",
+   "year": 2022,
+   "authors": [
+    "Chikyuno Osakana Ponchan"
+   ],
+   "status": "completed",
+   "titles": [
+    {
+     "language": "ja-Latn",
+     "traits": [
+      "native"
+     ],
+     "title": "Kirio Fan Club",
+     "note": null,
+     "is_primary": true
+    },
+    {
+     "language": "en",
+     "traits": [
+      "official"
+     ],
+     "title": "Kirio Fan Club",
+     "note": null,
+     "is_primary": true
+    }
+   ],
+   "published": {
+    "start_date": "2022-10-14",
+    "end_date": "2024-08-08",
+    "start_date_is_estimated": false,
+    "end_date_is_estimated": false
+   },
+   "cover": {
+    "url_template": "https://cdn.mangabaka.org/plain/w{width}/aHR0cHM6Ly9pbWFnZXMubWFuZ2FiYWthLmRldi9jL2MvNy80LzgvMC9iL2QvMjkzNy80ZDFkL2JlMjQvYjYxODg0MDA5Mjky.{format}"
+   },
+   "popularity": {
+    "global": {
+     "current": 18875
+    }
+   }
+  },
+  {
+   "id": 512,
+   "title": "Rent-A-Girlfriend",
+   "type": "manga",
+   "content_rating": "suggestive",
+   "year": 2017,
+   "authors": [
+    "Reiji Miyajima"
+   ],
+   "status": "releasing",
+   "titles": [
+    {
+     "language": "en",
+     "traits": [],
+     "title": "I'd Like to Borrow a Girlfriend",
+     "note": null,
+     "is_primary": false
+    },
+    {
+     "language": "ja-Latn",
+     "traits": [
+      "native"
+     ],
+     "title": "Kanojo, Okarishimasu",
+     "note": null,
+     "is_primary": true
+    }
+   ],
+   "published": {
+    "start_date": "2017-07-12",
+    "end_date": null,
+    "start_date_is_estimated": false,
+    "end_date_is_estimated": null
+   },
+   "cover": {
+    "url_template": "https://cdn.mangabaka.org/plain/w{width}/aHR0cHM6Ly9pbWFnZXMubWFuZ2FiYWthLmRldi83LzAvZC84LzEvNi8wL2QvMTg2My80ZGZhLzkxOTIvMjVkZDhkODI5ZDg4.{format}"
+   },
+   "popularity": {
+    "global": {
+     "current": 221
+    }
+   }
+  },
+  {
+   "id": 57790,
+   "title": "Dungeon People",
+   "type": "manga",
+   "content_rating": "safe",
+   "year": 2020,
+   "authors": [
+    "Sui Futami"
+   ],
+   "status": "releasing",
+   "titles": [
+    {
+     "language": "ja-Latn",
+     "traits": [
+      "native"
+     ],
+     "title": "Dungeon no Naka no Hito",
+     "note": null,
+     "is_primary": true
+    },
+    {
+     "language": "en",
+     "traits": [
+      "official"
+     ],
+     "title": "Dungeon People",
+     "note": null,
+     "is_primary": true
+    }
+   ],
+   "published": {
+    "start_date": "2020-06-19",
+    "end_date": null,
+    "start_date_is_estimated": false,
+    "end_date_is_estimated": null
+   },
+   "cover": {
+    "url_template": "https://cdn.mangabaka.org/plain/w{width}/aHR0cHM6Ly9pbWFnZXMubWFuZ2FiYWthLmRldi8xLzQvMi83LzYvMi9kLzcvMzZlMy80NGI4L2FlMmIvM2E4Yjc3Y2MwYTk5.{format}"
+   },
+   "popularity": {
+    "global": {
+     "current": 14791
+    }
+   }
+  },
+  {
+   "id": 61722,
+   "title": "For Grown-ups Only",
+   "type": "manga",
+   "content_rating": "pornographic",
+   "year": 2020,
+   "authors": [
+    "Shin Kawamaru"
+   ],
+   "status": "releasing",
+   "titles": [
+    {
+     "language": "en",
+     "traits": [
+      "official"
+     ],
+     "title": "For Grown-ups Only",
+     "note": null,
+     "is_primary": true
+    },
+    {
+     "language": "en",
+     "traits": [],
+     "title": "For Grown-ups Only Too",
+     "note": null,
+     "is_primary": false
+    }
+   ],
+   "published": {
+    "start_date": "2020-01-29",
+    "end_date": null,
+    "start_date_is_estimated": false,
+    "end_date_is_estimated": null
+   },
+   "cover": {
+    "url_template": "https://cdn.mangabaka.org/plain/w{width}/aHR0cHM6Ly9pbWFnZXMubWFuZ2FiYWthLmRldi8zL2UvYi9mLzgvMy9iLzQvY2RmNC80MGIxL2JjMmMvZjAwMGM1YmM2MDc4.{format}"
+   },
+   "popularity": {
+    "global": {
+     "current": 33942
+    }
+   }
+  },
+  {
+   "id": 69738,
+   "title": "In Such a Small World",
+   "type": "manga",
+   "content_rating": "safe",
+   "year": 2023,
+   "authors": [
+    "Natsuki Takaya"
+   ],
+   "status": "completed",
+   "titles": [
+    {
+     "language": "en",
+     "traits": [
+      "official"
+     ],
+     "title": "In Such a Small World",
+     "note": null,
+     "is_primary": true
+    },
+    {
+     "language": "ja-Latn",
+     "traits": [
+      "native"
+     ],
+     "title": "Kakumo Chiisaki Sekai nite",
+     "note": null,
+     "is_primary": true
+    }
+   ],
+   "published": {
+    "start_date": "2023-09-04",
+    "end_date": "2025-07-14",
+    "start_date_is_estimated": false,
+    "end_date_is_estimated": false
+   },
+   "cover": {
+    "url_template": "https://cdn.mangabaka.org/plain/w{width}/aHR0cHM6Ly9pbWFnZXMubWFuZ2FiYWthLmRldi9kL2YvYS9mLzYvOC9lL2MvODI0MC80Y2YwL2JhZTYvNWRmODA4ZGQzODY3.{format}"
+   },
+   "popularity": {
+    "global": {
+     "current": 52857
+    }
+   }
+  },
+  {
+   "id": 83,
+   "title": "Blue Lock",
+   "type": "manga",
+   "content_rating": "safe",
+   "year": 2018,
+   "authors": [
+    "Muneyuki Kaneshiro"
+   ],
+   "status": "releasing",
+   "titles": [
+    {
+     "language": "en",
+     "traits": [
+      "official"
+     ],
+     "title": "Blue Lock",
+     "note": null,
+     "is_primary": true
+    },
+    {
+     "language": "ja-Latn",
+     "traits": [
+      "native"
+     ],
+     "title": "BLUELOCK",
+     "note": null,
+     "is_primary": true
+    }
+   ],
+   "published": {
+    "start_date": "2018-08-01",
+    "end_date": null,
+    "start_date_is_estimated": false,
+    "end_date_is_estimated": null
+   },
+   "cover": {
+    "url_template": "https://cdn.mangabaka.org/plain/w{width}/aHR0cHM6Ly9pbWFnZXMubWFuZ2FiYWthLmRldi9hLzkvMy9hL2EvMi8yLzkvZmQ0MS80NDY4L2E3MzQvYWY4NzFiYmMxYWUy.{format}"
+   },
+   "popularity": {
+    "global": {
+     "current": 29
+    }
+   }
+  }
+ ]
+}

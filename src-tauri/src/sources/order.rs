@@ -247,7 +247,7 @@ pub fn hides_anime(conn: &Connection, vault: &dyn Vault, s: &Settings) -> Result
 }
 
 /// The Sources of the type, in the person's order.
-fn in_order(settings: &Settings, t: MediaType) -> Vec<&'static SourceDef> {
+pub(crate) fn in_order(settings: &Settings, t: MediaType) -> Vec<&'static SourceDef> {
     settings.source_order.get(&t).into_iter().flatten().filter_map(|id| SOURCES.iter().find(|d| d.id == id)).collect()
 }
 
@@ -313,6 +313,25 @@ pub(crate) fn first_ready(conn: &Connection, vault: &dyn Vault, settings: &Setti
         }
     }
     Ok(None)
+}
+
+/// The ready Sources of the type that are `wanted`, up to `most`, in the person's order, each with its call counted. One whose calls of today are spent is left out. One that `told` already counts among the most, and is not asked.
+pub(crate) fn every_ready(conn: &Connection, vault: &dyn Vault, settings: &Settings, t: MediaType, today: NaiveDate, wanted: impl Fn(&str) -> bool, told: impl Fn(&str) -> bool, most: usize) -> Result<Vec<Asked>, SourceError> {
+    let (mut all, mut left) = (vec![], most);
+    for def in in_order(settings, t).into_iter().filter(|d| wanted(d.id)) {
+        if left == 0 {
+            break;
+        }
+        let Some(asked) = ready(conn, vault, settings, def)? else { continue };
+        if !told(def.id) {
+            match count_call(conn, def.id, today) {
+                Err(SourceError::DailyCap(_)) => continue,
+                other => all.extend(other.map(|()| asked).map(Some)?),
+            }
+        }
+        left -= 1;
+    }
+    Ok(all)
 }
 
 /// The Source that gives one more page of what it answered, with its call counted.

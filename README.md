@@ -107,6 +107,7 @@ What leaves your computer from stage B on:
 - When Sources give more than one synopsis, a Work keeps the one in Portuguese, unless it is under 500 characters and the one in English says at least twice as much.
 - Wikipedia gives a synopsis, a cover, the people and the scores of the critics to a Work that the other Sources left without them, or with a synopsis under 500 characters. It also answers a search for games, comics and board games, and for movies while TMDB has no key and the IMDb Catalog is not on this computer or found nothing. The text is the article's synopsis section, never its plot; how the article starts only fills an album, or a Work with no other synopsis. Wikidata gets the Work's code (such as its IMDb, Steam or MusicBrainz id) and answers with its article; only a search of those four types also sends its text. It needs no key and can be turned off like any Source. The page of the Work links the article the text came from (CC BY-SA 4.0).
 - Discover asks for pages of popular, best rated or new Works, or of the genre you pick in Browse, or gets a cover by its code or address. Nothing else goes with it. The Suggestions are the exception: they send the codes of some Works you liked and the names of some genres you like, as told above, and nothing else. Turn them off and neither is sent.
+- The Calendar and Season ask for a month, a season, or what is ahead. TMDB and Steam also get the country you chose for where to watch. Nothing of your list goes with it: what you have is matched on your computer.
 - A few Sources ask others for part of a page: MusicBrainz takes the covers from the Cover Art Archive and the popular albums from ListenBrainz; Open Library asks BrasilAPI for a synopsis in Portuguese, with the ISBN; and the episodes of a podcast come from the feed of that podcast, on the server its makers chose. Turning the Source off turns these off too.
 - The address of a photo of the cast or the crew, or of a service logo, goes to the Source that serves it (TMDB, TVmaze, Kitsu, VNDB, IGDB, Comic Vine, Open Library, or Wikimedia Commons for Wikipedia), only while that Source is on. The pictures are kept until the app opens again. A trailer opens in your browser.
 - "Look up on Wikipedia" and "Look up on IMDb", in the window of a person, open a search for that name in your browser. The app sends no name by itself.
@@ -120,11 +121,26 @@ The credits of the Sources in use are in Settings, Data. The page of a Work link
 
 ## The Calendar
 
-- The Calendar page shows the dates of your list as a month or as a list, for all types or for one. A click on a date opens the Work.
+- The Calendar page shows the dates of your list as a month, as 3 weeks from this one on, or as a list, for all types or for one. A click on a date opens the Work.
 - A Schedule is a rule you make: some weekdays, every so many days, or one date, with an hour in any time zone, an end and a pause for a hiatus. It can belong to a Work or stand alone, such as a radio show. Its dates are worked out when they are shown, and daylight saving is respected in its zone and in yours.
 - Dates with a dashed outline come from your Sources and are only expected: the episodes of a series, the day and hour an anime airs in Japan (shown in your time), and releases. Your own Schedule for a Work takes their place.
 - The page of each Work says what comes next, and a Schedule can be made there too.
-- Export writes the dates of the next 12 months to an `.ics` file for Google Calendar or Outlook. It is a copy of that moment: the file does not change by itself later. Nothing is sent anywhere.
+- Export writes the dates of the next 12 months to an `.ics` file for Google Calendar or Outlook. It is a copy of that moment: the file does not change by itself later. Nothing is sent anywhere. New releases of Works outside your list are not in it.
+
+**New releases**
+
+- Besides your list, the Calendar shows what comes out on each day, in the months ahead and in the ones that went by: movies in theaters in your country, and those that open abroad and have no day here in the months on the screen, marked so (TMDB, with a key), premieres and new seasons of series (TVmaze, and TMDB with a key), premieres and weekly episodes of anime (Kitsu or MyAnimeList), new volumes of manga in English (MangaBaka), games (Steam, VNDB, and IGDB with its keys) and albums (ListenBrainz, through MusicBrainz).
+- "New releases" turns all of it on or off, and each type has a button of its own. What you choose is kept. Turned off, no Source is asked.
+- Your own dates come first, in a frame. The releases follow without one, the best known first, up to 60 of each type in a month (of games, what is out and what is to come in turn), plus those of Works and artists in your list. A Work you hid from Discover or dropped does not show.
+- Only what has an exact day shows: a game that is out "in 2027" is on no day. The episodes of an anime are a guess from today on, since a week may be skipped.
+- What cannot be shown for lack of an honest Source: books, comics, podcasts, audiobooks, board games and videos, volumes of manga in Portuguese, and the chapters of manga. TVmaze and MangaBaka only look ahead, so past volumes are the ones the app saw, and past premieres of series need the TMDB key.
+- The Sources are asked once a day for each month you open, or when you press Ask again now. A Source that you turn off no longer shows, and one that you turn on is asked on your next visit.
+
+## Season
+
+- The Season page shows the anime of a season (winter, spring, summer or fall) by format, with what goes on from the seasons before, and the manga that began in it: the best known of Japan, Korea and China. Any season can be opened, before or after this one, and sorted by popularity, day or title.
+- Under each cover is its next episode or the day it began. A Work without a known day says so.
+- Anime comes from Kitsu or MyAnimeList, and manga from MangaBaka. No other type comes out in seasons; the others are on the Calendar.
 
 ## Measurements
 

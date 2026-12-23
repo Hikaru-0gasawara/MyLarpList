@@ -54,7 +54,7 @@ O menu lateral tem **duas ilhas** e um pé fixo **(você)**.
 
 | Parte | Itens, na ordem inicial | O que a pessoa pode mudar |
 |---|---|---|
-| Ilha de cima | Home, Discover, Progress, Calendar, Statistics, Journal, Collections | esconder e reordenar cada item |
+| Ilha de cima | Home, Discover, Progress, Calendar, Season, Statistics, Journal, Collections | esconder e reordenar cada item |
 | Ilha de baixo | Everything e os doze tipos | esconder e reordenar cada item |
 | Pé | Settings | nada |
 
@@ -282,6 +282,8 @@ Exemplo: "One Piece, todo domingo, 00:00 de Tóquio". As datas seguintes são ca
 **Quando as duas falam da mesma obra (minha, 2026-12-22).** A agenda da pessoa vale mais: enquanto ela repete, as datas das fontes para aquela obra somem. O dia de um anime só é estimado de hoje em diante, por até 90 dias ou até o fim conhecido, e só quando a fonte dá o próximo episódio, o fim ou o total; sem isso, o app não chuta. Episódios que saem juntos aparecem numa linha só. Obras largadas não entram.
 
 **Tela.** Visão de mês e visão em lista, filtro por tipo. Clicar numa data abre a obra. A página da obra mostra a próxima data e as agendas dela **(minha, 2026-12-22)**. A pessoa pode exportar os próximos 12 meses num arquivo `.ics` para o Google Calendar ou o Outlook; é um arquivo salvo uma vez, não um endereço que fica no ar. Aviso do Windows na hora de um lançamento fica para depois **(minha)**.
+
+**Lançamentos fora da lista (você, 2026-12-23).** O calendário mostra também o que sai em cada dia, mesmo que não esteja na lista, com uma chave para ligar e desligar tudo e um botão por tipo. Há uma visão de 3 semanas. Filmes, séries e jogos ficam no calendário; anime e mangá têm ainda a página **Season**, com as obras de cada estação do ano. Desenho e fontes em [2026-12-23-release-calendar.md](../plans/2026-12-23-release-calendar.md).
 
 ## Sincronizar
 

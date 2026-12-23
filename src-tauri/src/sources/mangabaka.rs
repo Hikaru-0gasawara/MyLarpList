@@ -1,10 +1,14 @@
 //! MangaBaka: manga, no key. It asks for its name and a link wherever its data shows.
 //! It repeats the scores of AniList, MyAnimeList and others, but says that it cannot pass those on: they stay out.
+use std::collections::{HashMap, HashSet};
+
 use serde_json::Value;
 
+use super::dated::{Asking, Out};
+use super::lists::whole_day;
 use super::order::empty;
 use super::synopsis::{portuguese, tidy};
-use super::text::{crew, encode, exact_first, facts, fold, get_json, plain, pretty, rating, year_of, PAGE};
+use super::text::{crew, encode, exact_first, facts, fold, get_json, plain, pretty, rating, take, year_of, PAGE};
 use super::wikitext::cut;
 use crate::found::{Details, Found, Release};
 use crate::net::{Fetch, NetError};
@@ -67,29 +71,101 @@ fn base36(mut n: u64) -> String {
 }
 
 pub fn search(f: &dyn Fetch, _key: Option<&str>, t: MediaType, text: &str, page: u32, adults: bool) -> Result<(Vec<Found>, bool), NetError> {
-    let clean = if adults { "" } else { "&not_content_rating=erotica&not_content_rating=pornographic" };
-    let reply = get_json(f, &format!("{API}/series/search?q={}&limit={PAGE}&page={page}&type_not=novel{clean}", encode(text)))?;
+    let reply = get_json(f, &format!("{API}/series/search?q={}&limit={PAGE}&page={page}&type_not=novel{}", encode(text), clean(adults)))?;
     let hits = reply["data"].as_array().ok_or(NetError::Unreadable)?;
-    let found = hits
-        .iter()
-        .filter(|s| adults || !adult(s))
-        .filter_map(|s| {
-            Some(Found {
-                source: "mangabaka".into(),
-                code: s["id"].as_u64()?.to_string(),
-                media_type: t,
-                title: title(s)?.to_string(),
-                year: s["year"].as_i64().map(|y| y as i32),
-                creator: names(&s["authors"]).join(", "),
-                thumb: cover(s, 240),
-                adult: adult(s),
-                anime_like: false,
-                topics: vec![],
-                on: None,
-            })
-        })
-        .collect();
+    let found = hits.iter().filter_map(|s| one(s, t, adults)).collect();
     Ok((exact_first(found, text), reply["pagination"]["next"].is_string()))
+}
+
+fn clean(adults: bool) -> &'static str {
+    if adults { "" } else { "&not_content_rating=erotica&not_content_rating=pornographic" }
+}
+
+fn one(s: &Value, t: MediaType, adults: bool) -> Option<Found> {
+    (adults || !adult(s)).then_some(())?;
+    Some(Found {
+        source: "mangabaka".into(),
+        code: s["id"].as_u64()?.to_string(),
+        media_type: t,
+        title: title(s)?.to_string(),
+        year: s["year"].as_i64().map(|y| y as i32),
+        creator: names(&s["authors"]).join(", "),
+        thumb: cover(s, 240),
+        adult: adult(s),
+        anime_like: false,
+        topics: vec![],
+        on: None,
+    })
+}
+
+/// The manga that began in a season, the best known first: two hundred of Japan, and a hundred of the webtoons of Korea and China, which would bury them.
+pub fn season(f: &dyn Fetch, _key: Option<&str>, t: MediaType, a: &Asking) -> Result<Vec<Out>, NetError> {
+    let (first, last) = a.span.days(a.today);
+    let mut out = vec![];
+    for (types, pages) in [("type=manga", 2), ("type=manhwa&type=manhua", 1)] {
+        for page in 1..=pages {
+            let reply = get_json(f, &format!("{API}/series/search?published_start_date_lower={first}&published_start_date_upper={last}&{types}{}&sort_by=popularity_asc&limit=100&page={page}", clean(a.adult)))?;
+            for s in reply["data"].as_array().ok_or(NetError::Unreadable)? {
+                // A story of one chapter began and ended on the same day: it follows no season.
+                if s["published"]["start_date"] == s["published"]["end_date"] {
+                    continue;
+                }
+                let on = date(s, "start").filter(|d| d.len() == 10);
+                out.extend(one(s, t, a.adult).map(|found| Out::new(Found { on, ..found }, s["type"].as_str().unwrap_or("manga"))));
+            }
+            if !reply["pagination"]["next"].is_string() {
+                break;
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// How far ahead the volumes are read, and in how many pages at most: about two hundred and thirty come out a month.
+const AHEAD: u32 = 60;
+const PAGES: u32 = 12;
+
+/// The volumes of the English editions that come out in the next weeks, those of the best known series first. Nobody without a key has the ones of Japan by their day.
+pub fn ahead(f: &dyn Fetch, _key: Option<&str>, t: MediaType, a: &Asking) -> Result<Vec<Out>, NetError> {
+    let mut volumes = vec![];
+    for page in 1..=PAGES {
+        let mut reply = get_json(f, &format!("{API}/works/upcoming?days={AHEAD}&limit=50&page={page}"))?;
+        let more = reply["pagination"]["next"].is_string();
+        volumes.extend(take(&mut reply, "data").as_array_mut().map(std::mem::take).ok_or(NetError::Unreadable)?);
+        if !more {
+            break;
+        }
+    }
+    // A volume does not say what its series is: a novel, or an adult one.
+    let mut ids: Vec<u64> = volumes.iter().filter_map(|v| v["series_id"].as_u64()).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    let mut series = HashMap::new();
+    for some in ids.chunks(50) {
+        let asked: Vec<String> = some.iter().map(|id| format!("id={id}")).collect();
+        let mut reply = get_json(f, &format!("{API}/series/batch?{}", asked.join("&")))?;
+        for s in take(&mut reply, "data").as_array_mut().map(std::mem::take).ok_or(NetError::Unreadable)? {
+            series.extend(s["id"].as_u64().map(|id| (id, s)));
+        }
+    }
+    let (mut out, mut seen) = (vec![], HashSet::new());
+    for v in &volumes {
+        let Some((id, s)) = v["series_id"].as_u64().and_then(|id| Some((id, series.get(&id)?))).filter(|(_, s)| s["type"] != "novel") else { continue };
+        // On paper and to read on a screen are one volume. Another edition counts its own: the sixth omnibus is no sixth volume.
+        let edition = v["collections"][0]["edition"]["name"].as_str().filter(|e| *e != "Standard Edition");
+        let number = v["sequence_string"].as_str().filter(|n| *n != "0");
+        let part = match (number, edition) {
+            (Some(n), Some(e)) => Some(format!("{n} ({e})")),
+            (n, e) => n.or(e).map(str::to_string),
+        };
+        let (Some(day), Some(found)) = (whole_day(&v["release_date"]), one(s, t, a.adult)) else { continue };
+        if v["count_type"] == "main" && seen.insert((id, part.clone())) {
+            let place = s["popularity"]["global"]["current"].as_u64().unwrap_or(u64::MAX);
+            out.push((place, Out { part, ..Out::new(Found { on: Some(day), ..found }, "volume") }));
+        }
+    }
+    out.sort_by_key(|(place, _)| *place);
+    Ok(out.into_iter().map(|(_, o)| o).collect())
 }
 
 pub fn details(f: &dyn Fetch, _key: Option<&str>, t: MediaType, code: &str) -> Result<Details, NetError> {
@@ -269,5 +345,33 @@ mod tests {
         let at = |path: &str| format!("https://api.mangabaka.org/v1/source/{path}");
         let rec = Recorded::new(&[(&at("my-anime-list/1"), 404, Some("mangabaka-none.json")), (&at("kitsu/38"), 200, Some("mangabaka-source-one-piece.json"))]);
         assert_eq!(lookup(&rec, None, Manga, &pairs(&[("myanimelist", "manga/1"), ("kitsu", "manga/38")])).unwrap().map(|d| d.code).as_deref(), Some("377"));
+    }
+
+    #[test]
+    fn the_volumes_ahead_are_of_manga_each_once_the_best_known_first() {
+        use crate::sources::dated::{asking, told, Span};
+        let batch = format!("{API}/series/batch?id=83&id=512&id=2199&id=57790&id=61722&id=69738&id=104397");
+        let rec = Recorded::new(&[(&format!("{API}/works/upcoming?days=60&limit=50&page=1"), 200, Some("mangabaka-upcoming.json")), (&batch, 200, Some("mangabaka-batch.json"))]);
+        let all = ahead(&rec, None, Manga, &asking(Span::Ahead)).unwrap();
+        // No novel, no adult one, and one row for what comes on paper and to read on a screen.
+        assert_eq!(told(&all), [
+            ("Blue Lock", "volume", Some("6 (Omnibus Edition)"), Some("2026-12-29")),
+            ("Rent-A-Girlfriend", "volume", Some("40"), Some("2026-12-29")),
+            ("Dungeon People", "volume", Some("7"), Some("2026-12-29")),
+            ("Kirio Fan Club", "volume", Some("5"), Some("2026-12-29")),
+            ("In Such a Small World", "volume", Some("Complete Edition"), Some("2026-12-29")),
+        ]);
+        let adults = ahead(&rec, None, Manga, &Asking { adult: true, ..asking(Span::Ahead) }).unwrap();
+        assert!(adults.len() == 6 && adults.iter().any(|o| o.found.adult));
+    }
+
+    #[test]
+    fn the_manga_of_a_season_began_in_it_and_have_more_than_one_chapter() {
+        use crate::sources::dated::{asking, told, Span};
+        let of = |types: &str| format!("{API}/series/search?published_start_date_lower=2026-10-01&published_start_date_upper=2026-12-31&{types}&not_content_rating=erotica&not_content_rating=pornographic&sort_by=popularity_asc&limit=100&page=1");
+        let rec = Recorded::new(&[(&of("type=manga"), 200, Some("mangabaka-season-manga.json")), (&of("type=manhwa&type=manhua"), 200, Some("mangabaka-season-webtoons.json"))]);
+        let all = season(&rec, None, Manga, &asking(Span::season("2026-12-23".parse().unwrap()))).unwrap();
+        assert_eq!((all.len(), told(&all)[0]), (3, ("Can't Stop Thinking About Your Hair", "manga", None, Some("2026-10-05"))));
+        assert_eq!(told(&all)[2], ("Hogamdoro Skill Boksa!", "manhwa", None, Some("2026-10-02")));
     }
 }

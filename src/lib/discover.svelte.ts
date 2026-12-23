@@ -108,10 +108,10 @@ export function askReleases(types: MediaType[], again = false) {
   for (const x of types) if (t.discover.lists[x]) ask(app.popular.releases, x, again || x === "music", () => api.releases(x, again), (problem) => ({ asked_at: null, lists: [], problem }));
 }
 
-/** One answer for each type. A failure keeps what came before, and says why. */
-async function ask<T extends { problem: string | null }>(all: Partial<Record<MediaType, Answer<T>>>, type: MediaType, again: boolean, send: () => Promise<T>, failed: (problem: string) => T) {
-  if (all[type]?.busy || (all[type] && !again)) return;
-  const mine = (all[type] ??= new Answer<T>());
+/** One answer for each key: a type, or a type and its days. A failure keeps what came before, and says why. */
+export async function ask<K extends string, T extends { problem: string | null }>(all: Partial<Record<K, Answer<T>>>, key: K, again: boolean, send: () => Promise<T>, failed: (problem: string) => T) {
+  if (all[key]?.busy || (all[key] && !again)) return;
+  const mine = (all[key] ??= new Answer<T>());
   mine.busy = true;
   try {
     mine.reply = await send();

@@ -68,6 +68,14 @@ _Avoid_: Backdrop, header, hero
 A rule you set for when more of a Work comes out, such as "every Sunday at midnight, Tokyo time", with an optional pause for a hiatus.
 _Avoid_: Reminder, event, alarm
 
+**Release**:
+Something that comes out on a day, whether or not it is in your list: a movie, a game, an album, a season of a series, an episode, a volume.
+_Avoid_: Launch, drop, premiere (only for series and anime)
+
+**Season**:
+On the Season page, a quarter of the year by which anime and manga come out: winter, spring, summer or fall. A season of a series is a part of that Work.
+_Avoid_: Cour, quarter
+
 **Sync**:
 Asking a Work's Source, when you press the button, what came out since. It never changes your Status, Progress, Score or Review.
 _Avoid_: Refresh, update, reload

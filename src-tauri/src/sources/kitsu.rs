@@ -2,6 +2,7 @@
 use chrono::{DateTime, FixedOffset, NaiveDate};
 use serde_json::Value;
 
+use super::dated::{Asking, Out, Span};
 use super::lists::{is_number, next_season, whole_day, word, Wanted};
 use super::synopsis::tidy;
 use super::text::{crew, encode, facts, get_json_with, minutes, offset, pretty, rating, weekly, without_year, year_of, youtube};
@@ -45,12 +46,17 @@ const CATEGORIES: [(&str, &str); 42] = [
     ("Friendship", "friendship"), ("Coming of age", "coming-of-age"), ("School", "school-life"), ("Music", "music"), ("Food", "cooking"),
 ];
 
+/// The anime of a season, in this order.
+fn in_season((year, season): (i32, &str), sort: &str) -> String {
+    format!("filter%5Bseason%5D={season}&filter%5BseasonYear%5D={year}&sort={sort}")
+}
+
 /// What a list asks for, without its page.
 fn query(t: MediaType, w: &Wanted) -> Option<String> {
     if !matches!(t, MediaType::Anime | MediaType::Manga) {
         return None;
     }
-    let season = |(year, season): (i32, &str)| (t == MediaType::Anime).then(|| format!("filter%5Bseason%5D={season}&filter%5BseasonYear%5D={year}&sort=popularityRank"));
+    let season = |which| (t == MediaType::Anime).then(|| in_season(which, "popularityRank"));
     match w {
         Wanted::Best => Some("sort=ratingRank".into()),
         Wanted::Topic(topic) => word(&CATEGORIES, topic).map(|slug| format!("filter%5Bcategories%5D={slug}&sort=popularityRank")),
@@ -70,8 +76,81 @@ pub fn listed(f: &dyn Fetch, _key: Option<&str>, t: MediaType, w: &Wanted, page:
 
 /// A page of a list, each work with its categories.
 fn list(f: &dyn Fetch, t: MediaType, query: &str, page: u32, adult: bool) -> Result<(Vec<Found>, bool), NetError> {
-    let url = format!("{API}/{}?{query}&include=categories&fields%5Bcategories%5D=title&page%5Blimit%5D=20&page%5Boffset%5D={}", kind(t), offset(page, 20));
-    found_in(&get_json_with(f, &url, &ACCEPT)?, t, adult)
+    found_in(&get_json_with(f, &list_url(t, query, page), &ACCEPT)?, t, adult)
+}
+
+fn list_url(t: MediaType, query: &str, page: u32) -> String {
+    format!("{API}/{}?{query}&include=categories&fields%5Bcategories%5D=title&page%5Blimit%5D=20&page%5Boffset%5D={}", kind(t), offset(page, 20))
+}
+
+/// The day it starts. While only a year or a season is known, Kitsu writes the last day of some month in its place, and what is known in `tba`. Of a year it often says nothing there, so a 31st of December is no day either: few things ever began on one.
+fn start(attrs: &Value) -> Option<&str> {
+    str_at(attrs, "startDate").filter(|d| str_at(attrs, "tba").is_none() && !d.ends_with("-12-31"))
+}
+
+/// The day of the week of an anime that did not end, as facts.
+fn on_air(attrs: &Value) -> [(&'static str, Option<String>); 2] {
+    let start = start(attrs).and_then(|d| d.parse::<NaiveDate>().ok());
+    // Kitsu tells the hour of the next episode only for a few long ones.
+    let next = str_at(attrs, "nextRelease").and_then(|d| DateTime::parse_from_rfc3339(d).ok()).map(|d| d.with_timezone(&FixedOffset::east_opt(9 * 3600).unwrap()).format("%Y-%m-%dT%H:%M").to_string());
+    let (end, count) = (str_at(attrs, "endDate"), attrs["episodeCount"].as_u64());
+    // One with no end in sight may have changed its weekday since it began: One Piece did.
+    let one = next.or(start.filter(|_| end.is_some() || count.is_some()).map(|d| d.to_string())).filter(|_| str_at(attrs, "status") != Some("finished"));
+    weekly(str_at(attrs, "subtype"), one, start, end, count)
+}
+
+/// The anime of a season, the best known first. Of the one that is on now, those that began before it and are still on the air too.
+pub fn season(f: &dyn Fetch, _key: Option<&str>, t: MediaType, a: &Asking) -> Result<Vec<Out>, NetError> {
+    let Span::Season(first) = a.span else { return Err(NetError::Refused) };
+    let (from, to) = (first.to_string(), a.span.days(a.today).1.to_string());
+    let mut all = pages(f, t, &in_season(super::lists::season(first), "popularityRank"), 10, None, a.adult)?;
+    // Kitsu starts its seasons a month early: what began in December is in its winter. So the last month comes from there, by day. One without a real day goes by what Kitsu wrote: at least its year is right.
+    all.retain(|p| p.began >= from);
+    all.extend(pages(f, t, &in_season(next_season(first), "startDate"), 5, Some(&to), a.adult)?.into_iter().filter(|p| p.began <= to));
+    all.sort_by_key(|p| p.rank);
+    let mut out: Vec<Out> = all.into_iter().map(|p| p.out).collect();
+    let today = a.today.to_string();
+    if from <= today && today <= to {
+        // Some ended long ago, and nobody told Kitsu.
+        let still = |o: &Out| o.kind == "tv" && o.airs.is_some() && o.until.as_ref().is_none_or(|d| *d >= today);
+        for o in pages(f, t, "filter%5Bstatus%5D=current&sort=popularityRank", 2, None, a.adult)?.into_iter().map(|p| p.out).filter(still) {
+            if !out.iter().any(|x| x.found.code == o.found.code) {
+                out.push(Out { kind: "continuing".into(), ..o });
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// An anime of a list: how known it is, where 1 is the most, and the day it begins as Kitsu writes it, real or not (see `start`).
+struct Placed {
+    rank: u64,
+    began: String,
+    out: Out,
+}
+
+/// Up to `most` pages of a list, each anime with its format and the day of its week. `until`: of a list by day, no page after this one.
+fn pages(f: &dyn Fetch, t: MediaType, query: &str, most: u32, until: Option<&str>, adult: bool) -> Result<Vec<Placed>, NetError> {
+    let mut out: Vec<Placed> = vec![];
+    for page in 1..=most {
+        let reply = get_json_with(f, &list_url(t, query, page), &ACCEPT)?;
+        let included = reply["included"].as_array().map(Vec::as_slice).unwrap_or_default();
+        for hit in reply["data"].as_array().ok_or(NetError::Unreadable)? {
+            let attrs = &hit["attributes"];
+            // A clip of a song is no anime to follow.
+            let Some(kind) = str_at(attrs, "subtype").map(str::to_lowercase).filter(|k| k != "music") else { continue };
+            // A list that changes between two pages may say one twice.
+            let Some(found) = one(hit, included, t, adult).filter(|f| !out.iter().any(|p| p.out.found.code == f.code)) else { continue };
+            let [(_, airs), (_, until)] = on_air(attrs);
+            let (rank, began) = (attrs["popularityRank"].as_u64().unwrap_or(u64::MAX), str_at(attrs, "startDate").unwrap_or_default().to_string());
+            out.push(Placed { rank, began, out: Out { airs, until, ..Out::new(found, &kind) } });
+        }
+        let last = reply["data"].as_array().and_then(|all| all.last()?["attributes"]["startDate"].as_str());
+        if !reply["links"]["next"].is_string() || until.is_some_and(|until| last.is_some_and(|d| d > until)) {
+            break;
+        }
+    }
+    Ok(out)
 }
 
 /// How many anime one call may ask the sequels of.
@@ -128,7 +207,7 @@ fn one(hit: &Value, included: &[Value], t: MediaType, adult: bool) -> Option<Fou
         adult: is_adult,
         anime_like: false,
         topics: categories.filter_map(|c| included.iter().find(|i| i["id"] == c["id"] && i["type"] == "categories")).filter_map(|c| str_at(&c["attributes"], "title")).map(str::to_string).collect(),
-        on: whole_day(&attrs["startDate"]),
+        on: whole_day(&attrs["startDate"]).filter(|_| start(attrs).is_some()),
     })
 }
 
@@ -136,21 +215,15 @@ fn one(hit: &Value, included: &[Value], t: MediaType, adult: bool) -> Option<Fou
 fn extras(attrs: &Value) -> Vec<(String, Extra)> {
     let trailer = str_at(attrs, "youtubeVideoId").and_then(youtube).map(|url| Trailer { url, name: "Trailer".into() });
     let text = |key: &str| str_at(attrs, key).map(str::to_string);
-    let start = str_at(attrs, "startDate").and_then(|d| d.parse::<NaiveDate>().ok());
-    // Kitsu tells the hour of the next episode only for a few long ones.
-    let next = str_at(attrs, "nextRelease").and_then(|d| DateTime::parse_from_rfc3339(d).ok()).map(|d| d.with_timezone(&FixedOffset::east_opt(9 * 3600).unwrap()).format("%Y-%m-%dT%H:%M").to_string());
-    let (end, count) = (str_at(attrs, "endDate"), attrs["episodeCount"].as_u64());
-    // One with no end in sight may have changed its weekday since it began: One Piece did.
-    let one = next.or(start.filter(|_| end.is_some() || count.is_some()).map(|d| d.to_string())).filter(|_| str_at(attrs, "status") != Some("finished"));
-    let airs = weekly(str_at(attrs, "subtype"), one, start, end, count);
     let facts = facts([
         ("format", str_at(attrs, "subtype").map(pretty)),
-        ("start", text("startDate")),
+        // Of a day that is not known, the year is.
+        ("start", start(attrs).or_else(|| str_at(attrs, "startDate")?.get(..4)).map(str::to_string)),
         // A work still airing may already say when it is planned to end.
         ("end", text("endDate").filter(|_| str_at(attrs, "status") == Some("finished"))),
         ("runtime", minutes(attrs["episodeLength"].as_u64())),
         ("age_rating", text("ageRating")),
-    ].into_iter().chain(airs));
+    ].into_iter().chain(on_air(attrs)));
     [trailer.map(Extra::Trailer), facts].into_iter().flatten().map(|e| ("kitsu".to_string(), e)).collect()
 }
 
@@ -501,5 +574,37 @@ mod tests {
         assert_eq!(found, [("anime/7442".to_string(), "anime/8671".to_string(), "Attack on Titan Season 2".to_string(), Some("2017-04-01".to_string()))]);
         // Nothing to ask with is no call.
         assert!(sequels(&Recorded::new(&[]), &["manga/14916".to_string()], false).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_season_has_its_anime_by_format_and_a_day_only_when_it_is_known() {
+        use crate::sources::dated::{asking, told, Span};
+        let (winter, fall) = ("filter%5Bseason%5D=winter&filter%5BseasonYear%5D=2027&sort=popularityRank", "filter%5Bseason%5D=fall&filter%5BseasonYear%5D=2026&sort=popularityRank");
+        let of = |day: &str| asking(Span::season(day.parse().unwrap()));
+        let by_day = |season: &str, year: u32| list_url("anime", &format!("filter%5Bseason%5D={season}&filter%5BseasonYear%5D={year}&sort=startDate"), 0);
+        let rec = Recorded::new(&[(&list_url("anime", winter, 0), 200, Some("kitsu-winter.json")), (&by_day("spring", 2027), 200, Some("kitsu-none.json"))]);
+        let all = season(&rec, None, Anime, &of("2027-01-01")).unwrap();
+        assert_eq!(told(&all), [("Shangri-La Frontier Season 3", "tv", None, Some("2027-01-10")), ("Sekiro: No Defeat", "tv", None, Some("2027-01-08"))]);
+        assert_eq!((all[1].airs.as_deref(), all[1].until.as_deref()), (Some("2027-01-08"), Some("2027-02-26")));
+        // What began in December comes from the winter of Kitsu, up to the page that goes past the month, and by how known it is. The season of today has what goes on from the ones before, but not what should have ended a year ago.
+        let rec = Recorded::new(&[(&list_url("anime", fall, 0), 200, Some("kitsu-winter.json")), (&by_day("winter", 2027), 200, Some("kitsu-winter-by-day.json")), (&list_url("anime", "filter%5Bstatus%5D=current&sort=popularityRank", 0), 200, Some("kitsu-on-air.json"))]);
+        let all = season(&rec, None, Anime, &of("2026-10-01")).unwrap();
+        // While Kitsu knows only the year, it says the 31st of December, with a note of it or without: those are of the last season of that year, on no day.
+        assert_eq!(told(&all[..5]), [
+            ("The Apothecary Diaries: The Late Lady’s Treasure", "movie", None, Some("2026-12-11")),
+            ("KILLTUBE", "movie", None, None),
+            ("Spirit Circle", "tv", None, Some("2026-12-27")),
+            ("Majutsu wo Kiwamete Tabi ni Deta Tensei Elf, Moteamashita Jumyou de Ikeru Densetsu to Naru", "tv", None, None),
+            ("Alya Sometimes Hides Her Feelings in Russian Season 2", "tv", None, None),
+        ]);
+        assert_eq!((&all[4].airs, all[4].found.year), (&None, Some(2026)));
+        assert_eq!(told(&all[8..]), [("One Piece", "continuing", None, Some("1999-10-20")), ("Black Clover Season 2", "continuing", None, Some("2026-10-03"))]);
+        assert_eq!((all[8].airs.as_deref(), &all[8].until), (Some("2026-12-27T09:30"), &None));
+    }
+
+    #[test]
+    fn a_work_without_a_known_day_says_its_year_among_the_facts() {
+        let attrs = json!({ "subtype": "TV", "startDate": "2027-01-31", "tba": "Winter 2027", "episodeCount": 12, "status": "upcoming" });
+        assert_eq!(facts_of(&extras(&attrs)), ["format: TV", "start: 2027"]);
     }
 }

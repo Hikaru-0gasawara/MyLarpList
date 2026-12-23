@@ -2,6 +2,7 @@
 pub mod boardgamegeek;
 pub mod brasilapi;
 pub mod comicvine;
+pub mod dated;
 pub mod gcd;
 pub mod igdb;
 pub mod itunes;

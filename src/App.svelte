@@ -19,6 +19,7 @@
   import Statistics from "./screens/Statistics.svelte";
   import Library from "./screens/Library.svelte";
   import Progress from "./screens/Progress.svelte";
+  import Season from "./screens/Season.svelte";
   import Problem from "./screens/Problem.svelte";
   import Search from "./screens/Search.svelte";
   import Settings from "./screens/Settings.svelte";
@@ -208,6 +209,8 @@
               <Progress />
             {:else if app.route.screen === "calendar"}
               {#if canCount()}<Calendar />{:else}<h1>{t.pages.calendar}</h1><p class="dim">{t.calendar.old}</p>{/if}
+            {:else if app.route.screen === "season"}
+              {#if canCount()}<Season />{:else}<h1>{t.pages.season}</h1><p class="dim">{t.calendar.old}</p>{/if}
             {:else if app.route.screen === "statistics"}
               <Statistics />
             {:else if app.route.screen === "journal"}

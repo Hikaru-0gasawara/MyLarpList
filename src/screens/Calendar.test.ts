@@ -2,11 +2,11 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { beforeEach, expect, test, vi } from "vitest";
 import * as api from "../lib/api";
 import { localZone, plus } from "../lib/calendar";
-import { app, start } from "../lib/state.svelte";
+import { app, go, start } from "../lib/state.svelte";
 import { t } from "../lib/strings";
 import { DEFAULTS, LIBRARY } from "../lib/test-settings";
-import { card } from "../lib/test-works";
-import type { CalendarDates, PartDate, Schedule, Settings } from "../lib/types";
+import { card, comes } from "../lib/test-works";
+import type { CalendarDates, MediaType, Out, PartDate, Schedule, Settings } from "../lib/types";
 import Calendar from "./Calendar.svelte";
 
 vi.mock("../lib/api");
@@ -26,7 +26,12 @@ beforeEach(() => {
   return () => vi.useRealTimers();
 });
 
-async function open(dates: Partial<CalendarDates> = {}, settings: Settings = LIBRARY) {
+/** With the movies and the games on, and the releases too. */
+const WITH: Settings = { ...LIBRARY, menu_types: LIBRARY.menu_types.map((x) => ({ ...x, shown: x.shown || x.key === "game" })) };
+/** What Rust answers of each type. A type that is not here has no Source ready. */
+let out: Partial<Record<MediaType, Out[]>> = {};
+
+async function open(dates: Partial<CalendarDates> = {}, settings: Settings = { ...LIBRARY, releases: false }) {
   vi.resetAllMocks();
   HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   HTMLDialogElement.prototype.close = function () { this.open = false; this.dispatchEvent(new Event("close")); };
@@ -36,8 +41,14 @@ async function open(dates: Partial<CalendarDates> = {}, settings: Settings = LIB
   vi.mocked(api.listTags).mockResolvedValue([]);
   vi.mocked(api.listWorks).mockResolvedValue([MANGA, ANIME, SHOW, GAME]);
   vi.mocked(api.getCalendar).mockImplementation(async () => stored);
+  vi.mocked(api.released).mockImplementation(async (type) => ({ asked_at: out[type] ? "2026-12-22T14:00:00" : null, out: out[type] ?? [], problem: null }));
+  vi.mocked(api.listCodes).mockResolvedValue([]);
+  vi.mocked(api.listHidden).mockResolvedValue([]);
+  vi.mocked(api.listNews).mockResolvedValue([]);
+  vi.mocked(api.saveSettings).mockImplementation(async (s) => s);
   await start();
-  app.calendar = { month: null, view: "month", type: "all", whole: false };
+  app.released = {};
+  app.calendar = { month: null, week: null, view: "month", type: "all", whole: false, open: [] };
   app.route = { screen: "calendar" };
   render(Calendar);
   await screen.findByRole("heading", { name: x.yours });
@@ -91,7 +102,7 @@ test("the list of this month starts today, and the days before it are one click 
   await open({ schedules: [rule()], parts: [part(5, "2026-12-22")] });
   await press(x.views.list);
   const days = () => [...document.querySelectorAll("h3")].map((h) => h.textContent);
-  expect(days()).toEqual(["Today, Tuesday, 22 Dec 2026", "Wednesday, 23 Dec 2026", "Wednesday, 30 Dec 2026"]);
+  expect(days()).toEqual(["Today, Tuesday, 22 Dec 2026", "Tomorrow, Wednesday, 23 Dec 2026", "Wednesday, 30 Dec 2026"]);
   await press(x.earlier(3));
   expect(days()).toHaveLength(6);
   await waitFor(() => expect(document.activeElement?.textContent).toBe("Wednesday, 2 Dec 2026"));
@@ -263,5 +274,150 @@ test("Export saves the next 12 months of what shows, or says there is nothing", 
 });
 
 test("the page is in the menu after Progress", () => {
-  expect(DEFAULTS.menu_top.map((p) => t.pages[p.key])).toEqual(["Home", "Discover", "Progress", "Calendar", "Statistics", "Journal", "Collections"]);
+  expect(DEFAULTS.menu_top.map((p) => t.pages[p.key])).toEqual(["Home", "Discover", "Progress", "Calendar", "Season", "Statistics", "Journal", "Collections"]);
+});
+
+const news = () => [...document.querySelectorAll<HTMLElement>(".new b")].map((e) => e.textContent);
+
+test("what comes out shows after the dates of the list, opens its page, and says so when nobody can tell it", async () => {
+  out = { game: [comes("Persona 4 Revival", { on: "2026-12-24" }), comes("Fable", { on: "2026-12-24" }), comes("Far", { on: "2027-03-01" })], anime: [], series: [], manga: [] };
+  await open({ parts: [part(5, "2026-12-24")] }, WITH);
+  await waitFor(() => expect(news()).toEqual(["Persona 4 Revival", "Fable"]));
+  // The days on screen, and only of the types that a Source tells.
+  expect(vi.mocked(api.released).mock.calls.map((c) => c[0]).sort()).toEqual(["anime", "game", "manga", "movie", "series"]);
+  expect(vi.mocked(api.released).mock.calls[0].slice(1)).toEqual(["2026-11-29", "2027-01-02", false]);
+  expect(within(cell(24)).getAllByRole("button").map((b) => b.title.split(":")[0])).toEqual(["Severance", "Persona 4 Revival", "Fable"]);
+  expect(within(cell(24)).getAllByRole("button")[1].title).toBe("Persona 4 Revival: Game release, expected, from Steam");
+  expect(screen.getByText(x.needs.movie!)).toBeTruthy();
+  expect(screen.queryByText(x.needs.game!)).toBeNull();
+  await fireEvent.click(within(cell(24)).getAllByRole("button")[1]);
+  expect(app.route).toMatchObject({ screen: "found", found: { source: "steam", title: "Persona 4 Revival" } });
+});
+
+test("the releases are turned off, all of them or of one type, and then nobody is asked", async () => {
+  out = { game: [comes("Fable", { on: "2026-12-24" })], series: [comes("The Pitt", { media_type: "series", source: "tvmaze", on: "2026-12-25" })] };
+  await open({}, WITH);
+  await waitFor(() => expect(news()).toEqual(["Fable", "The Pitt"]));
+  await press(t.types.game.many);
+  await waitFor(() => expect(news()).toEqual(["The Pitt"]));
+  expect(app.settings.releases_off).toEqual(["game"]);
+  await press(x.after);
+  await waitFor(() => expect(vi.mocked(api.released).mock.lastCall![1]).toBe("2026-12-27"));
+  expect(vi.mocked(api.released).mock.calls.filter((c) => c[1] === "2026-12-27").map((c) => c[0])).not.toContain("game");
+  await fireEvent.click(screen.getByRole("switch", { name: x.releases }));
+  await waitFor(() => expect(news()).toEqual([]));
+  expect(app.settings.releases).toBe(false);
+  vi.mocked(api.released).mockClear();
+  await press(x.after);
+  await new Promise((r) => setTimeout(r, 400));
+  expect(api.released).not.toHaveBeenCalled();
+});
+
+test("one that is in the list has its page and its status, and one that was dropped or hidden does not show", async () => {
+  out = { game: [comes("Hollow Knight", { on: "2026-12-24" }), comes("Bad Game", { on: "2026-12-24" }), comes("Fable", { on: "2026-12-24", year: 2026 })] };
+  await open({}, WITH);
+  vi.mocked(api.listHidden).mockResolvedValue([comes("Bad Game")]);
+  app.works = [...app.works, card("Fable", { media_type: "game", year: 2004, status: "finished" })];
+  app.checks++;
+  await waitFor(() => expect(news()).toEqual(["Hollow Knight", "Fable"]));
+  const [known, renewed] = within(cell(24)).getAllByRole("button");
+  await fireEvent.click(renewed);
+  expect(app.route.screen).toBe("found"); // the one of 2004 is another game
+  await fireEvent.click(known);
+  expect(app.route).toEqual({ screen: "work", id: GAME.id });
+});
+
+test("one that is back in the theaters is known by its code, whatever its year", async () => {
+  const old = card("Titanic", { media_type: "movie", year: 1997, status: "dropped" });
+  out = { movie: [comes("Titanic", { media_type: "movie", source: "tmdb", code: "movie/597", on: "2026-12-24", year: 2026 }), comes("Dune", { media_type: "movie", source: "tmdb", on: "2026-12-24" })] };
+  await open({}, WITH);
+  vi.mocked(api.listCodes).mockResolvedValue([["tmdb", "movie/597", old.id]]);
+  app.works = [...app.works, old];
+  await waitFor(() => expect(news()).toEqual(["Dune"]));
+});
+
+test("an album of the same name by another artist is another album", async () => {
+  const mine = card("Home", { media_type: "music", creator: "Harbor Radio", status: "dropped" });
+  const album = (creator: string) => comes("Home", { media_type: "music", source: "musicbrainz", code: creator, creator, on: "2026-12-24" });
+  out = { music: [album("Harbor Radio"), album("Tin Whale")] };
+  await open({}, { ...WITH, menu_types: WITH.menu_types.map((x) => ({ ...x, shown: x.shown || x.key === "music" })) });
+  app.works = [...app.works, mine];
+  await waitFor(() => expect(news()).toEqual(["Home"]));
+  await fireEvent.click(within(cell(24)).getByRole("button"));
+  expect(app.route).toMatchObject({ screen: "found", found: { creator: "Tin Whale" } });
+});
+
+test("the settings may change what comes out, so it is read again after them", async () => {
+  out = { game: [comes("Fable", { on: "2026-12-24" })] };
+  await open({}, WITH);
+  await waitFor(() => expect(news()).toEqual(["Fable"]));
+  go({ screen: "settings", tab: "sources" });
+  expect(app.released).toEqual({});
+});
+
+test("a day of the next month opens in the list when its releases arrive, unless the person went on", async () => {
+  const far = Array.from({ length: 9 }, (_, i) => comes(`Game ${i}`, { on: "2027-01-05" }));
+  const scrolled = vi.fn();
+  const visit = async (dates: Partial<CalendarDates> = {}, fit = 7) => {
+    out = { game: far };
+    await open(dates, WITH);
+    HTMLElement.prototype.scrollIntoView = scrolled;
+    await press(x.views.weeks);
+    await waitFor(() => expect(news()).toHaveLength(fit));
+    let answer = () => {};
+    vi.mocked(api.released).mockImplementation((type) => new Promise((done) => { const before = answer; answer = () => (before(), done({ asked_at: "2026-12-22T14:00:00", out: out[type] ?? [], problem: null })); }));
+    await press(x.moreOn(9 - fit, "5 Jan 2027"));
+    await waitFor(() => expect(vi.mocked(api.released).mock.lastCall![2]).toBe("2027-02-06"));
+    return () => answer();
+  };
+  const first = await visit();
+  expect(document.activeElement?.tagName).toBe("H1");
+  first();
+  await waitFor(() => expect(document.activeElement?.textContent).toBe("Tuesday, 5 Jan 2027"));
+  expect(scrolled).toHaveBeenCalled();
+  expect(news()).toHaveLength(9);
+  cleanup();
+  const answer = await visit();
+  await fireEvent.keyDown(document.activeElement!, { key: "Tab" });
+  screen.getByRole("button", { name: x.export }).focus();
+  answer();
+  await waitFor(() => expect(news()).toHaveLength(9));
+  expect(document.activeElement?.textContent).toContain(x.export);
+  cleanup();
+  // A date of the list is there at once, and what arrives later must not push the day away.
+  scrolled.mockClear();
+  const late = await visit({ schedules: [rule({ repeat: "once", weekdays: [], starts_on: "2027-01-05" })] }, 6);
+  const before = scrolled.mock.calls.length;
+  expect(before).toBeGreaterThan(0);
+  late();
+  await waitFor(() => expect(news()).toHaveLength(9));
+  expect(scrolled.mock.calls.length).toBeGreaterThan(before);
+  delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView;
+});
+
+test("the 3 weeks go from this week on, over the end of the month", async () => {
+  out = { game: [comes("Fable", { on: "2027-01-08" })] };
+  await open({}, WITH);
+  await press(x.views.weeks);
+  expect(screen.getByRole("heading", { name: x.fromTo("20 Dec 2026", "9 Jan 2027") })).toBeTruthy();
+  expect([document.querySelectorAll("tbody tr").length, document.querySelector(".num")!.textContent]).toEqual([3, "20 Dec"]);
+  await waitFor(() => expect(news()).toEqual(["Fable"]));
+  await press(x.afterWeeks);
+  expect(screen.getByRole("heading", { name: x.fromTo("10 Jan 2027", "30 Jan 2027") })).toBeTruthy();
+  await press(x.views.month);
+  expect(screen.getByRole("heading", { name: "January 2027" })).toBeTruthy();
+  await press(x.today);
+  await press(x.views.weeks);
+  expect(document.querySelector("[aria-current=date] .num")!.textContent).toBe("22");
+});
+
+test("the list says tomorrow, and a long day opens with a click", async () => {
+  out = { game: Array.from({ length: 12 }, (_, i) => comes(`Game ${i}`, { on: "2026-12-23" })) };
+  await open({}, WITH);
+  await press(x.views.list);
+  await waitFor(() => expect(news()).toHaveLength(8));
+  expect(document.querySelector("h3")!.textContent).toBe("Tomorrow, Wednesday, 23 Dec 2026");
+  await press(x.moreOn(4, "23 Dec 2026"));
+  expect(news()).toHaveLength(12);
+  await waitFor(() => expect(document.activeElement?.textContent).toContain("Game 8"));
 });

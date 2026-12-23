@@ -1,6 +1,8 @@
 //! VNDB: visual novels, no key.
 use serde_json::{json, Value};
 
+use super::dated::{Asking, Out};
+use super::lists::whole_day;
 use super::order::empty;
 use super::synopsis::tidy;
 use super::text::{crew, facts, optional, post_json, rating, year_of, PAGE};
@@ -49,6 +51,17 @@ pub fn popular(f: &dyn Fetch, _key: Option<&str>, t: MediaType, page: u32, adult
     found_in(&ask(f, "vn", json!({ "filters": filters, "fields": FOUND_FIELDS, "sort": "votecount", "reverse": true, "results": PAGE, "page": page }))?, t, adult)
 }
 
+/// The novels that come out in this month for the first time, the ones with most votes first. One with none is known to nobody yet.
+pub fn month(f: &dyn Fetch, _key: Option<&str>, t: MediaType, a: &Asking) -> Result<Vec<Out>, NetError> {
+    let (first, last) = a.span.days(a.today);
+    let mut filters = vec![json!("and"), json!(["released", ">=", first.to_string()]), json!(["released", "<=", last.to_string()]), json!(["votecount", ">=", 1])];
+    if !a.adult {
+        filters.push(clean());
+    }
+    let (found, _) = found_in(&ask(f, "vn", json!({ "filters": filters, "fields": FOUND_FIELDS, "sort": "votecount", "reverse": true, "results": PAGE }))?, t, a.adult)?;
+    Ok(found.into_iter().filter(|n| n.on.is_some()).map(|n| Out::new(n, "work")).collect())
+}
+
 /// The novels of a reply to `search` or `popular`, and whether there is another page.
 fn found_in(reply: &Value, t: MediaType, adult: bool) -> Result<(Vec<Found>, bool), NetError> {
     let found = rows(reply)
@@ -65,7 +78,7 @@ fn found_in(reply: &Value, t: MediaType, adult: bool) -> Result<(Vec<Found>, boo
                 adult: explicit(&vn["image"]),
                 anime_like: false,
                 topics: vec![],
-                on: None,
+                on: whole_day(&vn["released"]),
             })
         })
         .collect();
@@ -355,5 +368,14 @@ mod tests {
         let code = |source: &str, code: &str| lookup(&rec, None, Game, &[("title".into(), "Ever17".into()), (source.into(), code.into())]).unwrap().map(|d| d.code);
         assert_eq!((code("steam", "3").as_deref(), code("steam", "9"), code("igdb", "3")), (Some("v17"), None, None));
         assert_eq!(details(&rec, None, Game, "v9").unwrap_err(), NetError::Said("VNDB does not have this visual novel any more."));
+    }
+
+    #[test]
+    fn the_novels_of_a_month_are_those_somebody_voted_for() {
+        use crate::sources::dated::{asking, told, Span};
+        let filters = format!(r#"["and",["released",">=","2027-01-01"],["released","<=","2027-01-31"],["votecount",">=",1],{CLEAN}]"#);
+        let rec = Recorded::new(&[(&found(&filters, r#""results":50,"reverse":true,"sort":"votecount""#), 200, Some("vndb-month.json"))]);
+        let all = month(&rec, None, Game, &asking(Span::month("2027-01-01".parse().unwrap()))).unwrap();
+        assert_eq!(told(&all), [("Online Obsession", "work", None, Some("2027-01-05")), ("Cyber Paranoia", "work", None, Some("2027-01-07"))]);
     }
 }

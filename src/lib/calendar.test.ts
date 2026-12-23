@@ -1,8 +1,8 @@
 import { expect, test } from "vitest";
-import { daysOf, entriesOf, icsOf, isPaused, nextOf, otherMonth, sayRule, sayWhat, sayWho, weeksOf } from "./calendar";
+import { comingOf, daysOf, entriesOf, icsOf, isPaused, nextEpisode, nextOf, otherMonth, sayRule, sayWhat, sayWho, seasonOf, seasonsOf, weeksFrom, weeksOf } from "./calendar";
 import { DEFAULTS } from "./test-settings";
-import { card } from "./test-works";
-import type { CalendarDates, PartDate, Rule, Schedule } from "./types";
+import { card, comes } from "./test-works";
+import type { CalendarDates, Out, PartDate, Rule, Schedule } from "./types";
 
 const SP = "America/Sao_Paulo";
 const NOW = Temporal.Instant.from("2026-12-22T15:00:00Z");
@@ -144,4 +144,63 @@ test("the file for other programs has one event for each date, and long or odd t
     `UID:work-${SHOW.id}-episode-2-1@mylarplist`, "DTSTART;VALUE=DATE:20270107", "DTEND;VALUE=DATE:20270108", "SUMMARY:Severance: Season 2\\, episode 1", "DESCRIPTION:expected\\, from TVmaze",
   ]);
   expect(whole).toContain("DTSTAMP:20261222T150000Z");
+});
+
+const coming = (lists: Out[][], from = "2026-12-01", to = "2027-02-28", mine = read({}, [])) => comingOf(lists.map((l) => l.map((out) => ({ out, work: null }))), mine, from, to, SP, NOW);
+const told = (lists: Out[][], ...more: [string?, string?]) => coming(lists, ...more).map((e) => `${e.day} ${e.time ?? "-"} ${e.title}: ${sayWhat(e)}`);
+
+test("what comes out falls on its day here, the best known of each type first", () => {
+  const game = comes("Persona 4 Revival", { on: "2027-02-18", at: "2027-02-18T02:00:00Z" });
+  const show = comes("The Pitt", { media_type: "series", source: "tvmaze", kind: "season", part: "3", on: "2027-01-08", at: "2027-01-08T02:00:00Z" });
+  expect(told([[show], [game, comes("Fable", { on: "2027-02-23" })]])).toEqual([
+    "2027-01-07 23:00 The Pitt: Season 3 premiere",
+    // A game comes out in the middle of the night: the hour would say nothing.
+    "2027-02-17 - Persona 4 Revival: Game release",
+    "2027-02-23 - Fable: Game release",
+  ]);
+  expect(told([[comes("No day", { on: null }), comes("Fable", { on: "2027-02-23" })]], "2026-12-01", "2027-02-22")).toEqual([]);
+});
+
+test("the next episodes of an anime come after everything else, from today on and until its last one", () => {
+  const anime = comes("Weekly", { media_type: "anime", source: "kitsu", kind: "tv", on: "2026-12-06", airs: "2026-12-06T00:30", until: "2027-01-03" });
+  const other = comes("Fable", { on: "2027-01-12" });
+  // Half past midnight of Sunday in Tokyo is Saturday here.
+  expect(told([[anime], [other]])).toEqual(["2026-12-05 12:30 Weekly: Anime premiere", "2027-01-12 - Fable: Game release", "2026-12-26 12:30 Weekly: New episode", "2027-01-02 12:30 Weekly: New episode"]);
+  expect(nextEpisode(anime, SP, NOW)).toMatchObject({ day: "2026-12-26", time: "12:30" });
+  expect(nextEpisode({ ...anime, until: "2026-12-20" }, SP, NOW)).toBeNull();
+  expect(nextEpisode(comes("Movie", { media_type: "anime" }), SP, NOW)).toBeNull();
+});
+
+test("what the list already has on that day, or on the one beside it, is not said again", () => {
+  const mine = read({ parts: [part(1)] }); // 7 January
+  const out = (on: string) => comes("Severance", { media_type: "series", kind: "season", part: "2", on, airs: "2027-01-07" });
+  const days = (on: string) => comingOf([[{ out: out(on), work: SHOW }]], mine, "2026-12-01", "2027-01-31", SP, NOW).map((e) => [e.kind, e.day, e.work?.id]);
+  expect(days("2027-01-08")).toEqual([]);
+  expect(days("2027-01-20")).toEqual([["out", "2027-01-20", SHOW.id]]);
+  // A Schedule for the chapters does not say that a volume comes out.
+  const manga = card("Blue Lock", { media_type: "manga" });
+  const weekly = read({ schedules: [schedule({ work_id: manga.id, repeat: "every", every_days: 1, starts_on: "2027-01-01" })] }, [manga]);
+  const volume = comes("Blue Lock", { media_type: "manga", kind: "volume", part: "38", on: "2027-01-12" });
+  expect(comingOf([[{ out: volume, work: manga }]], weekly, "2027-01-01", "2027-01-31", SP, NOW)).toHaveLength(1);
+});
+
+test("an anime that its Source renamed between two answers comes once", () => {
+  const one = comes("Romaji", { media_type: "anime", source: "kitsu", code: "anime/1", kind: "tv", on: "2026-12-06", airs: "2026-12-06" });
+  const ids = coming([[one, { ...one, title: "English", kind: "continuing" }]]).map((e) => e.id);
+  expect(new Set(ids).size).toBe(ids.length);
+});
+
+test("each kind of release has its words", () => {
+  const say = (over: Partial<Out>) => told([[comes("X", { on: "2027-01-12", ...over })]])[0].split(": ")[1];
+  expect([say({ kind: "early" }), say({ media_type: "movie" }), say({ media_type: "movie", kind: "abroad" }), say({ media_type: "music" }), say({ media_type: "series" })]).toEqual(["Game in early access", "Movie in theaters", "Movie in theaters abroad", "New album", "Series premiere"]);
+  const volume = (part: string) => say({ media_type: "manga", kind: "volume", part });
+  expect([volume("40"), volume("6 (Omnibus Edition)"), volume("Complete Edition")]).toEqual(["Volume 40 in English", "Volume 6 (Omnibus Edition) in English", "Complete Edition in English"]);
+});
+
+test("the 3 weeks start with the week of the day, and the seasons are the quarters of the year", () => {
+  const weeks = weeksFrom("2026-12-30", 3, 0);
+  expect([weeks.length, weeks[0][0], weeks[2][6]]).toEqual([3, "2026-12-27", "2027-01-16"]);
+  expect(weeksFrom("2026-12-27", 1, 1)[0][0]).toBe("2026-12-21");
+  expect([seasonOf("2026-12-23"), seasonOf("2027-01-01").key, seasonOf("2027-06-30").first]).toEqual([{ year: "2026", key: "fall", first: "2026-10-01" }, "winter", "2027-04-01"]);
+  expect(seasonsOf("2027").map((s) => s.first)).toEqual(["2027-01-01", "2027-04-01", "2027-07-01", "2027-10-01"]);
 });
