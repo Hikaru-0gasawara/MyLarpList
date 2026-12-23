@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from "svelte";
+  import { tick, type Snippet } from "svelte";
   import { addAs, bookmark, changeStatus, hide } from "../adding";
   import { fromCatalog, reasonOf, warningText } from "../discover.svelte";
   import { statusName, workMeta } from "../library";
@@ -12,8 +12,8 @@
   import StatusMenu from "./StatusMenu.svelte";
   import Thumb from "./Thumb.svelte";
 
-  // A suggestion with why it is here. `big`: the one at the top of Discover. `work`: the work it became, when the person added it from here.
-  let { suggestion, work, big = false }: { suggestion: Suggestion; work: WorkCard | null; big?: boolean } = $props();
+  // A suggestion with why it is here. `big`: the one at the top of Discover. `work`: the work it became, when the person added it from here. `more`: buttons at the end of the others.
+  let { suggestion, work, big = false, more }: { suggestion: Suggestion; work: WorkCard | null; big?: boolean; more?: Snippet } = $props();
   const found = $derived(suggestion.found);
   const topics = $derived(highlights(found.topics ?? []).join(", "));
   const open = () => go(work ? { screen: "work", id: work.id } : { screen: "found", found: $state.snapshot(found) });
@@ -21,12 +21,14 @@
   let picture = $state<string | null>(null);
   let menu = $state(false);
   let change = $state<HTMLButtonElement>();
-  let busy = false; // one at a time, as over a cover
+  // One at a time for each work, as over a cover: in the queue the next one comes to this same card while an add is still on its way.
+  const busy = new Set<string>();
   async function run(act: () => Promise<unknown>) {
-    if (busy) return;
-    busy = true;
+    const key = keyOf(found);
+    if (busy.has(key)) return;
+    busy.add(key);
     await act();
-    busy = false;
+    busy.delete(key);
     await tick();
     if (work && document.activeElement === document.body) change?.focus(); // the button that was pressed went away with the add
   }
@@ -52,7 +54,7 @@
       {:else}
         <button class="btn" class:main={big} data-act="bookmark" title={t.found.bookmarkTip} aria-label={t.found.bookmark(found.title)} onclick={() => run(() => bookmark(found))}><Icon name="bookmark" />{t.discover.bookmark}</button>
       {/if}
-      <button bind:this={change} class="btn" data-act="status" aria-haspopup="menu" aria-expanded={menu} aria-label={work ? t.found.changeOf(found.title) : t.found.addTo(found.title)} onclick={() => (menu = !menu && !busy)}><Icon name={work ? "edit" : "plus"} />{work ? t.found.changeTip : t.found.addTip}</button>
+      <button bind:this={change} class="btn" data-act="status" aria-haspopup="menu" aria-expanded={menu} aria-label={work ? t.found.changeOf(found.title) : t.found.addTo(found.title)} onclick={() => (menu = !menu && !busy.has(keyOf(found)))}><Icon name={work ? "edit" : "plus"} />{work ? t.found.changeTip : t.found.addTip}</button>
       {#if menu}
         <StatusMenu
           label={work ? t.found.statusOf(found.title) : t.found.addAs(found.title)}
@@ -65,6 +67,7 @@
           }}
           onclose={() => (menu = false)} />
       {/if}
+      {@render more?.()}
     </div>
   </div>
 </article>
@@ -87,7 +90,7 @@
   .acts{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:4px}
   .in{display:inline-flex;align-items:center;gap:5px;font-weight:600}
   .in :global(svg.ic){width:1.15em;height:1.15em}
-  .big{grid-template-columns:clamp(110px,18vw,190px) minmax(0,1fr);gap:0 28px;align-items:center;margin-bottom:28px;padding:22px 24px}
+  .big{grid-template-columns:clamp(110px,18vw,190px) minmax(0,1fr);gap:0 28px;align-items:center;padding:22px 24px}
   .big .tx{gap:9px}
   .big .top .btn{position:absolute;top:18px;right:18px}
   .big .top h2{padding-right:2em}

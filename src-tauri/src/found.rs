@@ -26,7 +26,7 @@ pub struct Found {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Rating {
-    /// Whose rating it is: imdb, rotten_tomatoes, metacritic, letterboxd, myanimelist, kitsu, mangadex, mangaupdates, openlibrary, tmdb or tvmaze.
+    /// Whose rating it is: imdb, rotten_tomatoes (its critics), rotten_tomatoes_audience, metacritic, letterboxd, myanimelist, kitsu, mangadex, mangaupdates, openlibrary, tmdb or tvmaze.
     pub origin: String,
     pub value: f64,
     /// 5, 10 or 100.
@@ -151,6 +151,16 @@ pub struct Popularity {
     pub members: Option<u32>,
 }
 
+/// A volume of a manga, with the day it came out in each edition, or will: "2019-03-04", or "2012-02" when only the month is known.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Volume {
+    pub number: u32,
+    pub original: Option<String>,
+    pub br: Option<String>,
+    pub pt: Option<String>,
+    pub en: Option<String>,
+}
+
 /// A section of the work's page. `Watch` holds one entry per country; only the chosen country is kept.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "data", rename_all = "snake_case")]
@@ -161,6 +171,7 @@ pub enum Extra {
     Trailer(Trailer),
     Facts(Vec<Fact>),
     Popularity(Popularity),
+    Volumes(Vec<Volume>),
 }
 
 impl Extra {
@@ -173,6 +184,7 @@ impl Extra {
             Extra::Trailer(_) => "trailer",
             Extra::Facts(_) => "facts",
             Extra::Popularity(_) => "popularity",
+            Extra::Volumes(_) => "volumes",
         }
     }
 
@@ -184,6 +196,7 @@ impl Extra {
             Extra::Watch(all) => serde_json::to_string(all.iter().find(|w| w.country == country && !w.offers.is_empty())?),
             Extra::Trailer(t) => serde_json::to_string(t),
             Extra::Facts(facts) if !facts.is_empty() => serde_json::to_string(facts),
+            Extra::Volumes(all) if !all.is_empty() => serde_json::to_string(all),
             Extra::Popularity(p) if p.rank.is_some() || p.members.is_some() => serde_json::to_string(p),
             _ => return None,
         }

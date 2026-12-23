@@ -60,7 +60,7 @@ const press = (name: string | RegExp) => fireEvent.click(screen.queryByRole("but
 const row = (name: string) => within(screen.getByRole("group", { name }));
 const field = (tier: string, label: string) => row(tier).getByLabelText(label) as HTMLInputElement;
 const said = (input: HTMLElement) => document.getElementById(input.getAttribute("aria-describedby")!)!.textContent;
-const joke = () => screen.getByRole("checkbox") as HTMLInputElement;
+const joke = () => screen.getByRole("checkbox", { name: /^Joke tier/ }) as HTMLInputElement;
 const tiers = () => [...document.querySelectorAll(".tier")].map((g) => g.getAttribute("aria-label"));
 const sent = () => vi.mocked(api.saveSettings).mock.calls.map(([s]) => s);
 const settle = () => act(() => new Promise((r) => setTimeout(r)));

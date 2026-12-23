@@ -10,13 +10,13 @@
   import PosterGrid from "../lib/parts/PosterGrid.svelte";
   import PosterRow from "../lib/parts/PosterRow.svelte";
   import RowHead from "../lib/parts/RowHead.svelte";
-  import SuggestionCard from "../lib/parts/SuggestionCard.svelte";
   import Via from "../lib/parts/Via.svelte";
   import { anyWork, app, go, keyOf, nearEnd, openAdd, PAGE, say, shownWorks, type DiscoverView } from "../lib/state.svelte";
   import { t } from "../lib/strings";
   import { mixed, ROW } from "../lib/home";
   import { LIKED, likedTopics, tastes } from "../lib/suggest";
   import type { Found, MediaType, Narrow } from "../lib/types";
+  import Queue from "./discover/Queue.svelte";
   import Releases from "./discover/Releases.svelte";
   import Suggestions from "./discover/Suggestions.svelte";
 
@@ -72,11 +72,19 @@
     const wanted = types.filter((x) => app.popular.of[x]?.reply.best);
     untrack(() => wanted.forEach((x) => askNarrowed(x, BEST)));
   });
+  let current = $state<string | null>(null); // the one that the queue shows, which no row repeats
+  const below = $derived(suggested.filter((s) => keyOf(s.found) !== current));
+  /** What the queue does not have, unless that is too little for a row. */
+  const others = $derived.by(() => {
+    const queued = new Set(app.queue?.items.map(keyOf));
+    const rest = below.filter((s) => !queued.has(keyOf(s.found)));
+    return rest.length >= MANY ? rest : below;
+  });
   /** "Because you liked": the two liked works that lead to the most. */
   const alike = $derived(
     shownWorks()
       .filter((w) => w.score !== null && w.score >= LIKED)
-      .map((work) => ({ work, items: suggested.slice(1).filter((s) => s.found.because.includes(work.id)) }))
+      .map((work) => ({ work, items: below.filter((s) => s.found.because.includes(work.id)) }))
       .filter((x) => x.items.length >= MANY)
       .sort((a, b) => b.items.length - a.items.length)
       .slice(0, 2),
@@ -300,11 +308,10 @@
     {@render instead(type, list, "discover")}
   {/if}
 {:else}
-  {@const [first, ...others] = suggested}
-  {#if first}
-    <SuggestionCard suggestion={first} work={workOf(first.found)} big />
-  {:else if !settled}
+  {#if !settled && !app.queue}
     <p class="asking dim">{t.discover.asking}</p>
+  {:else if app.settings.suggestions}
+    <Queue from={suggested} onall={() => toView("suggestions")} oncurrent={(key) => (current = key)} />
   {/if}
   {#if news.length}
     <section aria-labelledby="row-news">

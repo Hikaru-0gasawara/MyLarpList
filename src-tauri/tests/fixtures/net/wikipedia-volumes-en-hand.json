@@ -1,0 +1,18 @@
+{
+ "query": {
+  "pages": [
+   {
+    "title": "The Tide (manga)",
+    "revisions": [
+     {
+      "slots": {
+       "main": {
+        "content": "{{Infobox animanga/Print\n| volumes = 3\n| volume_list = List of The Tide chapters\n}}\nA manga."
+       }
+      }
+     }
+    ]
+   }
+  ]
+ }
+}

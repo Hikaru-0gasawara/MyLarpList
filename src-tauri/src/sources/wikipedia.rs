@@ -11,8 +11,8 @@ use super::librivox::bare;
 use super::order::{empty, CREATOR, TITLE, YEAR};
 use super::synopsis::{better, THIN};
 use super::text::{crew, encode, exact_first, facts, fold, get_json, minutes, offset, rating, take, year_of};
-use super::wikitext;
-use crate::found::{Details, Extra, Fact, Found, Person, Rating, PEOPLE_MAX};
+use super::{volumes, wikitext};
+use crate::found::{Details, Extra, Fact, Found, Person, Rating, Volume, PEOPLE_MAX};
 use crate::net::{Fetch, NetError};
 use crate::works::MediaType;
 
@@ -300,16 +300,45 @@ fn faces(f: &dyn Fetch, titles: &[&str]) -> HashMap<String, String> {
 
 /// The picture of each page, by the title that was asked: a page may have moved, and then the answer says from where.
 fn by_title(reply: &Value, titles: &[&str]) -> HashMap<String, String> {
+    titles.iter().filter_map(|asked| Some(((*asked).to_string(), page_of(reply, asked)?["thumbnail"]["source"].as_str()?.split('?').next()?.to_string()))).collect()
+}
+
+/// The page that was asked by this title, which may have moved since.
+fn page_of<'a>(reply: &'a Value, asked: &str) -> Option<&'a Value> {
     let query = &reply["query"];
     let moved = |title: &str, list: &str| query[list].as_array().into_iter().flatten().find(|m| m["from"] == title).and_then(|m| m["to"].as_str()).unwrap_or(title).to_string();
-    titles
-        .iter()
-        .filter_map(|asked| {
-            let title = moved(&moved(asked, "normalized"), "redirects");
-            let page = query["pages"].as_array()?.iter().find(|p| p["title"] == title.as_str())?;
-            Some(((*asked).to_string(), page["thumbnail"]["source"].as_str()?.split('?').next()?.to_string()))
-        })
-        .collect()
+    let title = moved(&moved(asked, "normalized"), "redirects");
+    query["pages"].as_array()?.iter().find(|p| p["title"] == title.as_str())
+}
+
+/// These pages as their editors wrote them, one after the other, in one call.
+fn written_in(f: &dyn Fetch, lang: &str, titles: &[String]) -> Result<String, NetError> {
+    let titles = &titles[..titles.len().min(NAMES)];
+    let reply = ask(f, &format!("https://{lang}.wikipedia.org/w/api.php?action=query&prop=revisions&rvprop=content&rvslots=main&redirects=1&format=json&formatversion=2&titles={}", encode(&titles.join("|"))))?;
+    Ok(titles.iter().filter_map(|t| page_of(&reply, t)?["revisions"][0]["slots"]["main"]["content"].as_str()).collect::<Vec<_>>().join("\n"))
+}
+
+/// The volumes of a manga in the lists of both languages: the page itself has one, or points to the page of one, which may be made of others.
+fn volumes_of(f: &dyn Fetch, entity: &Value) -> Result<Vec<Volume>, NetError> {
+    let label = label(entity).unwrap_or_default();
+    let names: Vec<&str> = [Some(label.as_str()), page_in(entity, "en"), page_in(entity, "pt")].into_iter().flatten().collect();
+    let mut all = vec![];
+    for lang in ["pt", "en"] {
+        let mut titles: Vec<String> = page_in(entity, lang).map(str::to_string).into_iter().collect();
+        for _ in 0..3 {
+            if titles.is_empty() {
+                break;
+            }
+            let page = written_in(f, lang, &titles)?;
+            let found = volumes::read(&page, &names);
+            if !found.is_empty() {
+                volumes::join(&mut all, found);
+                break;
+            }
+            titles = volumes::pages(&page);
+        }
+    }
+    Ok(all)
 }
 
 /// What the boxes of the page in English tell of a game or of an album, and nowhere else: who made it, with photos, and the scores of its critics.
@@ -321,8 +350,7 @@ struct Boxes {
 }
 
 fn boxes(f: &dyn Fetch, t: MediaType, title: &str) -> Result<Boxes, NetError> {
-    let reply = ask(f, &format!("https://en.wikipedia.org/w/api.php?action=query&prop=revisions&rvprop=content&rvslots=main&redirects=1&format=json&formatversion=2&titles={}", encode(title)))?;
-    let page = wikitext::clean(reply["query"]["pages"][0]["revisions"][0]["slots"]["main"]["content"].as_str().unwrap_or_default());
+    let page = wikitext::clean(&written_in(f, "en", &[title.to_string()])?);
     let game = t == MediaType::Game;
     let side = wikitext::fields(&page, if game { &["infobox video game"] } else { &["infobox album", "infobox ep", "infobox song"] }).unwrap_or_default();
     let get = |name: &str| side.iter().find(|(k, _)| k == name).map(|(_, v)| wikitext::names(v)).unwrap_or_default();
@@ -572,6 +600,9 @@ fn record(f: &dyn Fetch, t: MediaType, id: &str, entity: &Value) -> Result<Detai
         let more: Vec<Rating> = boxes.ratings.into_iter().filter(|r| !d.ratings.iter().any(|have| have.origin == r.origin)).collect();
         d.ratings.extend(more);
     }
+    if t == MediaType::Manga {
+        extras.push(Extra::Volumes(volumes_of(f, entity)?));
+    }
     // A series is on the air for years, so its first day is not when it came out.
     if !matches!(t, MediaType::Series | MediaType::Anime | MediaType::Manga | MediaType::Podcast) {
         if let Some(Extra::Facts(own)) = own_facts(t, entity) {
@@ -809,6 +840,22 @@ mod tests {
         assert!(d.synopsis_pt && d.lead);
         assert_eq!(d.cover.as_deref(), Some("https://upload.wikimedia.org/wikipedia/en/2/2e/The_Tide.jpg"));
         assert_eq!(picture(&movie("wikipedia-pt-hand.json"), None, Movie, "tt9000001").unwrap().as_deref(), Some("https://upload.wikimedia.org/wikipedia/en/2/2e/The_Tide.jpg"));
+    }
+
+    #[test]
+    fn a_manga_has_the_days_of_its_volumes_from_the_lists_of_both_languages() {
+        let entity = json!({ "labels": { "en": { "value": "The Tide" } }, "sitelinks": { "ptwiki": { "title": "A Maré" }, "enwiki": { "title": "The Tide (manga)" } } });
+        let asked = |lang: &str, titles: &str| format!("https://{lang}.wikipedia.org/w/api.php?action=query&prop=revisions&rvprop=content&rvslots=main&redirects=1&format=json&formatversion=2&titles={titles}");
+        let rec = Recorded::new(&[
+            (&asked("pt", "A%20Mar%C3%A9"), 200, Some("wikipedia-volumes-pt-hand.json")),
+            // The page in English points to a list, which is made of two others.
+            (&asked("en", "The%20Tide%20%28manga%29"), 200, Some("wikipedia-volumes-en-hand.json")),
+            (&asked("en", "List%20of%20The%20Tide%20chapters"), 200, Some("wikipedia-volumes-list-hand.json")),
+            (&asked("en", "List%20of%20The%20Tide%20chapters%20%281%29%7CList%20of%20The%20Tide%20chapters%20%282%29"), 200, Some("wikipedia-volumes-lists-hand.json")),
+        ]);
+        let got: Vec<_> = volumes_of(&rec, &entity).unwrap().into_iter().map(|v| (v.number, v.original.unwrap_or_default(), v.br.unwrap_or_default(), v.en.unwrap_or_default())).collect();
+        let row = |n: u32, original: &str, br: &str, en: &str| (n, original.to_string(), br.to_string(), en.to_string());
+        assert_eq!(got, [row(1, "2024-03-04", "2025-06-10", "2025-01-07"), row(2, "2024-09-04", "", "2025-07-01"), row(3, "2025-03-04", "", "")]);
     }
 
     #[test]

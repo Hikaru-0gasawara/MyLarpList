@@ -317,23 +317,27 @@
   let syncSaid = $state(""); // the last answer: a refused Sync is shown the same way
   let syncButton = $state<HTMLButtonElement>();
 
-  async function sync() {
+  /** Answers what was said, or null when it was done a moment ago. A refusal is shown here, and thrown for who asked. */
+  async function sync(): Promise<string | null> {
     syncing = true;
     const last = syncSaid;
     syncSaid = ""; // emptied first, so the same sentence again is still a change a screen reader reads
     let said: string | null = null;
+    let refused: unknown;
     try {
       // Outside the line, because it can wait on a site; only reading the work again goes in it.
       said = await api.syncWork(id);
       if (said !== null) await change(() => api.getWork(id));
     } catch (e) {
-      said = sentence(e);
+      said = sentence((refused = e));
     }
     await tick();
     syncSaid = said ?? last; // synced a moment ago: the last sentence stays
     syncing = false;
     await tick();
     if (document.activeElement === document.body) syncButton?.focus(); // a button that is off loses the focus
+    if (refused !== undefined) throw refused;
+    return said;
   }
 
   async function edit() {
@@ -369,6 +373,10 @@
     notify(t.work.removed(work!.title));
   }
 
+  /** The line at the top already says that a key brings the pictures. */
+  const noPictures = (w: Work) => w.source === "imdb" && w.media_type === "movie" && !(w.cover && w.cast?.data.length);
+  const lacks = (w: Work) => (w.media_type === "movie" || w.media_type === "series") && !noPictures(w);
+
   // The sections below the ticket, each drawn by its snippet. `links` has nothing to draw yet.
   const DRAWN: Partial<Record<SectionKey, Snippet<[Work]>>> = { scores: scoresSection, story: storySection, facts: factsSection, watch: watchSection, parts: partsSection, people: peopleSection, mine: mineSection };
 </script>
@@ -387,6 +395,7 @@
 
 {#snippet partsSection(w: Work)}
   {@const unit = by!}
+  {@const asked = unit === "volume" && !partsOf(w, unit).length}
   <div class="stack">
     <div>
       <Parts
@@ -399,9 +408,9 @@
         onreview={async ({ unit, season, number }, text) => void (gone || (await change(() => api.setPartReview(id, { unit, season, number }, text))))}
         oncount={(season, count) => change(() => api.setPartCount(id, unit, season, count))} />
     </div>
-    <!-- Without any volume, the list of volumes already asks how many there are. -->
-    {#if w.media_type === "manga" && (unit !== "volume" || partsOf(w, unit).length)}
-      <Owned work={w} onown={(numbers, owned) => tell(() => api.setOwned(id, numbers, owned))} oncount={(season, count) => change(() => api.setPartCount(id, "volume", season, count))} />
+    <!-- Without any volume, the list of volumes already asks how many there are. A Source may still tell of the editions, and of the first volume to come. -->
+    {#if w.media_type === "manga" && (w.source || !asked)}
+      <Owned work={w} {asked} onown={(numbers, owned) => tell(() => api.setOwned(id, numbers, owned))} oncount={(season, count) => change(() => api.setPartCount(id, "volume", season, count))} onfollow={(edition, count) => change(() => api.followEdition(id, edition, count))} onupdate={w.source ? sync : undefined} />
     {/if}
   </div>
 {/snippet}
@@ -420,8 +429,8 @@
 
 {#snippet peopleSection(w: Work)}
   <div class="stack">
-    {#if w.cast?.data.length}<People title={castTitle(w.media_type)} people={w.cast} said={t.work.as} />{/if}
-    {#if w.crew?.data.length}<People title={t.work.crew} people={w.crew} />{/if}
+    {#if w.cast?.data.length}<People title={castTitle(w.media_type)} people={w.cast} said={t.work.as} lack={lacks(w) && t.person.noPhotos + t.person.thenSync} />{/if}
+    {#if w.crew?.data.length}<People title={t.work.crew} people={w.crew} lack={lacks(w) && !w.cast?.data.length && t.person.noPhotos + t.person.thenSync} />{/if}
     {#if w.trailer || earlier.length}
       <div class="cols">
         {#if w.trailer}
@@ -489,7 +498,7 @@
 {/snippet}
 
 {#snippet side()}
-  {#if work?.source === "imdb" && work.media_type === "movie" && !(work.cover && work.cast?.data.length)}<NoPictures />{/if}
+  {#if work && noPictures(work)}<NoPictures />{/if}
   <div class="pic">
     <button class="btn" disabled={picking} bind:this={chooseButton} onclick={() => choosePicture(api.pickCover, () => chooseButton)}>{t.work.chooseCover}</button>
     {#if work?.cover}<button class="x" aria-label={t.work.removeCover} title={t.work.removeCover} onclick={() => removePicture(api.removeCover, () => chooseButton)}><Icon name="close" /></button>{/if}
@@ -573,7 +582,7 @@
           </div>
           {#if status === "finished"}<button class="btn" onclick={again}>{verb.again}</button>{/if}
           {#if w.source}
-            <button class="btn" disabled={syncing} bind:this={syncButton} onclick={sync}>{syncing ? t.work.syncing : t.work.sync}</button>
+            <button class="btn" disabled={syncing} bind:this={syncButton} onclick={() => sync().catch(() => {})}>{syncing ? t.work.syncing : t.work.sync}</button>
             <!-- Empty, it stays for the screen reader without showing its box. -->
             <p class="said" class:sr={!syncSaid} role="status"><Icon name="info" /><span>{syncSaid}</span></p>
           {/if}

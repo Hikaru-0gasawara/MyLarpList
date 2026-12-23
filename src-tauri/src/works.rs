@@ -5,9 +5,10 @@ use rusqlite::{params, Connection, OptionalExtension, Row, Transaction};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-use crate::found::{shows, Details, Extra, Fact, Person, Popularity, Release, Trailer, Watch};
+use crate::found::{shows, Details, Extra, Fact, Person, Popularity, Release, Trailer, Volume, Watch};
 use crate::parts::{self, Part};
 use crate::sources::synopsis::THIN;
+use crate::sources::volumes::out;
 use crate::{settings, tags, topics};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -150,6 +151,12 @@ pub struct Work {
     pub trailer: Option<Shown<Trailer>>,
     pub facts: Option<Shown<Vec<Fact>>>,
     pub popularity: Option<Shown<Popularity>>,
+    /// The volumes of a manga that a Source lists, with the days they came out.
+    pub listed: Option<Shown<Vec<Volume>>>,
+    /// The edition of a manga that the person follows: original, br, pt or en. `None`: they chose none.
+    pub edition: Option<String>,
+    /// How many volumes of an edition are out, as the person says.
+    pub volumes_out: Vec<(String, u32)>,
     pub parts: Vec<Part>,
 }
 
@@ -307,8 +314,11 @@ pub fn preview_from_source(conn: &mut Connection, d: &Details, now: NaiveDateTim
     })
 }
 
-fn volumes_in(d: &Details) -> Option<u32> {
-    d.volumes.filter(|n| d.media_type == MediaType::Manga && (1..=parts::COUNT_MAX).contains(n))
+fn volumes_in(d: &Details, today: NaiveDate) -> Option<u32> {
+    let listed = d.extras.iter().find_map(|(_, e)| if let Extra::Volumes(all) = e { out(all, today) } else { None });
+    // Of one that still comes out, a number may be older than the list.
+    let most = if d.release == Some(Release::Ended) { d.volumes.or(listed) } else { d.volumes.max(listed) };
+    most.filter(|n| d.media_type == MediaType::Manga && (1..=parts::COUNT_MAX).contains(n))
 }
 
 fn insert_from_source(tx: &Transaction, d: &Details, now: NaiveDateTime) -> Result<Created, Error> {
@@ -340,7 +350,7 @@ fn insert_from_source(tx: &Transaction, d: &Details, now: NaiveDateTime) -> Resu
     tx.execute(
         "INSERT INTO work (media_type, title, year, creator, synopsis, status, added_on, changed_at, total, source, original_title, fetched_at, release, latest, latest_from, latest_on, checked_at, volumes, article)
          VALUES (?1, ?2, ?3, ?4, ?5, 'planned', ?6, ?7, ?8, ?9, ?10, ?7, ?11, ?12, ?13, ?14, ?7, ?15, ?16)",
-        params![to_text(&d.media_type), title, year, d.creator, d.synopsis, today, stamp, total, d.source, d.original_title, d.release.as_ref().map(to_text), latest, latest.and(d.latest_from.as_ref()), latest.map(|_| &today), volumes_in(d), d.article],
+        params![to_text(&d.media_type), title, year, d.creator, d.synopsis, today, stamp, total, d.source, d.original_title, d.release.as_ref().map(to_text), latest, latest.and(d.latest_from.as_ref()), latest.map(|_| &today), volumes_in(d, now.date()), d.article],
     )?;
     let id = tx.last_insert_rowid();
     tx.execute("INSERT INTO pass (work_id) VALUES (?1)", [id])?;
@@ -420,7 +430,7 @@ pub(crate) fn refresh_from_source(tx: &Transaction, id: i64, d: &Details, cover:
            cover = coalesce(?11, cover),
            fetched_at = ?12
          WHERE id = ?1",
-        params![id, d.original_title, year, d.creator, d.synopsis, total, d.release.as_ref().map(to_text), latest, d.latest_from, today, cover, stamp, fill, volumes_in(d), d.article, d.media_type.comes_out()],
+        params![id, d.original_title, year, d.creator, d.synopsis, total, d.release.as_ref().map(to_text), latest, d.latest_from, today, cover, stamp, fill, volumes_in(d, now.date()), d.article, d.media_type.comes_out()],
     )?;
     for (source, code) in std::iter::once((&d.source, &d.code)).chain(d.codes.iter().map(|(s, c)| (s, c))) {
         let code = code.trim();
@@ -460,7 +470,7 @@ pub fn codes_in_list(conn: &Connection) -> Result<HashMap<(String, String), i64>
 pub fn get(conn: &Connection, id: i64) -> Result<Work, Error> {
     let mut work = conn
         .query_row(
-            "SELECT id, media_type, title, year, creator, synopsis, cover, status, score, review, added_on, total, source, original_title, release, latest, substr(fetched_at, 1, 10), banner, volumes, (SELECT count(*) FROM note WHERE work_id = work.id), article
+            "SELECT id, media_type, title, year, creator, synopsis, cover, status, score, review, added_on, total, source, original_title, release, latest, substr(fetched_at, 1, 10), banner, volumes, (SELECT count(*) FROM note WHERE work_id = work.id), article, edition
              FROM work WHERE id = ?1",
             [id],
             |r: &Row| {
@@ -498,6 +508,9 @@ pub fn get(conn: &Connection, id: i64) -> Result<Work, Error> {
                     trailer: None,
                     facts: None,
                     popularity: None,
+                    listed: None,
+                    edition: r.get(21)?,
+                    volumes_out: vec![],
                     parts: vec![],
                 })
             },
@@ -532,6 +545,8 @@ pub fn get(conn: &Connection, id: i64) -> Result<Work, Error> {
     work.trailer = shown(&extras, "trailer");
     work.facts = shown(&extras, "facts");
     work.popularity = shown(&extras, "popularity");
+    work.listed = shown(&extras, "volumes");
+    work.volumes_out = conn.prepare("SELECT edition, count FROM volume_out WHERE work_id = ?1 ORDER BY edition")?.query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
     work.parts = parts::list(conn, id)?;
     Ok(work)
 }
@@ -1643,6 +1658,17 @@ mod tests {
     }
 
     /// (kind, source, json, fetched_on) of every section, by kind.
+    #[test]
+    fn the_volumes_that_are_out_are_counted_from_the_days_of_the_list() {
+        let volume = |number, original: &str| Volume { number, original: Some(original.into()), ..Default::default() };
+        let mut d = details("The Tide");
+        d.media_type = MediaType::Manga;
+        d.extras.push(("wikipedia".into(), Extra::Volumes(vec![volume(1, "2025-01-04"), volume(2, "2026-12"), volume(3, "2027-05-04")])));
+        let out = |volumes, release: Option<Release>| volumes_in(&Details { volumes, release, ..d.clone() }, "2026-12-23".parse().unwrap());
+        assert_eq!((out(None, None), out(Some(1), None), out(Some(9), None)), (Some(2), Some(2), Some(9)));
+        assert_eq!((out(Some(1), Some(Release::Ended)), out(None, Some(Release::Ended))), (Some(1), Some(2)), "of one that ended, its Source counts them all");
+    }
+
     fn extra_rows(c: &Connection) -> Vec<[String; 4]> {
         c.prepare("SELECT kind, source, json, fetched_on FROM work_extra ORDER BY kind").unwrap().query_map([], |r| Ok([r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?])).unwrap().map(Result::unwrap).collect()
     }

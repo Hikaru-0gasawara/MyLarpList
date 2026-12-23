@@ -41,7 +41,8 @@
   const x = t.work.part;
   const VIEWS: View[] = ["grid", "wrapped", "timeline", "list"];
 
-  const parts = $derived(partsOf(work, unit));
+  // The ratings of a site that the person turned off are not there.
+  const parts = $derived(partsOf(work, unit).map((p) => (p.source && app.settings.ratings_off.includes(p.source) ? { ...p, rating: null } : p)));
   const seasons = $derived(seasonsOf(parts));
   const many = $derived(seasons.length > 1);
   const columns = $derived(columnsOf(seasons));

@@ -2,20 +2,27 @@
   import * as api from "../lib/api";
   import { today } from "../lib/dates";
   import { onTypes } from "../lib/library";
-  import { gridRange, periodOf } from "../lib/stats";
-  import { app, fail, inOrder } from "../lib/state.svelte";
+  import Icon from "../lib/parts/Icon.svelte";
+  import { entriesOf, gridRange, periodOf } from "../lib/stats";
+  import { app, fail, inOrder, shownWorks } from "../lib/state.svelte";
   import { t } from "../lib/strings";
   import type { MediaType, Stats } from "../lib/types";
   import ByType from "./stats/ByType.svelte";
+  import Content from "./stats/Content.svelte";
   import Days from "./stats/Days.svelte";
   import Highlights from "./stats/Highlights.svelte";
+  import Interests from "./stats/Interests.svelte";
+  import Leaders from "./stats/Leaders.svelte";
   import Months from "./stats/Months.svelte";
   import Numbers from "./stats/Numbers.svelte";
+  import Overview from "./stats/Overview.svelte";
   import Pile from "./stats/Pile.svelte";
   import ScoreGroups from "./stats/ScoreGroups.svelte";
+  import Story from "./stats/Story.svelte";
   import Tiers from "./stats/Tiers.svelte";
   import Timeline from "./stats/Timeline.svelte";
   import TipBubble from "./stats/TipBubble.svelte";
+  import Trends from "./stats/Trends.svelte";
   import When from "./stats/When.svelte";
 
   let choice = $state("this_year");
@@ -51,66 +58,109 @@
   // What the numbers are compared with: the year before the one shown.
   const against = $derived(choice === "this_year" ? String(Number(day.slice(0, 4)) - 1) : choice.startsWith("y:") ? String(Number(choice.slice(2)) - 1) : t.stats.numbers.yearBefore);
   const empty = $derived(!!stats && !stats.numbers.finished && !stats.numbers.active_days && !stats.scores.some(Boolean));
+
+  const works = $derived(shownWorks());
+  const list = $derived(stats ? entriesOf(stats.seen, works) : []);
+  // "You finished 12 movies": the counts are in color, and the year at the end is not.
+  const said = $derived(!stats || empty || !stats.finished_by_type.length ? [] : t.stats.opening(stats.finished_by_type, "", t.types).split(/(\d[\d,]*)/));
+  const hours = $derived(Math.round(list.reduce((sum, e) => sum + (e.minutes ?? 0), 0) / 60));
 </script>
 
-<h1>{t.pages.statistics}</h1>
+<h1 class="sr">{t.pages.statistics}</h1>
 
-<div class="tools">
-  <label>
-    <span>{t.stats.period}</span>
-    <select bind:value={choice}>
-      <option value="this_year">{t.stats.periods.this_year}</option>
-      <option value="last_12">{t.stats.periods.last_12}</option>
-      {#each years as y (y)}<option value="y:{y}">{y}</option>{/each}
-      <option value="all">{t.stats.periods.all}</option>
-    </select>
-  </label>
-  <label>
-    <span>{t.stats.type}</span>
-    <select bind:value={() => chosen, (v) => (type = v)}>
-      <option value="all">{t.types.all.many}</option>
-      {#each types as x (x)}<option value={x}>{t.types[x].many}</option>{/each}
-    </select>
-  </label>
-</div>
-
-{#if !stats}
-  <p class="dim" role="status">{failed ? t.stats.failed : t.stats.loading}</p>
-{:else}
-  <div class="blocks">
-    {#if empty}
-      <p class="empty-line">{t.stats.nothing}</p>
-    {:else}
-      {#if stats.finished_by_type.length}<p class="opening">{t.stats.opening(stats.finished_by_type, when, t.types)}</p>{/if}
-      {#if Object.values(stats.highlights).some(Boolean)}<Highlights {stats} />{/if}
-    {/if}
-    <Numbers {stats} {against} {empty} />
-    <div class="charts">
-      {#if !empty}
-        {#if stats.timeline.length}<div class="wide"><Timeline {stats} /></div>{/if}
-        {#if stats.days.length}<div class="wide"><Days {stats} range={gridRange(choice, day)} last365={choice === "all"} /></div>{/if}
-        {#if stats.months.some((b) => b.works.length)}<div><Months {stats} /></div>{/if}
-        {#if stats.when.flat().some(Boolean)}<div><When {stats} /></div>{/if}
-        {#if stats.scores.some(Boolean)}
-          <div><Tiers {stats} /></div>
-          <div><ScoreGroups {stats} /></div>
-        {/if}
-        {#if stats.finished_by_type.length}<div><ByType {stats} /></div>{/if}
+<header>
+  <div class="opening">
+    {#if stats}
+      {#if said.length}
+        <p class="big">{#each said as part, i (i)}{#if i % 2}<em>{part}</em>{:else}{part}{/if}{/each}{when}.</p>
+        {#if hours}<p class="dim">{t.stats.hours(hours)}</p>{/if}
+      {:else}
+        <p class="big">{empty ? t.stats.nothing(when) : t.stats.unfinished(when)}</p>
       {/if}
-      {#if stats.pile.planned + stats.pile.in_progress + stats.pile.finished + stats.pile.dropped}<div><Pile {stats} /></div>{/if}
-    </div>
+    {:else}
+      <p class="dim" role="status">{failed ? t.stats.failed : t.stats.loading}</p>
+    {/if}
+  </div>
+  <div class="picks">
+    <label class="pick" title={t.stats.range}>
+      <span class="sr">{t.stats.range}</span><Icon name="calendar" />
+      <select bind:value={choice}>
+        <option value="this_year">{t.stats.periods.this_year}</option>
+        <option value="last_12">{t.stats.periods.last_12}</option>
+        {#each years as y (y)}<option value="y:{y}">{y}</option>{/each}
+        <option value="all">{t.stats.periods.all}</option>
+      </select>
+    </label>
+    <label class="pick" title={t.stats.type}>
+      <span class="sr">{t.stats.type}</span><Icon name="filter" />
+      <select bind:value={() => chosen, (v) => (type = v)}>
+        <option value="all">{t.stats.allTypes}</option>
+        {#each types as x (x)}<option value={x}>{t.types[x].many}</option>{/each}
+      </select>
+    </label>
+  </div>
+</header>
+
+{#if stats}
+  <div class="blocks">
+    <Numbers {stats} {against} {empty} />
+    {#if !empty}
+      <Highlights {stats} {list} />
+      {#if list.length}
+        <div class="charts">
+          <div><Content {list} /></div>
+          <div><Interests {list} /></div>
+        </div>
+      {/if}
+      <Story months={stats.months} {works} byYear={stats.by_year} />
+      <Leaders people={stats.people} {list} />
+      {#if stats.days.length || stats.when.flat().some(Boolean) || stats.months.some((b) => b.works.length)}
+        <section aria-labelledby="stats-activity">
+          <h2 id="stats-activity">{t.stats.activity}</h2>
+          <div class="charts">
+            <div><Trends {stats} last365={choice === "all"} /></div>
+            {#if stats.finished_by_type.length > 1}<div><Overview {stats} {works} /></div>{/if}
+            {#if stats.days.length}<div class="wide"><Days {stats} range={gridRange(choice, day)} last365={choice === "all"} /></div>{/if}
+            {#if stats.months.some((b) => b.works.length)}<div><Months {stats} /></div>{/if}
+            {#if stats.when.flat().some(Boolean)}<div><When {stats} /></div>{/if}
+          </div>
+        </section>
+      {/if}
+      {#if stats.scores.some(Boolean)}
+        <section aria-labelledby="stats-scores">
+          <h2 id="stats-scores">{t.stats.yourScores}</h2>
+          <div class="charts">
+            {#if stats.timeline.length}<div class="wide"><Timeline {stats} /></div>{/if}
+            <div><Tiers {stats} /></div>
+            <div><ScoreGroups {stats} /></div>
+          </div>
+        </section>
+      {/if}
+    {/if}
+    {#if stats.finished_by_type.length || stats.pile.planned + stats.pile.in_progress + stats.pile.finished + stats.pile.dropped}
+      <section aria-labelledby="stats-list">
+        <h2 id="stats-list">{t.stats.yourList}</h2>
+        <div class="charts">
+          {#if !empty && stats.finished_by_type.length}<div><ByType {stats} {list} /></div>{/if}
+          {#if stats.pile.planned + stats.pile.in_progress + stats.pile.finished + stats.pile.dropped}<div><Pile {stats} /></div>{/if}
+        </div>
+      </section>
+    {/if}
   </div>
 {/if}
 <TipBubble />
 
 <style>
-  .tools{display:flex;gap:16px;flex-wrap:wrap;margin-bottom:16px}
-  label{display:grid;gap:3px;font-size:.86em;color:var(--dim)}
-  .blocks{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
-  .opening{margin:6px 0 12px;font:700 clamp(1.5em,3vw,2.1em)/1.2 var(--num);text-wrap:balance;max-width:26ch}
+  header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:16px 28px;margin-bottom:24px}
+  .opening{flex:1 1 20em;min-width:0;display:grid;gap:8px}
+  .big{font:700 clamp(1.7em,3.1vw,2.5em)/1.16 var(--num);letter-spacing:-.01em;text-wrap:balance;max-width:34ch}
+  .big em{font-style:normal;color:var(--accent)}
+  .picks{display:flex;flex-wrap:wrap;gap:10px;margin-left:auto}
+  /* Quantities wear the accent here: this page is about them, and nothing else on it asks for the first look. */
+  .blocks{--ramp-1:color-mix(in srgb,var(--accent) 34%,var(--panel));--ramp-2:color-mix(in srgb,var(--accent) 56%,var(--panel));--ramp-3:color-mix(in srgb,var(--accent) 80%,var(--panel));--ramp-4:var(--accent);display:grid;grid-template-columns:minmax(0,1fr);gap:calc(32px*var(--space))}
   /* Two charts side by side while each has the room, and one with nobody beside it takes the whole row. */
   .charts{display:flex;flex-wrap:wrap;gap:12px}
   .charts>div{flex:1 1 460px;min-width:0;display:grid;grid-template-columns:minmax(0,1fr)}
+  .charts>div:empty{display:none}
   .charts>.wide{flex-basis:100%}
-  .empty-line{margin:0;color:var(--dim)}
 </style>

@@ -7,7 +7,8 @@ use crate::works::MediaType;
 const API: &str = "https://api.mdblist.com";
 
 /// (name in the reply, our origin, out of)
-const SOURCES: [(&str, &str, u16); 4] = [("imdb", "imdb", 10), ("tomatoes", "rotten_tomatoes", 100), ("metacritic", "metacritic", 100), ("letterboxd", "letterboxd", 5)];
+/// `tomatoes` is what the critics gave there, and `popcorn` what the audience did.
+const SOURCES: [(&str, &str, u16); 5] = [("imdb", "imdb", 10), ("tomatoes", "rotten_tomatoes", 100), ("popcorn", "rotten_tomatoes_audience", 100), ("metacritic", "metacritic", 100), ("letterboxd", "letterboxd", 5)];
 
 pub fn lookup(f: &dyn Fetch, key: Option<&str>, t: MediaType, codes: &[(String, String)]) -> Result<Option<Details>, NetError> {
     let key = key.ok_or(NetError::Refused)?;
@@ -61,7 +62,7 @@ mod tests {
         let got: Vec<_> = d.ratings.iter().map(|r| (r.origin.as_str(), r.out_of, r.shown.as_str(), r.via.as_deref())).collect();
         assert_eq!(
             got,
-            vec![("imdb", 10, "8.7/10", Some("mdblist")), ("rotten_tomatoes", 100, "83%", Some("mdblist")), ("metacritic", 100, "73/100", Some("mdblist")), ("letterboxd", 5, "4.1/5", Some("mdblist"))]
+            vec![("imdb", 10, "8.7/10", Some("mdblist")), ("rotten_tomatoes", 100, "83%", Some("mdblist")), ("rotten_tomatoes_audience", 100, "85%", Some("mdblist")), ("metacritic", 100, "73/100", Some("mdblist")), ("letterboxd", 5, "4.1/5", Some("mdblist"))]
         );
         assert_eq!(d.ratings[0].votes, Some(2100000));
         assert!(d.title.is_empty() && d.synopsis.is_empty());

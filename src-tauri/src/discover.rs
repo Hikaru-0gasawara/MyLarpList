@@ -1,6 +1,6 @@
 //! What Discover brings of itself: the candidates of the suggestions and the new releases of each type, asked once a day, and the works the person hid.
 //! The lists are kept in files outside the list, one for each type: they are not the person's, so no copy has them. The order, the reasons and the warnings are of the screen (`suggest.ts`), so a new Score needs nothing from here.
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use chrono::{Duration, NaiveDate, NaiveDateTime};
@@ -330,6 +330,31 @@ fn artists(conn: &Connection) -> rusqlite::Result<HashSet<String>> {
     Ok(creators.iter().map(|c| fold(c.trim())).filter(|name| !name.is_empty() && name != "various artists").collect())
 }
 
+/// The queue at the top of Discover: a few suggestions, seen one at a time. The screen makes it and says when it is over (`queue.ts`); here it is only kept, beside the lists it is made of.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Queue {
+    pub made_on: NaiveDate,
+    pub items: Vec<Candidate>,
+    /// How many were seen.
+    pub at: usize,
+    /// The ones that were passed over, by "source/code", and when: they stay out of the queues for a while.
+    pub skipped: HashMap<String, NaiveDate>,
+}
+
+fn queue_file(data_dir: &Path) -> PathBuf {
+    data_dir.join("discover").join("queue.json")
+}
+
+/// One that is not there, or not readable, is none: the screen makes another.
+pub fn queue(data_dir: &Path) -> Option<Queue> {
+    serde_json::from_slice(&std::fs::read(queue_file(data_dir)).ok()?).ok()
+}
+
+pub fn keep_queue(data_dir: &Path, queue: &Queue) -> std::io::Result<()> {
+    std::fs::create_dir_all(data_dir.join("discover"))?;
+    std::fs::write(queue_file(data_dir), serde_json::to_vec(queue)?)
+}
+
 /// Hides a work from Discover: it goes to "Not interested".
 pub fn hide(conn: &Connection, f: &Found, now: NaiveDateTime) -> Result<(), SourceError> {
     if !is_source(&f.source) || f.code.trim().is_empty() || f.title.trim().is_empty() {
@@ -537,6 +562,18 @@ mod tests {
         keep(a.dir.path(), "suggested", Movie, Kept { asked_at: now(), partial: false, lists: &all[..] });
         let codes = |adult, anime_on| kept_suggested(a.dir.path(), &Settings { show_adult: adult, ..Settings::default() }, anime_on, Movie, now()).unwrap().0.found.into_iter().map(|c| c.found.code).collect::<Vec<_>>();
         assert_eq!((codes(false, true), codes(true, false).len()), (vec!["movie/1".to_string()], 3));
+    }
+
+    #[test]
+    fn the_queue_comes_back_as_it_was_left_and_a_broken_one_is_none() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(queue(dir.path()), None);
+        let found = Found { source: "tmdb".into(), code: "movie/1".into(), media_type: Movie, title: "Example".into(), year: Some(1999), creator: String::new(), thumb: None, adult: false, anime_like: false, topics: vec!["Drama".into()], on: None };
+        let q = Queue { made_on: "2026-12-23".parse().unwrap(), items: vec![Candidate { found, because: vec![4] }], at: 1, skipped: HashMap::from([("tmdb/movie/1".to_string(), "2026-12-23".parse().unwrap())]) };
+        keep_queue(dir.path(), &q).unwrap();
+        assert_eq!(queue(dir.path()), Some(q));
+        std::fs::write(queue_file(dir.path()), "{").unwrap();
+        assert_eq!(queue(dir.path()), None);
     }
 
     #[test]

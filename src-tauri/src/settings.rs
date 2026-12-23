@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use rusqlite::{params, Connection, OptionalExtension};
@@ -163,6 +163,8 @@ pub struct Settings {
     pub week_start: u8,
     /// Sources the person turned off.
     pub sources_off: Vec<String>,
+    /// The External Ratings the person does not want to see, by origin ("imdb").
+    pub ratings_off: Vec<String>,
     /// Whether search shows adult results.
     pub show_adult: bool,
     /// Every Media Type has an entry: the Sources that serve it, in the order they answer.
@@ -274,6 +276,7 @@ impl Default for Settings {
             clock: Clock::H24,
             week_start: 0,
             sources_off: vec![],
+            ratings_off: vec![],
             show_adult: false,
             source_order: normalize_order(BTreeMap::new()),
             catalog_refresh: true,
@@ -344,7 +347,7 @@ fn check_lists(s: &Settings) -> Result<(), SettingsError> {
         want.sort();
         have == want
     });
-    if !order_ok || s.source_order.len() != MediaType::ALL.len() || !s.sources_off.iter().all(|id| is_source(id)) {
+    if !order_ok || s.source_order.len() != MediaType::ALL.len() || !s.sources_off.iter().all(|id| is_source(id)) || !s.ratings_off.iter().all(|o| origin_ok(o)) {
         return Err(SettingsError::SourceList);
     }
     if !s.menu_top.iter().any(|p| p.shown) {
@@ -354,6 +357,11 @@ fn check_lists(s: &Settings) -> Result<(), SettingsError> {
         return Err(SettingsError::NoType);
     }
     Ok(())
+}
+
+/// An origin of a rating, as `Rating` writes it. The screen knows their names, so a new one needs nothing here.
+fn origin_ok(origin: &str) -> bool {
+    (1..=40).contains(&origin.len()) && origin.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
 }
 
 /// A my theme that stands on its own: a name of 1 to 40 characters and only #rrggbb colors.
@@ -455,6 +463,8 @@ pub fn load(conn: &Connection) -> Result<Settings, SettingsError> {
                 }
             }
             s.sources_off = kept;
+            let mut seen = BTreeSet::new();
+            s.ratings_off.retain(|origin| origin_ok(origin) && seen.insert(origin.clone()));
             let mut offered: Vec<String> = vec![];
             for id in std::mem::take(&mut s.catalogs_offered) {
                 if crate::catalog::def(&id).is_some() && !offered.contains(&id) {
@@ -920,11 +930,12 @@ mod tests {
     #[test]
     fn an_unknown_source_leaves_the_order_and_a_missing_one_comes_back() {
         let (_d, conn) = setup();
-        put(&conn, r#"{"font":"mono","sources_off":["tmdb","nope","tmdb"],"source_order":{"movie":["mdblist","nope","tmdb"]}}"#);
+        put(&conn, r#"{"font":"mono","sources_off":["tmdb","nope","tmdb"],"ratings_off":["imdb","No!","imdb"],"source_order":{"movie":["mdblist","nope","tmdb"]}}"#);
         let s = load(&conn).unwrap();
         assert_eq!(s.font, Font::Mono);
         assert_eq!(order(&s, MediaType::Movie), ["mdblist", "tmdb", "imdb", "wikipedia"]);
         assert_eq!(s.sources_off, ["tmdb"]);
+        assert_eq!(s.ratings_off, ["imdb"]);
     }
 
     #[test]

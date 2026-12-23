@@ -88,6 +88,24 @@ export interface Work {
   facts: Shown<Fact[]> | null;
   popularity: Shown<Popularity> | null;
   parts: Part[];
+  /** The volumes of a manga, as a list has them, with the days they came out in each edition. */
+  listed: Shown<Volume[]> | null;
+  /** The edition the person follows. */
+  edition: Edition | null;
+  /** How many volumes of an edition are out, as the person typed it. */
+  volumes_out: [Edition, number][];
+}
+
+/** The first one, in the country of the work, and those of Brazil, of Portugal and in English. */
+export type Edition = "original" | "br" | "pt" | "en";
+/** Each day is "2026-12-23", "2026-12" or "2026", or null when nobody wrote it. */
+export type Volume = { number: number } & Record<Edition, string | null>;
+
+/** A work of the list that a person is in, and what they do there. `cast`: the role is a character, not a job. */
+export interface Credit {
+  id: number;
+  role: string;
+  cast: boolean;
 }
 
 export type PartUnit = "episode" | "volume" | "act" | "chapter" | "issue" | "track";
@@ -316,6 +334,8 @@ export interface Settings {
   week_start: number;
   /** Sources turned off. */
   sources_off: string[];
+  /** The External Ratings the person does not want to see, by origin. */
+  ratings_off: string[];
   /** Whether search shows adult results. */
   show_adult: boolean;
   /** Per Media Type, the Sources that serve it, in the order they answer. */
@@ -364,6 +384,25 @@ export interface Group {
   scores: number[];
 }
 
+/** What was done with a work in the stretch: finishes, days, and the minutes its finishes took, when a Source told its length. */
+export interface Seen {
+  id: number;
+  times: number;
+  days: number;
+  minutes: number | null;
+}
+
+export type Job = "director" | "writer" | "cast" | "musician" | "artist" | "composer" | "developer" | "designer" | "narrator";
+
+/** Someone of the works of the stretch. `source`: whose photo it is. */
+export interface Talent {
+  job: Job;
+  name: string;
+  source: string | null;
+  photo: string | null;
+  works: number[];
+}
+
 export interface Stats {
   /** Newest first. */
   years: number[];
@@ -391,6 +430,10 @@ export interface Stats {
   timeline: { id: number; title: string; score: number; on: string }[];
   groups: { topics: Group[]; creators: Group[]; types: Group[]; decades: { decade: number; scores: number[] }[] };
   pile: { planned: number; in_progress: number; finished: number; dropped: number; months_to_clear: number | null; drop_rate: number | null };
+  /** Those with more days first. */
+  seen: Seen[];
+  /** Forty of each job at most, those with more works first. */
+  people: Talent[];
 }
 
 export type JournalKind = "finished" | "dropped" | "scored" | "reviewed" | "progress" | "planned";
@@ -457,6 +500,16 @@ export interface Found {
 
 /** A work that may be suggested. `because`: the liked works that a Source takes it for alike to. */
 export type Candidate = Found & { because: number[] };
+
+/** The queue at the top of Discover (see `queue.ts`). */
+export interface Queue {
+  made_on: string;
+  items: Candidate[];
+  /** How many were seen. */
+  at: number;
+  /** The ones passed over, by "source/code", and the day of it. */
+  skipped: Record<string, string>;
+}
 
 /** What Rust keeps for a day of a type. `asked_at`: null when no Source could be asked yet. */
 export interface Suggested {

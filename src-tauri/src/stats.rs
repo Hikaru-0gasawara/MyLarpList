@@ -7,6 +7,7 @@ use chrono::{Datelike, Duration, NaiveDate};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
+use crate::people::{self, Talent};
 use crate::works::{self, date, to_text, Error, MediaType, Status, WorkCard};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -88,6 +89,15 @@ pub struct Dot {
     pub on: NaiveDate,
 }
 
+/// A work with something done in the stretch: the finishes, the days with progress or a finish, and how many minutes its finishes took, when a Source told its length.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Seen {
+    pub id: i64,
+    pub times: u32,
+    pub days: u32,
+    pub minutes: Option<u32>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Pile {
     pub planned: u32,
@@ -115,6 +125,10 @@ pub struct Stats {
     /// Each scored work with a day, oldest first.
     pub timeline: Vec<Dot>,
     pub groups: Groups,
+    /// The works with something done, those with more days first.
+    pub seen: Vec<Seen>,
+    /// The people of those works.
+    pub people: Vec<Talent>,
     pub pile: Pile,
 }
 
@@ -153,6 +167,7 @@ fn span(period: Period, today: NaiveDate) -> Span {
 struct Fin {
     w: usize,
     on: Option<NaiveDate>,
+    done: u32,
 }
 
 fn hour(at: Option<String>) -> Option<usize> {
@@ -168,6 +183,26 @@ fn groups(rows: &BTreeMap<String, Vec<u8>>, least: usize) -> Vec<Group> {
     rows.iter().filter(|(_, s)| s.len() >= least).map(|(name, scores)| Group { name: name.clone(), scores: scores.clone() }).collect()
 }
 
+/// How long a work is from its start to its end, in minutes. `runtime`: "117 min", which of what has episodes is one of them.
+fn length(w: &WorkCard, runtime: Option<&str>) -> Option<u32> {
+    let one = runtime.and_then(|r| r.strip_suffix(" min")?.parse::<u32>().ok());
+    let all = match w.media_type {
+        MediaType::Movie | MediaType::Video | MediaType::Music => one?,
+        MediaType::Series | MediaType::Anime | MediaType::Podcast => one?.checked_mul(w.total?)?,
+        MediaType::Audiobook => w.total.or(one)?,
+        // A game takes the hours that the person wrote in each pass.
+        MediaType::Game | MediaType::Manga | MediaType::Book | MediaType::Comic | MediaType::BoardGame => return None,
+    };
+    (1..=600_000).contains(&all).then_some(all) // more than a year is a mistake of a Source
+}
+
+/// "117 min" of each work, from the facts of its Source.
+fn runtimes(conn: &Connection) -> Result<HashMap<i64, String>, Error> {
+    let mut stmt = conn.prepare("SELECT e.work_id, f.value ->> 'value' FROM work_extra e, json_each(e.json) f WHERE e.kind = 'facts' AND f.value ->> 'key' = 'runtime'")?;
+    let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?;
+    Ok(rows)
+}
+
 pub fn compute(conn: &Connection, types: &[MediaType], period: Period, today: NaiveDate) -> Result<Stats, Error> {
     let cards: Vec<WorkCard> = works::list(conn)?.into_iter().filter(|c| types.contains(&c.media_type)).collect();
     let index: HashMap<i64, usize> = cards.iter().enumerate().map(|(i, c)| (c.id, i)).collect();
@@ -177,13 +212,13 @@ pub fn compute(conn: &Connection, types: &[MediaType], period: Period, today: Na
     let mut fins: Vec<Fin> = vec![];
     let mut at_hand: Vec<(NaiveDate, usize)> = vec![]; // (day, hour) of a finish pressed in the app
     let mut newest_undated = vec![false; cards.len()];
-    let mut stmt = conn.prepare("SELECT work_id, finished_on, finished_time FROM pass ORDER BY id")?;
-    for row in stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, date(r.get(1)?)?, r.get::<_, Option<String>>(2)?)))? {
-        let (id, on, time) = row?;
+    let mut stmt = conn.prepare("SELECT work_id, finished_on, finished_time, done FROM pass ORDER BY id")?;
+    for row in stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, date(r.get(1)?)?, r.get::<_, Option<String>>(2)?, r.get(3)?)))? {
+        let (id, on, time, done) = row?;
         let Some(&w) = index.get(&id) else { continue };
         newest_undated[w] = on.is_none();
         if let Some(on) = on {
-            fins.push(Fin { w, on: Some(on) });
+            fins.push(Fin { w, on: Some(on), done });
             if let Some(h) = hour(time) {
                 at_hand.push((on, h));
             }
@@ -191,7 +226,7 @@ pub fn compute(conn: &Connection, types: &[MediaType], period: Period, today: Na
     }
     for (w, card) in cards.iter().enumerate() {
         if card.status == Status::Finished && newest_undated[w] {
-            fins.push(Fin { w, on: None });
+            fins.push(Fin { w, on: None, done: card.done });
         }
     }
     fins.sort_by_key(|f| (f.on, f.w));
@@ -357,6 +392,28 @@ pub fn compute(conn: &Connection, types: &[MediaType], period: Period, today: Na
         let e = times.entry(f.w).or_default();
         *e = (e.0 + 1, e.1.max(f.on));
     }
+    // What was done in the stretch. A finish with no day is of "all time" only.
+    let mut days_of: HashMap<usize, u32> = HashMap::new();
+    for ws in active.iter().filter(|(d, _)| now.has(**d)).map(|(_, ws)| ws.iter().collect::<BTreeSet<_>>()) {
+        ws.into_iter().for_each(|w| *days_of.entry(*w).or_default() += 1);
+    }
+    let runtimes = runtimes(conn)?;
+    let mut seen: Vec<Seen> = (0..cards.len())
+        .filter(|w| days_of.contains_key(w) || times.contains_key(w))
+        .map(|w| {
+            let n = times.get(&w).map_or(0, |t| t.0);
+            let minutes = if cards[w].media_type == MediaType::Game {
+                fins.iter().filter(|f| f.w == w && now.has_or_undated(f.on)).try_fold(0u32, |sum, f| sum.checked_add(f.done.checked_mul(60)?))
+            } else {
+                length(&cards[w], runtimes.get(&cards[w].id).map(String::as_str)).and_then(|all| all.checked_mul(n))
+            };
+            let minutes = minutes.filter(|m| *m > 0);
+            Seen { id: cards[w].id, times: n, days: days_of.get(&w).copied().unwrap_or(0), minutes }
+        })
+        .collect();
+    seen.sort_by_key(|s| (Reverse(s.days), Reverse(s.times), s.id));
+    let people = people::of(conn, &seen.iter().map(|s| &cards[index[&s.id]]).collect::<Vec<_>>())?;
+
     let a_year_ago = back_a_year(today);
     let highlights = Highlights {
         first: dated.first().map(|&(d, w)| card(w, Some(d), None)),
@@ -399,6 +456,8 @@ pub fn compute(conn: &Connection, types: &[MediaType], period: Period, today: Na
         scores,
         timeline,
         groups,
+        seen,
+        people,
         pile,
     })
 }
@@ -445,6 +504,33 @@ mod tests {
         let id = works::create(c, &new, d(TODAY).and_hms_opt(12, 0, 0).unwrap()).unwrap();
         c.execute("UPDATE work SET score = ?2 WHERE id = ?1", params![id, score]).unwrap();
         id
+    }
+
+    #[test]
+    fn what_was_done_has_its_days_its_finishes_and_its_minutes() {
+        let (_d, mut c) = setup();
+        let movie = finished(&mut c, MediaType::Movie, "Movie", Some("2026-11-02"), Some(80));
+        let old = finished(&mut c, MediaType::Movie, "Old", Some("2024-05-01"), None);
+        let series = finished(&mut c, MediaType::Series, "Series", Some("2026-03-03"), None);
+        let undated = finished(&mut c, MediaType::Book, "No day", None, None);
+        c.execute("UPDATE work SET total = 10, creator = 'Avery Sample' WHERE id = ?1", [series]).unwrap();
+        for id in [movie, old, series, undated] {
+            c.execute(r#"INSERT INTO work_extra (work_id, kind, source, json, fetched_on) VALUES (?1, 'facts', 'tmdb', '[{"key":"format","value":"TV"},{"key":"runtime","value":"50 min"}]', '2026-12-01')"#, [id]).unwrap();
+        }
+        for on in ["2026-03-01", "2026-03-02", "2025-01-01"] {
+            event(&c, series, "progress", on, None);
+        }
+        let of = |p| run(&c, p).seen.into_iter().map(|s| (s.id, s.times, s.days, s.minutes)).collect::<Vec<_>>();
+        assert_eq!(of(Period::ThisYear), [(series, 1, 3, Some(500)), (movie, 1, 1, Some(50))]);
+        assert_eq!(of(Period::All), [(series, 1, 4, Some(500)), (movie, 1, 1, Some(50)), (old, 1, 1, Some(50)), (undated, 1, 0, None)]);
+        // A game played twice, and started again since: each time has its own hours.
+        let game = finished(&mut c, MediaType::Game, "Game", Some("2026-04-01"), None);
+        c.execute("UPDATE pass SET done = 30 WHERE work_id = ?1", [game]).unwrap();
+        c.execute("INSERT INTO pass (work_id, finished_on, done) VALUES (?1, '2025-04-01', 10), (?1, NULL, 2)", [game]).unwrap();
+        c.execute("UPDATE work SET status = 'in_progress' WHERE id = ?1", [game]).unwrap();
+        let hours = |p| run(&c, p).seen.into_iter().find(|s| s.id == game).unwrap().minutes;
+        assert_eq!((hours(Period::ThisYear), hours(Period::All)), (Some(1800), Some(2400)));
+        assert_eq!(run(&c, Period::ThisYear).people.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), ["Avery Sample"]);
     }
 
     fn event(c: &Connection, id: i64, kind: &str, on: &str, at: Option<&str>) {

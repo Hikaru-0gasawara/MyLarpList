@@ -1,0 +1,18 @@
+{
+ "query": {
+  "pages": [
+   {
+    "title": "List of The Tide chapters",
+    "revisions": [
+     {
+      "slots": {
+       "main": {
+        "content": "The chapters.\n{{:List of The Tide chapters (1)}}\n{{:List of The Tide chapters (2)}}\n"
+       }
+      }
+     }
+    ]
+   }
+  ]
+ }
+}

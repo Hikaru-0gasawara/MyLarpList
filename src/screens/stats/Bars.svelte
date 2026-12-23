@@ -1,8 +1,8 @@
 <script lang="ts">
   import Mark from "./Mark.svelte";
 
-  // A row for each value: its name, a bar in the muted text color, and the number written out.
-  let { rows }: { rows: { key: string; label: string; value: number; tip: string }[] } = $props();
+  // A row for each value: its name, a bar, and the number written out, or `text` in its place.
+  let { rows }: { rows: { key: string; label: string; value: number; text?: string; tip: string }[] } = $props();
   const max = $derived(Math.max(1, ...rows.map((r) => r.value)));
 </script>
 
@@ -11,16 +11,16 @@
     <li>
       <span class="name">{r.label}</span>
       <Mark label={r.tip} class="bar"><i style:width="{(r.value / max) * 100}%"></i></Mark>
-      <b>{r.value}</b>
+      <b>{r.text ?? r.value}</b>
     </li>
   {/each}
 </ul>
 
 <style>
   ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
-  li{display:grid;grid-template-columns:minmax(90px,160px) minmax(0,1fr) 4ch;gap:12px;align-items:center}
+  li{display:grid;grid-template-columns:minmax(90px,160px) minmax(0,1fr) minmax(4ch,auto);gap:12px;align-items:center}
   .name{overflow-wrap:anywhere}
   li :global(.bar){display:block;height:14px;border-radius:4px;background:var(--raise)}
-  li :global(.bar i){display:block;height:100%;min-width:2px;border-radius:4px;background:var(--dim)}
-  b{text-align:right;font-variant-numeric:tabular-nums}
+  li :global(.bar i){display:block;height:100%;min-width:2px;border-radius:4px;background:var(--ramp-3)}
+  b{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 </style>

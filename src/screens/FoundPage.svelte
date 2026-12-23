@@ -89,6 +89,9 @@
     else if (id !== undefined && onCovers()) (document.querySelector<HTMLElement>(`[data-work="${id}"]`) ?? landing())?.focus();
   }
 
+  // Why there is no picture is said beside where it would be, and only once.
+  const bare = $derived(found.source === "imdb" && found.media_type === "movie" && !picture);
+
   const DRAWN: Partial<Record<SectionKey, Snippet<[Work]>>> = { scores, story, facts, watch, people };
 </script>
 
@@ -98,14 +101,14 @@
 {#snippet watch(w: Work)}<Watch watch={w.watch!} />{/snippet}
 {#snippet people(w: Work)}
   <div class="people">
-    {#if w.cast?.data.length}<People title={castTitle(w.media_type)} people={w.cast} said={t.work.as} />{/if}
+    {#if w.cast?.data.length}<People title={castTitle(w.media_type)} people={w.cast} said={t.work.as} lack={(w.media_type === "movie" || w.media_type === "series") && !bare && t.person.noPhotos} />{/if}
     {#if w.crew?.data.length}<People title={t.work.crew} people={w.crew} />{/if}
     {#if w.trailer}<Trailer trailer={w.trailer} title={trailerTitle(w.media_type)} />{/if}
   </div>
 {/snippet}
 
 {#snippet side()}
-  {#if found.source === "imdb" && found.media_type === "movie" && !picture}<NoPictures />{/if}
+  {#if bare}<NoPictures />{/if}
 {/snippet}
 
 {#snippet ticket()}

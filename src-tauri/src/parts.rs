@@ -39,6 +39,16 @@ pub struct Place {
     pub number: u32,
 }
 
+/// Where a volume of a manga is sold: each country gets them at its own time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Edition {
+    Original,
+    Br,
+    Pt,
+    En,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Part {
     #[serde(flatten)]
@@ -123,9 +133,32 @@ pub fn set_owned(conn: &mut Connection, id: i64, numbers: &[u32], owned: bool, n
             "INSERT INTO part (work_id, unit, season, number, owned) VALUES (?1, 'volume', 1, ?2, ?3)
              ON CONFLICT (work_id, unit, season, number) DO UPDATE SET owned = excluded.owned",
         )?;
+        // One past the count of the work was made known by its mark alone, as of an edition with more volumes than the original, and goes with it.
+        let mut drop = tx.prepare(
+            "DELETE FROM part WHERE work_id = ?1 AND unit = 'volume' AND number = ?2 AND owned = 0 AND source IS NULL AND score IS NULL AND trim(review) = ''
+             AND number > (SELECT volumes FROM work WHERE id = ?1)",
+        )?;
         for number in numbers {
             put.execute(params![id, number, owned])?;
+            drop.execute(params![id, number])?;
         }
+    }
+    touch(&tx, id, now)?;
+    Ok(tx.commit()?)
+}
+
+/// The edition of a manga that the person follows, and how many volumes of it are out, when they say. `count` 0 takes that number away.
+pub fn follow(conn: &mut Connection, id: i64, edition: Edition, count: Option<u32>, now: NaiveDateTime) -> Result<(), Error> {
+    if count.is_some_and(|n| n > COUNT_MAX) {
+        return Err(Error::BadPart);
+    }
+    check(conn, id, Place { unit: PartUnit::Volume, season: 1, number: 1 })?;
+    let edition = to_text(&edition);
+    let tx = conn.transaction()?;
+    tx.execute("UPDATE work SET edition = ?2 WHERE id = ?1", params![id, edition])?;
+    if let Some(count) = count {
+        tx.execute("DELETE FROM volume_out WHERE work_id = ?1 AND edition = ?2", params![id, edition])?;
+        tx.execute("INSERT INTO volume_out (work_id, edition, count) SELECT ?1, ?2, ?3 WHERE ?3 > 0", params![id, edition, count])?;
     }
     touch(&tx, id, now)?;
     Ok(tx.commit()?)
@@ -226,6 +259,22 @@ mod tests {
     }
 
     #[test]
+    fn the_edition_that_is_followed_keeps_how_many_of_it_are_out() {
+        let (_d, mut c, id) = setup(MediaType::Manga);
+        follow(&mut c, id, Edition::Br, None, now()).unwrap();
+        follow(&mut c, id, Edition::Br, Some(12), now()).unwrap();
+        follow(&mut c, id, Edition::En, Some(3), now()).unwrap();
+        let work = works::get(&c, id).unwrap();
+        assert_eq!((work.edition.as_deref(), work.volumes_out), (Some("en"), vec![("br".to_string(), 12), ("en".into(), 3)]));
+        follow(&mut c, id, Edition::Br, Some(0), now()).unwrap();
+        assert_eq!(works::get(&c, id).unwrap().volumes_out, [("en".to_string(), 3)]);
+        assert!(matches!(follow(&mut c, id, Edition::Br, Some(COUNT_MAX + 1), now()), Err(Error::BadPart)));
+        assert!(matches!(follow(&mut c, 999, Edition::Br, None, now()), Err(Error::NotFound)));
+        let (_d, mut c, id) = setup(MediaType::Movie);
+        assert!(matches!(follow(&mut c, id, Edition::Br, None, now()), Err(Error::BadPart)));
+    }
+
+    #[test]
     fn a_smaller_count_never_takes_a_part_with_a_score_or_a_review() {
         let (_d, mut c, id) = setup(MediaType::Manga);
         let at = |number| Place { unit: PartUnit::Volume, season: 1, number };
@@ -258,6 +307,14 @@ mod tests {
         set_count(&mut c, id, PartUnit::Volume, 1, 1, now()).unwrap();
         let owned = |c: &Connection| list(c, id).unwrap().iter().map(|p| (p.place.number, p.owned)).collect::<Vec<_>>();
         assert_eq!(owned(&c), [(1, true), (9, true)]);
+        // Past the count, a mark that is taken away leaves nothing behind, and one with a score stays.
+        set_owned(&mut c, id, &[7, 8], true, now()).unwrap();
+        set_score(&mut c, id, Place { unit: PartUnit::Volume, season: 1, number: 8 }, Some(70), now()).unwrap();
+        set_owned(&mut c, id, &[1, 7, 8], false, now()).unwrap();
+        assert_eq!(owned(&c), [(1, false), (8, false), (9, true)]);
+        set_owned(&mut c, id, &[1], true, now()).unwrap();
+        set_score(&mut c, id, Place { unit: PartUnit::Volume, season: 1, number: 8 }, None, now()).unwrap();
+        set_owned(&mut c, id, &[8], false, now()).unwrap();
         // One that does not fit refuses them all.
         assert!(matches!(set_owned(&mut c, id, &[1, 0], false, now()), Err(Error::BadPart)));
         assert_eq!(owned(&c), [(1, true), (9, true)]);

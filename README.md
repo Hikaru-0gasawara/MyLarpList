@@ -8,7 +8,7 @@ A private, local tracker for 12 kinds of media: movies, series, anime, manga, bo
 - Browse your list by Media Type as covers, a wall or a table; filter it by Status and Topic, sort it, and search it with Ctrl+K.
 - On a Work's page, set its Status and the dates of each Pass, give it a Score and write a short Review (500 characters). Everything saves as you type.
 - Keep as many Notes as you want on each Work: sheets with text, post-its, pen, highlighter, arrows, shapes and photos (chosen, pasted or dropped). The photos stay in the covers folder and go into the backups.
-- Mark the volumes of a manga that you own.
+- Mark the volumes of a manga that you own, and follow the edition you buy: the Japanese one, or the one of Brazil, of Portugal or in English. The shelf shows which volumes are already out there and when the next one comes, and Update asks again.
 - Mark the next episode, chapter or issue with the +1 that shows on a Work under the pointer, on Home and on Progress, or with − and + on its page. Choosing an episode there also marks everything up to it.
 - Show every Score in the Score Format you choose (0 to 10, 0 to 100, percentage, letters or stars), with its Tier. Tiers can be added and removed, and you choose the name, the color and where each one starts.
 - Make a backup copy at the first start of each day, or whenever you ask, and restore one from Settings.
@@ -20,7 +20,10 @@ A private, local tracker for 12 kinds of media: movies, series, anime, manga, bo
 - Progress (chapters, episodes, pages) on each Work, and a Progress page that shows how much is left.
 - Tags with colors, and Collections of Works in an order you choose.
 - A score and a short review for each episode, volume, act, chapter, issue or track (a manga switches between volumes and chapters, a book between acts and chapters), seen as a grid, wrapped, on a timeline or in a list.
-- A Journal of what you finished, dropped, scored and reviewed, day by day, and a Statistics page.
+- A Journal of what you finished, dropped, scored and reviewed, day by day.
+- A Statistics page for this year, the last 12 months, any year or all time, of every type or of one: your highlights, top content and top interests, the story of each month, the people behind what you saw and read, when you are active, and your scores.
+- One panel with your Score and the ratings of each site, with the critics and the audience of Rotten Tomatoes apart. You choose which ratings you see, there or in Settings, Scores.
+- Everyone in the cast and the crew opens a window with their photo and the Works of your list they are in.
 - Settings in tabs, with themes: Dark, Light, Catppuccin, Dracula, Nord, Gruvbox, your own, and theme files to import and export.
 - Seven more types: comics, music, games, podcasts, audiobooks, board games and videos. They start turned off; turn them on in Settings, Menu. Each has its own Sources.
 
@@ -62,7 +65,8 @@ Discover is a page to look through the Works of each Media Type you use, without
 
 **Browse**
 
-- "All" opens with one Suggestion, and then has rows of covers: New for you, more Suggestions, "Because you liked" a Work, new releases, what is popular of each type, the best rated, and up to two genres you like. A row with nothing to show is left out.
+- "All" opens with your queue: 12 Suggestions, seen one at a time. Next passes one over without hiding it: it stays out of the queues for about a month, and then may come back. At the end you can start another queue. One you do not finish is made again after 7 days, and a finished one on the next day.
+- Under it come rows of covers: New for you, more Suggestions, "Because you liked" a Work, new releases, what is popular of each type, the best rated, and up to two genres you like. A row with nothing to show is left out.
 - A type on its own is a large grid that grows as you go down, by Popular or by Best rated, and of one genre or, with the IMDb Catalog, one decade. Only the genres the Source has are offered. Comics and videos have no such lists.
 - The best rated come from TMDB, MyAnimeList, Kitsu, Open Library, IGDB, Steam or the IMDb Catalog.
 - What is popular comes from the first ready Source that has such a list, in the order you set: TMDB (movies and series, with a key), Kitsu or MyAnimeList (anime and manga), Open Library (books, which takes a few seconds), IGDB, Steam or VNDB (games), MusicBrainz with ListenBrainz (music), Apple (music, podcasts and audiobooks) and BoardGameGeek (board games, with a key). While TMDB is not ready, the IMDb Catalog gives the movies and the series from your computer, with its most voted Works.
@@ -105,6 +109,8 @@ What leaves your computer from stage B on:
 - Discover asks for pages of popular, best rated or new Works, or of the genre you pick in Browse, or gets a cover by its code or address. Nothing else goes with it. The Suggestions are the exception: they send the codes of some Works you liked and the names of some genres you like, as told above, and nothing else. Turn them off and neither is sent.
 - A few Sources ask others for part of a page: MusicBrainz takes the covers from the Cover Art Archive and the popular albums from ListenBrainz; Open Library asks BrasilAPI for a synopsis in Portuguese, with the ISBN; and the episodes of a podcast come from the feed of that podcast, on the server its makers chose. Turning the Source off turns these off too.
 - The address of a photo of the cast or the crew, or of a service logo, goes to the Source that serves it (TMDB, TVmaze, Kitsu, VNDB, IGDB, Comic Vine, Open Library, or Wikimedia Commons for Wikipedia), only while that Source is on. The pictures are kept until the app opens again. A trailer opens in your browser.
+- "Look up on Wikipedia" and "Look up on IMDb", in the window of a person, open a search for that name in your browser. The app sends no name by itself.
+- The volumes of a manga come from the lists of Wikipedia, in Portuguese and in English. They are asked for by the name of the article, which Wikidata gives for the Work's code, when you open or add a result, Sync, press Update, or the app checks the Work.
 - Only the Rust side of the app talks to the internet. The screen itself cannot.
 - No key is required. A key only unlocks a Source that asks for one, or makes a type better. When you turn a type on, Settings says which key helps it.
 - Keys can be pasted one by one, or read from a text file with one line for each Source, such as `TMDB_KEY=...`, `MDBLIST_KEY=...`, `MAL_CLIENT_ID=...`, `COMICVINE_KEY=...` or `BGG_TOKEN=...`. IGDB needs two lines, `IGDB_CLIENT_ID=...` and `IGDB_CLIENT_SECRET=...`. The file is only read, never copied or changed.

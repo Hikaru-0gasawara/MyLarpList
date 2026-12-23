@@ -116,6 +116,10 @@ _Avoid_: Collection, shelf, library
 A Work you have not tracked, proposed because of the Scores you gave to Works with the same Topics. It is not a Status.
 _Avoid_: Recommendation, discovery
 
+**Queue**:
+A few Suggestions of Discover, seen one at a time. Passing one over does not hide it: it may come back in a later Queue.
+_Avoid_: Playlist, deck, backlog
+
 **Not Interested**:
 The shelf of Works you hid from Discover. A hidden Work is not in your list and is not suggested again.
 _Avoid_: Blocked, ignored, blacklist

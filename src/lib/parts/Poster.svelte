@@ -17,7 +17,7 @@
   const status = $derived(statusName(work.status, work.media_type));
   const n = $derived(numbersOf(work));
   const far = $derived(progress && n.unit ? amountOf(n) : "");
-  const most = $derived(rated && work.score === null ? publicOf(work) : null);
+  const most = $derived(rated && work.score === null ? publicOf(work, app.settings.ratings_off) : null);
 </script>
 
 {#snippet text()}

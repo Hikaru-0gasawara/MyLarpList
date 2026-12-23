@@ -5,5 +5,5 @@
 ], "included": [
   { "type": "characters", "id": "1", "attributes": { "canonicalName": "The Keeper", "image": { "medium": "https://media.kitsu.app/character/1/medium.jpeg" } } },
   { "type": "characters", "id": "2", "attributes": { "canonicalName": "The Tide", "image": null } },
-  { "type": "people", "id": "1", "attributes": { "name": "Casey Mock", "image": { "original": "https://media.kitsu.app/person/1/original.jpeg" } } }
+  { "type": "people", "id": "1", "attributes": { "name": "Casey Mock", "image": { "medium": "https://media.kitsu.app/person/1/medium.jpeg", "original": "https://media.kitsu.app/person/1/original.jpeg" } } }
 ] }

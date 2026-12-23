@@ -625,12 +625,12 @@ pub fn run_add(f: &dyn Fetch, catalogs: &Catalogs, plan: &AddPlan) -> Fetched {
     run_fetch(f, catalogs, plan, |_| true)
 }
 
-/// Nothing that Wikipedia gives is missing: it is then not asked. Of an anime it also gives the code at TMDB, and of a book the characters and the genres, so it always is.
+/// Nothing that Wikipedia gives is missing: it is then not asked. Of an anime it also gives the code at TMDB, of a manga the days of its volumes, and of a book the characters and the genres, so it always is.
 fn told(d: &Details) -> bool {
     let has = |kind: &str| d.extras.iter().any(|(_, e)| e.kind() == kind);
     let people = match d.media_type {
         MediaType::Movie | MediaType::Series => has("cast") && d.ratings.iter().any(|r| r.origin == "rotten_tomatoes"),
-        MediaType::Anime | MediaType::Book => false,
+        MediaType::Anime | MediaType::Manga | MediaType::Book => false,
         MediaType::Game | MediaType::Music => has("crew") && d.ratings.iter().any(|r| r.origin == "metacritic"),
         // Wikipedia may tell in Portuguese what the others tell in English.
         _ => has("crew") && d.synopsis_pt,
@@ -1429,7 +1429,7 @@ mod tests {
         let ratings: Vec<_> = w.ratings.iter().map(|r| (r.origin.as_str(), r.via.as_deref())).collect();
         assert_eq!(
             ratings,
-            [("tvmaze", None), ("tmdb", None), ("imdb", Some("mdblist")), ("rotten_tomatoes", Some("mdblist")), ("metacritic", Some("mdblist")), ("letterboxd", Some("mdblist"))]
+            [("tvmaze", None), ("tmdb", None), ("imdb", Some("mdblist")), ("rotten_tomatoes", Some("mdblist")), ("rotten_tomatoes_audience", Some("mdblist")), ("metacritic", Some("mdblist")), ("letterboxd", Some("mdblist"))]
         );
         assert_eq!(codes_of(&conn, added.id), pairs(&[("imdb", "tt0903747"), ("tmdb", "tv/1396"), ("tvmaze", "169")]));
         assert_eq!(calls(&conn, "mdblist"), 1);

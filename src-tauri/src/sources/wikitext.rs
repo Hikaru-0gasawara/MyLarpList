@@ -34,6 +34,25 @@ pub fn clean(page: &str) -> String {
 pub fn fields(page: &str, names: &[&str]) -> Option<Vec<(String, String)>> {
     let lower = page.to_ascii_lowercase(); // same byte offsets as `page`
     let start = names.iter().filter_map(|n| lower.find(&format!("{{{{{n}")).map(|i| i + 2 + n.len())).min()?;
+    Some(values(page, start))
+}
+
+/// Every box of these names, with where it starts: a page may have a list of them. `page` is already clean.
+pub fn boxes(page: &str, names: &[&str]) -> Vec<(usize, Vec<(String, String)>)> {
+    let lower = page.to_ascii_lowercase(); // same byte offsets as `page`
+    lower
+        .match_indices("{{")
+        .filter_map(|(i, _)| {
+            let said = lower[i + 2..].trim_start();
+            let rest = names.iter().find_map(|n| said.strip_prefix(n))?;
+            // "Graphic novel list/header" is another box.
+            rest.starts_with(|c: char| c.is_whitespace() || c == '|').then(|| (i, values(page, page.len() - rest.len())))
+        })
+        .collect()
+}
+
+/// The values of the box whose name ends at `start`.
+fn values(page: &str, start: usize) -> Vec<(String, String)> {
     let (mut depth, mut from, mut parts, mut end) = (1usize, start, vec![], page.len());
     let bytes = page.as_bytes();
     let mut i = start;
@@ -62,7 +81,7 @@ pub fn fields(page: &str, names: &[&str]) -> Option<Vec<(String, String)>> {
         i += 1;
     }
     parts.push(page.get(from..end).unwrap_or_default());
-    Some(parts.iter().skip(1).filter_map(|p| p.split_once('=')).map(|(k, v)| (k.trim().to_lowercase(), v.trim().to_owned())).filter(|(_, v)| !v.is_empty()).collect())
+    parts.iter().skip(1).filter_map(|p| p.split_once('=')).map(|(k, v)| (k.trim().to_lowercase(), v.trim().to_owned())).filter(|(_, v)| !v.is_empty()).collect()
 }
 
 /// Words that stand among the names of a value and are none: the regions of a release, and what a name did.

@@ -7,14 +7,15 @@
   import { go } from "../state.svelte";
   import { t } from "../strings";
 
-  // Why a movie from IMDb has no picture, while TMDB waits for a key. With TMDB ready there is nothing to say, and with it off the person chose so.
+  // Why a movie from IMDb, or someone in it, has no picture, while TMDB waits for a key. With TMDB ready there is nothing to say, and with it off the person chose so.
+  const { text = t.found.noPictures }: { text?: string } = $props();
   let waits = $state(last);
   api.sourcesState().then((all) => (waits = last = all.some((s) => s.id === "tmdb" && s.on && s.needs_key && (!s.key_saved || s.auth_failed))), () => {});
 </script>
 
 {#if waits}
   <div class="why">
-    <p class="dim">{t.found.noPictures}</p>
+    <p class="dim">{text}</p>
     <button class="btn" onclick={() => go({ screen: "settings", tab: "sources", source: "tmdb" })}>{t.found.openSources}</button>
   </div>
 {/if}

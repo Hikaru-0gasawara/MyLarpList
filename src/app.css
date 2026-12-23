@@ -9,6 +9,9 @@
   /* The text color in four steps over the panel, for quantity: a quantity is not read first, so never the accent. */
   --ramp-1:color-mix(in srgb,var(--ink) 35%,var(--panel));--ramp-2:color-mix(in srgb,var(--ink) 55%,var(--panel));--ramp-3:color-mix(in srgb,var(--ink) 78%,var(--panel));--ramp-4:var(--ink);
 }
+/* The series of a chart, always in this order: checked for color blindness over the panel, dark and light. 0 is "the others". */
+:root{--s0:#8b8880;--s1:#338ced;--s2:#e76624;--s3:#00a888;--s4:#d28e05;--s5:#e24d8b;--s6:#0aac23;--s7:#9887ef;--s8:#eb6263}
+[data-theme=light]{--s0:#85817a;--s1:#257de0;--s2:#f47230;--s3:#00b894;--s4:#f2a600;--s5:#ee7fac;--s6:#008a17;--s7:#6a4ce2;--s8:#ec4647}
 [data-density=compact]{--space:.75}
 [data-theme=light]{--ramp-1:color-mix(in srgb,var(--ink) 50%,var(--panel));--ramp-2:color-mix(in srgb,var(--ink) 67%,var(--panel));--ramp-3:color-mix(in srgb,var(--ink) 83%,var(--panel));color-scheme:light;--side:#fbfaf7;--bg:#f4f2ee;--panel:#fffefd;--raise:#e9e7e1;--line:#dcd9d2;--ink:#181611;--dim:#67635a;--accent:#4b48ce;--on-accent:#fff;--shade:0 1px 2px #1a1d2b14,0 10px 24px -16px #1a1d2b59}
 *{box-sizing:border-box;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
@@ -81,6 +84,17 @@ button.poster:not(:disabled):hover .art{transform:translateY(-3px)}
 .chip{border:1px solid var(--line);background:transparent;border-radius:99px;padding:3px 11px;color:var(--dim);max-width:100%;overflow-wrap:anywhere}
 .chip:hover{color:var(--ink);border-color:var(--dim)}
 .chip[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+/* A choice that says only what is chosen, with an icon for what it is about: the list opens in the colors of the theme. */
+.pick{position:relative;display:inline-flex;align-items:center}
+.pick>svg.ic{position:absolute;left:13px;color:var(--accent);pointer-events:none}
+.pick select{appearance:base-select;display:inline-flex;align-items:center;gap:10px;min-height:2.75em;padding:0 14px 0 40px;border:1px solid var(--line);border-radius:calc(var(--r)*1.1);background:var(--panel);font-weight:600;cursor:pointer;transition:border-color .14s}
+.pick select:hover{border-color:color-mix(in srgb,var(--dim) 60%,var(--line))}
+.pick select::picker-icon{color:var(--dim);font-size:.7em}
+.pick ::picker(select){appearance:base-select;margin-top:6px;padding:6px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);color:var(--ink);box-shadow:var(--shade)}
+.pick option{padding:7px 12px;border-radius:calc(var(--r)*.6);font-weight:400}
+.pick option:is(:hover,:focus-visible){background:var(--raise);outline:0}
+.pick option:checked{font-weight:600}
+.pick option::checkmark{color:var(--accent)}
 /* A box in place of what a screen cannot show, with what to do about it. */
 .lack{display:flex;flex-wrap:wrap;gap:8px;padding:16px 18px;border:1px dashed var(--line);border-radius:var(--r);max-width:640px}
 .lack p{flex:1 0 100%;margin-bottom:4px;overflow-wrap:anywhere}

@@ -10,12 +10,12 @@ const LAST = 6;
 const cmpTitle = new Intl.Collator("en", { sensitivity: "base", numeric: true }).compare;
 
 /** The works of each row, in the order Rust sends them unless the row says otherwise. */
-const PICK: Record<string, (works: WorkCard[]) => WorkCard[]> = {
+const PICK: Record<string, (works: WorkCard[], s: Settings) => WorkCard[]> = {
   continue: (works) => works.filter((w) => w.status === "in_progress"),
   in_progress: (works) => works.filter((w) => w.status === "in_progress"),
   recently_finished: (works) => works.filter((w) => w.finished_on).sort((a, b) => (b.finished_on as string).localeCompare(a.finished_on as string)),
   // What most people rate highest first, and what nobody rated last.
-  planned: (works) => works.filter((w) => w.status === "planned").sort((a, b) => (publicOf(b) ?? -1) - (publicOf(a) ?? -1)),
+  planned: (works, s) => works.filter((w) => w.status === "planned").sort((a, b) => (publicOf(b, s.ratings_off) ?? -1) - (publicOf(a, s.ratings_off) ?? -1)),
   // Not only works of the list: the screen fills these from what Discover reads.
   news: () => [],
   suggested: () => [],
@@ -31,7 +31,7 @@ export function homeRows(works: WorkCard[], s: Settings): HomeRow[] {
   return s.home_rows
     .filter((x) => x.shown && x.key in PICK)
     .flatMap(({ key }) => {
-      const all = PICK[key](works);
+      const all = PICK[key](works, s);
       return key === "in_progress" ? onTypes(s).map((type) => row(key, type, ofType(all, type))) : [row(key, null, all)];
     })
     .filter((r) => r.works.length || ["continue", "news", "suggested", "popular"].includes(r.key));

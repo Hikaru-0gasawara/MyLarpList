@@ -7,7 +7,7 @@ use crate::topics::STARTER;
 
 pub const FILE: &str = "mylarplist.db";
 
-pub(crate) const MIGRATIONS: &[&str] = &[include_str!("../migrations/001.sql"), include_str!("../migrations/002.sql"), include_str!("../migrations/003.sql"), include_str!("../migrations/004.sql"), include_str!("../migrations/005.sql"), include_str!("../migrations/006.sql"), include_str!("../migrations/007.sql"), include_str!("../migrations/008.sql"), include_str!("../migrations/009.sql"), include_str!("../migrations/010.sql"), include_str!("../migrations/011.sql"), include_str!("../migrations/012.sql"), include_str!("../migrations/013.sql")];
+pub(crate) const MIGRATIONS: &[&str] = &[include_str!("../migrations/001.sql"), include_str!("../migrations/002.sql"), include_str!("../migrations/003.sql"), include_str!("../migrations/004.sql"), include_str!("../migrations/005.sql"), include_str!("../migrations/006.sql"), include_str!("../migrations/007.sql"), include_str!("../migrations/008.sql"), include_str!("../migrations/009.sql"), include_str!("../migrations/010.sql"), include_str!("../migrations/011.sql"), include_str!("../migrations/012.sql"), include_str!("../migrations/013.sql"), include_str!("../migrations/014.sql")];
 pub const LATEST: usize = MIGRATIONS.len();
 
 #[derive(Debug, thiserror::Error)]
@@ -349,6 +349,29 @@ mod tests {
         migrate(&mut conn, 13).unwrap();
         let left: Vec<(i64, bool)> = conn.prepare("SELECT work_id, closed FROM news").unwrap().query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect();
         assert_eq!(left, [(2, false)]);
+    }
+
+    #[test]
+    fn migration_014_keeps_every_section_accepts_volumes_and_asks_again_only_for_anime_and_manga() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = open_with(dir.path(), &MIGRATIONS[..13]).unwrap();
+        conn.execute_batch(
+            "INSERT INTO work (id, media_type, title, status, added_on, changed_at, source, checked_at) VALUES
+               (1, 'manga', 'A manga', 'planned', '2026-01-01', '2026-01-02 10:00:00', 'mangadex', '2026-01-04 10:00:00'),
+               (2, 'anime', 'An anime', 'planned', '2026-01-01', '2026-01-02 10:00:00', 'kitsu', '2026-01-04 10:00:00'),
+               (3, 'movie', 'A movie', 'planned', '2026-01-01', '2026-01-02 10:00:00', 'tmdb', '2026-01-04 10:00:00'),
+               (4, 'manga', 'By hand', 'planned', '2026-01-01', '2026-01-02 10:00:00', NULL, '2026-01-04 10:00:00');
+             INSERT INTO work_extra (work_id, kind, source, json, fetched_on) VALUES (1, 'cast', 'kitsu', '[]', '2026-01-03'), (3, 'crew', 'tmdb', '[]', '2026-01-03');",
+        )
+        .unwrap();
+        migrate(&mut conn, 14).unwrap();
+        conn.execute("INSERT INTO work_extra (work_id, kind, source, json, fetched_on) VALUES (1, 'volumes', 'wikipedia', '[]', '2026-01-05')", []).unwrap();
+        let rows: Vec<(i64, String)> = conn.prepare("SELECT work_id, kind FROM work_extra ORDER BY 1, 2").unwrap().query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect();
+        assert_eq!(rows, [(1, "cast".to_string()), (1, "volumes".into()), (3, "crew".into())]);
+        let again: Vec<bool> = conn.prepare("SELECT checked_at IS NULL FROM work ORDER BY id").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+        assert_eq!(again, [true, true, false, false]);
+        conn.execute("DELETE FROM work WHERE id = 1", []).unwrap();
+        assert_eq!(conn.query_row("SELECT count(*) FROM work_extra", [], |r| r.get::<_, i64>(0)).unwrap(), 1, "the sections still go with their work");
     }
 
     #[test]

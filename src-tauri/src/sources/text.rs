@@ -111,7 +111,7 @@ fn number(value: f64, decimals: usize) -> String {
 
 pub fn rating(origin: &str, value: f64, out_of: u16, votes: Option<u32>, via: Option<&str>) -> Rating {
     let shown = match (origin, out_of) {
-        ("rotten_tomatoes" | "kitsu" | "steam", _) => format!("{}%", number(value, 1)),
+        ("rotten_tomatoes" | "rotten_tomatoes_audience" | "kitsu" | "steam", _) => format!("{}%", number(value, 1)),
         (_, 100) => format!("{}/100", number(value, 1)),
         _ => format!("{value:.1}/{out_of}"),
     };

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/svelte";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import App from "../../App.svelte";
 import * as api from "../../lib/api";
@@ -46,6 +46,8 @@ beforeEach(() => {
   vi.mocked(api.listHidden).mockResolvedValue([]);
   vi.mocked(api.listNews).mockResolvedValue([]);
   vi.mocked(api.listTopics).mockResolvedValue([]);
+  vi.mocked(api.getQueue).mockResolvedValue(null);
+  vi.mocked(api.keepQueue).mockResolvedValue(undefined);
   vi.mocked(api.collectionsOfWork).mockResolvedValue([]);
   vi.mocked(api.catalogThumb).mockResolvedValue(null);
   vi.mocked(api.catalogsState).mockResolvedValue([]);
@@ -81,6 +83,98 @@ test("All opens on the best suggestion with its reason, then a row of the others
   expect(button(/^Fright 1, .* You gave Hereditary 9\.5\.$/)).toBeTruthy();
   await press(t.home.rows.suggested);
   expect(app.route).toEqual({ screen: "discover", type: "all", view: "suggestions" });
+});
+
+test("the queue shows one suggestion at a time: Next passes one over without hiding it, and another queue can be made at the end", async () => {
+  works = horror();
+  candidates = { movie: many(14, [works[0].id]) };
+  vi.mocked(api.addFromSource).mockImplementation(async (_type, _source, code) => (works.push(card(code, { id: 77, status: "planned" })), { id: 77, existing: false, missed: [] }));
+  await open();
+  const x = t.discover.queue;
+  const kept = () => vi.mocked(api.keepQueue).mock.lastCall![0];
+  expect([cards(), kept().items.length, kept().at]).toEqual([["Fright 0"], 12, 0]);
+  expect(screen.getByText("1 of 12")).toBeTruthy();
+  expect(button(x.back).getAttribute("aria-disabled")).toBe("true");
+  await press(x.next);
+  expect([cards(), document.activeElement]).toEqual([["Fright 1"], button(x.next)]);
+  expect(Object.keys(kept().skipped)).toEqual(["tmdb/Fright 0"]);
+  expect(api.hideWork).not.toHaveBeenCalled();
+  // One that went to the list stays until Next, and was not passed over.
+  await click(button(t.found.bookmark("Fright 1"), screen.getByRole("article"))); // a row has it too
+  await settle();
+  expect(cards()).toEqual(["Fright 1"]);
+  await press(x.next);
+  expect(Object.keys(kept().skipped)).toEqual(["tmdb/Fright 0"]);
+  // One that is hidden gives its place to the next.
+  await click(button(t.discover.hide("Fright 2"), screen.getByRole("article")));
+  await settle();
+  expect(cards()).toEqual(["Fright 3"]);
+  await press(x.back);
+  expect(cards()).toEqual(["Fright 1"]);
+  while (screen.queryByRole("button", { name: x.next })) await press(x.next);
+  await settle();
+  expect(screen.getByText(x.added(1))).toBeTruthy();
+  expect(document.activeElement).toBe(button(x.another));
+  await press(x.another);
+  await settle();
+  // First the two that were not seen, then the ones passed over.
+  expect(cards()).toEqual(["Fright 12"]);
+  expect(kept().items.map((f) => f.code).slice(0, 3)).toEqual(["Fright 12", "Fright 13", "Fright 0"]);
+  expect(document.activeElement).toBe(button(x.next));
+});
+
+test("a queue from days ago ends when its last one is passed, and gives way only on the next day", async () => {
+  vi.useFakeTimers({ now: new Date("2026-12-23T12:00:00"), toFake: ["Date"] });
+  works = horror();
+  candidates = { movie: many(4, [works[0].id]) };
+  vi.mocked(api.getQueue).mockResolvedValue({ made_on: "2026-12-18", items: many(3, [works[0].id]), at: 2, skipped: {} });
+  await open();
+  await press(t.discover.queue.next);
+  await settle();
+  expect(screen.queryByRole("article")).toBeNull();
+  expect(document.activeElement).toBe(button(t.discover.queue.another));
+  expect(vi.mocked(api.keepQueue).mock.lastCall![0]).toMatchObject({ made_on: "2026-12-23", at: 3 });
+  vi.useRealTimers();
+});
+
+test("an add that is still on its way does not hold the next one of the queue", async () => {
+  works = horror();
+  candidates = { movie: many(4, [works[0].id]) };
+  vi.mocked(api.addFromSource).mockReturnValueOnce(new Promise(() => {}));
+  await open();
+  const shown = () => screen.getByRole("article");
+  await click(button(t.found.bookmark("Fright 0"), shown()));
+  await press(t.discover.queue.next);
+  await click(button(t.discover.hide("Fright 1"), shown()));
+  await settle();
+  expect(cards()).toEqual(["Fright 2"]);
+});
+
+test("the queue passes by what entered the list another way since it was made", async () => {
+  works = [...horror(), card("Fright 1", { year: 2020 })];
+  candidates = { movie: many(4, [works[0].id]) };
+  vi.mocked(api.getQueue).mockResolvedValue({ made_on: new Date().toISOString().slice(0, 10), items: many(3, [works[0].id]), at: 0, skipped: {} });
+  await open();
+  await press(t.discover.queue.next);
+  expect(cards()).toEqual(["Fright 2"]);
+});
+
+test("the queue comes back where it was left, and one of more than a week ago is made again", async () => {
+  vi.useFakeTimers({ now: new Date("2026-12-23T12:00:00"), toFake: ["Date"] });
+  works = horror();
+  candidates = { movie: many(4, [works[0].id]) };
+  const old = { made_on: "2026-12-20", items: many(3, [works[0].id]), at: 2, skipped: {} };
+  vi.mocked(api.getQueue).mockResolvedValue(old);
+  await open();
+  expect([cards(), screen.getByText("3 of 3") !== null]).toEqual([["Fright 2"], true]);
+  expect(screen.getByText("Renews on 27 Dec 2026")).toBeTruthy();
+  expect(api.keepQueue).not.toHaveBeenCalled();
+  cleanup();
+  app.ready = false;
+  vi.mocked(api.getQueue).mockResolvedValue({ ...old, made_on: "2026-12-16" });
+  await open();
+  expect([cards(), screen.getByText("1 of 4") !== null]).toEqual([["Fright 0"], true]);
+  vi.useRealTimers();
 });
 
 test("what is hidden leaves every row, with the focus on what takes its place, and Undo brings it back", async () => {

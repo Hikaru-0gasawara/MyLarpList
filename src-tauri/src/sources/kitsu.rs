@@ -166,7 +166,8 @@ fn people(f: &dyn Fetch, t: MediaType, id: &str) -> Vec<(String, Extra)> {
     const FIELDS: &str = "page%5Blimit%5D=20&fields%5Bcharacters%5D=canonicalName,image&fields%5Bpeople%5D=name,image";
     let ask = |path: String| get_json_with(f, &format!("{API}/{path}&{FIELDS}"), &ACCEPT).unwrap_or_default();
     let rows = |reply: &'_ Value| reply["data"].as_array().cloned().unwrap_or_default();
-    let photo = |who: &Value| str_at(&who["image"], "medium").or_else(|| str_at(&who["image"], "original")).map(str::to_string);
+    // The smaller copies that Kitsu makes of these photos are broken, washed out to white; only the one that was sent to it is whole.
+    let photo = |who: &Value| str_at(&who["image"], "original").or_else(|| str_at(&who["image"], "medium")).map(str::to_string);
     let (media, voices) = if t == MediaType::Manga { ("Manga", "") } else { ("Anime", "&filter%5Blanguage%5D=Japanese") };
     let reply = ask(format!("castings?filter%5BmediaType%5D={media}&filter%5BmediaId%5D={id}&filter%5BisCharacter%5D=true{voices}&include=character,person&sort=-featured"));
     let mut cast: Vec<Person> = vec![];

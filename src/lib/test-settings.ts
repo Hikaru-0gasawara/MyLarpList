@@ -26,6 +26,7 @@ export const DEFAULTS: Settings = {
   clock: "h24",
   week_start: 0,
   sources_off: [],
+  ratings_off: [],
   show_adult: false,
   catalog_refresh: true,
   imdb_cast: false,

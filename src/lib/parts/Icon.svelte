@@ -47,6 +47,11 @@
     info: "M12 3a9 9 0 100 18 9 9 0 000-18zM12 11v5M12 7.6v.2",
     play: "M7 4.5v15l12-7.5z",
     trash: "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13M10.5 11v5M13.5 11v5",
+    sync: "M20 11a8 8 0 00-14.3-4L4 9M4 4v5h5M4 13a8 8 0 0014.3 4L20 15M20 20v-5h-5",
+    filter: "M4 6h16M7 12h10M10 18h4",
+    next: "M5 5l9 7-9 7zM19 5v14",
+    trophy: "M8 4h8v5a4 4 0 01-8 0zM8 6H4v1a4 4 0 004 4M16 6h4v1a4 4 0 01-4 4M12 13v4M8 20h8",
+    person: "M12 4a4 4 0 100 8 4 4 0 000-8zM4.5 20a7.5 7.5 0 0115 0",
     undo: "M9 6L4 11l5 5M4 11h10a5 5 0 010 10h-3",
     redo: "M15 6l5 5-5 5M20 11H10a5 5 0 000 10h3",
     // The tools of the board of a Note.

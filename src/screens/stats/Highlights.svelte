@@ -1,55 +1,81 @@
 <script lang="ts">
   import { formatDay } from "../../lib/dates";
   import { KINDS } from "../../lib/library";
-  import { coverUrl } from "../../lib/api";
-  import Cover, { hueOf } from "../../lib/parts/Cover.svelte";
+  import Cover from "../../lib/parts/Cover.svelte";
+  import PersonSheet from "../../lib/parts/PersonSheet.svelte";
   import Plate from "../../lib/parts/Plate.svelte";
-  import { app, go } from "../../lib/state.svelte";
+  import PosterRow from "../../lib/parts/PosterRow.svelte";
+  import Thumb from "../../lib/parts/Thumb.svelte";
+  import { app, go, openGroup } from "../../lib/state.svelte";
+  import { featuredOf, topInterests, type Entry } from "../../lib/stats";
   import { t } from "../../lib/strings";
-  import type { Stats } from "../../lib/types";
+  import type { MediaType, Stats, WorkCard } from "../../lib/types";
 
-  let { stats }: { stats: Stats } = $props();
+  // The works, and what they have in common, that stand out: one tall cover for each, with what it is for.
+  let { stats, list }: { stats: Stats; list: Entry[] } = $props();
   const id = $props.id();
   const h = t.stats.highlights;
-  const items = $derived(
-    ([["first", h.first], ["last", h.last], ["highest", h.highest], ["lowest", h.lowest], ["year_ago", h.yearAgo], ["most_times", h.mostTimes]] as const)
-      .map(([key, name]) => ({ key, name, item: stats.highlights[key] }))
-      .filter((x) => x.item),
-  );
+  type Card = { key: string; name: string; title: string; note: string; work: WorkCard; score?: number | null; photo?: { source: string | null; url: string }; open: () => unknown };
+
+  const cards = $derived.by(() => {
+    const out: Card[] = [];
+    for (const [key, name] of [["highest", h.highest], ["first", h.first], ["last", h.last], ["most_times", h.mostTimes], ["year_ago", h.yearAgo], ["lowest", h.lowest]] as const) {
+      const x = stats.highlights[key];
+      if (!x) continue;
+      const note = x.times ? t.verbs[KINDS[x.work.media_type].verb].times(x.times) : x.on ? formatDay(x.on, app.settings) : "";
+      out.push({ key, name, title: x.work.title, note, work: x.work, score: key === "highest" || key === "lowest" ? x.work.score : null, open: () => go({ screen: "work", id: x.work.id }) });
+    }
+    // One that is about several works shows a cover that is not here yet, when there is one.
+    const shown = new Set(out.map((x) => x.work.id));
+    const face = (works: WorkCard[]) => {
+      const w = works.find((x) => !shown.has(x.id)) ?? works[0];
+      shown.add(w.id);
+      return w;
+    };
+    // What leads needs two works: one alone leads nothing.
+    const lead = (by: "topics" | "makers" | "types") => topInterests(list, by, 2).filter((x) => x.works.length > 1);
+    const [topic] = lead("topics");
+    if (topic) out.push({ key: "topic", name: h.topic, title: topic.name, note: t.stats.works(topic.works.length), work: face(topic.works), open: () => openGroup({ topics: [topic.name] }) });
+    const person = featuredOf(stats.people, list);
+    if (person && person.cards.length > 1)
+      out.push({ key: "person", name: t.stats.people.top(t.stats.people.one[person.job]), title: person.name, note: t.stats.works(person.cards.length), work: face(person.cards), photo: person.photo ? { source: person.source, url: person.photo } : undefined, open: () => sheet.show({ name: person.name, role: t.stats.people.one[person.job], source: person.source, photo: person.photo }) });
+    const [maker] = lead("makers");
+    if (maker && maker.name !== person?.name) out.push({ key: "maker", name: h.maker, title: maker.name, note: t.stats.works(maker.works.length), work: face(maker.works), open: () => sheet.show({ name: maker.name, source: null, photo: null }) });
+    const types = topInterests(list, "types", 2);
+    if (types.length > 1) out.push({ key: "type", name: h.type, title: t.types[types[0].name as MediaType].many, note: t.stats.works(types[0].works.length), work: face(types[0].works), open: () => openGroup({ type: types[0].name as MediaType }) });
+    return out;
+  });
+  let sheet: PersonSheet;
 </script>
 
-<!-- One card for each, over its own cover, blurred as on the Home. -->
-<section aria-labelledby={id}>
-  <h2 {id} class="sr">{h.title}</h2>
-  <p class="sr">{h.summary(items.length)}</p>
-  <ul>
-    {#each items as { key, name, item } (key)}
-      {#if item}
-        <li>
-          <button onclick={() => go({ screen: "work", id: item.work.id })}>
-            <span class="blurback" style:--h={hueOf(item.work.title)} style:--img={item.work.cover && `url(${JSON.stringify(coverUrl(item.work.cover))})`}></span>
-            <span class="art"><Cover work={item.work} thumb /></span>
-            <span class="what dim">{name}</span>
-            <b>{item.work.title}</b>
-            <span class="when dim">{item.times ? t.verbs[KINDS[item.work.media_type].verb].times(item.times) : item.on ? formatDay(item.on, app.settings) : ""}</span>
-            {#if key === "highest" || key === "lowest"}<span class="plate-wrap"><Plate score={item.work.score} settings={app.settings} /></span>{/if}
-          </button>
-        </li>
-      {/if}
-    {/each}
-  </ul>
-</section>
+{#if cards.length}
+  <section aria-labelledby={id}>
+    <h2 {id}>{h.title}</h2>
+    <PosterRow label={h.title} items={cards} key={(x) => x.key}>
+      {#snippet item(x, i, tab)}
+        <button data-i={i} tabindex={tab} onclick={x.open}>
+          {#if x.photo}<Thumb source={x.photo.source ?? ""} url={x.photo.url}><Cover work={x.work} thumb /></Thumb>{:else}<Cover work={x.work} thumb />{/if}
+          <span class="over">
+            <span class="pill">{x.name}</span>
+            <b>{x.title}</b>
+            {#if x.note}<span class="note">{x.note}</span>{/if}
+          </span>
+          {#if x.score != null}<Plate score={x.score} settings={app.settings} />{/if}
+        </button>
+      {/snippet}
+    </PosterRow>
+  </section>
+{/if}
+<PersonSheet bind:this={sheet!} />
 
 <style>
-  ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:12px}
-  li{flex:1 1 230px;min-width:0}
-  button{position:relative;isolation:isolate;overflow:hidden;display:grid;grid-template-columns:72px minmax(0,1fr);grid-template-rows:1fr auto auto 1fr;grid-template-areas:"art ." "art what" "art title" "art when";gap:2px 14px;align-items:start;width:100%;height:100%;text-align:left;padding:12px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);color:var(--ink);transition:border-color .12s}
-  button:hover{border-color:color-mix(in srgb,var(--dim) 55%,var(--line))}
-  .blurback{position:absolute;inset:0;z-index:-1;overflow:hidden;pointer-events:none}
-  .art{grid-area:art;aspect-ratio:2/3;border-radius:calc(var(--r)*.5);overflow:hidden;background:var(--raise);box-shadow:var(--shade)}
-  .dim{color:color-mix(in srgb,var(--ink) 55%,var(--dim))}
-  .what{grid-area:what;font-size:.86em}
-  b{grid-area:title;font-size:1.06em;line-height:1.25;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:3;overflow:hidden;overflow-wrap:anywhere}
-  .when{grid-area:when;font-size:.86em}
-  .plate-wrap{grid-area:art;align-self:end;justify-self:center;margin-bottom:6px;z-index:1}
+  section{--cover:clamp(158px,15.4vw,190px)}
+  button{position:relative;display:block;width:100%;aspect-ratio:2/3;padding:0;border:0;border-radius:var(--r);overflow:hidden;background:var(--raise);box-shadow:var(--shade);text-align:left;transition:transform .16s ease-out}
+  button:hover{transform:translateY(-3px)}
+  /* White over a dark veil in every theme: the cover under it may be of any color. */
+  .over{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:flex-end;gap:3px;padding:12px;color:#fff;background:linear-gradient(#0000 34%,#000c 72%,#000e)}
+  .pill{position:absolute;left:10px;top:10px;max-width:calc(100% - 20px);padding:3px 10px;border-radius:99px;background:#000b;font-size:.82em;font-weight:600}
+  b{font:600 1.15em/1.2 var(--num);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:3;overflow:hidden;overflow-wrap:anywhere}
+  .note{font-size:.86em}
+  button :global(.plate){position:absolute;right:10px;top:44px;box-shadow:0 2px 8px #0009}
 </style>

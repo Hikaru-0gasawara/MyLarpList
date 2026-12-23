@@ -480,6 +480,17 @@ check(suggesting, "Discover suggests from the scores, a hidden work leaves it, c
   await click(evaluate, send, "nav button", "Discover");
   const first = `document.querySelector("article.big")?.textContent`;
   if (!(await until(evaluate, `${first}?.includes("You gave Salt Harbor 9.5 and Hollow Lantern 9.0.")`))) return false;
+  // Next passes one over without hiding it, and the queue is where it was after the window opens again.
+  const title = `document.querySelector("article.big h2")?.textContent`;
+  const passed = await evaluate(title);
+  await click(evaluate, send, "article.big .solid");
+  if (!(await until(evaluate, `${title} && ${title} !== ${JSON.stringify(passed)}`))) return false;
+  const next = await evaluate(title);
+  if ((await call(evaluate, "list_hidden")).ok.length || (await call(evaluate, "get_queue")).ok?.at !== 1) return false;
+  await evaluate("location.reload()");
+  if (!(await until(evaluate, "!!document.querySelector('nav')"))) return false;
+  await click(evaluate, send, "nav button", "Discover");
+  if (!(await until(evaluate, `${title} === ${JSON.stringify(next)}`))) return false;
   await click(evaluate, send, "main .seg button", "Suggestions");
   const cards = `[...document.querySelectorAll("article h2")].map((h) => h.textContent)`;
   if (!(await until(evaluate, `${cards}.length > 4`))) return false;
@@ -894,7 +905,7 @@ async function shots(evaluate, send, out, dir) {
       await open("Everything");
       const { id } = (await call(evaluate, "list_works")).ok.find((w) => w.title === title); // with a cover, a poster does not start with its title
       await click(evaluate, send, `[data-work="${id}"]`);
-      if (!(await until(evaluate, `${heading(title)} && !!document.querySelector('section[aria-label="Score, ratings and review"] .nums')`))) throw new Error(`the scores of ${title} did not show`);
+      if (!(await until(evaluate, `${heading(title)} && !!document.querySelector('section[aria-label="Score, ratings and review"] .tiles')`))) throw new Error(`the scores of ${title} did not show`);
       await sleep(300); // the cover and the banner
       await snap(name.replace("scores", "top"), label, narrow);
       await evaluate(`document.querySelector('section[aria-label="Score, ratings and review"]').scrollIntoView({ block: "center" })`);
@@ -940,6 +951,8 @@ async function shots(evaluate, send, out, dir) {
     await frame(1280, 2300);
     await open("Statistics");
     await snap("statistics", label);
+    await evaluate("document.querySelector('main').scrollTop = 1e6");
+    await snap("statistics-more", label);
     await frame(1280, 900);
     await open("Everything");
     await click(evaluate, send, "[data-work]", "Paper Tide");

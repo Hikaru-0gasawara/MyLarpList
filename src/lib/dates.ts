@@ -18,10 +18,11 @@ export function dayBefore(day: string): string {
   return d.toISOString().slice(0, 10);
 }
 
-/** A day (`YYYY-MM-DD`) in the format of the settings. */
+/** A day (`YYYY-MM-DD`) in the format of the settings. A month or a year alone has only one way to be written. */
 export function formatDay(day: string, s: Settings): string {
   const [y, m, d] = day.split("-");
   const month = MONTHS[Number(m) - 1];
+  if (!d) return m ? `${month} ${y}` : y;
   switch (s.date_format) {
     case "long": return `${Number(d)} ${month} ${y}`;
     case "long_month_first": return `${month} ${Number(d)}, ${y}`;

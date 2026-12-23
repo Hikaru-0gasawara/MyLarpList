@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
-import { compare, criticsSentence, publicRating, toHundred } from "./compare";
+import { compare, criticsSentence, moodOf, publicOf, publicRating, toHundred } from "./compare";
 import { work } from "./test-works";
-import type { ExternalRating } from "./types";
+import type { ExternalRating, MediaType } from "./types";
 
 const rating = (origin: string, value: number, out_of = 10, votes: number | null = 1000): ExternalRating => ({ origin, value, out_of, shown: `${value}/${out_of}`, votes, via: null, fetched_on: "2026-12-04" });
 /** The public at a score from 0 to 100, as IMDb gives it. */
@@ -63,6 +63,16 @@ test("a_rating_out_of_5_is_compared_out_of_100", () => {
   expect(toHundred({ value: 7.9, out_of: 10 })).toBe(79);
   expect(toHundred({ value: 91, out_of: 100 })).toBe(91);
   expect(compare(74, rating("openlibrary", 3.7, 5), "ten")!.gap).toBe("the same as yours");
+});
+
+test("a rating that is off gives its place to the next one, and each site has its own line between good and bad", () => {
+  expect(publicRating(work({ media_type: "movie", ratings: [rating("imdb", 8), rating("tmdb", 7)] }), ["imdb"])!.origin).toBe("tmdb");
+  expect(publicOf({ media_type: "movie", rated: [["imdb", 80], ["tmdb", 70]] }, ["imdb"])).toBe(70);
+  expect(publicOf({ media_type: "movie", rated: [["imdb", 80]] }, ["imdb"])).toBeNull();
+  const mood = (origin: string, value: number, type: MediaType = "movie") => moodOf({ origin, value, out_of: 100 }, type);
+  expect([mood("rotten_tomatoes", 60), mood("rotten_tomatoes_audience", 59)]).toEqual(["good", "bad"]);
+  expect([mood("metacritic", 61), mood("metacritic", 60), mood("metacritic", 39)]).toEqual(["good", "mixed", "bad"]);
+  expect([mood("metacritic", 74, "game"), mood("metacritic", 49, "game")]).toEqual(["mixed", "bad"]);
 });
 
 test("the_critics_sentence_says_like_or_unlike_only_at_the_ends", () => {

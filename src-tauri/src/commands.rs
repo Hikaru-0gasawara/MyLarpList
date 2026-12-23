@@ -14,6 +14,7 @@ use tauri_plugin_dialog::DialogExt;
 use crate::calendar::{self, Calendar, Rule, Schedule};
 use crate::discover::{self, Releases, Suggested};
 use crate::news::{self, News};
+use crate::people;
 use crate::settings::{self, Settings};
 use crate::journal::{self, Day};
 use crate::stats::{self, Period, Stats};
@@ -334,6 +335,14 @@ pub async fn set_part_count(state: State<'_, AppState>, id: i64, unit: PartUnit,
 pub async fn set_owned(state: State<'_, AppState>, id: i64, numbers: Vec<u32>, owned: bool) -> Result<Work, String> {
     with(&state, |c| {
         let r = parts::set_owned(c, id, &numbers, owned, now());
+        changed(c, id, r)
+    })
+}
+
+#[tauri::command]
+pub async fn follow_edition(state: State<'_, AppState>, id: i64, edition: parts::Edition, count: Option<u32>) -> Result<Work, String> {
+    with(&state, |c| {
+        let r = parts::follow(c, id, edition, count, now());
         changed(c, id, r)
     })
 }
@@ -753,6 +762,23 @@ pub async fn unhide_work(state: State<'_, AppState>, source: String, code: Strin
 #[tauri::command]
 pub async fn list_hidden(state: State<'_, AppState>) -> Result<Vec<Found>, String> {
     with(&state, |c| discover::hidden(c).map_err(text))
+}
+
+/// The works of the list that this person is in.
+#[tauri::command]
+pub async fn works_of_person(state: State<'_, AppState>, name: String) -> Result<Vec<people::Credit>, String> {
+    with(&state, |c| people::works_of(c, &name).map_err(text))
+}
+
+/// The queue at the top of Discover, as it was left.
+#[tauri::command]
+pub async fn get_queue(state: State<'_, AppState>) -> Result<Option<discover::Queue>, String> {
+    Ok(discover::queue(&state.data_dir))
+}
+
+#[tauri::command]
+pub async fn keep_queue(state: State<'_, AppState>, queue: discover::Queue) -> Result<(), String> {
+    discover::keep_queue(&state.data_dir, &queue).map_err(|_| "The queue could not be saved.".to_owned())
 }
 
 /// "New for you".

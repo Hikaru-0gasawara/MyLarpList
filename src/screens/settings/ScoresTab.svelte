@@ -2,6 +2,7 @@
   import { tick, untrack } from "svelte";
   import Confirm from "../../lib/parts/Confirm.svelte";
   import Icon from "../../lib/parts/Icon.svelte";
+  import RatingsPicker from "../../lib/parts/RatingsPicker.svelte";
   import { formatScore, parseTyped, stepsOf } from "../../lib/score";
   import { app, changeSettings, fail, notify, resetTiers, sentence } from "../../lib/state.svelte";
   import { t } from "../../lib/strings";
@@ -245,6 +246,12 @@
   </div>
 </section>
 
+<section class="panel ratings">
+  <h2>{t.settings.ratings}</h2>
+  <p class="hint">{t.settings.ratingsHint}</p>
+  <RatingsPicker origins={Object.keys(t.work.origins)} label={t.settings.ratings} />
+</section>
+
 <Confirm bind:this={resetSure} title={t.settings.resetTitle} text={t.settings.resetText} yes={t.settings.reset} onyes={reset} />
 
 <style>
@@ -254,6 +261,8 @@
   .steps .tiers{grid-template-columns:30px minmax(0,16em) var(--from) max-content max-content 28px}
   /* Every row shares the columns of the list, so a wider range in one row moves none of the fields. */
   .tier,.head{display:grid;grid-template-columns:subgrid;grid-column:1/-1;row-gap:4px;align-items:center}
+  .ratings{margin-top:calc(16px*var(--space))}
+  .ratings .hint{max-width:74ch;margin-bottom:14px}
   .hint{margin:0 0 8px;font-size:.88em;color:var(--dim)}
   .head{font-size:.86em;color:var(--dim)}
   .head :nth-child(3){text-align:center}

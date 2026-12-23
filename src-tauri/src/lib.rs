@@ -13,6 +13,7 @@ pub mod net;
 pub mod news;
 pub mod notes;
 pub mod parts;
+pub mod people;
 pub mod settings;
 pub mod sources;
 pub mod stats;
@@ -106,6 +107,8 @@ pub fn run() {
             commands::set_part_review,
             commands::set_part_count,
             commands::set_owned,
+            commands::follow_edition,
+            commands::works_of_person,
             commands::get_calendar,
             commands::add_schedule,
             commands::save_schedule,
@@ -156,6 +159,8 @@ pub fn run() {
             commands::suggested,
             commands::releases,
             commands::hide_work,
+            commands::get_queue,
+            commands::keep_queue,
             commands::unhide_work,
             commands::list_hidden,
             commands::list_news,

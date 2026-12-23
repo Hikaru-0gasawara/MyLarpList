@@ -33,6 +33,8 @@ beforeEach(async () => {
   vi.mocked(api.listTags).mockResolvedValue([]);
   vi.mocked(api.listWorks).mockImplementation(async () => [card(stored.title, { id: ID, score: stored.score, status: stored.status })]);
   vi.mocked(api.collectionsOfWork).mockResolvedValue([]);
+  vi.mocked(api.sourcesState).mockResolvedValue([]);
+  vi.mocked(api.worksOfPerson).mockResolvedValue([]);
   vi.mocked(api.listCollections).mockResolvedValue([]);
   vi.mocked(api.listTopics).mockResolvedValue(["Grief", "Horror", "War"]);
   vi.mocked(api.coverUrl).mockImplementation((name) => `asset://${name}`);
@@ -955,6 +957,85 @@ test("the timeline chooses an episode even when none has a score", async () => {
   expect(shown()).toBe("Season 1, episode 1");
 });
 
+test("the volumes of an edition say what is out and what comes, and Update asks again", async () => {
+  vi.useFakeTimers({ now: new Date("2026-12-23T12:00:00"), toFake: ["Date"] });
+  const volume = (number: number, original: string, br: string | null) => ({ number, original, br, pt: null, en: null });
+  const list = (...data: ReturnType<typeof volume>[]) => ({ source: "wikipedia", fetched_on: "2026-12-23", data });
+  put({ media_type: "manga", source: "kitsu", volumes: 3, listed: list(volume(1, "2024-03-04", "2025-06"), volume(2, "2024-09-04", null), volume(3, "2025-03-04", "2027-02-04")) });
+  vi.mocked(api.followEdition).mockImplementation(async (_, edition, count) => put({ edition, volumes_out: count ? [[edition, count]] : [] }));
+  await open();
+  const shelf = () => screen.getAllByRole("checkbox").map((b) => b.getAttribute("aria-label"));
+  const x = t.work.owned;
+  // The country of the settings is Brazil, and the list has its days.
+  expect(button("Brazil").getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByText("1 volume is out in Brazil. Next: volume 3, 4 Feb 2027.")).toBeTruthy();
+  expect(shelf()).toEqual(["Volume 1", "Volume 2, not out yet", "Volume 3, out 4 Feb 2027"]);
+  // Another one came out since.
+  vi.mocked(api.syncWork).mockImplementationOnce(async () => (put({ listed: list(volume(1, "2024-03-04", "2025-06"), volume(2, "2024-09-04", "2026-12-20"), volume(3, "2025-03-04", "2027-02-04")) }), "Nothing new"));
+  await press(x.update);
+  await vi.waitFor(() => expect(screen.getByText("1 new volume out in Brazil.")).toBeTruthy());
+  expect(shelf()[1]).toBe("Volume 2");
+  vi.mocked(api.syncWork).mockResolvedValueOnce(null);
+  await press(x.update);
+  await vi.waitFor(() => expect(screen.getByText(x.justNow)).toBeTruthy());
+  vi.mocked(api.syncWork).mockRejectedValueOnce("Kitsu did not answer.");
+  await press(x.update);
+  await vi.waitFor(() => expect(screen.getAllByText("Kitsu did not answer.").length).toBeGreaterThan(1));
+  // The Sync worked, and the list of the volumes did not come with it.
+  put({ listed: { ...stored.listed!, fetched_on: "2026-12-03" } });
+  vi.mocked(api.syncWork).mockResolvedValueOnce("Nothing new");
+  await press(x.update);
+  await vi.waitFor(() => expect(screen.getByText(x.noAnswer("3 Dec 2026"))).toBeTruthy());
+  // An edition that no list has is counted by hand.
+  await press("Portugal");
+  await vi.waitFor(() => expect(screen.getByText(x.noList("in Portugal"))).toBeTruthy());
+  expect([screen.queryByRole("button", { name: x.all }), screen.queryByRole("button", { name: x.none })]).toEqual([null, null]); // none is known to be out, and none is owned
+  vi.mocked(api.syncWork).mockResolvedValueOnce("Nothing new");
+  await press(x.update);
+  await vi.waitFor(() => expect(screen.getByText(x.unlisted("in Portugal"))).toBeTruthy());
+  const region = within(screen.getByRole("region", { name: x.title }));
+  await fireEvent.input(region.getByLabelText(t.work.part.howMany.volume), { target: { value: "2" } });
+  await fireEvent.click(region.getByRole("button", { name: t.work.part.save }));
+  expect(api.followEdition).toHaveBeenLastCalledWith(ID, "pt", 2);
+  await vi.waitFor(() => expect(screen.getByText("2 volumes are out in Portugal. The original has 3.")).toBeTruthy());
+});
+
+test("a manga whose first volume is still to come says when it comes", async () => {
+  put({ media_type: "manga", source: "kitsu", total: null, volumes: null, listed: { source: "wikipedia", fetched_on: "2026-12-23", data: [{ number: 1, original: "2099-02-04", br: null, pt: null, en: null }] } });
+  await open();
+  expect(screen.getByRole("region", { name: t.work.owned.title }).textContent).toContain("Next: volume 1, 4 Feb 2099.");
+  expect(screen.getAllByRole("spinbutton", { name: t.work.part.howMany.volume })).toHaveLength(1); // one question at a time
+});
+
+test("a volume that only its mark kept on the shelf leaves it, and the focus stays there", async () => {
+  const mine = (...numbers: number[]) => numbers.map((number) => ({ unit: "volume" as const, season: 1, number, title: "", aired_on: null, rating: null, source: null, score: null, review: "", owned: true }));
+  put({ media_type: "manga", volumes: 2, parts: mine(3) });
+  vi.mocked(api.setOwned).mockImplementation(async () => put({ parts: [] }));
+  await open();
+  const last = screen.getByRole("checkbox", { name: /^Volume 3/ });
+  last.focus();
+  await fireEvent.click(last);
+  await vi.waitFor(() => expect(screen.getAllByRole("checkbox")).toHaveLength(2));
+  await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole("checkbox", { name: "Volume 2" })));
+});
+
+test("the episodes hide the ratings of a site that is turned off", async () => {
+  put({ media_type: "series", parts: EPISODES });
+  await open();
+  const theirs = () => document.body.innerHTML.includes("TVmaze:");
+  expect(theirs()).toBe(true);
+  await act(() => void (app.settings = { ...app.settings, ratings_off: ["tvmaze"] }));
+  expect(theirs()).toBe(false);
+  await act(() => void (app.settings = { ...app.settings, ratings_off: [] }));
+});
+
+test("a manga made by hand has no one to ask about its volumes", async () => {
+  put({ media_type: "manga", volumes: 2 });
+  await open();
+  expect(screen.queryByRole("button", { name: t.work.owned.update })).toBeNull();
+  expect(screen.getByText("2 volumes are out in the original edition.")).toBeTruthy();
+});
+
 test("the volumes of a manga are marked as owned one by one or all at once, which can be undone", async () => {
   put({ media_type: "manga", volumes: 3 });
   vi.mocked(api.setOwned).mockImplementation(async (_id, numbers, owned) => {
@@ -1175,17 +1256,15 @@ const MC = rated("metacritic", 74, 100, "74/100", null, "mdblist");
 const MAL = rated("myanimelist", 7.48, 10, "7.5/10", 98_412);
 const popular = (source: string, rank: number | null, members: number | null) => ({ source, fetched_on: "2026-12-04", data: { rank, members } });
 const flat = (e: Element | null) => e!.textContent!.replace(/\s+/g, " ").trim();
-/** Your score, the public rating and the popularity, in order. */
-const cards = () => [...document.querySelectorAll(".nums > div")].map(flat);
-/** The line that begins with this label. */
-const line = (label: string) => flat(screen.getByText(label).parentElement);
+/** Your score, every rating and the popularity, in order. */
+const cards = () => [...document.querySelectorAll(".nums :is(.yours,.tile)")].map(flat);
 
 test("the_scores_show_yours_the_public_rating_and_the_comparison", async () => {
   put({ source: "tmdb", ratings: [IMDB] });
   await open();
   const region = within(screen.getByRole("region", { name: t.work.sections.scores }));
   expect(region.getAllByRole("heading", { level: 2 })[0].textContent).toBe(t.work.scores.title);
-  expect(cards()).toEqual(["Your score 9.2 Awesome", "IMDb rating 7.9/10", "Popularity 61,204 votes via IMDb"]);
+  expect(cards()).toEqual(["Your score 9.2 Awesome", "IMDb 7.9/10 Audience", "Popularity 61,204 votes via IMDb"]);
   expect(region.getByText("You loved it. Most people like it.")).toBeTruthy();
   expect(flat(document.querySelector(".key"))).toBe("You 9.2 IMDb 7.9/10, you gave 1.3 more");
   expect(document.querySelector(".track")!.getAttribute("aria-hidden")).toBe("true");
@@ -1203,41 +1282,48 @@ test("without_a_score_the_comparison_invites_one", async () => {
   expect(screen.getByText("Give it a score to see how you compare with MangaUpdates raters.")).toBeTruthy();
 });
 
-test("critics_sit_on_their_own_line_and_never_enter_the_comparison", async () => {
-  put({ ratings: [RT, IMDB, MC] });
+test("every rating stands in one place, the critics told apart from the audience, and the critics never enter the comparison", async () => {
+  put({ ratings: [MC, RT, { ...RT, origin: "rotten_tomatoes_audience", value: 45, shown: "45%" }, IMDB] });
   await open();
-  expect(line("Critics")).toBe("Critics Rotten Tomatoes 91% Metacritic 74/100 via MDBList 91% of critics liked it, like you. Kept apart from the comparison above.");
+  // The two of Rotten Tomatoes are neighbors, each with who gave it and on which side of 60% it is.
+  expect(cards().slice(1)).toEqual(["IMDb 7.9/10 Audience", "Rotten Tomatoes 91% Critics Fresh", "Rotten Tomatoes 45% Audience Did not like it", "Metacritic 74/100 Critics Mostly good", "Popularity 61,204 votes via IMDb"]);
+  expect(screen.getByText("via MDBList")).toBeTruthy(); // once for all of them
+  expect(screen.getByText("91% of critics liked it, like you.")).toBeTruthy();
   expect(flat(document.querySelector(".key"))).toBe("You 9.2 IMDb 7.9/10, you gave 1.3 more");
   cleanup();
   put({ ratings: [RT, MC] }); // critics alone: nothing to compare with
   await open();
-  expect(cards()).toEqual(["Your score 9.2 Awesome"]);
-  expect(document.querySelector(".versus")).toBeNull();
+  expect(cards()).toHaveLength(3);
+  expect(document.querySelector(".key")).toBeNull();
   expect(screen.queryByText(/Give it a score/)).toBeNull();
-  expect(line("Critics")).toContain("91% of critics liked it, like you.");
-});
-
-test("kept_apart_shows_only_under_a_comparison_or_an_invite", async () => {
-  const apart = "Kept apart from the comparison above.";
-  put({ ratings: [RT, MC] }); // nothing to compare with
-  await open();
-  expect(line("Critics")).toBe("Critics Rotten Tomatoes 91% Metacritic 74/100 via MDBList 91% of critics liked it, like you.");
   cleanup();
   put({ ratings: [RT, { ...IMDB, votes: 49 }] }); // too few votes to compare
   await open();
-  expect(document.querySelector(".versus")).toBeNull();
-  expect(screen.queryByText(apart)).toBeNull();
-  cleanup();
-  put({ score: null, ratings: [RT, IMDB] }); // the invite is above
+  expect(document.querySelector(".key")).toBeNull();
+});
+
+test("a rating is turned off and on from the page, leaves the comparison too, and the next one stands in", async () => {
+  vi.mocked(api.saveSettings).mockImplementation(async (s) => s);
+  put({ ratings: [IMDB, RT, { ...RT, origin: "rotten_tomatoes_audience", value: 85, shown: "85%" }] });
   await open();
-  expect(screen.getByText(/^Give it a score/)).toBeTruthy();
-  expect(line("Critics")).toBe(`Critics Rotten Tomatoes 91% via MDBList 91% of critics liked it. ${apart}`);
+  await press(t.work.scores.choose);
+  const box = (name: string) => screen.getByRole("checkbox", { name }) as HTMLInputElement;
+  expect(screen.getAllByRole("checkbox").map((b) => (b as HTMLInputElement).checked)).toEqual([true, true, true]);
+  await fireEvent.click(box("IMDb"));
+  await vi.waitFor(() => expect(cards().slice(1)).toEqual(["Rotten Tomatoes 85% Audience Liked it", "Rotten Tomatoes 91% Critics Fresh"]));
+  expect(vi.mocked(api.saveSettings).mock.lastCall![0].ratings_off).toEqual(["imdb"]);
+  expect(flat(document.querySelector(".key"))).toContain("Rotten Tomatoes audience 85%");
+  await fireEvent.click(box("Rotten Tomatoes"));
+  await fireEvent.click(box("Rotten Tomatoes audience"));
+  await vi.waitFor(() => expect(screen.getByText(t.work.scores.allHidden)).toBeTruthy());
+  await fireEvent.click(box("IMDb")); // the way back stays there
+  await vi.waitFor(() => expect(cards()[1]).toBe("IMDb 7.9/10 Audience"));
 });
 
 test("popularity_shows_the_rank_and_members", async () => {
   put({ media_type: "anime", ratings: [MAL], popularity: popular("myanimelist", 1284, 241_530) });
   await open();
-  expect(cards()).toEqual(["Your score 9.2 Awesome", "MyAnimeList rating 7.5/10 98,412 votes", "Popularity #1,284 241,530 members via MyAnimeList"]);
+  expect(cards()).toEqual(["Your score 9.2 Awesome", "MyAnimeList 7.5/10 Audience 98,412 votes", "Popularity #1,284 241,530 members via MyAnimeList"]);
   cleanup();
   put({ media_type: "manga", ratings: [], popularity: popular("mangadex", null, 142_766) });
   await open();
@@ -1250,17 +1336,17 @@ test("popularity_shows_the_rank_and_members", async () => {
   // A popularity with neither number draws no card; on a movie, the IMDb votes then stay on the rating card.
   put({ media_type: "movie", ratings: [IMDB], popularity: popular("myanimelist", null, null) });
   await open();
-  expect(cards()).toEqual(["Your score 9.2 Awesome", "IMDb rating 7.9/10 61,204 votes"]);
+  expect(cards()).toEqual(["Your score 9.2 Awesome", "IMDb 7.9/10 Audience 61,204 votes"]);
 });
 
 test("a_count_of_one_is_singular", async () => {
   put({ ratings: [{ ...IMDB, votes: 1 }] });
   await open();
-  expect(cards().slice(1)).toEqual(["IMDb rating 7.9/10", "Popularity 1 vote via IMDb"]);
+  expect(cards().slice(1)).toEqual(["IMDb 7.9/10 Audience", "Popularity 1 vote via IMDb"]);
   cleanup();
   put({ media_type: "anime", ratings: [{ ...MAL, votes: 1 }], popularity: popular("myanimelist", 3, 1) });
   await open();
-  expect(cards().slice(1)).toEqual(["MyAnimeList rating 7.5/10 1 vote", "Popularity #3 1 member via MyAnimeList"]);
+  expect(cards().slice(1)).toEqual(["MyAnimeList 7.5/10 Audience 1 vote", "Popularity #3 1 member via MyAnimeList"]);
   cleanup();
   put({ ratings: [], popularity: popular("myanimelist", null, 1) });
   await open();
@@ -1282,35 +1368,56 @@ test("a_work_with_popularity_and_no_ratings_shows_your_score_and_the_popularity"
 test("a_movie_without_popularity_shows_its_imdb_votes_there_and_not_in_the_rating_card", async () => {
   put({ ratings: [IMDB] });
   await open();
-  expect(cards().slice(1)).toEqual(["IMDb rating 7.9/10", "Popularity 61,204 votes via IMDb"]);
+  expect(cards().slice(1)).toEqual(["IMDb 7.9/10 Audience", "Popularity 61,204 votes via IMDb"]);
   cleanup();
   put({ media_type: "anime", ratings: [MAL, IMDB] }); // only a movie or a series counts its IMDb votes as popularity
   await open();
-  expect(cards().slice(1)).toEqual(["MyAnimeList rating 7.5/10 98,412 votes"]);
+  expect(cards().slice(1)).toEqual(["MyAnimeList 7.5/10 Audience 98,412 votes", "IMDb 7.9/10 Audience 61,204 votes"]);
 });
 
 test("an_old_score_says_the_day_it_is_from", async () => {
   put({ ratings: [IMDB, { ...RT, via: "wikidata", fetched_on: "2022-11-29" }] });
   await open();
-  expect(line("Critics")).toContain("Rotten Tomatoes 91% as of 29 Nov 2022 via Wikidata");
+  expect(cards()).toContain("Rotten Tomatoes 91% Critics Fresh as of 29 Nov 2022");
+  expect(screen.getByText("via Wikidata")).toBeTruthy();
 });
 
-test("a_free_photo_opens_the_page_that_names_its_author", async () => {
+test("everyone opens a window with their photo, their other works and, for a free photo, the page of its author", async () => {
   const photo = "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1a/Avery_Sample.jpg/330px-Avery_Sample.jpg";
   vi.mocked(api.openLink).mockResolvedValue(undefined);
   vi.mocked(api.searchThumb).mockResolvedValue("a.jpg");
+  vi.mocked(api.worksOfPerson).mockResolvedValue([{ id: ID, role: "Author", cast: false }, { id: 8, role: "The Keeper", cast: true }, { id: 99, role: "", cast: false }]);
   put({ media_type: "manga", cast: extra("kitsu", [{ name: "Guts", role: "", photo: null }]), crew: extra("mangabaka", [{ name: "Avery Sample", role: "Author", photo }]) });
   await open();
+  app.works = [...app.works, card("Second Tide", { id: 8 })];
   expect(screen.getByRole("heading", { name: "Characters" })).toBeTruthy();
   expect(screen.getByText(/^Photos from Wikimedia Commons/)).toBeTruthy();
-  await fireEvent.click(screen.getByRole("button", { name: "Avery Sample, Author. Open the photo on Wikimedia Commons" }));
-  expect(api.openLink).toHaveBeenCalledWith("https://commons.wikimedia.org/wiki/File:Avery_Sample.jpg");
+  await fireEvent.click(screen.getByRole("button", { name: "Avery Sample, Author" }));
+  expect(api.worksOfPerson).toHaveBeenCalledWith("Avery Sample");
+  const sheet = () => within(document.querySelector<HTMLElement>("dialog[open]")!);
+  await vi.waitFor(() => expect(sheet().getAllByRole("listitem").map((li) => li.querySelector(".text")!.textContent)).toEqual([expect.stringMatching(/^Hereditary.*Author$/), expect.stringMatching(/^Second Tide.*as The Keeper$/)]));
+  await fireEvent.click(sheet().getByRole("button", { name: t.person.credit }));
+  expect(api.openLink).toHaveBeenLastCalledWith("https://commons.wikimedia.org/wiki/File:Avery_Sample.jpg");
+  await fireEvent.click(sheet().getByRole("button", { name: "Look up on Wikipedia" }));
+  expect(api.openLink).toHaveBeenLastCalledWith("https://en.wikipedia.org/w/index.php?search=Avery%20Sample");
+  await fireEvent.click(sheet().getByRole("button", { name: /^S?\s*Second Tide/ }));
+  expect(app.route).toEqual({ screen: "work", id: 8 });
+  expect(document.querySelector("dialog[open]")).toBeNull();
+});
+
+test("someone without a photo opens too, and a movie says what brings the photos", async () => {
+  vi.mocked(api.sourcesState).mockResolvedValue([{ id: "tmdb", types: ["movie"], needs_key: true, key_saved: false, on: true, checked_at: null, problem: null, auth_failed: false }]);
+  put({ source: "wikidata", cast: extra("wikidata", [{ name: "Robin Low", role: "", photo: null }]) });
+  await open();
+  await vi.waitFor(() => expect(screen.getByText(t.person.noPhotos + t.person.thenSync)).toBeTruthy());
+  await fireEvent.click(screen.getByRole("button", { name: "Robin Low" }));
+  await vi.waitFor(() => expect(screen.getByText(t.person.none)).toBeTruthy());
 });
 
 test("a_rating_from_mdblist_says_via_mdblist", async () => {
   put({ ratings: [{ ...IMDB, via: "mdblist" }] });
   await open();
-  expect(cards().slice(1)).toEqual(["IMDb rating 7.9/10 via MDBList", "Popularity 61,204 votes via IMDb"]);
+  expect(cards().slice(1)).toEqual(["IMDb 7.9/10 Audience", "Popularity 61,204 votes via IMDb"]);
 });
 
 test("a_live_score_moves_the_comparison", async () => {
@@ -1334,9 +1441,8 @@ test("external_ratings_show_in_their_own_format_with_via", async () => {
     ],
   });
   await open();
-  expect(cards()).toEqual(["Your score 9.2 Awesome", "IMDb rating 8.1/10", "Popularity 2,000,000 votes via IMDb"]);
-  expect(line("Critics")).toBe("Critics Rotten Tomatoes 95% via MDBList 95% of critics liked it, like you. Kept apart from the comparison above.");
-  expect(line("Other ratings")).toBe("Other ratings Open Library 4.2/5 Letterboxd 4.1/5 via MDBList");
+  expect(cards()).toEqual(["Your score 9.2 Awesome", "IMDb 8.1/10 Audience", "Rotten Tomatoes 95% Critics Fresh", "Letterboxd 4.1/5 Audience", "Open Library 4.2/5 Readers 120 votes", "Popularity 2,000,000 votes via IMDb"]);
+  expect(screen.getByText("via MDBList")).toBeTruthy();
 });
 
 test("a_work_made_by_hand_shows_no_ratings_and_no_source_line", async () => {
@@ -1531,13 +1637,12 @@ test("cast_and_crew_are_rows_apart_each_with_its_source_and_one_tab_stop", async
   expect(people().getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Cast", "Crew"]);
   expect(people().getAllByText(/^via /).map((v) => v.textContent)).toEqual(["via TVmaze", "via TMDB"]);
   // A character is "as …", a job is itself, and someone without a role has only a name.
-  const names = (list: string) => within(people().getByRole("list", { name: list })).getAllByRole("group").map((p) => p.getAttribute("aria-label"));
+  const names = (list: string) => within(people().getByRole("list", { name: list })).getAllByRole("button").map((p) => p.getAttribute("aria-label"));
   expect(names("Cast")).toEqual(["Toni Collette, as Annie Graham", "Milly Shapiro"]);
   expect(names("Crew")).toEqual(["Ari Aster, Director, Writer", "Colin Stetson, Composer"]);
-  expect(flat(people().getByRole("group", { name: /^Colin/ }))).toBe("CS Colin Stetson Composer");
-  // No one opens anything, so no one is a button; the arrow keys walk the row from its one tab stop.
-  expect(people().queryByRole("button")).toBeNull();
-  const [first, second] = within(people().getByRole("list", { name: "Cast" })).getAllByRole("group");
+  expect(flat(people().getByRole("button", { name: /^Colin/ }))).toBe("CS Colin Stetson Composer");
+  // The arrow keys walk the row from its one tab stop.
+  const [first, second] = within(people().getByRole("list", { name: "Cast" })).getAllByRole("button");
   expect([first.tabIndex, second.tabIndex]).toEqual([0, -1]);
   first.focus();
   await fireEvent.keyDown(first, { key: "ArrowRight" });
@@ -1554,8 +1659,7 @@ test("a_crew_alone_still_shows_the_people_section", async () => {
 test("the score numbers and the ticket stub follow the text size, and look as before at the default one", () => {
   // jsdom draws nothing, so the rules are read. In em at the default 14px, each is within a pixel of its old size.
   const at14 = (css: string, rule: RegExp) => [...css.matchAll(rule)].map(([, n, unit]) => (unit === "em" ? Math.round(Number(n) * 14) : `${n}${unit}`));
-  expect(at14(scores, /strong\{font:600 min\(([\d.]+)(px|em)/g)).toEqual([32]);
-  expect(at14(scores, /\.line b\{font:600 ([\d.]+)(px|em)/g)).toEqual([18]);
+  expect(at14(scores, /strong\{font:600 min\(([\d.]+)(px|em)/g)).toEqual([26]);
   expect(at14(page, /\.stub (?:strong|span)\)\{font-size:([\d.]+)(px|em)/g)).toEqual([50, 13, 36]);
   // The stub's column grows with the text too: 128px, and 96px in a narrow window.
   expect(at14(page, /\.mine\{[^}]*grid-template-columns:minmax\(0,1fr\) ([\d.]+)(px|em)/g)).toEqual([128, 96]);
@@ -1656,7 +1760,7 @@ test("the_focus_stays_in_the_row_of_people_when_a_check_makes_it_shorter", async
   const cast = (...names: string[]) => ({ source: "tmdb", fetched_on: "2026-12-01", data: names.map((name) => ({ name, role: "", photo: null })) });
   put({ cast: cast("A", "B", "C") });
   await open();
-  const person = (name: string) => screen.queryByRole("group", { name });
+  const person = (name: string) => screen.queryByRole("button", { name });
   person("C")!.focus();
   put({ cast: cast("A", "B") });
   await act(() => void app.checks++);

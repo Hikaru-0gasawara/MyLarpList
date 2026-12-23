@@ -1,5 +1,6 @@
 import { tierOf } from "./tier";
-import type { Group, Period, Settings, Tier } from "./types";
+import { TYPES } from "./library";
+import type { Bucket, Group, Job, MediaType, Period, Seen, Settings, Stats, Talent, Tier, WorkCard } from "./types";
 
 /** The choice of the period control: "this_year", "last_12", "all", or "y:2025". */
 export const periodOf = (choice: string): Period => (choice.startsWith("y:") ? { year: Number(choice.slice(2)) } : (choice as Period));
@@ -63,3 +64,120 @@ export function groupRows(groups: Group[], order: Order): Row[] {
   const by = { high: (a: Row, b: Row) => b.average - a.average, low: (a: Row, b: Row) => a.average - b.average, split: (a: Row, b: Row) => spread(b) - spread(a) };
   return rows.sort((a, b) => by[order](a, b) || a.name.localeCompare(b.name)).slice(0, 10);
 }
+
+const meanOf = (works: WorkCard[]): number | null => {
+  const scores = works.flatMap((w) => w.score ?? []);
+  return scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : null;
+};
+const byScore = (a: WorkCard, b: WorkCard) => (b.score ?? -1) - (a.score ?? -1);
+
+/** A work of the stretch, with what was done with it. */
+export type Entry = Seen & { work: WorkCard };
+export function entriesOf(seen: Seen[], works: WorkCard[]): Entry[] {
+  const of = new Map(works.map((w) => [w.id, w]));
+  return seen.flatMap((s) => (of.has(s.id) ? [{ ...s, work: of.get(s.id)! }] : []));
+}
+
+export type ContentBy = "score" | "time" | "days";
+/** The works that lead the stretch, and by how much. */
+export function topContent(list: Entry[], by: ContentBy, most = 6): { work: WorkCard; value: number }[] {
+  const value = (e: Entry) => (by === "score" ? e.work.score : by === "time" ? e.minutes : e.days);
+  return list
+    .flatMap((e) => (value(e) ? [{ work: e.work, value: value(e)! }] : []))
+    .sort((a, b) => b.value - a.value || byScore(a.work, b.work) || a.work.title.localeCompare(b.work.title))
+    .slice(0, most);
+}
+
+export type InterestBy = "topics" | "makers" | "types" | "decades";
+/** `name`: a topic, a maker, the key of a type, or the first year of a decade. `works`: the best scored first. `share`: of the works of the stretch, from 0 to 100. */
+export type Interest = { name: string; works: WorkCard[]; share: number };
+export function topInterests(list: Entry[], by: InterestBy, most = 6): Interest[] {
+  const groups = new Map<string, WorkCard[]>();
+  for (const { work: w } of list) {
+    const names = by === "topics" ? w.topics : by === "makers" ? [w.creator.trim()] : by === "types" ? [w.media_type] : w.year ? [String(Math.floor(w.year / 10) * 10)] : [];
+    for (const name of new Set(names.filter(Boolean))) groups.set(name, [...(groups.get(name) ?? []), w]);
+  }
+  return [...groups]
+    .map(([name, works]) => ({ name, works: works.sort(byScore), share: (100 * works.length) / list.length, mean: meanOf(works) ?? -1 }))
+    .sort((a, b) => b.works.length - a.works.length || b.mean - a.mean || a.name.localeCompare(b.name))
+    .slice(0, most)
+    .map(({ name, works, share }) => ({ name, works, share }));
+}
+
+export type LeaderBy = "works" | "score";
+/** Someone, with their works of the stretch, the best scored first. */
+export type Leader = Talent & { cards: WorkCard[]; mean: number | null };
+function leader(person: Talent, list: Entry[]): Leader {
+  const cards = list.filter((e) => person.works.includes(e.id)).map((e) => e.work).sort(byScore);
+  return { ...person, cards, mean: meanOf(cards) };
+}
+/** Who leads a job. By score, one good score is luck: whoever has two of them comes before. */
+export function leadersOf(people: Talent[], list: Entry[], job: Job, by: LeaderBy, most = 8): Leader[] {
+  const scored = (x: Leader) => Math.min(2, x.cards.filter((w) => w.score !== null).length);
+  const all = people.filter((p) => p.job === job).map((p) => leader(p, list)).filter((x) => x.cards.length);
+  const first = by === "works" ? all : all.filter((x) => x.mean !== null).sort((a, b) => scored(b) - scored(a));
+  return first
+    .sort((a, b) => (by === "works" ? b.cards.length - a.cards.length : scored(b) - scored(a)) || (b.mean ?? -1) - (a.mean ?? -1) || a.name.localeCompare(b.name))
+    .slice(0, most);
+}
+/** Who the page opens on: the one with the most works, when they have two or more, else a maker of the best scored one. */
+export function featuredOf(people: Talent[], list: Entry[]): Leader | null {
+  const all = people.map((p) => leader(p, list)).filter((x) => x.cards.length);
+  const best = topContent(list, "score", 1)[0]?.work.id;
+  const often = all.filter((x) => x.cards.length > 1);
+  const from = often.length ? often : all.filter((x) => x.job !== "cast" && x.cards.some((w) => w.id === best));
+  return from.sort((a, b) => b.cards.length - a.cards.length || (b.mean ?? -1) - (a.mean ?? -1) || Number(!!b.photo) - Number(!!a.photo))[0] ?? null;
+}
+
+/** What was finished in a month, or a year, and what stood out in it. `name`: the topic or the type it is told by. */
+export type Chapter = { start: string; n: number; types: [MediaType, number][]; works: WorkCard[]; kind: "busiest" | "topic" | "back" | "title"; name: string };
+
+const countTypes = (works: WorkCard[]): [MediaType, number][] =>
+  TYPES.map((type): [MediaType, number] => [type, works.filter((w) => w.media_type === type).length]).filter(([, n]) => n).sort((a, b) => b[1] - a[1]);
+
+/** The newest first; a month with nothing has no chapter. */
+export function storyOf(months: Bucket[], works: WorkCard[]): Chapter[] {
+  const of = new Map(works.map((w) => [w.id, w]));
+  const all = months.map((m) => ({ start: m.start, finished: m.works.flatMap(([id]) => of.get(id) ?? []) }));
+  const most = Math.max(...all.map((m) => m.finished.length), 0);
+  const once = all.filter((m) => m.finished.length === most).length === 1 && all.filter((m) => m.finished.length).length > 1;
+  const last = new Map<MediaType, number>(); // where each type was finished before
+  return all
+    .flatMap(({ start, finished }, i): Chapter[] => {
+      const n = finished.length;
+      if (!n) return [];
+      const list = [...new Set(finished)].sort(byScore);
+      const types = countTypes(finished);
+      const [topic] = topInterests(list.map((work) => ({ id: work.id, times: 1, days: 1, minutes: null, work })), "topics", 1);
+      const back = types.find(([type]) => i - (last.get(type) ?? i) > 2);
+      types.forEach(([type]) => last.set(type, i));
+      const [kind, name]: [Chapter["kind"], string] =
+        once && n === most && n > 2 ? ["busiest", ""] : topic && topic.works.length > 2 && topic.share >= 50 ? ["topic", topic.name] : back ? ["back", back[0]] : ["title", list[0].title];
+      return [{ start, n, types, works: list, kind, name }];
+    })
+    .reverse();
+}
+
+/** A column of a chart. `parts` stack from the bottom. */
+export type Column = { key: string; label: string; tip: string; parts: { key: string; n: number; color?: string }[] };
+
+export type TrendBy = "months" | "weekdays" | "hours";
+/** How much was done in each month, weekday (Sunday is 0) or hour. */
+export function trendOf(stats: Pick<Stats, "days" | "when">, by: TrendBy): [string, number][] {
+  if (by === "hours") return Array.from({ length: 24 }, (_, h) => [String(h), stats.when.reduce((sum, day) => sum + day[h], 0)]);
+  const sums = new Map<string, number>();
+  if (by === "weekdays") for (let d = 0; d < 7; d++) sums.set(String(d), 0);
+  for (const [day, n] of stats.days) {
+    const key = by === "months" ? day.slice(0, 7) : String(new Date(`${day}T00:00:00Z`).getUTCDay());
+    sums.set(key, (sums.get(key) ?? 0) + n);
+  }
+  if (by === "weekdays" || !stats.days.length) return [...sums];
+  // The months between with nothing are told too.
+  const out: [string, number][] = [];
+  const keys = [...sums.keys()].sort();
+  for (let at = keys[0]; at <= keys[keys.length - 1]; at = addDays(`${at}-01`, 32).slice(0, 7)) out.push([at, sums.get(at) ?? 0]);
+  return out;
+}
+
+/** The color of a type in a chart: eight that are told apart, and one for the four that are the rarest. It never changes with what is shown. */
+export const hueOfType = (type: MediaType) => (TYPES.indexOf(type) < 8 ? `var(--s${TYPES.indexOf(type) + 1})` : "var(--s0)");

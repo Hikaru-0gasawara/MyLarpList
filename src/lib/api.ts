@@ -1,7 +1,7 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import type { Added, Boot, CalendarDates, CatalogState, CollectionCard, DiscoverReply, Found, KeyRead, JournalDay, MediaType, Narrow, News, NewWork, Note, Period, Preview, Releases, Rule, Saved, Schedule, SearchReply, Settings, PartUnit, SourceState, Stats, Status, Suggested, Tag, Work, WorkCard, WorkEdit } from "./types";
+import type { Added, Boot, CalendarDates, CatalogState, CollectionCard, Credit, DiscoverReply, Edition, Found, KeyRead, JournalDay, MediaType, Narrow, News, NewWork, Note, Period, Preview, Queue, Releases, Rule, Saved, Schedule, SearchReply, Settings, PartUnit, SourceState, Stats, Status, Suggested, Tag, Work, WorkCard, WorkEdit } from "./types";
 
 let coversDir = "";
 
@@ -39,6 +39,8 @@ export const setPartReview = (id: number, at: Place, review: string) => invoke<W
 export const setPartCount = (id: number, unit: PartUnit, season: number, count: number) => invoke<Work>("set_part_count", { id, unit, season, count });
 /** Marks these volumes as on the person's shelf, or not. */
 export const setOwned = (id: number, numbers: number[], owned: boolean) => invoke<Work>("set_owned", { id, numbers, owned });
+/** Follows the volumes of an edition; with `count`, how many of it are out, as the person knows it. 0 forgets that count. */
+export const followEdition = (id: number, edition: Edition, count: number | null) => invoke<Work>("follow_edition", { id, edition, count });
 /** The Schedules, and the dates the Sources gave between two days, of every work or of one. */
 export const getCalendar = (from: string, to: string, workId: number | null = null) => invoke<CalendarDates>("get_calendar", { from, to, workId });
 export const addSchedule = (rule: Rule) => invoke<Schedule>("add_schedule", { rule });
@@ -80,6 +82,10 @@ export const collectionsOfWork = (workId: number) => invoke<[number, string][]>(
 export const journalPage = (types: MediaType[], until: string | null, days: number) => invoke<JournalDay[]>("journal_page", { types, until, days });
 export const hideJournalEntry = (workId: number, day: string) => invoke<void>("hide_journal_entry", { workId, day });
 export const getStats = (types: MediaType[], period: Period) => invoke<Stats>("get_stats", { types, period });
+/** The works of the list with this person, by name. */
+export const worksOfPerson = (name: string) => invoke<Credit[]>("works_of_person", { name });
+export const getQueue = () => invoke<Queue | null>("get_queue");
+export const keepQueue = (queue: Queue) => invoke<void>("keep_queue", { queue });
 export const listTopics = () => invoke<string[]>("list_topics");
 export const getSettings = () => invoke<Settings>("get_settings");
 export const saveSettings = (settings: Settings) => invoke<Settings>("save_settings", { settings });

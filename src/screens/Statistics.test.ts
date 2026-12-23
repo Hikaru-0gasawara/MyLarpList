@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import * as api from "../lib/api";
 import { formatDay } from "../lib/dates";
@@ -25,6 +25,8 @@ const NOTHING: Stats = {
   timeline: [],
   groups: { topics: [], creators: [], types: [], decades: [] },
   pile: { planned: 0, in_progress: 0, finished: 0, dropped: 0, months_to_clear: null, drop_rate: null },
+  seen: [],
+  people: [],
 };
 const scores = Array(101).fill(0);
 scores[92] = 2;
@@ -59,7 +61,9 @@ afterEach(() => vi.useRealTimers());
 
 test("it asks for the types that are on, this year, and opens with a sentence", async () => {
   render(Statistics);
-  expect(await screen.findByText("You finished 12 movies, 5 anime and 3 books in 2026.")).toBeTruthy();
+  const opening = await screen.findByText((_, e) => e?.classList.contains("big") === true);
+  expect(opening.textContent).toBe("You finished 12 movies, 5 anime and 3 books in 2026.");
+  expect([...opening.querySelectorAll("em")].map((e) => e.textContent)).toEqual(["12", "5", "3"]); // the counts, not the year
   expect(api.getStats).toHaveBeenCalledWith(["movie", "series", "anime", "manga", "book"], "this_year");
   expect(screen.getByRole("heading", { name: t.stats.days.title })).toBeTruthy();
   expect(screen.getByRole("heading", { name: t.stats.pile.title })).toBeTruthy();
@@ -67,19 +71,20 @@ test("it asks for the types that are on, this year, and opens with a sentence", 
 
 test("more than three types end with a count of the rest", () => {
   expect(t.stats.opening([["movie", 5], ["anime", 4], ["book", 3], ["game", 2], ["manga", 1]], "so far", t.types)).toBe("You finished 5 movies, 4 anime, 3 books and 3 more so far.");
+  expect(t.stats.opening([["music", 2]], "so far", t.types)).toBe("You finished 2 albums so far.");
 });
 
-test("a period with nothing says so, and shows no chart", async () => {
+test("a time range with nothing says so, and shows no chart", async () => {
   vi.mocked(api.getStats).mockResolvedValue(structuredClone(NOTHING));
   render(Statistics);
-  expect(await screen.findByText(t.stats.nothing)).toBeTruthy();
+  expect(await screen.findByText("Nothing finished or scored in 2026.")).toBeTruthy();
   expect(screen.queryByRole("heading", { name: t.stats.days.title })).toBeNull();
 });
 
-test("choosing another period or type asks again", async () => {
+test("choosing another time range or type asks again", async () => {
   render(Statistics);
   await screen.findByRole("heading", { name: t.stats.days.title });
-  await fireEvent.change(screen.getByLabelText(t.stats.period), { target: { value: "y:2025" } });
+  await fireEvent.change(screen.getByLabelText(t.stats.range), { target: { value: "y:2025" } });
   await vi.waitFor(() => expect(api.getStats).toHaveBeenLastCalledWith(expect.anything(), { year: 2025 }));
   await fireEvent.change(screen.getByLabelText(t.stats.type), { target: { value: "book" } });
   await vi.waitFor(() => expect(api.getStats).toHaveBeenLastCalledWith(["book"], { year: 2025 }));
@@ -136,7 +141,7 @@ test("each number is a card of its own, and a period with nothing keeps those of
   unmount();
   vi.mocked(api.getStats).mockResolvedValue({ ...structuredClone(NOTHING), pile: STATS.pile });
   render(Statistics);
-  await screen.findByText(t.stats.nothing);
+  await screen.findByText("Nothing finished or scored in 2026.");
   expect([...screen.getByRole("region", { name: t.stats.numbers.title }).querySelectorAll("dt")].map((d) => d.textContent)).toEqual([t.stats.numbers.clear, t.stats.numbers.drop]);
 });
 
@@ -224,4 +229,125 @@ test("in Months, Up from a column reaches its works by name and score, and Enter
   await fireEvent.keyDown(document.activeElement as HTMLElement, { key: "ArrowRight" }); // no next column here: stays
   await fireEvent.click(document.activeElement as HTMLElement); // what Enter does on a button
   expect(app.route).toEqual({ screen: "work", id: 1 });
+});
+
+/** Five works of two months, by two people. */
+function full() {
+  const horror = { topics: ["Horror"], creator: "Avery Sample" };
+  app.works = [
+    card("Hereditary", { id: 1, score: 95, year: 2018, ...horror }),
+    card("It", { id: 2, score: 70, year: 2017, ...horror }),
+    card("Smile", { id: 3, score: 60, year: 2022, ...horror, creator: "Casey Mock" }),
+    card("Dracula", { id: 4, media_type: "book", score: 90, year: 1897, topics: ["Vampires"], creator: "Bram Stoker" }),
+    card("Emma", { id: 5, media_type: "book", score: null, year: 1815, topics: [], creator: "Jane Austen" }),
+  ];
+  const seen = (id: number, days: number, minutes: number | null) => ({ id, times: 1, days, minutes });
+  vi.mocked(api.getStats).mockResolvedValue({
+    ...structuredClone(STATS),
+    finished_by_type: [["movie", 3], ["book", 2]],
+    months: [
+      { start: "2026-11-01", works: [[4, "Dracula", 90], [5, "Emma", null]], last_year: 0 },
+      { start: "2026-12-01", works: [[1, "Hereditary", 95], [2, "It", 70], [3, "Smile", 60]], last_year: 0 },
+    ],
+    seen: [seen(4, 9, null), seen(1, 1, 127), seen(2, 1, 135), seen(3, 1, 115), seen(5, 1, null)],
+    people: [
+      { job: "director", name: "Avery Sample", source: null, photo: null, works: [1, 2] },
+      { job: "director", name: "Casey Mock", source: null, photo: null, works: [3] },
+      { job: "writer", name: "Bram Stoker", source: null, photo: null, works: [4] },
+    ],
+  });
+}
+const region = (name: string) => screen.findByRole("region", { name });
+const lines = (box: HTMLElement) => [...box.querySelectorAll("ol > li > button")].map((b) => b.querySelector("b")!.textContent);
+
+test("the top content is by score, time or days, and a line opens its work", async () => {
+  full();
+  render(Statistics);
+  expect(await screen.findByText("About 6 hours, by the lengths your Sources give.")).toBeTruthy();
+  const box = await region(t.stats.content.title);
+  expect(lines(box)).toEqual(["Hereditary", "Dracula", "It", "Smile"]);
+  await fireEvent.click(within(box).getByRole("button", { name: t.stats.content.by.time }));
+  expect(lines(box)).toEqual(["It", "Hereditary", "Smile"]);
+  expect(within(box).getByText("2 h 15 min")).toBeTruthy();
+  await fireEvent.click(within(box).getByRole("button", { name: t.stats.content.by.days }));
+  expect(lines(box)[0]).toBe("Dracula");
+  await fireEvent.click(box.querySelector("ol button")!);
+  expect(app.route).toEqual({ screen: "work", id: 4 });
+});
+
+test("an interest opens to show the works it has, the best scored first", async () => {
+  full();
+  render(Statistics);
+  const box = await region(t.stats.interests.title);
+  expect(lines(box)).toEqual(["Horror", "Vampires"]);
+  const line = box.querySelector("ol button")!;
+  expect([line.getAttribute("aria-expanded"), line.textContent?.includes("60%")]).toEqual(["false", true]);
+  await fireEvent.click(line);
+  expect([...box.querySelectorAll("ol ul button")].map((b) => b.getAttribute("aria-label"))).toEqual(["Hereditary: 9.5, Awesome", "It: 7.0, Fine", "Smile: 6.0, Meh"].map((x) => expect.stringContaining(x.split(",")[0])));
+});
+
+test("the story tells the newest month, and another one when it is chosen", async () => {
+  full();
+  render(Statistics);
+  const box = await region(t.stats.story.title);
+  expect(within(box).getByRole("heading", { level: 3 }).textContent).toBe("Your busiest month");
+  expect(box.textContent).toContain("You finished 3 movies. The one you liked most was Hereditary, with 9.5");
+  await fireEvent.click(within(box).getByRole("button", { name: t.stats.story.pick("Nov 2026", "Dracula", 2) }));
+  expect(within(box).getByRole("heading", { level: 3 }).textContent).toBe("Dracula");
+  // One tab stop, wherever the arrows went.
+  const months = box.querySelectorAll<HTMLElement>("[data-i]");
+  months[0].focus();
+  await fireEvent.keyDown(months[0], { key: "ArrowRight" });
+  expect([...months].map((m) => m.tabIndex)).toEqual([-1, 0]);
+});
+
+test("a role with no score at all says so and stays on screen", async () => {
+  full();
+  app.works = app.works.map((w) => (w.id === 4 ? { ...w, score: null } : w));
+  render(Statistics);
+  const box = await region(t.stats.people.title);
+  await fireEvent.click(within(box).getByRole("button", { name: t.stats.people.jobs.writer }));
+  await fireEvent.click(within(box).getByRole("button", { name: t.stats.people.by.score }));
+  expect(within(box).getByText(t.stats.people.none)).toBeTruthy();
+  expect(within(box).getByRole("heading", { level: 3, name: "Bram Stoker" })).toBeTruthy();
+});
+
+test("works finished long ago keep their chart, and with no score, time or day there is no top content", async () => {
+  full();
+  const old = await api.getStats([], { kind: "all" } as never);
+  vi.mocked(api.getStats).mockResolvedValue({ ...old, days: [], when: old.when.map((d) => d.map(() => 0)), seen: old.seen.map((s) => ({ ...s, days: 0, minutes: null })) });
+  app.works = app.works.map((w) => ({ ...w, score: null }));
+  render(Statistics);
+  expect(await region(t.stats.activity)).toBeTruthy();
+  expect(screen.getByText(t.stats.months.title)).toBeTruthy();
+  expect(screen.queryByText(t.stats.content.title)).toBeNull();
+});
+
+test("the leaders of a role, and the one chosen with their works", async () => {
+  full();
+  render(Statistics);
+  const box = await region(t.stats.people.title);
+  expect(within(box).getByRole("heading", { level: 3, name: "Avery Sample" })).toBeTruthy();
+  expect([...screen.getByRole("list", { name: t.stats.people.works("Avery Sample") }).querySelectorAll("[data-work]")].map((e) => e.getAttribute("data-work"))).toEqual(["1", "2"]);
+  await fireEvent.click(within(box).getByRole("button", { name: /Casey Mock/ }));
+  expect(within(box).getByRole("heading", { level: 3, name: "Casey Mock" })).toBeTruthy();
+  await fireEvent.click(within(box).getByRole("button", { name: t.stats.people.jobs.writer }));
+  expect(within(box).getByRole("heading", { level: 3, name: "Bram Stoker" })).toBeTruthy();
+});
+
+test("the highlights have the top topic, which opens the library with it", async () => {
+  full();
+  render(Statistics);
+  const box = await region(t.stats.highlights.title);
+  expect([...box.querySelectorAll(".pill")].map((e) => e.textContent)).toEqual([t.stats.highlights.topic, "Top director", t.stats.highlights.type]);
+  await fireEvent.click(within(box).getByRole("button", { name: /Horror/ }));
+  expect([app.route.screen, app.filters.topics]).toEqual(["library", ["Horror"]]);
+});
+
+test("the overview stacks the types of each month and names them with their counts", async () => {
+  full();
+  render(Statistics);
+  const box = await region(t.stats.overview.title);
+  expect(within(box).getByRole("img", { name: "Dec 2026: 3 movies" })).toBeTruthy();
+  expect([...box.querySelectorAll("li")].map((e) => e.textContent?.trim())).toEqual(["Movies 3", "Books 2"]);
 });

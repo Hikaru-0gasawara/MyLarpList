@@ -37,6 +37,7 @@ beforeEach(async () => {
   vi.mocked(api.thumbUrl).mockImplementation((name) => `asset://search/${name}`);
   vi.mocked(api.searchThumb).mockResolvedValue("small.jpg");
   vi.mocked(api.previewFromSource).mockResolvedValue(seen());
+  vi.mocked(api.sourcesState).mockResolvedValue([]);
   await start();
   go(HERE);
 });
@@ -66,12 +67,11 @@ test("the details are shown, with nothing that belongs to a work of the list, an
   await screen.findByText("Movie · 2018 · Ari Aster");
   expect([...document.querySelectorAll(".syn p")].map((p) => p.textContent)).toEqual(["A family.", "A house."]);
   expect(screen.getByText("Toni Collette")).toBeTruthy();
-  expect(screen.getByRole("group", { name: "Colin Stetson, Composer" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Colin Stetson, Composer" })).toBeTruthy();
   expect(screen.getByText(t.work.scores.title)).toBeTruthy();
   expect(screen.queryByText(t.work.scores.yours)).toBeNull();
   expect(document.querySelector(".versus")).toBeNull(); // no invite to give a score either
   expect(screen.getByText("Metacritic")).toBeTruthy();
-  expect(screen.queryByText(t.work.scores.apart)).toBeNull(); // there is no comparison to be apart from
   expect(screen.queryByLabelText(t.work.review)).toBeNull();
   expect(screen.queryByRole("button", { name: "Horror" })).toBeNull(); // a topic filters the list, and this is not in it
   expect(api.addFromSource).not.toHaveBeenCalled();
@@ -159,11 +159,12 @@ test("a Bookmark that ends while the page is open turns it into the page of the 
   expect(api.addFromSource).not.toHaveBeenCalled();
 });
 
-test("ratings that are neither the public's nor the popularity draw no empty box", async () => {
+test("without a score of yours the ratings stand alone, and no box is empty", async () => {
   vi.mocked(api.previewFromSource).mockResolvedValue(seen({ work: work({ ...FULL, ratings: FULL.ratings!.slice(1) }) }));
   await open();
   expect(await screen.findByText("Metacritic")).toBeTruthy();
-  expect(document.querySelector(".nums")).toBeNull();
+  expect(document.querySelectorAll(".nums .tile")).toHaveLength(1);
+  expect(document.querySelector(".nums .yours")).toBeNull();
 });
 
 test("a failed add says why, stays here and gives the focus back to its button", async () => {

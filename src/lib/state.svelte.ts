@@ -4,7 +4,7 @@ import type { Answer, Popular } from "./discover.svelte";
 import { firstPage } from "./home";
 import { noFilters, onTypes, type Filters } from "./library";
 import type { ThemeFile } from "./themes";
-import type { Found, MediaType, Narrow, News, Releases, Settings, Status, Suggested, Tag, WorkCard } from "./types";
+import type { Found, MediaType, Narrow, News, Queue, Releases, Settings, Status, Suggested, Tag, WorkCard } from "./types";
 
 /** The parts of Discover. Without one, the lists to browse. */
 export type DiscoverView = "suggestions" | "new";
@@ -59,6 +59,8 @@ class App {
   /** The work of each code of the list, by `source/code`, as Discover read them last. */
   codes = $state.raw<Record<string, number>>({});
   popular = $state(blankPopular());
+  /** The queue at the top of Discover; undefined until it is read. */
+  queue = $state.raw<Queue | null | undefined>(undefined);
   /** What the person hid from Discover, by `source/code`. */
   hidden = $state.raw<ReadonlySet<string>>(new Set());
   /** "New for you", as Rust sent it last. */
@@ -174,6 +176,7 @@ export async function start() {
   app.added = {};
   app.joined = {};
   app.codes = {};
+  app.queue = undefined;
   app.popular = blankPopular();
   app.hidden = new Set();
   app.news = [];
@@ -310,10 +313,12 @@ export function openTag(name: string) {
 }
 
 /** Opens the library on the works of one tier, of every type. */
-export function openTier(key: string) {
+/** The library with only these works. */
+export function openGroup(only: Partial<Pick<Filters, "type" | "topics" | "tier">>) {
   go({ screen: "library" });
-  app.filters = { ...app.filters, type: "all", status: "all", topics: [], tags: [], tier: key };
+  app.filters = { ...app.filters, type: "all", status: "all", topics: [], tags: [], tier: null, ...only };
 }
+export const openTier = (key: string) => openGroup({ tier: key });
 
 /** Opens the search with the form to add a work, on the type of the page it is asked from. From a result, the text stays and becomes the title. */
 export async function openAdd(type: Filters["type"] = "all") {

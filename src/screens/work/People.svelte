@@ -1,44 +1,39 @@
 <script lang="ts">
-  import * as api from "../../lib/api";
+  import NoPictures from "../../lib/parts/NoPictures.svelte";
+  import PersonSheet from "../../lib/parts/PersonSheet.svelte";
   import PosterRow from "../../lib/parts/PosterRow.svelte";
   import SectionHead from "../../lib/parts/SectionHead.svelte";
   import Thumb from "../../lib/parts/Thumb.svelte";
   import { sourceName } from "../../lib/sources";
-  import { fail } from "../../lib/state.svelte";
   import { t } from "../../lib/strings";
   import type { Person, Shown } from "../../lib/types";
   import { photoPage } from "../../lib/work";
 
-  // The cast or the crew, as a row of portraits the size of the covers. `said` words the role: a character is "as …", a job is itself.
-  const { title, people, said = (role) => role }: { title: string; people: Shown<Person[]>; said?: (role: string) => string } = $props();
-  const initials = (name: string) => name.split(/\s+/).slice(0, 2).map((word) => word[0]).join("").toUpperCase();
+  // The cast or the crew, as a row of portraits the size of the covers; each opens who that is. `said` words the role: a character is "as …", a job is itself.
+  // `lack`: what to say of the photos, when some are missing.
+  const { title, people, said = (role) => role, lack = false }: { title: string; people: Shown<Person[]>; said?: (role: string) => string; lack?: string | false } = $props();
   const free = $derived(people.data.some((person) => photoPage(person.photo)));
+  const bare = $derived(people.data.some((person) => !person.photo));
+  let sheet = $state<PersonSheet>();
 </script>
-
-{#snippet portrait(person: Person)}
-  <span class="art"><Thumb source={people.source} url={person.photo}><span class="mark" aria-hidden="true">{initials(person.name)}</span></Thumb></span>
-  <b>{person.name}</b>
-  {#if person.role}<span title={said(person.role)}>{said(person.role)}</span>{/if}
-{/snippet}
 
 <div>
   <SectionHead {title} via={t.work.via(sourceName(people.source === "wikipedia" ? "wikidata" : people.source))} />
+  {#if lack && bare}<NoPictures text={lack} />{/if}
   <PosterRow label={title} items={people.data} key={(_, i) => i}>
     {#snippet item(person, i, tab)}
-      {@const page = photoPage(person.photo)}
-      {@const label = [person.name, person.role && said(person.role)].filter(Boolean).join(", ")}
-      {#if page}
-        <button class="poster" aria-label={`${label}. ${t.work.photo.open}`} title={t.work.photo.open} data-i={i} tabindex={tab} onclick={() => api.openLink(page).catch(fail)}>{@render portrait(person)}</button>
-      {:else}
-        <!-- Not a button, since it opens nothing: it takes the focus so that the arrow keys reach the far end of the row. -->
-        <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-        <div class="poster" role="group" aria-label={label} data-i={i} tabindex={tab}>{@render portrait(person)}</div>
-      {/if}
+      {@const role = person.role && said(person.role)}
+      <button class="poster" aria-haspopup="dialog" aria-label={[person.name, role].filter(Boolean).join(", ")} data-i={i} tabindex={tab} onclick={() => sheet?.show({ ...person, role, source: people.source })}>
+        <span class="art"><Thumb source={people.source} url={person.photo}><span class="mark" aria-hidden="true">{t.person.initials(person.name)}</span></Thumb></span>
+        <b>{person.name}</b>
+        {#if role}<span title={role}>{role}</span>{/if}
+      </button>
     {/snippet}
   </PosterRow>
-  <!-- Their licenses ask for the author: the page of each photo names them. -->
+  <!-- Their licenses ask for the author: the page of each photo names them, and who that is has the link to it. -->
   {#if free}<p>{t.work.photo.credit}</p>{/if}
 </div>
+<PersonSheet bind:this={sheet} />
 
 <style>
   /* A name is never cut; a role is, at three lines, and its title has it whole. */

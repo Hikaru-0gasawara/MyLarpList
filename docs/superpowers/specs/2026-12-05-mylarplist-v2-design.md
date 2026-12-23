@@ -375,6 +375,7 @@ Estimativas iniciais. São suposições, editáveis nos ajustes **(minha, aceita
 - Livros não têm lista de lançamentos em fonte nenhuma: a Open Library diz o que está sendo lido na semana. Isso aparece em New releases com esse nome, e não na fileira "New releases" de "All" **(minha)**.
 - Discos novos vêm do ListenBrainz, e não do Deezer da versão 1 **(minha)**.
 - "Hide from Discover" em toda capa, com Undo, e a prateleira "Not interested" em Settings, Menu and pages.
+- **A fila (você, 2026-12-23).** O destaque de "All" é uma fila, como a de descobertas da Steam: 12 sugestões, uma por vez. "Next" passa adiante sem esconder; a obra pulada fica fora das próximas filas por 30 dias e depois pode voltar **(você; o prazo é meu)**. No fim, a pessoa pode começar outra na hora **(você)**. A incompleta se renova em 7 dias **(você)**, e a terminada, no dia seguinte **(minha)**. Ela fica num arquivo da pasta de dados, e nada dela sai do computador.
 
 **A busca no mesmo estilo (você).** O resultado da barra de busca também vira fileiras de capas, com as mesmas três ações. "In your list" vem primeiro, e depois uma fileira por fonte pronta de cada tipo, com o catálogo primeiro. Quando a fonte ao vivo tem mais resultados, "Show more" pede a página seguinte só a ela. Um resultado que já está na lista aparece em "In your list", mesmo quando só a Source reconheceu o título digitado. Clicar na capa de um resultado abre a página dele só para olhar: nada entra na lista até a pessoa escolher a situação ali, ou usar o Bookmark ou o "Add as" da capa **(você)**. Abrir uma página e voltar mantém os resultados **(você)**. Capa vem antes do texto; o texto fica curto: título, ano e o tipo.
 
@@ -471,6 +472,8 @@ Tudo vale na hora, sem botão de salvar, como na versão 1. Cada aba mostra só 
 - **Botões** **(você, 2026-12-22)**: sem borda, com um tom leve da cor do texto que escurece sob o ponteiro, e a mesma forma em todo o app. O botão principal de uma tela continua cheio **(minha)**.
 - **Journal** continua como na versão 1.
 - **Statistics** ganha os blocos de tempo gasto: o total, por tipo e por tema, com o selo de estimativa, e quanto do total é medido e quanto é estimado. Os outros blocos da versão 1 continuam, aplicados aos tipos novos quando fizer sentido.
+- **A página Statistics de 2026-12-23 (você):** sem o título na tela; a frase "You finished…" à esquerda e os dois filtros, de tempo e de tipo, à direita, com ícone e só o valor escolhido. A palavra "period" saiu. Depois dos números vêm os destaques em capas, **Top content** e **Top interests**, a história de cada mês, os líderes de cada função com as obras deles, a atividade por mês, dia da semana e hora, a atividade por tipo, e todos os gráficos que já existiam. A referência é a página do Floppy, da qual só as ideias foram usadas.
+- As cores dos tipos num gráfico são oito, sempre as mesmas, conferidas para daltonismo sobre o painel claro e o escuro; os quatro tipos mais raros dividem um cinza **(minha)**.
 - Na etapa A, essas três páginas funcionam com o que o app já guarda: situação, nota, passadas e eventos. Os blocos que dependem de partes ou de fontes aparecem quando elas chegam.
 
 ## Dados

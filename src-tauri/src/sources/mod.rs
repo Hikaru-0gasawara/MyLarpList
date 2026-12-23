@@ -23,6 +23,7 @@ pub mod text;
 pub mod tmdb;
 pub mod tvmaze;
 pub mod vndb;
+pub mod volumes;
 pub mod wikipedia;
 pub mod wikitext;
 pub mod xml;

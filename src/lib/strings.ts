@@ -1,4 +1,15 @@
 // Every sentence shown on screen lives here.
+
+// "12 movies". A work of music is an album, which can be counted.
+const some = (type: string, n: number, names: Record<string, { one: string; many: string }>) => `${n} ${type === "music" ? (n === 1 ? "album" : "albums") : (n === 1 ? names[type].one : names[type].many).toLowerCase()}`;
+// "12 movies, 5 anime and 3 books". Three types at most; the rest are counted.
+function counted(byType: [string, number][], names: Record<string, { one: string; many: string }>): string {
+  const shown = byType.slice(0, 3).map(([type, n]) => some(type, n, names));
+  const more = byType.slice(3).reduce((sum, [, n]) => sum + n, 0);
+  if (more) shown.push(`${more} more`);
+  return shown.length > 1 ? `${shown.slice(0, -1).join(", ")} and ${shown[shown.length - 1]}` : shown[0];
+}
+
 export const t = {
   appName: "MyLarpList",
   back: "Back",
@@ -174,20 +185,24 @@ export const t = {
     emptyDay: "Nothing in the Journal on this day.",
   },
   stats: {
-    period: "Period",
+    range: "Time range",
     type: "Type",
+    allTypes: "All types",
     periods: { this_year: "This year", last_12: "Last 12 months", all: "All time" },
-    nothing: "Nothing was finished or scored in this period.",
+    nothing: (when: string) => `Nothing finished or scored ${when}.`,
+    unfinished: (when: string) => `Nothing finished ${when} yet.`,
     loading: "Reading your list…",
     failed: "The statistics could not be read. Try again in a moment.",
-    // "You finished 12 movies, 5 anime and 3 books in 2026." Three types at most; the rest are counted.
-    opening: (byType: [string, number][], when: string, names: Record<string, { one: string; many: string }>) => {
-      const shown = byType.slice(0, 3).map(([type, n]) => `${n} ${(n === 1 ? names[type].one : names[type].many).toLowerCase()}`);
-      const more = byType.slice(3).reduce((sum, [, n]) => sum + n, 0);
-      if (more) shown.push(`${more} more`);
-      const list = shown.length > 1 ? `${shown.slice(0, -1).join(", ")} and ${shown[shown.length - 1]}` : shown[0];
-      return `You finished ${list} ${when}.`;
-    },
+    // "You finished 12 movies, 5 anime and 3 books in 2026."
+    opening: (byType: [string, number][], when: string, names: Record<string, { one: string; many: string }>) => `You finished ${counted(byType, names)} ${when}${when && "."}`,
+    finished: (byType: [string, number][], names: Record<string, { one: string; many: string }>) => `You finished ${counted(byType, names)}.`,
+    hours: (n: number) => `About ${n.toLocaleString("en-US")} ${n === 1 ? "hour" : "hours"}, by the lengths your Sources give.`,
+    time: (minutes: number) => (minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60).toLocaleString("en-US")} h${minutes % 60 && minutes < 600 ? ` ${minutes % 60} min` : ""}`),
+    works: (n: number) => `${n.toLocaleString("en-US")} ${n === 1 ? "work" : "works"}`,
+    more: (n: number) => `and ${n.toLocaleString("en-US")} more`,
+    activity: "Activity",
+    yourScores: "Your scores",
+    yourList: "Your list",
     whenIn: (year: number) => `in ${year}`,
     whenLast12: "in the last 12 months",
     whenAll: "so far",
@@ -211,15 +226,75 @@ export const t = {
       dropOf: "of what you finished or dropped",
     },
     highlights: {
-      title: "Highlights",
-      hint: "The works that stand out in this period.",
+      title: "Your highlights",
       first: "First finished",
       last: "Latest finished",
       highest: "Highest score",
       lowest: "Lowest score",
       yearAgo: "A year ago",
       mostTimes: "Most times",
-      summary: (n: number) => `${n} highlights, each with its work and day.`,
+      topic: "Top topic",
+      maker: "Top maker",
+      type: "Top type",
+    },
+    content: {
+      title: "Top content",
+      order: "Order the works by",
+      by: { score: "Your score", time: "Time", days: "Days" },
+      hint: { score: "The works you liked most.", time: "The works you spent the most time on, among those you finished.", days: "The works you came back to on the most days." },
+    },
+    interests: {
+      title: "Top interests",
+      hint: "What your works have in common. Select one to see them.",
+      order: "Group the works by",
+      by: { topics: "Topics", makers: "Makers", types: "Types", decades: "Decades" },
+    },
+    interest: (by: string, name: string): string => (by === "types" ? t.types[name as "movie"].many : by === "decades" ? t.stats.scores.decade(Number(name)) : name),
+    story: {
+      title: "Your story by month",
+      titleYears: "Your story by year",
+      months: "Months",
+      years: "Years",
+      heads: {
+        busiest: (_: string, years: boolean) => (years ? "Your busiest year" : "Your busiest month"),
+        topic: (name: string, years: boolean) => `A ${years ? "year" : "month"} of ${name.toLowerCase()}`,
+        back: (type: string, _: boolean) => `Back to ${type}`,
+        title: (title: string, _: boolean) => title,
+      },
+      best: (title: string, score: string) => `The one you liked most was ${title}, with ${score}.`,
+      pick: (when: string, head: string, n: number) => `${when}: ${head}, ${n} ${n === 1 ? "work" : "works"}`,
+    },
+    people: {
+      title: "The people behind it",
+      leaders: "Role leaders",
+      order: "Order the people by",
+      by: { works: "Works", score: "Your score" },
+      hint: { works: "Who is in the most of your works. Select someone to see them.", score: "Whose works you score highest. Select someone to see them." },
+      job: "Role",
+      jobs: { director: "Directors", writer: "Writers", cast: "Cast", musician: "Musicians", artist: "Artists", composer: "Composers", developer: "Developers", designer: "Designers", narrator: "Narrators" },
+      one: { director: "Director", writer: "Writer", cast: "Actor", musician: "Musician", artist: "Artist", composer: "Composer", developer: "Developer", designer: "Designer", narrator: "Narrator" },
+      top: (role: string) => `Top ${role.toLowerCase()}`,
+      said: (n: number, best: string) => (n === 1 ? `Behind ${best}.` : `In ${n} of your works, ${best} among them.`),
+      mean: "your average score",
+      open: "See more",
+      works: (name: string) => `Works with ${name}`,
+      none: "Nobody here has a score from you yet.",
+    },
+    trends: {
+      title: "Activity trends",
+      hint: "How many works you did something with, by day.",
+      hint365: "How many works you did something with, by day, in the last 365 days.",
+      hintHours: "The hour when you logged progress or pressed Finished. Days picked by hand have no hour.",
+      order: "Show by",
+      by: { months: "Month", weekdays: "Weekday", hours: "Hour" },
+      tip: (name: string, n: number) => `${name}: ${n.toLocaleString("en-US")}`,
+      summary: (name: string, n: number) => `Most in ${name}: ${n.toLocaleString("en-US")}.`,
+    },
+    overview: {
+      title: "Activity overview",
+      hint: "What you finished each month, by type.",
+      hintYears: "What you finished each year, by type.",
+      tip: (when: string, byType: [string, number][], names: Record<string, { one: string; many: string }>) => (byType.length ? `${when}: ${byType.map(([type, n]) => some(type, n, names)).join(", ")}` : `${when}: nothing finished`),
     },
     days: {
       title: "Every day",
@@ -274,12 +349,16 @@ export const t = {
     byType: {
       title: "By type",
       hint: "What you finished, for each type.",
+      hintTime: "How long it took, by the lengths your Sources give.",
+      order: "Count",
+      by: { works: "Works", time: "Hours" },
+      tipTime: (type: string, time: string) => `${type}: ${time}`,
       tip: (type: string, n: number) => `${type}: ${n} finished`,
       summary: (type: string, n: number) => `Most finished: ${type}, ${n}.`,
     },
     pile: {
       title: "Your pile",
-      hint: "Where your list stands today, whatever the period.",
+      hint: "Where your list stands today, whatever the time range.",
       tip: (status: string, n: number) => `${status}: ${n}`,
       summary: (planned: number, started: number) => `${planned} planned and ${started} in progress.`,
     },
@@ -420,6 +499,23 @@ export const t = {
     noneNew: "Nothing new right now.",
     noArtists: "No artist in your list has a new album this month.",
     newSeason: "New season",
+    // The queue: a few suggestions, one at a time.
+    queue: {
+      title: "Your queue",
+      place: (n: number, of: number) => `${n} of ${of}`,
+      now: (title: string, n: number, of: number) => `${title}, ${n} of ${of}`,
+      until: (day: string) => `Renews on ${day}`,
+      back: "Back to the one before",
+      next: "Next",
+      nextTip: "Not now. It may come back another day.",
+      over: "You reached the end of the queue.",
+      added: (n: number) => (n === 1 ? "1 work went to your list." : `${n} works went to your list.`),
+      none: "Nothing went to your list this time.",
+      another: "Start another queue",
+      all: "See all suggestions",
+      last: "Back to the last one",
+      rest: "What you passed over is not hidden. It stays out of the queue for about a month, then it may come back.",
+    },
     // Hide from Discover.
     hide: (title: string) => `Hide ${title} from Discover`,
     hideTip: "Hide from Discover",
@@ -492,7 +588,6 @@ export const t = {
     scores: {
       title: "Score and ratings",
       yours: "Your score",
-      rating: (name: string) => `${name} rating`,
       popularity: "Popularity",
       number: (n: number) => n.toLocaleString("en-US"),
       rank: (n: number) => `#${n.toLocaleString("en-US")}`,
@@ -515,9 +610,23 @@ export const t = {
       who: { imdb: "IMDb voters", myanimelist: "MyAnimeList members", openlibrary: "Open Library readers", metacritic: "the critics on Metacritic", opencritic: "the critics on OpenCritic", steam: "Steam players" } as Record<string, string>,
       raters: (name: string) => `${name} raters`,
       criticsLabel: "Critics",
+      audience: "Audience",
+      // What the people who rate there do, where "audience" would not fit.
+      crowd: { steam: "Players", vndb: "Players", igdb: "Players", boardgamegeek: "Players", openlibrary: "Readers", mangaupdates: "Readers", mangadex: "Readers", mangabaka: "Readers", musicbrainz: "Listeners" } as Record<string, string>,
+      // On which side of its line a site has it.
+      mood: {
+        rotten_tomatoes: { good: "Fresh", bad: "Rotten" },
+        rotten_tomatoes_audience: { good: "Liked it", bad: "Did not like it" },
+        metacritic: { good: "Mostly good", mixed: "Mixed", bad: "Mostly bad" },
+      } as Record<string, Partial<Record<string, string>>>,
+      // Two ratings of one site: who gave each is said under it.
+      site: { rotten_tomatoes_audience: "Rotten Tomatoes" } as Record<string, string>,
+      through: (names: string[]) => `via ${names.join(", ")}`,
+      choose: "Choose ratings",
+      chooseLabel: "Ratings you see",
+      chooseHint: "This is for every work. What is off also leaves the covers and the comparison. Nothing is erased.",
+      allHidden: "You turned off every rating this work has.",
       critics: (rt: number, alike: boolean | null) => `${rt}% of critics liked it${alike === null ? "" : alike ? ", like you" : ", unlike you"}.`,
-      apart: "Kept apart from the comparison above.",
-      others: "Other ratings",
     },
     sync: "Sync",
     syncing: "Syncing…",
@@ -565,7 +674,7 @@ export const t = {
     cast: "Cast",
     characters: "Characters",
     // The photos of Wikimedia Commons.
-    photo: { open: "Open the photo on Wikimedia Commons", credit: "Photos from Wikimedia Commons. Open one to see its author and license." },
+    photo: { credit: "Photos from Wikimedia Commons. Open someone to reach the author and license of their photo." },
     crew: "Crew",
     as: (role: string) => `as ${role}`,
     trailer: "Trailer",
@@ -573,7 +682,7 @@ export const t = {
     // The pages of the work at the sites that know it.
     web: "On the web",
     sections: { scores: "Score, ratings and review", story: "Synopsis", facts: "Details", watch: "Where to watch", parts: "Episodes and other parts", people: "People, trailer and times", links: "Related works", mine: "Tags and collections" },
-    origins: { imdb: "IMDb", rotten_tomatoes: "Rotten Tomatoes", metacritic: "Metacritic", letterboxd: "Letterboxd", myanimelist: "MyAnimeList", kitsu: "Kitsu", mangadex: "MangaDex", mangaupdates: "MangaUpdates", openlibrary: "Open Library", tmdb: "TMDB", tvmaze: "TVmaze", opencritic: "OpenCritic", steam: "Steam", igdb: "IGDB", vndb: "VNDB", neodb: "NeoDB", musicbrainz: "MusicBrainz", boardgamegeek: "BoardGameGeek", mangabaka: "MangaBaka" } as Record<string, string>,
+    origins: { imdb: "IMDb", rotten_tomatoes: "Rotten Tomatoes", rotten_tomatoes_audience: "Rotten Tomatoes audience", metacritic: "Metacritic", letterboxd: "Letterboxd", myanimelist: "MyAnimeList", kitsu: "Kitsu", mangadex: "MangaDex", mangaupdates: "MangaUpdates", openlibrary: "Open Library", tmdb: "TMDB", tvmaze: "TVmaze", opencritic: "OpenCritic", steam: "Steam", igdb: "IGDB", vndb: "VNDB", neodb: "NeoDB", musicbrainz: "MusicBrainz", boardgamegeek: "BoardGameGeek", mangabaka: "MangaBaka" } as Record<string, string>,
     tabsLabel: "Parts of this page",
     tabs: { overview: "Overview", notes: (n: number) => (n ? `Notes (${n.toLocaleString("en-US")})` : "Notes") },
     reviewLength: (n: number, most: number) => `${n.toLocaleString("en-US")} of ${most} characters`,
@@ -634,6 +743,24 @@ export const t = {
       allMarked: "All volumes marked as yours.",
       allCleared: "All volumes unmarked.",
       empty: "Say how many volumes there are to mark the ones you own.",
+      edition: "Edition you follow",
+      editions: { original: "Original", br: "Brazil", pt: "Portugal", en: "English" },
+      // "12 volumes are out in Brazil."
+      places: { original: "in the original edition", br: "in Brazil", pt: "in Portugal", en: "in English" },
+      out: (n: number, place: string) => `${n === 1 ? "1 volume is" : `${n.toLocaleString("en-US")} volumes are`} out ${place}.`,
+      next: (n: number, day: string) => ` Next: volume ${n}, ${day}.`,
+      behind: (n: number) => ` The original has ${n.toLocaleString("en-US")}.`,
+      comes: (day: string) => `out ${day}`,
+      notOut: "not out yet",
+      update: "Update",
+      updating: "Updating…",
+      updateTip: "Ask the Sources which volumes are out now",
+      more: (n: number, place: string) => `${n === 1 ? "1 new volume" : `${n.toLocaleString("en-US")} new volumes`} out ${place}.`,
+      noMore: (place: string) => `No new volume ${place}.`,
+      unlisted: (place: string) => `No Source lists the volumes ${place} yet.`,
+      noAnswer: (day: string) => `Wikipedia, which lists the volumes, did not answer or is off. What is here is from ${day}.`,
+      justNow: "Updated a moment ago. Try again in a minute.",
+      noList: (place: string) => `No Source lists the volumes ${place}. Say how many are out, and change it when a new one comes.`,
     },
     chooseCover: "Choose cover",
     removeCover: "Remove cover",
@@ -663,6 +790,23 @@ export const t = {
     removeText: "This removes its score, review, notes and dates. It cannot be undone.",
     removeYes: "Delete",
     removed: (title: string) => `“${title}” was deleted.`,
+  },
+  // Someone of the cast or the crew.
+  person: {
+    initials: (name: string) => name.split(/\s+/).slice(0, 2).map((word) => word[0]).join("").toUpperCase(),
+    // Where to read more about someone. Opened by the person, in their browser.
+    sites: [
+      { name: "Wikipedia", url: (name: string) => `https://en.wikipedia.org/w/index.php?search=${encodeURIComponent(name)}` },
+      { name: "IMDb", url: (name: string) => `https://www.imdb.com/find/?s=nm&q=${encodeURIComponent(name)}` },
+    ],
+    lookUp: (site: string) => `Look up on ${site}`,
+    credit: "Author and license of the photo",
+    inList: "In your list",
+    looking: "Looking in your list…",
+    none: "No work of your list has this name.",
+    close: "Close",
+    noPhotos: "Some photos are missing. A free TMDB key brings the ones of most people in movies and series.",
+    thenSync: " Save it, then press Sync here.",
   },
   // The Notes of a work.
   notes: {
@@ -853,6 +997,8 @@ export const t = {
     removedTier: (name: string, heir: string) => `${name} removed. ${heir} now has its scores.`,
     reset: "Reset tiers",
     resetTitle: "Reset every tier?",
+    ratings: "Ratings you see",
+    ratingsHint: "What is off leaves the pages, the covers and the comparison with your score. Nothing is erased. The Rotten Tomatoes audience and Letterboxd come with a free MDBList key.",
     resetText: "The original tiers come back, with their names, colors and lowest scores. The tiers you added go away.",
     backup: "Backup",
     folder: "Folder",
