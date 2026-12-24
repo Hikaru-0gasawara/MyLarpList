@@ -1,6 +1,7 @@
 import * as api from "./api";
 import type { Coming } from "./calendar";
 import { Answer, ask, visible, workOf } from "./discover.svelte";
+import { onTypes } from "./library";
 import { app, sentence } from "./state.svelte";
 import type { MediaType, Out, Released, WorkCard } from "./types";
 
@@ -37,5 +38,7 @@ export function comingFrom(answers: (Answer<Released> | undefined)[]): Coming[][
     const w = byName.get(nameOf(o.media_type, o.title, o.creator));
     return w && (o.year === null || w.year === null || Math.abs(o.year - w.year) <= 1) ? w : null;
   };
-  return answers.map((a) => visible(a?.reply?.out ?? []).map((out) => ({ out, work: own(out) })).filter((c) => c.work?.status !== "dropped"));
+  // A work of a type that is off in the menu shows nowhere, so its release stands as that of any other.
+  const on = onTypes(app.settings);
+  return answers.map((a) => visible(a?.reply?.out ?? []).map((out) => ({ out, work: own(out) })).filter((c) => c.work?.status !== "dropped").map((c) => (c.work && !on.includes(c.work.media_type) ? { ...c, work: null } : c)));
 }

@@ -232,7 +232,8 @@ export function seasonOf(day: string) {
 export const seasonsOf = (year: string) => SEASONS.map((key, at) => ({ key, first: `${year}-${String(at * 3 + 1).padStart(2, "0")}-01` }));
 
 export const otherMonth = (month: string, by: number) => Temporal.PlainDate.from(`${month}-01`).add({ months: by }).toString().slice(0, 7);
-export const weekdayOf = (day: string) => Temporal.PlainDate.from(day).dayOfWeek % 7;
+/** 0 is Sunday. Home reads it too, so it is not of `Temporal`. */
+export const weekdayOf = (day: string) => new Date(day).getUTCDay();
 
 const BYTES = new TextEncoder();
 /** A line of the file has 75 bytes at most; the rest goes on in the next one, after a space. */

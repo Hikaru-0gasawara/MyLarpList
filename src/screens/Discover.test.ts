@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/svelte"
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import App from "../App.svelte";
 import * as api from "../lib/api";
-import { anyWork, app, back, dropWork, go, PAGE, refreshWorks } from "../lib/state.svelte";
+import { anyWork, app, back, blankPopular, dropWork, go, PAGE, refreshWorks } from "../lib/state.svelte";
 import { t } from "../lib/strings";
 import { LIBRARY } from "../lib/test-settings";
 import { card, work } from "../lib/test-works";
@@ -314,6 +314,40 @@ test("a Source that failed is told in its place, and Try again asks only for tha
   back.come(reply("tmdb", found("movie", "tmdb", "Heat")));
   await vi.waitFor(() => expect(titles()).toEqual(["Heat"]));
   expect([asks("movie"), asks("book")]).toEqual([[[null, 1], [null, 1]], [[null, 1]]]);
+});
+
+test("Popular now of every type waits for the types to be known, and Try again asks each one that failed", async () => {
+  const down = () => reply("tmdb", [], { problem: "No connection." });
+  answers({ movie: down, series: down, anime: down, manga: down, book: down });
+  await open();
+  await act(() => go({ screen: "discover", type: "all", view: "popular" }));
+  await settle();
+  expect(main().textContent).toContain("No connection.");
+  answers({ movie: () => reply("tmdb", found("movie", "tmdb", "Heat")) });
+  await click(button(t.found.retry));
+  await settle();
+  expect([...grid().querySelectorAll("b")].map((b) => b.textContent)).toEqual(["Heat", "Some series", "Some anime", "Some manga", "Some book"]);
+  // What was kept is dropped while the person is away: the page comes back before anyone says which types there are.
+  await act(() => go({ screen: "library" }));
+  const types = later<SourceState[]>();
+  vi.mocked(api.sourcesState).mockReturnValue(types.reply);
+  await act(() => void (app.popular = blankPopular()));
+  await act(back);
+  expect(main().textContent).toContain(t.discover.loading(t.discover.views.popular));
+  await act(() => types.come([live("tmdb", ["movie"])]));
+  await settle();
+  expect([...grid().querySelectorAll("b")].map((b) => b.textContent)).toEqual(["Heat"]);
+});
+
+test("the works of one type in Popular now are read out loud when they come", async () => {
+  await open();
+  app.said = "";
+  const movies = later<DiscoverReply>();
+  answers({ movie: () => movies.reply });
+  await act(() => (void (app.popular = { ...blankPopular(), types: ["movie"] }), go({ screen: "discover", type: "movie", view: "popular" })));
+  await act(() => movies.come(reply("tmdb", found("movie", "tmdb", "Heat"))));
+  await settle();
+  expect(app.said).toBe("Popular movies, via TMDB.");
 });
 
 test("a command that is refused is told like a Source that failed", async () => {

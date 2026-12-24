@@ -3,7 +3,7 @@
   import * as api from "../lib/api";
   import { autosave } from "../lib/autosave";
   import { formatDay } from "../lib/dates";
-  import { KINDS, STATUSES, statusName } from "../lib/library";
+  import { AT_ONCE, KINDS, STATUSES, statusName } from "../lib/library";
   import Brief from "../lib/parts/Brief.svelte";
   import Confirm from "../lib/parts/Confirm.svelte";
   import Icon from "../lib/parts/Icon.svelte";
@@ -11,7 +11,6 @@
   import PassDates from "../lib/parts/PassDates.svelte";
   import ScoreInput from "../lib/parts/ScoreInput.svelte";
   import Stub from "../lib/parts/Stub.svelte";
-  import Tabs from "../lib/parts/Tabs.svelte";
   import TopicPicker from "../lib/parts/TopicPicker.svelte";
   import WorkForm from "../lib/parts/WorkForm.svelte";
   import { firstUnit, partsOf, partUnits } from "../lib/parts";
@@ -25,7 +24,6 @@
   import Dates from "./work/Dates.svelte";
   import Facts from "./work/Facts.svelte";
   import Frame from "./work/Frame.svelte";
-  import Notes from "./work/Notes.svelte";
   import Owned from "./work/Owned.svelte";
   import Parts from "./work/Parts.svelte";
   import Scores from "./work/Scores.svelte";
@@ -34,7 +32,8 @@
   import Watch from "./work/Watch.svelte";
 
   // One page is one work: App.svelte makes another for another work, so what is being saved here never changes owner.
-  const { id: given }: { id: number } = $props();
+  /** `onread`: called once the work was read and drawn. */
+  const { id: given, onread }: { id: number; onread?: () => void } = $props();
   const id = untrack(() => given);
 
   const uid = $props.id();
@@ -45,7 +44,6 @@
   let note = $state("");
   let reviewError = $state("");
   let progressError = $state("");
-  let tab = $state<"overview" | "notes">("overview");
   let by = $state<PartUnit>(); // what the parts are scored by: found once, so that a score or a check does not change the list under the person
   let editing = $state(false);
   let picking = $state(false);
@@ -61,6 +59,8 @@
 
   const shownScore = $derived(live === undefined ? (work?.score ?? null) : live);
   const current = $derived(work?.passes.at(-1));
+  /** Written only if the person wants to, not counted to an end: the hours of a game, and the minute where a movie was left. */
+  const written = $derived(!!work && (work.media_type === "game" || AT_ONCE.includes(work.media_type)));
   const hasStart = $derived(!!current && (work!.status !== "planned" || current.started_on !== null));
   const hasEnd = $derived(!!current && (work!.status === "finished" || current.finished_on !== null));
   const earlier = $derived(work?.passes.slice(0, -1).reverse() ?? []);
@@ -72,6 +72,7 @@
       by = firstUnit(found, app.settings);
       review = drafts.get(id) ?? found.review;
       if (drafts.has(id)) onReview(); // it could not be saved the last time
+      if (onread) void tick().then(onread);
     },
     (e) => {
       if (!left) fail(e);
@@ -230,12 +231,12 @@
     const text = field.value.trim();
     // `type=number` reads "" for what it cannot read (4e) as well as for an empty field.
     if (field.validity.badInput) return (progressError = t.work.badProgress), false;
-    if (text === "" && !total) {
+    if (text === "" && !total && !written) {
       field.value = String(current?.done ?? 0); // a blank Done is no change
       progressError = "";
       return true;
     }
-    const n = text === "" ? null : Number(text);
+    const n = text === "" ? (total ? null : 0) : Number(text);
     if (n !== null && (!Number.isInteger(n) || n < 0)) return (progressError = t.work.badProgress), false;
     try {
       await change(() => (total ? api.setTotal(id, n) : api.setProgress(id, n!)));
@@ -245,7 +246,7 @@
     } catch (e) {
       progressError = sentence(e);
       // The field goes back to what is stored; the number typed is not.
-      field.value = String((total ? work?.total : work?.passes.at(-1)?.done) ?? "");
+      field.value = String((total ? work?.total : work?.passes.at(-1)?.done || (written ? "" : 0)) ?? "");
       return false;
     }
   }
@@ -281,12 +282,20 @@
     const check = async () => {
       const total = document.activeElement === totalField;
       const field = total ? totalField : document.activeElement === doneField ? doneField : undefined;
-      if (!field || field.value.trim() === String((total ? work?.total : current?.done) ?? "")) return false;
+      if (!field || field.value.trim() === String((total ? work?.total : current?.done || (written ? "" : 0)) ?? "")) return false;
       return !(await saveNumber(field, total));
     };
     unsaved.add(check);
     return () => void unsaved.delete(check);
   });
+
+  let scoreBox = $state<HTMLElement>();
+  /** "I finished it": then only the score is left to give. */
+  async function finishIt() {
+    await setStatus("finished");
+    if (work?.status === "finished") scoreBox?.querySelector<HTMLElement>("input,button")?.focus({ preventScroll: true });
+    else if (document.activeElement === document.body) statusField?.focus();
+  }
 
   async function again() {
     // By the second press of a double click the work is no longer finished.
@@ -454,8 +463,10 @@
   </div>
 {/snippet}
 
+{#snippet toNotes(name: string)}<button class="btn" data-notes onclick={() => go({ screen: "notes", id })}><Icon name="notes" />{name}</button>{/snippet}
+
 {#snippet mineSection(w: Work)}
-  <div class="cols">
+  <div class="four">
     <div>
       <h2>{t.tags.label}</h2>
       <div class="panel">
@@ -485,12 +496,20 @@
           </form>
         {:else}
           <select aria-label={t.collections.addTo} bind:value={pick} onchange={onPick}>
-            <option value="">{t.collections.addTo}</option>
+            <!-- Only the name of the closed list: it is not one of the choices. -->
+            <option value="" disabled hidden>{t.collections.addTo}</option>
             {#each offered as c (c.id)}<option value={String(c.id)}>{c.name}</option>{/each}
             <option value="new">{t.collections.newOption}</option>
           </select>
         {/if}
         <p class="err" role="alert">{collectionError}</p>
+      </div>
+    </div>
+    <div>
+      <h2>{t.notes.title}</h2>
+      <div class="panel notes">
+        <p class:dim={!w.notes}>{w.notes ? t.notes.count(w.notes) : t.notes.about}</p>
+        {@render toNotes(w.notes ? t.notes.open : t.notes.first)}
       </div>
     </div>
     <Dates work={w} />
@@ -507,6 +526,8 @@
     <button class="btn" disabled={picking} bind:this={bannerButton} onclick={() => choosePicture(api.pickBanner, () => bannerButton)}>{t.work.chooseBanner}</button>
     {#if work?.banner}<button class="x" aria-label={t.work.removeBanner} title={t.work.removeBanner} onclick={() => removePicture(api.removeBanner, () => bannerButton)}><Icon name="close" /></button>{/if}
   </div>
+  <!-- The way to the Notes stays when the person hid the section that has it. -->
+  {#if work && !sectionsOf(work, app.settings).includes("mine")}{@render toNotes(t.notes.title)}{/if}
   <button class="btn" bind:this={editButton} onclick={edit}><Icon name="edit" />{t.work.edit}</button>
 {/snippet}
 
@@ -537,7 +558,17 @@
             {#key current.id}<PassDates pass={current} started={hasStart} finished={hasEnd} onsave={(dates) => setDates(current.id, dates)} />{/key}
           {/if}
         </div>
-        {#if unit && current}
+        {#if unit && current && written}
+          {#if media_type === "game" ? status !== "planned" || current.done : status === "in_progress"}
+            <div class="row" style:--n={2} role="group" aria-label={t.work.progress}>
+              <div class="item">
+                <label for="{uid}-done">{media_type === "game" ? t.work.hours : t.work.stoppedAt}</label>
+                <input id="{uid}-done" class="field" type="number" min="0" max="1000000" step="1" placeholder={t.work.optional} value={current.done || ""} bind:this={doneField} onchange={(e) => saveNumber(e.currentTarget, false)} />
+              </div>
+              {#if status !== "finished"}<button class="btn over" onclick={finishIt}><Icon name="check" />{t.work.finishedIt}</button>{/if}
+            </div>
+          {/if}
+        {:else if unit && current}
           <div class="row" style:--n={2} role="group" aria-label={t.work.progress}>
             <div class="item">
               <label for="{uid}-done">{t.work.done}</label>
@@ -560,12 +591,15 @@
         {@const amount = t.units[unit]}
         <div class="line">
           <p class="err" role="alert">{progressError}</p>
+          {#if !n.unit || media_type === "game"}<!-- Nothing to measure it against. -->
+          {:else}
           <div class="bar" aria-hidden="true"><i style:width="{n.percent ?? 0}%"></i></div>
           {#if n.total}<p>{n.soFar ? t.progress.ofSoFar(n.done, n.total) : t.work.progressOf(n.done, amount(n.total))}</p>{/if}
           <p>{n.left ? t.progress.left(amount(n.left)) : n.left === 0 ? t.work.all(amount(n.total!)) : t.work.noTotalYet(amount(n.done))}</p>
+          {/if}
         </div>
       {/if}
-      <div class="score">
+      <div class="score" bind:this={scoreBox}>
         <span class="lab">{t.score.label}</span>
         <ScoreInput
           solo
@@ -595,19 +629,14 @@
 
 {#if work}
   <Frame {work} cover={work.cover && api.coverUrl(work.cover)} banner={work.banner && api.coverUrl(work.banner)} ontopic={openTopic} {side} {ticket} form={editing ? form : undefined}>
-    <div class="tabs"><Tabs {uid} label={t.work.tabsLabel} tabs={[{ name: "overview", text: t.work.tabs.overview }, { name: "notes", text: t.work.tabs.notes(work.notes) }]} open={tab} onopen={(x) => (tab = x)} /></div>
-    <div role="tabpanel" id="{uid}-panel" aria-labelledby="{uid}-{tab}" tabindex="-1">
-      {#if tab === "notes"}
-        <Notes {id} onchange={() => inOrder(readAgain).catch(fail)} />
-      {:else}
-        {#each sectionsOf(work, app.settings) as key (key)}
-          {@const draw = DRAWN[key]}
-          {#if draw}<section class="sec" aria-label={t.work.sections[key]}>{@render draw(work)}</section>{/if}
-        {/each}
+    <div class="secs">
+      {#each sectionsOf(work, app.settings) as key (key)}
+        {@const draw = DRAWN[key]}
+        {#if draw}<section class="sec" aria-label={t.work.sections[key]}>{@render draw(work)}</section>{/if}
+      {/each}
 
-        <button class="quiet remove" onclick={() => sure?.show()}>{t.work.remove}</button>
-        <Confirm bind:this={sure} title={t.work.removeTitle(work.title)} text={t.work.removeText} yes={t.work.removeYes} onyes={remove} />
-      {/if}
+      <button class="quiet remove" onclick={() => sure?.show()}>{t.work.remove}</button>
+      <Confirm bind:this={sure} title={t.work.removeTitle(work.title)} text={t.work.removeText} yes={t.work.removeYes} onyes={remove} />
     </div>
   </Frame>
 {:else}
@@ -621,8 +650,7 @@
   .pic:has(.x) .btn{padding-inline:32px}
   .x{position:absolute;top:50%;right:5px;transform:translateY(-50%);display:grid;place-items:center;width:26px;height:26px;padding:0;border:0;border-radius:calc(var(--r)*.5);background:none;color:var(--dim)}
   .x:hover{color:var(--ink);background:var(--raise)}
-  .tabs{margin-top:26px}
-  [role=tabpanel]{outline:0}
+  .secs{margin-top:30px}
   .quiet{border:0;background:none;padding:4px 8px;border-radius:calc(var(--r)*.5);font-size:.9em;color:var(--dim)}
   .quiet:hover{color:var(--ink);text-decoration:underline}
 
@@ -662,6 +690,12 @@
   .sec{padding-top:4px}
   .sec+.sec{border-top:1px solid var(--line);padding-top:20px;margin-top:28px}
   .cols{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:22px 34px}
+  /* One line of up to four, two lines of two, or one under the other: never three and one. */
+  .four{display:grid;grid-template-columns:repeat(auto-fit,minmax(calc((100% - 72px)/4),1fr));gap:22px 24px}
+  @media (max-width:1200px){.four{grid-template-columns:repeat(2,minmax(0,1fr))}}
+  @media (max-width:720px){.four{grid-template-columns:minmax(0,1fr)}}
+  .notes{display:grid;gap:12px;justify-items:start;padding:16px}
+  .over{align-self:end;min-height:2.57em}
   .solo{grid-template-columns:minmax(0,1fr)}
   .solo :global(textarea){height:7.5em}
   .mycollections{display:grid;gap:10px;padding:16px}

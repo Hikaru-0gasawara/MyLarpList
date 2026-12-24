@@ -4,6 +4,7 @@
   import { chooseFiles, close, follow, imp, readServer } from "../lib/importing.svelte";
   import Confirm from "../lib/parts/Confirm.svelte";
   import Icon from "../lib/parts/Icon.svelte";
+  import PageTitle from "../lib/parts/PageTitle.svelte";
   import { IMPORTERS } from "../lib/sources";
   import { fail } from "../lib/state.svelte";
   import { t } from "../lib/strings";
@@ -46,7 +47,7 @@
   }
 </script>
 
-<h1 tabindex="-1" bind:this={heading}>{x.title}</h1>
+<PageTitle name={x.title} bind:heading />
 
 {#if view === "start"}
   <p class="lead">{x.lead}</p>

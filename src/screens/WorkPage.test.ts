@@ -8,6 +8,7 @@ import { t } from "../lib/strings";
 import { DEFAULTS, LIBRARY } from "../lib/test-settings";
 import { card, work } from "../lib/test-works";
 import type { Work } from "../lib/types";
+import NotesPage from "./NotesPage.svelte";
 import WorkPage from "./WorkPage.svelte";
 import page from "./WorkPage.svelte?raw";
 import scores from "./work/Scores.svelte?raw";
@@ -127,6 +128,18 @@ test("sections_follow_the_order_in_settings", async () => {
   app.settings = { ...app.settings, work_sections: ["mine", "people", "facts", "story", "watch", "scores", "parts", "links"].map((key) => ({ key, shown: key !== "people" })) };
   await open();
   expect(sections()).toEqual([t.work.sections.mine, t.work.sections.story, t.work.sections.scores]);
+});
+
+test("the way to the notes stays when the section that has it is hidden", async () => {
+  put({});
+  const first = await open();
+  expect(document.querySelectorAll("[data-notes]")).toHaveLength(1);
+  first.unmount();
+  app.settings = { ...app.settings, work_sections: app.settings.work_sections.map((x) => ({ ...x, shown: x.key !== "mine" })) };
+  await open();
+  expect(document.querySelectorAll("[data-notes]")).toHaveLength(1);
+  await press(t.notes.title);
+  expect(app.route.screen).toBe("notes");
 });
 
 test("the_review_sits_beside_the_ratings_and_still_saves_on_blur", async () => {
@@ -1067,18 +1080,60 @@ test("the review is a short one, and one from before the limit stays whole", asy
   expect(document.querySelector(".brief")!.textContent).toContain("700/500");
 });
 
-test("the notes have a tab of their own, with how many there are", async () => {
+test("the notes are a page of the work, opened from the panel beside its tags and back in one click", async () => {
   put({ notes: 1 });
   vi.mocked(api.listNotes).mockResolvedValue([{ id: 4, title: "The ending", body: "It was the house.", changed_at: "2026-12-04T10:00:00" }]);
   vi.mocked(api.addNote).mockImplementation(async () => (put({ notes: 2 }), { id: 5, title: "", body: "", changed_at: "2026-12-05T10:00:00" }));
   await open();
-  await fireEvent.click(screen.getByRole("tab", { name: "Notes (1)" }));
+  const panel = within(screen.getByRole("region", { name: t.work.sections.mine }));
+  expect(panel.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toContain(t.notes.title);
+  expect(panel.getByText("1 note")).toBeTruthy();
+  expect(review()).toBeTruthy(); // the review stays where it was
+  await fireEvent.click(panel.getByRole("button", { name: t.notes.open }));
+  expect(app.route).toEqual({ screen: "notes", id: ID });
+  cleanup();
+  render(NotesPage, { id: ID });
   await vi.waitFor(() => expect(label(t.notes.titleField).value).toBe("The ending"));
   expect(screen.queryByRole("button", { name: t.work.remove })).toBeNull();
   await press(t.notes.new);
-  await vi.waitFor(() => expect(screen.getByRole("tab", { name: "Notes (2)" })).toBeTruthy());
-  await fireEvent.click(screen.getByRole("tab", { name: t.work.tabs.overview }));
-  expect(review()).toBeTruthy();
+  await vi.waitFor(() => expect(api.addNote).toHaveBeenCalled());
+  await press(t.notes.back("Hereditary"));
+  expect(app.route).toEqual({ screen: "work", id: ID });
+});
+
+test("a work without notes says what they are for, and starts the first one", async () => {
+  await open();
+  expect(screen.getByText(t.notes.about)).toBeTruthy();
+  expect(button(t.notes.first)).toBeTruthy();
+});
+
+test("the hours of a game are only written, with no total, and finishing it leaves the score to give", async () => {
+  put({ media_type: "game", status: "in_progress", total: null, score: null });
+  await open();
+  const hours = label(t.work.hours);
+  expect([hours.value, hours.placeholder]).toEqual(["", t.work.optional]);
+  expect(screen.queryByLabelText(t.work.total)).toBeNull();
+  expect(document.querySelector(".mine .line .bar")).toBeNull();
+  expect(screen.queryByRole("button", { name: /^(Mark|Unmark)/ })).toBeNull();
+  await fireEvent.change(hours, { target: { value: "800" } });
+  await vi.waitFor(() => expect(api.setProgress).toHaveBeenLastCalledWith(ID, 800));
+  await fireEvent.change(hours, { target: { value: "" } }); // it may be taken away
+  await vi.waitFor(() => expect(api.setProgress).toHaveBeenLastCalledWith(ID, 0));
+  await press(t.work.finishedIt);
+  await vi.waitFor(() => expect(api.setStatus).toHaveBeenLastCalledWith(ID, "finished"));
+  await vi.waitFor(() => expect(document.querySelector(".mine .score")!.contains(document.activeElement)).toBe(true));
+  expect(screen.queryByRole("button", { name: t.work.finishedIt })).toBeNull();
+});
+
+test("a movie stopped midway says at which minute, and one that is not being watched has nothing to fill in", async () => {
+  put({ media_type: "movie", status: "in_progress" });
+  await open();
+  await fireEvent.change(label(t.work.stoppedAt), { target: { value: "30" } });
+  await vi.waitFor(() => expect(api.setProgress).toHaveBeenLastCalledWith(ID, 30));
+  cleanup();
+  put({ status: "planned" });
+  await open();
+  expect(screen.queryByLabelText(t.work.stoppedAt)).toBeNull();
 });
 
 test("the page says when more comes out, and a schedule is set for this work", async () => {
@@ -1255,6 +1310,8 @@ const RT = rated("rotten_tomatoes", 91, 100, "91%", null, "mdblist");
 const MC = rated("metacritic", 74, 100, "74/100", null, "mdblist");
 const MAL = rated("myanimelist", 7.48, 10, "7.5/10", 98_412);
 const popular = (source: string, rank: number | null, members: number | null) => ({ source, fetched_on: "2026-12-04", data: { rank, members } });
+/** Rotten Tomatoes has always its two scores in one card, also the one that is missing. */
+const NO_RT = "Rotten Tomatoes – Critics No score yet– Audience No score yet";
 const flat = (e: Element | null) => e!.textContent!.replace(/\s+/g, " ").trim();
 /** Your score, every rating and the popularity, in order. */
 const cards = () => [...document.querySelectorAll(".nums :is(.yours,.tile)")].map(flat);
@@ -1264,7 +1321,7 @@ test("the_scores_show_yours_the_public_rating_and_the_comparison", async () => {
   await open();
   const region = within(screen.getByRole("region", { name: t.work.sections.scores }));
   expect(region.getAllByRole("heading", { level: 2 })[0].textContent).toBe(t.work.scores.title);
-  expect(cards()).toEqual(["Your score 9.2 Awesome", "IMDb 7.9/10 Audience", "Popularity 61,204 votes via IMDb"]);
+  expect(cards()).toEqual(["Your score 9.2 Awesome", NO_RT, "IMDb 7.9/10 Audience", "Popularity 61,204 votes via IMDb"]);
   expect(region.getByText("You loved it. Most people like it.")).toBeTruthy();
   expect(flat(document.querySelector(".key"))).toBe("You 9.2 IMDb 7.9/10, you gave 1.3 more");
   expect(document.querySelector(".track")!.getAttribute("aria-hidden")).toBe("true");
@@ -1285,8 +1342,8 @@ test("without_a_score_the_comparison_invites_one", async () => {
 test("every rating stands in one place, the critics told apart from the audience, and the critics never enter the comparison", async () => {
   put({ ratings: [MC, RT, { ...RT, origin: "rotten_tomatoes_audience", value: 45, shown: "45%" }, IMDB] });
   await open();
-  // The two of Rotten Tomatoes are neighbors, each with who gave it and on which side of 60% it is.
-  expect(cards().slice(1)).toEqual(["IMDb 7.9/10 Audience", "Rotten Tomatoes 91% Critics Fresh", "Rotten Tomatoes 45% Audience Did not like it", "Metacritic 74/100 Critics Mostly good", "Popularity 61,204 votes via IMDb"]);
+  // The two of Rotten Tomatoes share a card, each with who gave it and on which side of 60% it is.
+  expect(cards().slice(1)).toEqual(["Rotten Tomatoes 91% Critics Fresh 45% Audience Stale", "IMDb 7.9/10 Audience", "Metacritic 74/100 Critics Mostly good", "Popularity 61,204 votes via IMDb"]);
   expect(screen.getByText("via MDBList")).toBeTruthy(); // once for all of them
   expect(screen.getByText("91% of critics liked it, like you.")).toBeTruthy();
   expect(flat(document.querySelector(".key"))).toBe("You 9.2 IMDb 7.9/10, you gave 1.3 more");
@@ -1308,16 +1365,29 @@ test("a rating is turned off and on from the page, leaves the comparison too, an
   await open();
   await press(t.work.scores.choose);
   const box = (name: string) => screen.getByRole("checkbox", { name }) as HTMLInputElement;
-  expect(screen.getAllByRole("checkbox").map((b) => (b as HTMLInputElement).checked)).toEqual([true, true, true]);
+  expect(screen.getAllByRole("checkbox").map((b) => (b as HTMLInputElement).checked)).toEqual([true, true]); // its critics and its audience are one choice
   await fireEvent.click(box("IMDb"));
-  await vi.waitFor(() => expect(cards().slice(1)).toEqual(["Rotten Tomatoes 85% Audience Liked it", "Rotten Tomatoes 91% Critics Fresh"]));
+  await vi.waitFor(() => expect(cards().slice(1)).toEqual(["Rotten Tomatoes 91% Critics Fresh 85% Audience Hot"]));
   expect(vi.mocked(api.saveSettings).mock.lastCall![0].ratings_off).toEqual(["imdb"]);
   expect(flat(document.querySelector(".key"))).toContain("Rotten Tomatoes audience 85%");
   await fireEvent.click(box("Rotten Tomatoes"));
-  await fireEvent.click(box("Rotten Tomatoes audience"));
   await vi.waitFor(() => expect(screen.getByText(t.work.scores.allHidden)).toBeTruthy());
   await fireEvent.click(box("IMDb")); // the way back stays there
   await vi.waitFor(() => expect(cards()[1]).toBe("IMDb 7.9/10 Audience"));
+});
+
+test("with nothing but Rotten Tomatoes to show, its switch stays when it is turned off", async () => {
+  vi.mocked(api.saveSettings).mockImplementation(async (s) => s);
+  put({ source: "tmdb", ratings: [] });
+  await open();
+  await press(t.work.scores.choose);
+  const box = () => screen.getByRole("checkbox", { name: "Rotten Tomatoes" }) as HTMLInputElement;
+  box().focus();
+  await fireEvent.click(box());
+  await vi.waitFor(() => expect(screen.getByText(t.work.scores.allHidden)).toBeTruthy());
+  expect([box().checked, document.activeElement === box()]).toEqual([false, true]);
+  await fireEvent.click(box());
+  await vi.waitFor(() => expect(cards()[1]).toBe(NO_RT));
 });
 
 test("popularity_shows_the_rank_and_members", async () => {
@@ -1375,10 +1445,42 @@ test("a_movie_without_popularity_shows_its_imdb_votes_there_and_not_in_the_ratin
   expect(cards().slice(1)).toEqual(["MyAnimeList 7.5/10 Audience 98,412 votes", "IMDb 7.9/10 Audience 61,204 votes"]);
 });
 
+test("each score of Rotten Tomatoes has its own picture: fresh, rotten, certified, and gray when it is missing", async () => {
+  const tomato = (critics: object | null, audience: object | null) => put({ source: "tmdb", ratings: [critics && { ...RT, ...critics }, audience && { ...RT, origin: "rotten_tomatoes_audience", ...audience }].filter(Boolean) as Work["ratings"] });
+  const drawn = () => [...document.querySelectorAll(".pair .half")].map((h) => h.querySelector("svg")!.innerHTML.replace(/<!--.*?-->/g, ""));
+  const seen: Record<string, string[]> = {};
+  for (const [name, ...scores] of [["high", { value: 91 }, { value: 85 }], ["low", { value: 30 }, { value: 30 }], ["sealed", { value: 91, certified: true }, { value: 95, certified: true }]] as const) {
+    tomato(...(scores as [object, object]));
+    await open();
+    seen[name] = drawn();
+    if (name === "sealed") expect(cards()[1]).toBe("Rotten Tomatoes 91% Critics Certified Fresh 91% Audience Verified Hot");
+    cleanup();
+  }
+  expect(new Set(Object.values(seen).flat()).size).toBe(6); // no two are the same
+  tomato({ value: 91 }, null);
+  await open();
+  expect([...document.querySelectorAll(".pair svg")].map((e) => e.classList.contains("none"))).toEqual([false, true]);
+});
+
+test("a missing score says which Source needs its key, and stays quiet when that Source works", async () => {
+  const source = (over: object) => [{ id: "mdblist", types: ["movie"], needs_key: true, key_saved: false, on: true, checked_at: null, problem: null, auth_failed: false, ...over }] as never;
+  vi.mocked(api.sourcesState).mockResolvedValue(source({}));
+  put({ source: "tmdb", ratings: [RT] });
+  await open();
+  await vi.waitFor(() => expect(screen.getByText((_, e) => e?.tagName === "P" && !!e.textContent?.startsWith(t.work.scores.needsKey(t.work.scores.ofAudience, "MDBList")))).toBeTruthy());
+  await press(t.found.openSources);
+  expect(app.route).toMatchObject({ screen: "settings", tab: "sources", source: "mdblist" });
+  cleanup();
+  vi.mocked(api.sourcesState).mockResolvedValue(source({ key_saved: true }));
+  await open();
+  await settle();
+  expect(screen.queryByRole("button", { name: t.found.openSources })).toBeNull();
+});
+
 test("an_old_score_says_the_day_it_is_from", async () => {
   put({ ratings: [IMDB, { ...RT, via: "wikidata", fetched_on: "2022-11-29" }] });
   await open();
-  expect(cards()).toContain("Rotten Tomatoes 91% Critics Fresh as of 29 Nov 2022");
+  expect(cards()).toContain("Rotten Tomatoes 91% Critics Fresh as of 29 Nov 2022– Audience No score yet");
   expect(screen.getByText("via Wikidata")).toBeTruthy();
 });
 
@@ -1441,7 +1543,7 @@ test("external_ratings_show_in_their_own_format_with_via", async () => {
     ],
   });
   await open();
-  expect(cards()).toEqual(["Your score 9.2 Awesome", "IMDb 8.1/10 Audience", "Rotten Tomatoes 95% Critics Fresh", "Letterboxd 4.1/5 Audience", "Open Library 4.2/5 Readers 120 votes", "Popularity 2,000,000 votes via IMDb"]);
+  expect(cards()).toEqual(["Your score 9.2 Awesome", "Rotten Tomatoes 95% Critics Fresh – Audience No score yet", "IMDb 8.1/10 Audience", "Letterboxd 4.1/5 Audience", "Open Library 4.2/5 Readers 120 votes", "Popularity 2,000,000 votes via IMDb"]);
   expect(screen.getByText("via MDBList")).toBeTruthy();
 });
 

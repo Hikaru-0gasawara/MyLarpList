@@ -27,13 +27,15 @@ pub struct Slot {
 
 // The origin of each list: every key it may hold, in its original order, with its default visibility.
 // Later tasks append their pages here.
-const PAGES: &[(&str, bool)] = &[("home", true), ("discover", true), ("progress", true), ("calendar", true), ("season", true), ("statistics", true), ("journal", true), ("collections", true)];
+const PAGES: &[(&str, bool)] = &[("home", true), ("discover", true), ("progress", true), ("calendar", true), ("statistics", true), ("journal", true), ("collections", true)];
 const TYPE_SLOTS: &[(&str, bool)] = &[
     ("all", true), ("movie", true), ("series", true), ("anime", true), ("manga", true), ("book", true),
     ("comic", false), ("music", false), ("game", false), ("podcast", false), ("audiobook", false), ("board_game", false), ("video", false),
 ];
 // `continue` is the last works marked, `in_progress` a row for each type, and `popular` what the Sources list, of every type.
-const ROWS: &[(&str, bool)] = &[("continue", true), ("in_progress", true), ("news", true), ("suggested", true), ("recently_finished", true), ("planned", true), ("popular", true), ("highest", false)];
+const ROWS: &[(&str, bool)] = &[("continue", true), ("popular", true), ("suggested", true), ("in_progress", true), ("news", true), ("recently_finished", true), ("planned", true), ("highest", false)];
+/// The order they had before what is popular went up.
+const OLD_ROWS: [&str; 8] = ["continue", "in_progress", "news", "suggested", "recently_finished", "planned", "popular", "highest"];
 // The sections of the work page below the cover and the ticket. `links` (stage D) has nothing to show yet.
 const SECTIONS: &[(&str, bool)] = &[("scores", true), ("story", true), ("facts", true), ("watch", true), ("parts", true), ("people", true), ("links", true), ("mine", true)];
 pub const PRESETS: [&str; 7] = ["dark", "light", "catppuccin_mocha", "catppuccin_latte", "dracula", "nord", "gruvbox_dark"];
@@ -337,6 +339,14 @@ fn normalize(saved: Vec<Slot>, origin: &[(&str, bool)]) -> Vec<Slot> {
     out
 }
 
+/// Rows that the person never moved, in the order of today. The ones they moved stay where they are.
+fn in_new_order(mut rows: Vec<Slot>) -> Vec<Slot> {
+    if rows.iter().filter_map(|r| OLD_ROWS.iter().position(|k| *k == r.key)).is_sorted() {
+        rows.sort_by_key(|r| ROWS.iter().position(|o| o.0 == r.key));
+    }
+    rows
+}
+
 pub(crate) fn is_hex_color(c: &str) -> bool {
     c.strip_prefix('#').is_some_and(|h| h.len() == 6 && h.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
 }
@@ -444,6 +454,8 @@ pub fn load(conn: &Connection) -> Result<Settings, SettingsError> {
     let mut settings = Settings::default();
     // Discover came to the menu together with the new colors, and every save since writes it: an old color saved with it was chosen.
     let dull = !entries.iter().any(|(k, v)| k == "menu_top" && v.to_string().contains("\"discover\""));
+    // Season left the menu together with the new order of the Home, and the releases came with it: what says otherwise was saved before.
+    let before = !entries.iter().any(|(k, _)| k == "releases") || entries.iter().any(|(k, v)| k == "menu_top" && v.to_string().contains("\"season\""));
     let mut dropped: Vec<MyTheme> = vec![];
     for (key, mut value) in entries {
         // The theme in use was one that is gone: the preset of its base stands in.
@@ -459,6 +471,9 @@ pub fn load(conn: &Connection) -> Result<Settings, SettingsError> {
             }
             s.menu_top = normalize(s.menu_top, PAGES);
             s.menu_types = normalize(s.menu_types, TYPE_SLOTS);
+            if before && key == "home_rows" {
+                s.home_rows = in_new_order(s.home_rows);
+            }
             s.home_rows = normalize(s.home_rows, ROWS);
             s.work_sections = normalize(s.work_sections, SECTIONS);
             s.source_order = normalize_order(s.source_order);
@@ -615,7 +630,7 @@ mod tests {
     fn a_menu_saved_with_only_home_gets_the_others_after_it() {
         let (_d, conn) = setup();
         put(&conn, r#"{"menu_top":[{"key":"home","shown":false}]}"#);
-        assert_eq!(load(&conn).unwrap().menu_top, [Slot { key: "home".into(), shown: false }, Slot { key: "discover".into(), shown: true }, Slot { key: "progress".into(), shown: true }, Slot { key: "calendar".into(), shown: true }, Slot { key: "season".into(), shown: true }, Slot { key: "statistics".into(), shown: true }, Slot { key: "journal".into(), shown: true }, Slot { key: "collections".into(), shown: true }]);
+        assert_eq!(load(&conn).unwrap().menu_top, [Slot { key: "home".into(), shown: false }, Slot { key: "discover".into(), shown: true }, Slot { key: "progress".into(), shown: true }, Slot { key: "calendar".into(), shown: true }, Slot { key: "statistics".into(), shown: true }, Slot { key: "journal".into(), shown: true }, Slot { key: "collections".into(), shown: true }]);
     }
 
     #[test]
@@ -623,7 +638,7 @@ mod tests {
         let (_d, conn) = setup();
         put(&conn, r#"{"menu_top":[{"key":"collections","shown":true},{"key":"home","shown":true},{"key":"journal","shown":false},{"key":"progress","shown":true},{"key":"statistics","shown":true}]}"#);
         let top = load(&conn).unwrap().menu_top;
-        assert_eq!(names(&top), ["collections", "home", "discover", "journal", "progress", "calendar", "season", "statistics"]);
+        assert_eq!(names(&top), ["collections", "home", "discover", "journal", "progress", "calendar", "statistics"]);
         assert!(top[2].shown && !top[3].shown);
     }
 
@@ -639,7 +654,7 @@ mod tests {
         let (_d, conn) = setup();
         put(&conn, r#"{"menu_top":[{"key":"collections","shown":true},{"key":"progress","shown":false},{"key":"home","shown":true}]}"#);
         let keys: Vec<_> = load(&conn).unwrap().menu_top.into_iter().map(|s| s.key).collect();
-        assert_eq!(keys, ["collections", "progress", "calendar", "season", "statistics", "journal", "home", "discover"]);
+        assert_eq!(keys, ["collections", "progress", "calendar", "statistics", "journal", "home", "discover"]);
     }
 
     #[test]
@@ -648,8 +663,33 @@ mod tests {
         put(&conn, r#"{"menu_top":[{"key":"collections","shown":true},{"key":"journal","shown":false},{"key":"progress","shown":true},{"key":"home","shown":true}]}"#);
         let top = load(&conn).unwrap().menu_top;
         let keys: Vec<_> = top.iter().map(|s| s.key.as_str()).collect();
-        assert_eq!(keys, ["collections", "journal", "progress", "calendar", "season", "statistics", "home", "discover"]);
+        assert_eq!(keys, ["collections", "journal", "progress", "calendar", "statistics", "home", "discover"]);
         assert!(top[4].shown);
+    }
+
+    #[test]
+    fn home_rows_nobody_moved_take_the_new_order_and_season_leaves_the_menu() {
+        let rows = |keys: &[&str], hidden: &str| keys.iter().map(|k| Slot { key: k.to_string(), shown: *k != hidden }).collect::<Vec<_>>();
+        let save_json = |home: Vec<Slot>, season: bool| {
+            let top = if season { r#"[{"key":"home","shown":true},{"key":"season","shown":true}]"# } else { r#"[{"key":"home","shown":true}]"# };
+            let (_d, conn) = setup();
+            put(&conn, &format!(r#"{{"releases":true,"menu_top":{top},"home_rows":{}}}"#, serde_json::to_string(&home).unwrap()));
+            load(&conn).unwrap()
+        };
+        let new: Vec<&str> = ROWS.iter().map(|r| r.0).collect();
+        let s = save_json(rows(&OLD_ROWS, "planned"), true);
+        assert_eq!(names(&s.home_rows), new);
+        assert_eq!(s.home_rows.iter().filter(|r| !r.shown).map(|r| r.key.as_str()).collect::<Vec<_>>(), ["planned"], "what was hidden stays hidden");
+        assert!(!names(&s.menu_top).contains(&"season"));
+        // The rows of the first versions, with one that is gone.
+        let (_d, conn) = setup();
+        put(&conn, &format!(r#"{{"home_rows":{}}}"#, serde_json::to_string(&rows(&["in_progress", "up_next", "recently_finished", "planned", "highest"], "")).unwrap()));
+        assert_eq!(names(&load(&conn).unwrap().home_rows), new);
+        // Moved by the person, or put back in the old order since.
+        let mut mine = OLD_ROWS;
+        mine.swap(0, 5);
+        assert_eq!(names(&save_json(rows(&mine, ""), true).home_rows), mine);
+        assert_eq!(names(&save_json(rows(&OLD_ROWS, ""), false).home_rows), OLD_ROWS);
     }
 
     #[test]

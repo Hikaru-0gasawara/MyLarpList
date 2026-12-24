@@ -1101,7 +1101,7 @@ mod tests {
         let d = crate::found::Details {
             source: "tmdb".into(), code: "1".into(), media_type: works::MediaType::Movie, title: "From a Source".into(), original_title: None, year: None, creator: String::new(),
             synopsis: String::new(), synopsis_pt: false, older: vec![], article: None, lead: false, cover: None, genres: vec![], total: None, volumes: None, release: None, latest: None, latest_from: None, codes: vec![("imdb".into(), "tt1".into())],
-            ratings: vec![crate::found::Rating { origin: "imdb".into(), value: 8.5, out_of: 10, shown: "8.5/10".into(), votes: Some(10), via: None, on: None }],
+            ratings: vec![crate::found::Rating { origin: "imdb".into(), value: 8.5, out_of: 10, shown: "8.5/10".into(), votes: Some(10), via: None, on: None, certified: false }],
             extras: vec![],
             episodes: None,
         };

@@ -44,12 +44,17 @@ impl MediaType {
         MediaType::Video,
     ];
 
-    /// Whether the type counts its progress in a unit: a film, a song, a video or a board game does not.
+    /// Whether the type counts its progress in a unit: a board game does not. A movie, an album and a video count the minute where one stopped.
     pub fn has_progress(self) -> bool {
-        !matches!(self, MediaType::Movie | MediaType::Music | MediaType::Video | MediaType::BoardGame)
+        self != MediaType::BoardGame
     }
 
-    /// Whether the total counts parts that come out one by one. In a book it is the pages, in a game the hours it takes: a new number is only a better one, not news.
+    /// Whether it is done at some number. A game is not, however many hours one plays it.
+    pub fn has_total(self) -> bool {
+        self.has_progress() && self != MediaType::Game
+    }
+
+    /// Whether the total counts parts that come out one by one. In a book it is the pages, in a movie its minutes: a new number is only a better one, not news.
     pub fn comes_out(self) -> bool {
         matches!(self, MediaType::Series | MediaType::Anime | MediaType::Manga | MediaType::Comic | MediaType::Podcast)
     }
@@ -178,6 +183,7 @@ pub struct ExternalRating {
     pub votes: Option<u32>,
     pub via: Option<String>,
     pub fetched_on: NaiveDate,
+    pub certified: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -345,7 +351,7 @@ fn insert_from_source(tx: &Transaction, d: &Details, now: NaiveDateTime) -> Resu
     }
     let today = now.date().to_string();
     let stamp = now.format(STAMP).to_string();
-    let total = d.total.filter(|n| d.media_type.has_progress() && (1..=1_000_000).contains(n));
+    let total = total_of(d);
     let latest = d.latest.as_deref().map(str::trim).filter(|l| !l.is_empty());
     tx.execute(
         "INSERT INTO work (media_type, title, year, creator, synopsis, status, added_on, changed_at, total, source, original_title, fetched_at, release, latest, latest_from, latest_on, checked_at, volumes, article)
@@ -362,13 +368,20 @@ fn insert_from_source(tx: &Transaction, d: &Details, now: NaiveDateTime) -> Resu
     }
     for r in d.ratings.iter().filter(|r| matches!(r.out_of, 5 | 10 | 100) && r.value.is_finite()) {
         tx.execute(
-            "INSERT OR IGNORE INTO external_rating (work_id, origin, value, out_of, shown, votes, via, fetched_on) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-            params![id, r.origin, r.value, r.out_of, r.shown, r.votes, r.via, r.on.map_or_else(|| today.clone(), |d| d.to_string())],
+            "INSERT OR IGNORE INTO external_rating (work_id, origin, value, out_of, shown, votes, via, fetched_on, certified) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![id, r.origin, r.value, r.out_of, r.shown, r.votes, r.via, r.on.map_or_else(|| today.clone(), |d| d.to_string()), r.certified],
         )?;
     }
     write_extras(tx, id, &d.extras, &[], now.date())?;
     write_episodes(tx, id, d)?;
     Ok(Created::New(id))
+}
+
+/// How many there are of what the type counts. Of a movie, an album or a video: how long it runs, as its facts say.
+fn total_of(d: &Details) -> Option<u32> {
+    let runs = || d.extras.iter().find_map(|(_, e)| if let Extra::Facts(facts) = e { facts.iter().find(|f| f.key == "runtime")?.value.strip_suffix(" min")?.parse().ok() } else { None });
+    let total = if matches!(d.media_type, MediaType::Movie | MediaType::Music | MediaType::Video) { d.total.or_else(runs) } else { d.total };
+    total.filter(|n| d.media_type.has_total() && (1..=1_000_000).contains(n))
 }
 
 /// Deletes the sections of the Sources in `answered`, then writes each section by kind, with its Source and `today`.
@@ -410,7 +423,7 @@ pub(crate) fn refresh_from_source(tx: &Transaction, id: i64, d: &Details, cover:
     let today = now.date().to_string();
     let stamp = now.format(STAMP).to_string();
     let year = d.year.filter(|y| (1..=9999).contains(y));
-    let total = d.total.filter(|n| d.media_type.has_progress() && (1..=1_000_000).contains(n));
+    let total = total_of(d);
     let latest = d.latest.as_deref().map(str::trim).filter(|l| !l.is_empty());
     let (synopsis, article): (String, Option<String>) = tx.query_row("SELECT synopsis, article FROM work WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?)))?;
     let replaced = article.is_some() && (answered.contains(&"wikipedia") || d.synopsis.chars().count() >= THIN) || d.older.iter().any(|old| old.trim() == synopsis.trim());
@@ -447,10 +460,10 @@ pub(crate) fn refresh_from_source(tx: &Transaction, id: i64, d: &Details, cover:
     }
     for r in d.ratings.iter().filter(|r| matches!(r.out_of, 5 | 10 | 100) && r.value.is_finite()) {
         tx.execute(
-            "INSERT INTO external_rating (work_id, origin, value, out_of, shown, votes, via, fetched_on) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
-             ON CONFLICT (work_id, origin) DO UPDATE SET value = excluded.value, out_of = excluded.out_of, shown = excluded.shown, votes = excluded.votes, via = excluded.via, fetched_on = excluded.fetched_on
+            "INSERT INTO external_rating (work_id, origin, value, out_of, shown, votes, via, fetched_on, certified) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+             ON CONFLICT (work_id, origin) DO UPDATE SET value = excluded.value, out_of = excluded.out_of, shown = excluded.shown, votes = excluded.votes, via = excluded.via, fetched_on = excluded.fetched_on, certified = excluded.certified
              WHERE excluded.fetched_on >= external_rating.fetched_on",
-            params![id, r.origin, r.value, r.out_of, r.shown, r.votes, r.via, r.on.map_or_else(|| today.clone(), |d| d.to_string())],
+            params![id, r.origin, r.value, r.out_of, r.shown, r.votes, r.via, r.on.map_or_else(|| today.clone(), |d| d.to_string()), r.certified],
         )?;
     }
     write_extras(tx, id, &d.extras, answered, now.date())?;
@@ -539,9 +552,9 @@ pub fn get(conn: &Connection, id: i64) -> Result<Work, Error> {
         .collect::<rusqlite::Result<_>>()?;
     work.codes = conn.prepare("SELECT source, code FROM work_code WHERE work_id = ?1 ORDER BY source")?.query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
     work.ratings = conn
-        .prepare("SELECT origin, value, out_of, shown, votes, via, fetched_on FROM external_rating WHERE work_id = ?1 ORDER BY rowid")?
+        .prepare("SELECT origin, value, out_of, shown, votes, via, fetched_on, certified FROM external_rating WHERE work_id = ?1 ORDER BY rowid")?
         .query_map([id], |r| {
-            Ok(ExternalRating { origin: r.get(0)?, value: r.get(1)?, out_of: r.get(2)?, shown: r.get(3)?, votes: r.get(4)?, via: r.get(5)?, fetched_on: date(r.get(6)?)?.unwrap_or_default() })
+            Ok(ExternalRating { origin: r.get(0)?, value: r.get(1)?, out_of: r.get(2)?, shown: r.get(3)?, votes: r.get(4)?, via: r.get(5)?, fetched_on: date(r.get(6)?)?.unwrap_or_default(), certified: r.get(7)? })
         })?
         .collect::<rusqlite::Result<_>>()?;
     let extras: Vec<(String, String, String, String)> =
@@ -817,7 +830,7 @@ pub fn set_progress(conn: &mut Connection, id: i64, done: u32, now: NaiveDateTim
 /// Sets or clears how many there are. The newest pass cannot be past it.
 pub fn set_total(conn: &mut Connection, id: i64, total: Option<u32>, now: NaiveDateTime) -> Result<(), Error> {
     let (kind, _, done, _) = counted(conn, id)?;
-    if !kind.has_progress() {
+    if !kind.has_total() {
         return Err(Error::NoProgress);
     }
     if total.is_some_and(|t| !(1..=1_000_000).contains(&t)) {
@@ -1603,8 +1616,14 @@ mod tests {
         assert!(matches!(set_total(&mut c, id, Some(1_000_001), now()), Err(Error::BadProgress)));
         set_total(&mut c, id, None, now()).unwrap();
         set_progress(&mut c, id, 500, now()).unwrap();
-        let movie = typed(MediaType::Movie, None, &mut c);
-        assert!(matches!(set_progress(&mut c, movie, 1, now()), Err(Error::NoProgress)));
+        let board = typed(MediaType::BoardGame, None, &mut c);
+        assert!(matches!(set_progress(&mut c, board, 1, now()), Err(Error::NoProgress)));
+        // The hours of a game are only counted: no number of them is the end.
+        let game = typed(MediaType::Game, None, &mut c);
+        assert!(matches!(set_total(&mut c, game, Some(27), now()), Err(Error::NoProgress)));
+        set_progress(&mut c, game, 800, now()).unwrap();
+        set_status(&mut c, game, Status::Finished, now()).unwrap();
+        assert_eq!((get(&c, game).unwrap().passes[0].done, get(&c, game).unwrap().total), (800, None));
         assert!(matches!(set_progress(&mut c, 999, 1, now()), Err(Error::NotFound)));
         assert!(matches!(set_total(&mut c, 999, None, now()), Err(Error::NotFound)));
     }
@@ -1644,8 +1663,8 @@ mod tests {
             release: None, latest: None, latest_from: None,
             codes: vec![("imdb".into(), "tt0903747".into()), ("tmdb".into(), "9999".into())],
             ratings: vec![
-                crate::found::Rating { origin: "imdb".into(), value: 9.5, out_of: 10, shown: "9.5/10".into(), votes: Some(2_000_000), via: Some("mdblist".into()), on: None },
-                crate::found::Rating { origin: "tmdb".into(), value: 89.0, out_of: 100, shown: "89%".into(), votes: None, via: None, on: None },
+                crate::found::Rating { origin: "imdb".into(), value: 9.5, out_of: 10, shown: "9.5/10".into(), votes: Some(2_000_000), via: Some("mdblist".into()), on: None, certified: false },
+                crate::found::Rating { origin: "tmdb".into(), value: 89.0, out_of: 100, shown: "89%".into(), votes: None, via: None, on: None, certified: false },
             ],
             extras: vec![],
             episodes: None,
@@ -1832,14 +1851,18 @@ mod tests {
     }
 
     #[test]
-    fn total_is_kept_only_for_types_with_progress() {
+    fn total_is_kept_only_for_types_with_one_and_a_movie_has_its_runtime() {
         let (_d, mut c) = setup();
-        let mut film = details("A Film");
-        film.media_type = MediaType::Movie;
-        film.code = "1".into();
-        film.codes = vec![];
-        let Created::New(id) = create_from_source(&mut c, &film, now()).unwrap() else { panic!() };
-        assert_eq!(get(&c, id).unwrap().total, None);
+        let mut total = |media_type: MediaType, total: Option<u32>, runtime: &str| {
+            let mut d = details(&format!("{media_type:?} {runtime}"));
+            (d.media_type, d.code, d.codes, d.total) = (media_type, format!("{media_type:?}{runtime}"), vec![], total);
+            d.extras = vec![("tmdb".into(), Extra::Facts(vec![Fact { key: "runtime".into(), value: runtime.into() }]))];
+            let Created::New(id) = create_from_source(&mut c, &d, now()).unwrap() else { panic!() };
+            get(&c, id).unwrap().total
+        };
+        assert_eq!((total(MediaType::Game, Some(27), "1 min"), total(MediaType::BoardGame, Some(4), "60 min")), (None, None));
+        assert_eq!((total(MediaType::Movie, None, "117 min"), total(MediaType::Movie, None, "long")), (Some(117), None));
+        assert_eq!(total(MediaType::Series, None, "24 min"), None, "the runtime of one episode is not how many there are");
     }
 
     #[test]
@@ -1894,10 +1917,10 @@ mod tests {
         d.code = "  ".into();
         d.codes = vec![("imdb".into(), " tt5 ".into()), ("kitsu".into(), "".into())];
         d.ratings = vec![
-            crate::found::Rating { origin: "imdb".into(), value: 1.0, out_of: 7, shown: "1/7".into(), votes: None, via: None, on: None },
-            crate::found::Rating { origin: "tmdb".into(), value: f64::NAN, out_of: 10, shown: "?".into(), votes: None, via: None, on: None },
-            crate::found::Rating { origin: "tvmaze".into(), value: f64::INFINITY, out_of: 10, shown: "?".into(), votes: None, via: None, on: None },
-            crate::found::Rating { origin: "metacritic".into(), value: 81.0, out_of: 100, shown: "81/100".into(), votes: None, via: None, on: None },
+            crate::found::Rating { origin: "imdb".into(), value: 1.0, out_of: 7, shown: "1/7".into(), votes: None, via: None, on: None, certified: false },
+            crate::found::Rating { origin: "tmdb".into(), value: f64::NAN, out_of: 10, shown: "?".into(), votes: None, via: None, on: None, certified: false },
+            crate::found::Rating { origin: "tvmaze".into(), value: f64::INFINITY, out_of: 10, shown: "?".into(), votes: None, via: None, on: None, certified: false },
+            crate::found::Rating { origin: "metacritic".into(), value: 81.0, out_of: 100, shown: "81/100".into(), votes: None, via: None, on: None, certified: false },
         ];
         let Created::New(id) = create_from_source(&mut c, &d, now()).unwrap() else { panic!() };
         assert_eq!(get(&c, id).unwrap().ratings.iter().map(|r| r.origin.as_str()).collect::<Vec<_>>(), ["metacritic"]);

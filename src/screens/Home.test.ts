@@ -44,7 +44,7 @@ test("New for you and the suggestions have rows at home, in their place, and the
   vi.mocked(api.suggested).mockResolvedValue({ asked_at: "2026-12-22T09:00:00", found: [{ ...found("Smile"), because: [] }], problem: null });
   await open(works);
   await vi.waitFor(() => expect(row(t.home.rows.suggested)).toBeTruthy());
-  expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([t.home.rows.continue, t.home.rows.news, t.home.rows.suggested, "Recently finished 3"]);
+  expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([t.home.rows.continue, t.home.rows.suggested, t.home.rows.news, "Recently finished 3"]);
   expect(within(row(t.home.rows.news)).getByText("Sequel of Horror 0")).toBeTruthy();
   expect(within(row(t.home.rows.suggested)).getByText("You gave Horror 0 9.0.")).toBeTruthy();
   expect(vi.mocked(api.suggested).mock.calls).toEqual([["movie", works.map((w) => w.id).filter((_, i) => i !== 1).concat(works[1].id), ["Horror"], false]]);
@@ -181,6 +181,7 @@ test("row_titles_show_how_many_there_are", async () => {
 test("what_is_in_progress_has_a_row_for_each_type_with_how_far_and_the_plus_one", async () => {
   const anime = card("Frieren", { media_type: "anime", status: "in_progress", done: 7, total: 28 });
   await open([card("Heat", { media_type: "movie", status: "in_progress", year: 1995 }), anime, card("Berserk", { media_type: "manga", status: "in_progress", done: 12 })]);
+  await vi.waitFor(() => expect(app.popular.types).toEqual([])); // nobody to say what is popular
   expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Continue 3", "Movies in progress 1", "Anime in progress 1", "Manga in progress 1"]);
   const list = within(row("Anime in progress"));
   expect(list.getByText("7 of 28 episodes")).toBeTruthy();
@@ -232,12 +233,32 @@ test("popular_now_mixes_the_types_without_what_is_in_the_list_and_is_gone_when_n
   await vi.waitFor(() => expect(alien().querySelector("[data-act=status]")).toBeTruthy());
   expect(alien().querySelector("b")!.textContent).toBe(heat.title);
   await fireEvent.click(screen.getByRole("button", { name: t.home.rows.popular }));
-  expect(app.route).toEqual({ screen: "discover", type: "all" });
+  expect(app.route).toEqual({ screen: "discover", type: "all", view: "popular" });
   cleanup();
   vi.mocked(api.discover).mockRejectedValue("No connection.");
   await open(planned(1));
   await vi.waitFor(() => expect(app.popular.of.series?.reply.problem).toBe("No connection."));
   expect(screen.queryByRole("heading", { name: t.home.rows.popular })).toBeNull();
+});
+
+test("the_rows_that_come_from_discover_keep_their_place_until_every_type_answered", async () => {
+  const found = (title: string): Found => ({ source: "tmdb", code: title, media_type: "movie", title, year: 2020, creator: "", thumb: null, adult: false, anime_like: false, topics: ["Horror"] });
+  const reply = (...list: Found[]) => ({ source: "tmdb", catalog: false, found: list, more: false, titles: null, problem: null });
+  let series!: (r: ReturnType<typeof reply>) => void;
+  let maybe!: () => void;
+  vi.mocked(api.sourcesState).mockResolvedValue([{ id: "tmdb", on: true, types: ["movie", "series"] }] as never);
+  vi.mocked(api.discover).mockImplementation((type) => (type === "movie" ? Promise.resolve(reply(found("Alien"))) : new Promise((r) => (series = r))));
+  vi.mocked(api.suggested).mockImplementation((type) => new Promise((r) => (maybe = () => r({ asked_at: "2026-12-22T09:00:00", found: type === "movie" ? [{ ...found("Smile"), because: [] }] : [], problem: null }))));
+  const rows = () => screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+  await open([90, 80, 85].map((score, i) => card(`Horror ${i}`, { topics: ["Horror"], score, status: "finished", finished_on: "2026-01-02" })));
+  await vi.waitFor(() => expect(app.popular.of.movie?.reply.found).toHaveLength(1));
+  const before = rows();
+  expect(before).toEqual([t.home.rows.continue, t.home.rows.popular, t.home.rows.suggested, "Recently finished 3"]);
+  expect(screen.queryByRole("list", { name: t.home.rows.popular })).toBeNull();
+  await act(() => series(reply()));
+  await act(() => maybe());
+  await vi.waitFor(() => expect(row(t.home.rows.popular)).toBeTruthy());
+  expect(rows()).toEqual(before);
 });
 
 test("see_all_stands_at_the_end_of_a_row_that_is_cut_and_the_arrows_reach_it", async () => {

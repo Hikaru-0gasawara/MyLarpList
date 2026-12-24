@@ -3,7 +3,7 @@
   import { statusName, workMeta, workTopics } from "../library";
   import { app, go } from "../state.svelte";
   import { t } from "../strings";
-  import { amountOf, numbersOf, percentOf } from "../progress";
+  import { amountOf, numbersOf } from "../progress";
   import { scoreText } from "../tier";
   import type { WorkCard } from "../types";
   import Cover from "./Cover.svelte";
@@ -38,7 +38,7 @@
     <Cover {work} />
     {#if badge}<span class="badge" aria-hidden="true"><Icon name="check" />{status}</span>{/if}
     {#if wall}<span class="over">{@render text()}</span>{/if}
-    {#if !far && work.status === "in_progress" && work.total}<span class="bar" aria-hidden="true"><i style:width="{percentOf(work.done, work.total)}%"></i></span>{/if}
+    {#if !far && work.status === "in_progress" && n.percent !== null}<span class="bar" aria-hidden="true"><i style:width="{n.percent}%"></i></span>{/if}
     {#if work.score !== null}<Plate score={work.score} settings={app.settings} />{/if}
     {#if most !== null}<span class="most" aria-hidden="true"><Icon name="star" />{scoreText(most, app.settings)}</span>{/if}
   </span>

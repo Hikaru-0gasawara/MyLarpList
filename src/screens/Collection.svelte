@@ -233,9 +233,9 @@
 
 {#if found}
   <button class="btn ghost" onclick={back}><Icon name="back" />{t.back}</button>
-  <div class="panel top">
+  <div class="top">
     <label>
-      <span>{t.collections.name}</span>
+      <span class="sr">{t.collections.name}</span>
       <input class="field title" bind:value={name} maxlength="80" oninput={onInput} onblur={() => void flushNow()} aria-invalid={error ? "true" : undefined} aria-describedby="{uid}-error" />
     </label>
     <label>
@@ -334,9 +334,12 @@
 <style>
   .ghost{margin:-8px 0 14px -10px;padding:5px 10px;background:none}
   .ghost:hover{background:color-mix(in srgb,var(--ink) 8%,transparent)}
-  .top{display:grid;gap:12px;max-width:640px;margin-bottom:22px}
+  .top{display:grid;gap:12px;margin-bottom:22px}
+  .top textarea{max-width:640px}
   label{display:grid;gap:3px;font-size:.86em;color:var(--dim)}
-  .title{font-size:1.3rem;font-weight:600}
+  /* Its name is the title of the page, and is written right there. */
+  .title{margin:0 0 0 -11px;padding:2px 10px;font:700 clamp(2em,4.2vw,3.7em)/1.1 var(--num);letter-spacing:-.02em;color:var(--ink);background:none;border-color:transparent;text-overflow:ellipsis}
+  .title:is(:hover,:focus){background:var(--panel);border-color:var(--line)}
   textarea{min-height:84px;field-sizing:content;resize:none;padding:8px 10px}
   .note{min-height:1.4em;margin:-6px 0 -8px;font-size:.86em;color:var(--dim)}
   h2{margin:0 0 10px}

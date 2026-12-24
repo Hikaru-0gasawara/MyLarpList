@@ -7,6 +7,7 @@
   import { sourceName } from "../lib/sources";
   import FoundPoster from "../lib/parts/FoundPoster.svelte";
   import NoPictures from "../lib/parts/NoPictures.svelte";
+  import PageTitle from "../lib/parts/PageTitle.svelte";
   import Poster from "../lib/parts/Poster.svelte";
   import PosterActions from "../lib/parts/PosterActions.svelte";
   import PosterRow from "../lib/parts/PosterRow.svelte";
@@ -179,7 +180,7 @@
     </div>
   {/if}
 {:else}
-  <h1>{t.add.title}</h1>
+  <PageTitle name={t.add.title} />
   <p class="dim">{t.add.hint}</p>
 {/if}
 
@@ -269,7 +270,7 @@
 {/if}
 
 <style>
-  h1{margin-bottom:8px;overflow-wrap:anywhere}
+  h1{margin-bottom:8px;font:700 clamp(1.86em,3.1vw,2.86em)/1.08 var(--num);letter-spacing:-.02em;overflow-wrap:anywhere}
   .told{max-width:80ch;margin-bottom:22px}
   .found{margin-top:26px}
   .type{margin-top:22px}

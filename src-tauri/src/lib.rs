@@ -66,6 +66,7 @@ pub fn run() {
                     let _ = notes::sweep_photos(&conn, &data_dir);
                     // TMDB data is kept six months at most, with or without the check at open.
                     let _ = works::purge_tmdb_extras(&conn, Local::now().date_naive());
+                    let _ = sources::try_refused_again(&conn, Local::now().date_naive());
                     let search = data_dir.join("search");
                     let _ = app.asset_protocol_scope().allow_directory(std::path::absolute(&search).unwrap_or(search), false);
                     let copy = settings::load(&conn).map_err(|e| e.to_string()).and_then(|s| {

@@ -175,7 +175,7 @@ impl Entry {
         }
         self.passes = joined(&self.passes, &[]);
         self.year = self.year.filter(|y| (1..=9999).contains(y));
-        self.total = self.total.filter(|n| self.media_type.has_progress() && (1..=1_000_000).contains(n));
+        self.total = self.total.filter(|n| self.media_type.has_total() && (1..=1_000_000).contains(n));
         self.done = if self.media_type.has_progress() { self.done.min(self.total.unwrap_or(1_000_000)) } else { 0 };
         self.creator = self.creator.split_whitespace().collect::<Vec<_>>().join(" ");
     }

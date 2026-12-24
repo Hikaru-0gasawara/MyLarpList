@@ -7,7 +7,7 @@ use crate::topics::STARTER;
 
 pub const FILE: &str = "mylarplist.db";
 
-pub(crate) const MIGRATIONS: &[&str] = &[include_str!("../migrations/001.sql"), include_str!("../migrations/002.sql"), include_str!("../migrations/003.sql"), include_str!("../migrations/004.sql"), include_str!("../migrations/005.sql"), include_str!("../migrations/006.sql"), include_str!("../migrations/007.sql"), include_str!("../migrations/008.sql"), include_str!("../migrations/009.sql"), include_str!("../migrations/010.sql"), include_str!("../migrations/011.sql"), include_str!("../migrations/012.sql"), include_str!("../migrations/013.sql"), include_str!("../migrations/014.sql")];
+pub(crate) const MIGRATIONS: &[&str] = &[include_str!("../migrations/001.sql"), include_str!("../migrations/002.sql"), include_str!("../migrations/003.sql"), include_str!("../migrations/004.sql"), include_str!("../migrations/005.sql"), include_str!("../migrations/006.sql"), include_str!("../migrations/007.sql"), include_str!("../migrations/008.sql"), include_str!("../migrations/009.sql"), include_str!("../migrations/010.sql"), include_str!("../migrations/011.sql"), include_str!("../migrations/012.sql"), include_str!("../migrations/013.sql"), include_str!("../migrations/014.sql"), include_str!("../migrations/015.sql")];
 pub const LATEST: usize = MIGRATIONS.len();
 
 #[derive(Debug, thiserror::Error)]
@@ -372,6 +372,31 @@ mod tests {
         assert_eq!(again, [true, true, false, false]);
         conn.execute("DELETE FROM work WHERE id = 1", []).unwrap();
         assert_eq!(conn.query_row("SELECT count(*) FROM work_extra", [], |r| r.get::<_, i64>(0)).unwrap(), 1, "the sections still go with their work");
+    }
+
+    #[test]
+    fn migration_015_takes_the_total_of_games_away_and_gives_movies_their_minutes() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = open_with(dir.path(), &MIGRATIONS[..14]).unwrap();
+        conn.execute_batch(
+            r#"INSERT INTO work (id, media_type, title, status, added_on, changed_at, source, checked_at, total) VALUES
+               (1, 'game', 'From IGDB', 'finished', '2026-01-01', '2026-01-02 10:00:00', 'igdb', '2026-01-04 10:00:00', 27),
+               (2, 'game', 'By hand', 'in_progress', '2026-01-01', '2026-01-02 10:00:00', NULL, '2026-01-04 10:00:00', 40),
+               (3, 'movie', 'Seen', 'finished', '2026-01-01', '2026-01-02 10:00:00', 'tmdb', '2026-01-04 10:00:00', NULL),
+               (4, 'movie', 'Stopped', 'in_progress', '2026-01-01', '2026-01-02 10:00:00', 'tmdb', '2026-01-04 10:00:00', NULL),
+               (5, 'movie', 'No facts', 'finished', '2026-01-01', '2026-01-02 10:00:00', NULL, '2026-01-04 10:00:00', NULL),
+               (6, 'series', 'Not this', 'planned', '2026-01-01', '2026-01-02 10:00:00', 'tmdb', '2026-01-04 10:00:00', NULL),
+               (7, 'game', 'From VNDB', 'planned', '2026-01-01', '2026-01-02 10:00:00', 'vndb', '2026-01-04 10:00:00', 33);
+             INSERT INTO work_code (work_id, source, code) VALUES (1, 'igdb', '11'), (7, 'vndb', 'v17');
+             INSERT INTO pass (work_id, finished_on, done) VALUES (1, NULL, 27), (2, NULL, 12), (3, '2020-01-01', 0), (3, NULL, 0), (4, '2019-01-01', 0), (4, NULL, 0), (5, NULL, 0);
+             INSERT INTO work_extra (work_id, kind, source, json, fetched_on) SELECT id, 'facts', 'tmdb', '[{"key":"language","value":"en"},{"key":"runtime","value":"117 min"}]', '2026-01-03' FROM work WHERE id IN (3, 4, 6);"#,
+        )
+        .unwrap();
+        migrate(&mut conn, 15).unwrap();
+        let works: Vec<(Option<u32>, bool)> = conn.prepare("SELECT total, checked_at IS NULL FROM work ORDER BY id").unwrap().query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect();
+        assert_eq!(works, [(None, true), (None, false), (Some(117), true), (Some(117), true), (None, false), (None, true), (None, true)]);
+        let done: Vec<u32> = conn.prepare("SELECT done FROM pass ORDER BY id").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+        assert_eq!(done, [27, 12, 117, 117, 117, 0, 0], "the hours stay, and only a time that is over is whole");
     }
 
     #[test]

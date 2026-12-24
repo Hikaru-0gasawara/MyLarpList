@@ -403,9 +403,9 @@ fn scores(entity: &Value) -> Vec<Rating> {
         .collect()
 }
 
-/// The scores that the page in English tells of, for what Wikidata lacks. The page of a series has one for each season, so only one said to be overall counts.
+/// The scores that the page in English tells of, for what Wikidata lacks. The page of a series has one for each season, so only one said to be overall, or the average of them, counts.
 fn told_scores(extract: &str, t: MediaType) -> Vec<Rating> {
-    let mine = |s: &&str| if t == MediaType::Series { s.contains("overall") } else { !s.contains("season") && !s.contains("audience") };
+    let mine = |s: &&str| if t == MediaType::Series { s.contains("overall") || s.contains("average approval rating") && !s.contains("season") } else { !s.contains("season") && !s.contains("audience") };
     // The number right before the mark.
     let before = |s: &str, mark: &str| {
         let head = &s[..s.find(mark)?];
@@ -561,7 +561,7 @@ fn by_name(f: &dyn Fetch, t: MediaType, codes: &[(String, String)]) -> Result<Op
 /// The text is the section that presents the story, or else how the page starts. An album has no story, so for one that is as good.
 fn record(f: &dyn Fetch, t: MediaType, id: &str, entity: &Value) -> Result<Details, NetError> {
     let mut d = Details { title: label(entity).unwrap_or_default(), year: year(entity), ratings: scores(entity), ..empty(ID, id, t) };
-    let judged = !matches!(t, MediaType::Movie | MediaType::Series) || d.ratings.iter().any(|r| r.origin == "rotten_tomatoes");
+    let judged = !matches!(t, MediaType::Movie | MediaType::Series) || ["rotten_tomatoes", "metacritic"].iter().all(|o| d.ratings.iter().any(|r| r.origin == *o));
     for lang in ["pt", "en"] {
         if judged && !d.lead && d.synopsis.chars().count() >= THIN && d.cover.is_some() {
             break;
@@ -704,7 +704,9 @@ mod tests {
         let film = "It did well.\nThe Tide has an approval rating of 94% on Rotten Tomatoes, based on 50 reviews, and an average rating of 7.9/10. Metacritic gave it a score of 80 out of 100, based on 24 critics.\nThe Tide at Rotten Tomatoes";
         assert_eq!(told(film, Movie), [(rt.clone(), "94%".to_string()), (mc.clone(), "80/100".to_string())]);
         let show = "On Rotten Tomatoes, the first season has an approval rating of 97%. On Rotten Tomatoes, the overall series holds an approval rating of 95%. Metacritic gave the season 83 out of 100.";
-        assert_eq!(told(show, Series), [(rt, "95%".to_string())]);
+        assert_eq!(told(show, Series), [(rt.clone(), "95%".to_string())]);
+        assert_eq!(told("On Rotten Tomatoes, the series has an average approval rating of 94%.", Series), [(rt, "94%".to_string())]);
+        assert!(told("On Rotten Tomatoes, the second season has an average approval rating of 94%.", Series).is_empty());
         assert!(told("Rotten Tomatoes surveyed 50 reviews and judged 78% to be positive.", Series).is_empty(), "it may be of one season");
         assert!(told("On Rotten Tomatoes % of critics liked it. In 2011, Metacritic put it first. It took 999 out of 100 at Metacritic.", Movie).is_empty());
     }

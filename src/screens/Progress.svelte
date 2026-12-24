@@ -3,6 +3,7 @@
   import { onTypes } from "../lib/library";
   import Cover from "../lib/parts/Cover.svelte";
   import Icon from "../lib/parts/Icon.svelte";
+  import PageTitle from "../lib/parts/PageTitle.svelte";
   import PlusOne from "../lib/parts/PlusOne.svelte";
   import { progressLines, type Order } from "../lib/progress";
   import { app, freshOrder, go, shownWorks } from "../lib/state.svelte";
@@ -24,7 +25,7 @@
   const ORDERS = Object.entries(t.progress.orders) as [Order, string][];
 </script>
 
-<h1>{t.pages.progress}</h1>
+<PageTitle name={t.pages.progress} count={lines.length || undefined} of={t.home.rows.in_progress.toLowerCase()} />
 
 <div class="tools">
   <label>
@@ -55,8 +56,8 @@
             <span class="bar" aria-hidden="true"><i style:width="{percent}%"></i></span>
             <span class="dim">{unit ? t.progress.left(t.units[unit](left)) : ""}</span>
           {:else}
-            <span class="nums">{soFar && total !== null ? t.progress.ofSoFar(done, total) : unit ? t.units[unit](done) : done}</span>
-            <span class="dim">{t.progress.noTotal}</span>
+            <span class="nums">{soFar && total !== null ? t.progress.ofSoFar(done, total) : unit ? t.units[unit](done) : ""}</span>
+            <span class="dim">{unit && work.media_type !== "game" ? t.progress.noTotal : ""}</span>
           {/if}
         </button>
         <PlusOne {work} />

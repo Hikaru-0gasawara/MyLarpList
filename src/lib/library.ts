@@ -9,19 +9,21 @@ export type Unit = "episode" | "chapter" | "page" | "issue" | "hour" | "minute";
 
 /** How each type is consumed, and what its progress is counted in. */
 export const KINDS: Record<MediaType, { verb: Verb; unit: Unit | null }> = {
-  movie: { verb: "watch", unit: null },
+  movie: { verb: "watch", unit: "minute" },
   series: { verb: "watch", unit: "episode" },
   anime: { verb: "watch", unit: "episode" },
   manga: { verb: "read", unit: "chapter" },
   book: { verb: "read", unit: "page" },
   comic: { verb: "read", unit: "issue" },
-  music: { verb: "listen", unit: null },
+  music: { verb: "listen", unit: "minute" },
   game: { verb: "play", unit: "hour" },
   podcast: { verb: "listen", unit: "episode" },
   audiobook: { verb: "listen", unit: "minute" },
   board_game: { verb: "play", unit: null },
-  video: { verb: "watch", unit: null },
+  video: { verb: "watch", unit: "minute" },
 };
+/** What is usually taken in one go: only one left midway has a minute to say. */
+export const AT_ONCE: MediaType[] = ["movie", "music", "video"];
 
 /** The types that are on, in the saved order. */
 export const onTypes = (s: Settings): MediaType[] => s.menu_types.filter((x) => x.shown && x.key !== "all").map((x) => x.key as MediaType);

@@ -101,7 +101,9 @@ test("fact_rows_are_labelled_by_type_and_dates_follow_the_settings", () => {
   expect(rows(work({ media_type: "manga", release: "running", facts: facts(["start", "1997-07-22"]) }))).toEqual(["Status: Publishing", "Published: 22 Jul 1997"]);
   expect(rows(work({ media_type: "anime", release: "running" }))).toEqual(["Status: Airing"]);
   // Made by hand: only what the person gave.
-  expect(rows(work({ media_type: "game", total: 40 }))).toEqual(["Hours: 40"]);
+  expect(rows(work({ media_type: "audiobook", total: 40 }))).toEqual(["Minutes: 40"]);
+  // The hours of a game are of each person, so it has no total to show.
+  expect(rows(work({ media_type: "game", total: 40 }))).toEqual([]);
   expect(rows(work({ total: 40 }))).toEqual([]);
 });
 

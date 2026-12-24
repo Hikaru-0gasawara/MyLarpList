@@ -5,11 +5,14 @@
   import { askFirst, askNarrowed, askPage, askReleases, askSuggested, askTitles, askTypes, fromCatalog, kindOf, listOf, nameOf, newsShown, Popular, readCodes, readMarks, reasonOf, suggestionsOf, visible, whenOut, whyNone, workOf } from "../lib/discover.svelte";
   import { onTypes } from "../lib/library";
   import DiscoverPoster from "../lib/parts/DiscoverPoster.svelte";
+  import FilterButton from "../lib/parts/FilterButton.svelte";
   import NewsPoster from "../lib/parts/NewsPoster.svelte";
   import NoPictures from "../lib/parts/NoPictures.svelte";
+  import PageTitle from "../lib/parts/PageTitle.svelte";
   import PosterGrid from "../lib/parts/PosterGrid.svelte";
   import PosterRow from "../lib/parts/PosterRow.svelte";
   import RowHead from "../lib/parts/RowHead.svelte";
+  import UsedFilters from "../lib/parts/UsedFilters.svelte";
   import Via from "../lib/parts/Via.svelte";
   import { anyWork, app, go, keyOf, nearEnd, openAdd, PAGE, say, shownWorks, type DiscoverView } from "../lib/state.svelte";
   import { t } from "../lib/strings";
@@ -20,7 +23,7 @@
   import Releases from "./discover/Releases.svelte";
   import Suggestions from "./discover/Suggestions.svelte";
 
-  // Three parts. Without a `view`, the lists to browse: rows of every type, or everything of one type, the best known first, the best rated first or from A to Z.
+  // Four parts. Without a `view`, the lists to browse: rows of every type, or everything of one type, the best known first, the best rated first or from A to Z. "popular" has the best known of every type together, or of one.
   let { type, view }: { type: MediaType | "all"; view?: DiscoverView } = $props();
 
   const types = $derived(onTypes(app.settings).filter((x) => app.popular.types?.includes(x)));
@@ -32,7 +35,7 @@
   });
   const chosen = $derived(type === "all" ? types : [type]);
   $effect(() => {
-    if (view) return;
+    if (view && view !== "popular") return;
     const wanted = chosen.filter((x) => !app.popular.of[x]);
     untrack(() => askFirst(wanted));
   });
@@ -109,7 +112,12 @@
   const rest = $derived(visible(ordered && app.letter ? works.slice(starts[app.letter]) : works)); // from the letter that was pressed
   const shown = $derived(rest.slice(0, app.limit));
 
-  const cards = $derived(view === "suggestions" ? suggestionsOf(chosen).length : 0);
+  /** A list of works on screen, of one type. */
+  const one = $derived(type !== "all" && (!view || view === "popular"));
+  // One of each type in turn, of what every one answered first: a next page would come in between what is on screen.
+  const hits = $derived(view === "popular" && type === "all" ? mixed(types.map((x) => visible(app.popular.of[x]?.reply.found ?? [])), Infinity) : []);
+  const catalogs = $derived(new Set(types.filter((x) => app.popular.of[x]?.reply.catalog)));
+  const cards = $derived(view === "suggestions" ? suggestionsOf(chosen).length : hits.length);
 
   let grid = $state<HTMLElement>();
   let bar = $state<HTMLElement>(); // the letters, which stay at the top
@@ -131,12 +139,17 @@
     app.narrow = next;
     order(null);
   }
+  const used = $derived([
+    ...(app.narrow.topic === null ? [] : [{ name: app.narrow.topic, off: () => narrowTo({ topic: null }) }]),
+    ...(app.narrow.decade === null ? [] : [{ name: t.discover.decadeOf(app.narrow.decade), off: () => narrowTo({ decade: null }) }]),
+  ]);
+  let filters = $state<FilterButton>();
   const DECADES = Array.from({ length: 11 }, (_, i) => Math.floor(new Date().getFullYear() / 10) * 10 - i * 10);
 
   /** Draws more of the list, and once all of it is drawn asks its Source for the next page. */
   function grow() {
     if (app.limit < cards) app.limit += PAGE;
-    if (view || type === "all" || !list) return;
+    if (!one || type === "all" || !list) return;
     if (shown.length < rest.length) app.limit += PAGE;
     else if (!ordered && list.reply.more && !list.reply.problem) void askPage(type, list);
   }
@@ -180,11 +193,11 @@
     (last ?? document.getElementById(heading))?.focus({ preventScroll: true });
   }
 
-  const VIEWS = [undefined, "suggestions", "new"] as const;
+  const VIEWS = [undefined, "popular", "suggestions", "new"] as const;
   /** No Source has lists of the works of the other types by genre, by rating, or alike to another. */
   const SUGGESTED: MediaType[] = ["movie", "series", "anime", "manga", "book", "game"];
   /** The types of a part: not every one has something to suggest, or a list of what is new. */
-  const typesOf = (x: DiscoverView | undefined) => types.filter((one) => (x === "new" ? t.discover.lists[one] : !x || SUGGESTED.includes(one)));
+  const typesOf = (x: DiscoverView | undefined) => types.filter((one) => (x === "new" ? t.discover.lists[one] : x !== "suggestions" || SUGGESTED.includes(one)));
   const toView = (x: DiscoverView | undefined) => go({ screen: "discover", type: type !== "all" && typesOf(x).includes(type) ? type : "all", view: x });
 
   const sourcesTab = () => go({ screen: "settings", tab: "sources" });
@@ -226,9 +239,9 @@
   {/if}
 {/snippet}
 
-<div class="head">
-  <h1 id="discover" tabindex="-1">{t.pages.discover}</h1>
-  {#if types.length}
+<PageTitle id="discover" name={t.pages.discover} />
+{#if types.length}
+  <div class="head">
     <div class="seg" role="group" aria-label={t.discover.view}>
       {#each VIEWS as x (x)}<button aria-pressed={view === x} onclick={() => view === x || toView(x)}>{t.discover.views[x ?? "browse"]}</button>{/each}
     </div>
@@ -237,8 +250,8 @@
         <button class="chip" aria-pressed={type === x} onclick={() => type === x || go({ screen: "discover", type: x, view })}>{x === "all" ? t.types.all.one : t.types[x].many}</button>
       {/each}
     </div>
-  {/if}
-</div>
+  </div>
+{/if}
 
 {#if app.popular.types && !types.length}
   <div class="lack">
@@ -249,6 +262,21 @@
   <Suggestions types={chosen} />
 {:else if view === "new"}
   <Releases types={chosen} />
+{:else if view === "popular" && type === "all"}
+  {#if hits.length}
+    <PosterGrid label={t.discover.views.popular} items={hits.slice(0, app.limit)} key={keyOf} bind:grid>
+      {#snippet item(f, i, tab)}<DiscoverPoster found={f} catalog={catalogs.has(f.media_type)} {i} {tab} />{/snippet}
+    </PosterGrid>
+  {:else if types.length && types.every((x) => app.popular.of[x] && !app.popular.of[x].busy)}
+    {@const failures = types.filter((x) => app.popular.of[x]!.reply.problem)}
+    {#if failures.length}
+      {@render failed(app.popular.of[failures[0]]!.reply.problem!, () => failures.forEach((x) => askPage(x, app.popular.of[x]!)), "discover")}
+    {:else}
+      {@render instead(types[0], app.popular.of[types[0]], "discover")}
+    {/if}
+  {:else}
+    <p class="wait dim">{t.discover.loading(t.discover.views.popular)}</p>
+  {/if}
 {:else if type !== "all"}
   <div class="bar">
     {#if ordered}
@@ -258,19 +286,28 @@
       <Via source={list!.reply.source!} here={list!.reply.catalog} />
     {/if}
     <div class="tools">
-      {#if base?.reply.topics?.length}
-        <select aria-label={t.discover.genre} value={app.narrow.topic ?? ""} onchange={(e) => narrowTo({ topic: e.currentTarget.value || null })}>
-          <option value="">{t.discover.anyGenre}</option>
-          {#each base.reply.topics as topic (topic)}<option value={topic}>{topic}</option>{/each}
-        </select>
+      {#if !view && (base?.reply.topics?.length || base?.reply.titles)}
+        <FilterButton bind:this={filters} on={used.length}>
+          {#if base.reply.topics?.length}
+            <div role="group" aria-label={t.discover.genre}>
+              <b aria-hidden="true">{t.discover.genre}</b>
+              <div class="chips">
+                {#each base.reply.topics as topic (topic)}<button class="chip" aria-pressed={app.narrow.topic === topic} onclick={() => narrowTo({ topic: app.narrow.topic === topic ? null : topic })}>{topic}</button>{/each}
+              </div>
+            </div>
+          {/if}
+          {#if base.reply.titles}
+            <div>
+              <b aria-hidden="true">{t.discover.decade}</b>
+              <select aria-label={t.discover.decade} value={String(app.narrow.decade ?? "")} onchange={(e) => narrowTo({ decade: Number(e.currentTarget.value) || null })}>
+                <option value="">{t.discover.anyDecade}</option>
+                {#each DECADES as year (year)}<option value={String(year)}>{t.discover.decadeOf(year)}</option>{/each}
+              </select>
+            </div>
+          {/if}
+        </FilterButton>
       {/if}
-      {#if base?.reply.titles}
-        <select aria-label={t.discover.decade} value={String(app.narrow.decade ?? "")} onchange={(e) => narrowTo({ decade: Number(e.currentTarget.value) || null })}>
-          <option value="">{t.discover.anyDecade}</option>
-          {#each DECADES as year (year)}<option value={String(year)}>{t.discover.decadeOf(year)}</option>{/each}
-        </select>
-      {/if}
-      {#if base?.reply.titles || base?.reply.best}
+      {#if !view && (base?.reply.titles || base?.reply.best)}
         <div class="seg" role="group" aria-label={t.discover.order}>
           <button aria-pressed={!ordered && !app.narrow.best} onclick={() => narrowTo({ best: false })}>{t.discover.byPopularity}</button>
           {#if base.reply.best}<button aria-pressed={!ordered && app.narrow.best} onclick={() => narrowTo({ best: true })}>{t.discover.byRating}</button>{/if}
@@ -279,6 +316,7 @@
       {/if}
     </div>
   </div>
+  <UsedFilters items={used} onclear={() => narrowTo({ topic: null, decade: null })} last={() => filters?.focus()} />
   {#if works.length}
     {#if ordered}
       <div class="letters" role="group" aria-label={t.discover.letters} bind:this={bar}>
@@ -352,7 +390,6 @@
   .head{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;margin-bottom:18px}
   section{margin-bottom:24px}
   .asking{min-height:16em} /* as high as the suggestion to come */
-  .wait{min-height:calc(var(--cover)*1.5 + 5em)} /* as high as the covers to come, so that the rows below stay where they are */
   /* A strong button that is not the accent, which no other action here needs. */
   .solid{background:var(--ink);border-color:var(--ink);color:var(--bg);font-weight:600}
   .solid:hover{background:color-mix(in srgb,var(--ink) 84%,var(--bg))}

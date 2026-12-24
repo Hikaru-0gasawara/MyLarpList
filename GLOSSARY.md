@@ -73,7 +73,7 @@ Something that comes out on a day, whether or not it is in your list: a movie, a
 _Avoid_: Launch, drop, premiere (only for series and anime)
 
 **Season**:
-On the Season page, a quarter of the year by which anime and manga come out: winter, spring, summer or fall. A season of a series is a part of that Work.
+In the Season view of the Calendar, a quarter of the year by which anime and manga come out: winter, spring, summer or fall. A season of a series is a part of that Work.
 _Avoid_: Cour, quarter
 
 **Sync**:

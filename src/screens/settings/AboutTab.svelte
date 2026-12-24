@@ -38,6 +38,4 @@
   h3{font:600 1.05em/1.2 var(--num);margin:20px 0 8px}
   p{max-width:60ch}
   .logo{display:block;height:16px;width:auto;margin-bottom:6px}
-  .link{border:0;background:none;padding:0;color:var(--ink);text-decoration:underline;text-underline-offset:3px}
-  .link:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:var(--r)}
 </style>

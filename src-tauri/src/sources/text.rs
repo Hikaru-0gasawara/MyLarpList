@@ -121,7 +121,7 @@ pub fn rating(origin: &str, value: f64, out_of: u16, votes: Option<u32>, via: Op
         (_, 100) => format!("{}/100", number(value, 1)),
         _ => format!("{value:.1}/{out_of}"),
     };
-    Rating { origin: origin.to_string(), value, out_of, shown, votes, via: via.map(str::to_string), on: None }
+    Rating { origin: origin.to_string(), value, out_of, shown, votes, via: via.map(str::to_string), on: None, certified: false }
 }
 
 /// Lowercase, no accents of the Latin alphabet and no punctuation: "Amélie" is "amelie", "Steins;Gate" is "steinsgate".
@@ -204,6 +204,11 @@ pub fn pretty(s: &str) -> String {
 /// A runtime as "24 min". Zero minutes is none.
 pub fn minutes(n: Option<u64>) -> Option<String> {
     n.filter(|n| *n > 0).map(|n| format!("{n} min"))
+}
+
+/// How long a game takes, as "About 22 hours". Less than half an hour is still one.
+pub fn about(hours: u64) -> String {
+    if hours > 1 { format!("About {hours} hours") } else { "About 1 hour".to_string() }
 }
 
 /// The facts section from `(key, value)` pairs, each pair with no value left out. No value at all, no section.

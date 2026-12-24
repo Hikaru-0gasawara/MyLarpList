@@ -10,10 +10,10 @@
   const shown = $derived(shownWorks());
   const count = (type: MediaType) => shown.filter((w) => w.media_type === type).length;
 
-  /** The page that is open is not another place, but one type of Discover leads to all of them. */
+  /** The page that is open is not another place, but one type or one part of Discover leads to all of it. */
   function open(key: string) {
     const { route } = app;
-    if (route.screen !== pageRoute(key).screen || (route.screen === "discover" && route.type !== "all")) go(pageRoute(key));
+    if (route.screen !== pageRoute(key).screen || (route.screen === "discover" && (route.type !== "all" || route.view))) go(pageRoute(key));
   }
 </script>
 

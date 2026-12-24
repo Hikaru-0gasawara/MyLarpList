@@ -199,6 +199,11 @@ fn record(conn: &Connection, source: &str, now: NaiveDateTime, problem: Option<&
     Ok(())
 }
 
+/// A key that was refused on another day is tried once more: some sites answer a busy hour the way they answer a wrong key, and a Source that is marked is not asked for anything.
+pub fn try_refused_again(conn: &Connection, today: NaiveDate) -> rusqlite::Result<()> {
+    conn.execute("UPDATE source_status SET problem = NULL, auth_failed = 0 WHERE auth_failed = 1 AND substr(checked_at, 1, 10) < ?1", [today.to_string()]).map(drop)
+}
+
 /// Step 1 (needs the list): checks the key and counts the call. Answers the Source's id and the trimmed key.
 pub fn begin_key_test(conn: &Connection, source: &str, key: &str, now: NaiveDateTime) -> Result<(&'static str, String), SourceError> {
     let def = key_source(source)?;
@@ -483,6 +488,18 @@ mod tests {
     }
 
     #[test]
+    fn a_key_refused_on_another_day_is_tried_again_and_one_refused_today_is_not() {
+        let (_d, conn) = setup();
+        for (source, days) in [("tmdb", 1), ("mdblist", 0)] {
+            record(&conn, source, at() - chrono::Duration::days(days), Some("The site refused the key."), true).unwrap();
+        }
+        try_refused_again(&conn, at().date()).unwrap();
+        let marked = |source: &str| conn.query_row("SELECT auth_failed, problem IS NOT NULL FROM source_status WHERE source = ?1", [source], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        let of: [(bool, bool); 2] = [marked("tmdb"), marked("mdblist")];
+        assert_eq!(of, [(false, false), (true, true)]);
+    }
+
+    #[test]
     fn no_answer_saves_the_key_with_a_warning_and_no_attention() {
         let (_d, conn) = setup();
         let (vault, fetch) = (MemoryVault::default(), Recorded::new(&[(TMDB_V3, 200, None)]));
@@ -619,7 +636,7 @@ mod tests {
             ("https://api.myanimelist.net/v2/anime?q=one%20piece&limit=50&offset=0&nsfw=true&fields=id,title,main_picture,alternative_titles,start_date,media_type,nsfw,genres", 200, Some("myanimelist-search-anime.json")),
             (&format!("https://api.myanimelist.net/v2/anime/21?fields={}", myanimelist::DETAILS_FIELDS), 200, Some("myanimelist-anime.json")),
         ]);
-        let mdb = Recorded::new(&[("https://api.mdblist.com/imdb/movie/tt0133093?apikey=", 200, Some("mdblist-imdb-movie.json"))]);
+        let mdb = Recorded::new(&[("https://api.mdblist.com/imdb/movie/tt0133093?apikey=&append_to_response=keyword", 200, Some("mdblist-imdb-movie.json"))]);
         let codes: Vec<(String, String)> = IMDB.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
         let k = Some(SECRET);
         let all = serde_json::to_string(&(
@@ -632,7 +649,7 @@ mod tests {
         .unwrap();
         assert!(!all.contains(SECRET) && !all.contains("api_key") && !all.contains("apikey"));
         // Nor does a failure say it.
-        let down = Recorded::new(&[("https://api.mdblist.com/imdb/movie/tt0133093?apikey=", 500, None)]);
+        let down = Recorded::new(&[("https://api.mdblist.com/imdb/movie/tt0133093?apikey=&append_to_response=keyword", 500, None)]);
         let e = mdblist::lookup(&down, k, Movie, &codes).unwrap_err();
         assert!(!e.to_string().contains(SECRET) && !format!("{e:?}").contains(SECRET));
     }

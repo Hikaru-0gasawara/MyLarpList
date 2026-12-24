@@ -168,9 +168,17 @@ fn event(tx: &Transaction, id: i64, kind: &str, on: Option<NaiveDate>, score: Op
     Ok(())
 }
 
+/// What the file says, without the numbers that count something else here: the one episode of an anime film is no minute of a movie, nor are the chapters of a novel its pages.
+fn in_unit(e: &Entry, t: MediaType) -> Entry {
+    let episodes = |t| matches!(t, MediaType::Series | MediaType::Anime);
+    let same = e.media_type == t || episodes(e.media_type) && episodes(t);
+    Entry { done: if same { e.done } else { 0 }, total: e.total.filter(|_| same), ..e.clone() }
+}
+
 fn add(tx: &Transaction, e: &Entry, c: Option<&Candidate>, o: &Options, now: NaiveDateTime) -> Result<i64, Error> {
     let found = c.map(|c| &c.found);
     let t = found.map_or(e.media_type, |f| f.media_type);
+    let e = &in_unit(e, t);
     let status = e.status.unwrap_or(o.unsaid);
     let creator = found.map(|f| f.creator.as_str()).filter(|c| !c.trim().is_empty()).unwrap_or(&e.creator);
     // News count from the last time it was finished, or from here: of one finished on a day nobody knows, all that is out was seen.
@@ -178,7 +186,7 @@ fn add(tx: &Transaction, e: &Entry, c: Option<&Candidate>, o: &Options, now: Nai
     let added_on = e.added_on.filter(|_| !unknown).unwrap_or(now.date());
     // The Library shows what changed last first: this happened then, not now.
     let changed_at = e.last_day().and_then(|d| d.and_hms_opt(0, 0, 0)).unwrap_or(now);
-    let total = e.total.filter(|_| t.has_progress());
+    let total = e.total.filter(|_| t.has_total());
     tx.execute(
         "INSERT INTO work (media_type, title, year, creator, status, score, review, added_on, changed_at, total, source) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
         params![
@@ -220,7 +228,7 @@ fn add(tx: &Transaction, e: &Entry, c: Option<&Candidate>, o: &Options, now: Nai
 
 /// Writes where a work with nothing recorded stands: its times, the last one being the one of now.
 fn stand(tx: &Transaction, id: i64, e: &Entry, status: Status, t: MediaType) -> Result<(), Error> {
-    let total = e.total.filter(|_| t.has_progress());
+    let total = e.total.filter(|_| t.has_total());
     let mut all: Vec<(Pass, u32)> = e.passes.iter().map(|p| (*p, total.unwrap_or(0))).collect();
     let done = if t.has_progress() { e.done } else { 0 };
     if status != Status::Finished {
@@ -260,6 +268,7 @@ fn fill(tx: &Transaction, id: i64, e: &Entry, o: &Options, fresh: bool, report: 
         })
         .optional()?;
     let Some((t, status, unscored, unreviewed, title)) = work else { return Ok(None) };
+    let e = &in_unit(e, t);
     let mut changed = false;
     if let (true, Some(score)) = (unscored, e.score) {
         changed |= tx.execute("UPDATE work SET score = ?2 WHERE id = ?1", params![id, score])? > 0;
@@ -311,7 +320,7 @@ fn times(tx: &Transaction, id: i64, e: &Entry, (t, status): (MediaType, Status),
         // Nothing was recorded of it but the plan.
         if have.iter().all(|p| p.pass == Pass::default() && p.rest.1 == 0) {
             tx.execute("DELETE FROM pass WHERE work_id = ?1", [id])?;
-            tx.execute("UPDATE work SET status = ?2, total = coalesce(total, ?3) WHERE id = ?1", params![id, to_text(&to), e.total.filter(|_| t.has_progress())])?;
+            tx.execute("UPDATE work SET status = ?2, total = coalesce(total, ?3) WHERE id = ?1", params![id, to_text(&to), e.total.filter(|_| t.has_total())])?;
             let total: Option<u32> = tx.query_row("SELECT total FROM work WHERE id = ?1", [id], |r| r.get(0))?;
             let done = total.map_or(e.done, |n| e.done.min(n));
             stand(tx, id, &Entry { total, done, ..e.clone() }, to, t)?;
@@ -585,6 +594,34 @@ mod tests {
             assert_eq!((report.kept.len(), counts(&report)), (1, (0, 1, 1)));
             let heat = works::get(conn, 1).unwrap();
             assert_eq!((heat.status, times(&heat).len()), (Status::Finished, 3));
+        });
+    }
+
+    #[test]
+    fn what_the_file_counts_in_something_else_is_left_out() {
+        let seen = |t, total| Entry { status: Some(Status::Finished), passes: vec![on("2024-05-05")], done: total, total: Some(total), ..entry(t, "Spirit", Some(2001), &[]) };
+        let numbers = |conn: &Connection| (works::get(conn, 1).unwrap().total, works::get(conn, 1).unwrap().passes[0].done);
+        let plans = Options { plans: true, ..ALL };
+        let film = |code: &str, id| {
+            let mut film = row(seen(Anime, 1), code, id);
+            film.found[0].found.media_type = Movie;
+            film
+        };
+        // An anime film has one episode, and the movie of the list counts minutes.
+        with(&[(Movie, "Spirit", Some(2001), "", Status::Planned, &[])], |conn| {
+            run(conn, &[film("", Some(1))], &plans);
+            assert_eq!((numbers(conn), times(&works::get(conn, 1).unwrap())), ((None, 0), vec![on("2024-05-05")]));
+        });
+        // So does a new one, when a movie was picked for it.
+        with(&[], |conn| {
+            run(conn, &[film("movie/129", None)], &ALL);
+            assert_eq!(numbers(conn), (None, 0));
+        });
+        with(&[(Series, "Spirit", Some(2001), "", Status::Planned, &[])], |conn| {
+            let mut show = row(seen(Anime, 12), "", Some(1));
+            show.found[0].found.media_type = Series;
+            run(conn, &[show], &plans);
+            assert_eq!(numbers(conn), (Some(12), 12), "both count episodes");
         });
     }
 

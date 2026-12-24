@@ -10,7 +10,7 @@ import type { Found, Status, WorkCard } from "./types";
 // What the buttons over a cover do, in the search, in Discover and at home.
 
 /** Whether the screen shows covers of what the Sources found. */
-export const onCovers = () => ["search", "discover", "home", "season"].includes(app.route.screen);
+export const onCovers = () => ["search", "discover", "home", "calendar"].includes(app.route.screen);
 
 /** Bookmark and Add as: the result becomes a work, which Undo deletes. One that was already in the list only says so, and keeps its status. */
 async function addFound(f: Found, status: Status, said: string) {

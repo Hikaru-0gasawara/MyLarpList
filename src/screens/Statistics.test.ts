@@ -59,11 +59,10 @@ beforeEach(async () => {
 });
 afterEach(() => vi.useRealTimers());
 
-test("it asks for the types that are on, this year, and opens with a sentence", async () => {
+test("it asks for the types that are on, this year, and without any hours opens with what was finished", async () => {
   render(Statistics);
   const opening = await screen.findByText((_, e) => e?.classList.contains("big") === true);
   expect(opening.textContent).toBe("You finished 12 movies, 5 anime and 3 books in 2026.");
-  expect([...opening.querySelectorAll("em")].map((e) => e.textContent)).toEqual(["12", "5", "3"]); // the counts, not the year
   expect(api.getStats).toHaveBeenCalledWith(["movie", "series", "anime", "manga", "book"], "this_year");
   expect(screen.getByRole("heading", { name: t.stats.days.title })).toBeTruthy();
   expect(screen.getByRole("heading", { name: t.stats.pile.title })).toBeTruthy();
@@ -263,7 +262,15 @@ const lines = (box: HTMLElement) => [...box.querySelectorAll("ol > li > button")
 test("the top content is by score, time or days, and a line opens its work", async () => {
   full();
   render(Statistics);
-  expect(await screen.findByText("About 6 hours, by the lengths your Sources give.")).toBeTruthy();
+  // The time first, and what was finished after it. A work without a length is not one of those the time was spent with.
+  const opening = await screen.findByText((_, e) => e?.classList.contains("big") === true);
+  expect(opening.textContent).toBe("You spent 6 hours with 3 different works in 2026.");
+  expect([...opening.querySelectorAll("em")].map((e) => e.textContent)).toEqual(["6", "3"]); // not the year
+  expect(screen.getByText(/^You finished .* in 2026\.$/)).toBeTruthy();
+  await fireEvent.change(screen.getByLabelText(t.stats.type), { target: { value: "movie" } });
+  expect(screen.getByText((_, e) => e?.classList.contains("big") === true).textContent).toBe("You spent 6 hours with 3 different movies in 2026.");
+  expect(t.stats.spent(4000, 357, "all", t.types)).toBe("You spent 4,000 hours with 357 different works");
+  expect(t.stats.spent(1, 1, "music", t.types)).toBe("You spent 1 hour with 1 album");
   const box = await region(t.stats.content.title);
   expect(lines(box)).toEqual(["Hereditary", "Dracula", "It", "Smile"]);
   await fireEvent.click(within(box).getByRole("button", { name: t.stats.content.by.time }));

@@ -50,7 +50,7 @@
 {/if}
 
 <style>
-  dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin:0}
+  dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(max(190px,(100% - 36px)/4),1fr));gap:12px;margin:0}
   .panel{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 12px;align-content:start;padding:14px 16px}
   .panel>:global(svg.ic){grid-row:1/3;width:38px;height:38px;padding:9px;border-radius:50%;color:color-mix(in srgb,var(--h) 78%,var(--ink));background:color-mix(in srgb,var(--h) 20%,transparent)}
   dt{font-size:.86em;overflow-wrap:anywhere}

@@ -89,7 +89,7 @@ pub struct Dot {
     pub on: NaiveDate,
 }
 
-/// A work with something done in the stretch: the finishes, the days with progress or a finish, and how many minutes its finishes took, when a Source told its length.
+/// A work with something done in the stretch: the finishes, the days with progress or a finish, and how many minutes were spent on it, when a Source told its length: its finishes, and how far a time that is not over went.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Seen {
     pub id: i64,
@@ -190,10 +190,19 @@ fn length(w: &WorkCard, runtime: Option<&str>) -> Option<u32> {
         MediaType::Movie | MediaType::Video | MediaType::Music => one?,
         MediaType::Series | MediaType::Anime | MediaType::Podcast => one?.checked_mul(w.total?)?,
         MediaType::Audiobook => w.total.or(one)?,
-        // A game takes the hours that the person wrote in each pass.
         MediaType::Game | MediaType::Manga | MediaType::Book | MediaType::Comic | MediaType::BoardGame => return None,
     };
     (1..=600_000).contains(&all).then_some(all) // more than a year is a mistake of a Source
+}
+
+/// How many minutes one of what the type counts takes.
+fn each(w: &WorkCard, runtime: Option<&str>) -> Option<u32> {
+    match w.media_type {
+        MediaType::Movie | MediaType::Video | MediaType::Music | MediaType::Audiobook => Some(1),
+        MediaType::Series | MediaType::Anime | MediaType::Podcast => runtime.and_then(|r| r.strip_suffix(" min")?.parse().ok()),
+        MediaType::Game => Some(60),
+        MediaType::Manga | MediaType::Book | MediaType::Comic | MediaType::BoardGame => None,
+    }
 }
 
 /// "117 min" of each work, from the facts of its Source.
@@ -212,11 +221,13 @@ pub fn compute(conn: &Connection, types: &[MediaType], period: Period, today: Na
     let mut fins: Vec<Fin> = vec![];
     let mut at_hand: Vec<(NaiveDate, usize)> = vec![]; // (day, hour) of a finish pressed in the app
     let mut newest_undated = vec![false; cards.len()];
-    let mut stmt = conn.prepare("SELECT work_id, finished_on, finished_time, done FROM pass ORDER BY id")?;
-    for row in stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, date(r.get(1)?)?, r.get::<_, Option<String>>(2)?, r.get(3)?)))? {
-        let (id, on, time, done) = row?;
+    let mut started: Vec<Option<NaiveDate>> = vec![None; cards.len()]; // the newest pass
+    let mut stmt = conn.prepare("SELECT work_id, finished_on, finished_time, done, started_on FROM pass ORDER BY id")?;
+    for row in stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, date(r.get(1)?)?, r.get::<_, Option<String>>(2)?, r.get(3)?, date(r.get(4)?)?)))? {
+        let (id, on, time, done, start) = row?;
         let Some(&w) = index.get(&id) else { continue };
         newest_undated[w] = on.is_none();
+        started[w] = start;
         if let Some(on) = on {
             fins.push(Fin { w, on: Some(on), done });
             if let Some(h) = hour(time) {
@@ -233,17 +244,19 @@ pub fn compute(conn: &Connection, types: &[MediaType], period: Period, today: Na
 
     // Events: the days of progress, and the last day of a drop and of a score.
     let mut progress: Vec<(NaiveDate, usize)> = vec![];
+    let mut marks: Vec<Vec<(NaiveDate, u32)>> = vec![vec![]; cards.len()]; // how far each day of progress went
     let mut dropped_on: Vec<Option<NaiveDate>> = vec![None; cards.len()];
     let mut scored_on: Vec<Option<NaiveDate>> = vec![None; cards.len()];
     let mut when = [[0u32; 24]; 7];
-    let mut stmt = conn.prepare("SELECT work_id, kind, on_date, at_time FROM event")?;
-    let events = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, date(r.get(2)?)?, r.get::<_, Option<String>>(3)?)))?;
+    let mut stmt = conn.prepare("SELECT work_id, kind, on_date, at_time, done FROM event")?;
+    let events = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, date(r.get(2)?)?, r.get::<_, Option<String>>(3)?, r.get::<_, Option<u32>>(4)?)))?;
     for row in events {
-        let (id, kind, on, at) = row?;
+        let (id, kind, on, at, done) = row?;
         let (Some(&w), Some(on)) = (index.get(&id), on) else { continue };
         match kind.as_str() {
             "progress" => {
                 progress.push((on, w));
+                marks[w].extend(done.map(|done| (on, done)));
                 if now.has(on) {
                     if let Some(h) = hour(at) {
                         when[on.weekday().num_days_from_sunday() as usize][h] += 1;
@@ -398,16 +411,34 @@ pub fn compute(conn: &Connection, types: &[MediaType], period: Period, today: Na
         ws.into_iter().for_each(|w| *days_of.entry(*w).or_default() += 1);
     }
     let runtimes = runtimes(conn)?;
+    // How far a time that is not over went in the stretch.
+    // shortcut: what was done of a work before the year it was finished counts in the year of the finish; split it by the marks if a year must be exact.
+    let going = |w: usize| {
+        if !newest_undated[w] || !matches!(cards[w].status, Status::InProgress | Status::Dropped) {
+            return 0;
+        }
+        if now.from.is_none() && now.to.is_none() {
+            return cards[w].done;
+        }
+        let mine = || marks[w].iter().filter(|(on, _)| started[w].is_none_or(|s| *on >= s));
+        let inside = || mine().filter(|(on, _)| now.has(*on));
+        let before = mine().filter(|(on, _)| now.from.is_some_and(|from| *on < from)).max();
+        // One that began before and was never marked then, as one that was imported: its first mark is where it stood.
+        // shortcut: with no day of its start all of it counts at its first mark, as of one added today; have the import keep where a work stood if that must be exact.
+        let stood = before.or_else(|| inside().min().filter(|_| started[w].is_some_and(|s| now.from.is_some_and(|from| s < from)))).map_or(0, |(_, done)| *done);
+        // A time that began again on the day the last one ended has the mark of both.
+        inside().max().map_or(0, |(_, done)| *done).min(cards[w].done).saturating_sub(stood)
+    };
     let mut seen: Vec<Seen> = (0..cards.len())
-        .filter(|w| days_of.contains_key(w) || times.contains_key(w))
+        .filter(|w| days_of.contains_key(w) || times.contains_key(w) || going(*w) > 0)
         .map(|w| {
             let n = times.get(&w).map_or(0, |t| t.0);
-            let minutes = if cards[w].media_type == MediaType::Game {
-                fins.iter().filter(|f| f.w == w && now.has_or_undated(f.on)).try_fold(0u32, |sum, f| sum.checked_add(f.done.checked_mul(60)?))
-            } else {
-                length(&cards[w], runtimes.get(&cards[w].id).map(String::as_str)).and_then(|all| all.checked_mul(n))
-            };
-            let minutes = minutes.filter(|m| *m > 0);
+            let runtime = runtimes.get(&cards[w].id).map(String::as_str);
+            // Without a length, as every game, it is what the person wrote of each time.
+            let written = || fins.iter().filter(|f| f.w == w && now.has_or_undated(f.on)).try_fold(0u32, |sum, f| sum.checked_add(f.done.checked_mul(each(&cards[w], None)?)?));
+            let over = length(&cards[w], runtime).map_or_else(written, |all| all.checked_mul(n));
+            let left = each(&cards[w], runtime).and_then(|one| one.checked_mul(going(w)));
+            let minutes = over.unwrap_or(0).checked_add(left.unwrap_or(0)).filter(|m| *m > 0);
             Seen { id: cards[w].id, times: n, days: days_of.get(&w).copied().unwrap_or(0), minutes }
         })
         .collect();
@@ -529,7 +560,36 @@ mod tests {
         c.execute("INSERT INTO pass (work_id, finished_on, done) VALUES (?1, '2025-04-01', 10), (?1, NULL, 2)", [game]).unwrap();
         c.execute("UPDATE work SET status = 'in_progress' WHERE id = ?1", [game]).unwrap();
         let hours = |p| run(&c, p).seen.into_iter().find(|s| s.id == game).unwrap().minutes;
-        assert_eq!((hours(Period::ThisYear), hours(Period::All)), (Some(1800), Some(2400)));
+        assert_eq!((hours(Period::ThisYear), hours(Period::All)), (Some(1800), Some(2520)), "the 2 hours of the time that goes on have no day, so they are of all time only");
+        // A series left midway: each year has the episodes of its own days. A movie stopped at a minute has those minutes.
+        let on = finished(&mut c, MediaType::Series, "Going on", None, None);
+        let half = finished(&mut c, MediaType::Movie, "Half", None, None);
+        for (id, done) in [(on, 8), (half, 30)] {
+            c.execute("UPDATE work SET status = 'in_progress', total = 100 WHERE id = ?1", [id]).unwrap();
+            c.execute("UPDATE pass SET done = ?2 WHERE work_id = ?1", params![id, done]).unwrap();
+            c.execute(r#"INSERT INTO work_extra (work_id, kind, source, json, fetched_on) VALUES (?1, 'facts', 'tmdb', '[{"key":"runtime","value":"50 min"}]', '2026-12-01')"#, [id]).unwrap();
+        }
+        for (id, day, done) in [(on, "2025-11-01", 5), (on, "2026-02-01", 6), (on, "2026-02-09", 8), (half, "2026-02-09", 30)] {
+            c.execute("INSERT INTO event (work_id, kind, on_date, done) VALUES (?1, 'progress', ?2, ?3)", params![id, day, done]).unwrap();
+        }
+        let short = finished(&mut c, MediaType::Movie, "No length", Some("2026-03-01"), None);
+        c.execute("UPDATE pass SET done = 95 WHERE work_id = ?1", [short]).unwrap();
+        let spent = |p, id| run(&c, p).seen.into_iter().find(|s| s.id == id).and_then(|s| s.minutes);
+        assert_eq!([Period::Year(2025), Period::ThisYear, Period::All].map(|p| spent(p, on)), [Some(250), Some(150), Some(400)]);
+        assert_eq!([Period::Year(2025), Period::ThisYear, Period::All].map(|p| spent(p, half)), [None, Some(30), Some(30)]);
+        // One that was imported in the middle, and began in another year, counts from its first mark.
+        c.execute("UPDATE pass SET started_on = '2025-05-05', done = 40 WHERE work_id = ?1", [on]).unwrap();
+        c.execute("DELETE FROM event WHERE work_id = ?1", [on]).unwrap();
+        for (day, done) in [("2026-02-01", 38), ("2026-02-09", 40)] {
+            c.execute("INSERT INTO event (work_id, kind, on_date, done) VALUES (?1, 'progress', ?2, ?3)", params![on, day, done]).unwrap();
+        }
+        assert_eq!(spent(Period::ThisYear, on), Some(100));
+        // It ended and began again on the same day: the mark of that day is of the time that is over.
+        c.execute("UPDATE pass SET started_on = '2026-02-01', finished_on = '2026-02-09', done = 100 WHERE work_id = ?1", [on]).unwrap();
+        c.execute("INSERT INTO pass (work_id, started_on, done) VALUES (?1, '2026-02-09', 0)", [on]).unwrap();
+        assert_eq!(spent(Period::ThisYear, on), Some(5000));
+        // A movie that no Source gave a length keeps the minutes the person wrote, also when it is over.
+        assert_eq!(spent(Period::ThisYear, short), Some(95));
         assert_eq!(run(&c, Period::ThisYear).people.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), ["Avery Sample"]);
     }
 

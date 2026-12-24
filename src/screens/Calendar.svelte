@@ -8,6 +8,7 @@
   import AskedLine from "../lib/parts/AskedLine.svelte";
   import Cover from "../lib/parts/Cover.svelte";
   import Icon from "../lib/parts/Icon.svelte";
+  import PageTitle from "../lib/parts/PageTitle.svelte";
   import ScheduleForm from "../lib/parts/ScheduleForm.svelte";
   import ScheduleRow from "../lib/parts/ScheduleRow.svelte";
   import Thumb from "../lib/parts/Thumb.svelte";
@@ -15,12 +16,13 @@
   import { app, fail, go, inOrder, notify, shownWorks } from "../lib/state.svelte";
   import { t } from "../lib/strings";
   import type { CalendarDates, MediaType, Out } from "../lib/types";
+  import Season from "./Season.svelte";
   import { set } from "./settings/set";
 
   const x = t.calendar;
   const WEEKDAYS = t.stats.when.weekdays;
   const MONTH = new Intl.DateTimeFormat("en", { month: "long", year: "numeric", timeZone: "UTC" });
-  type View = "month" | "weeks" | "list";
+  type View = keyof typeof x.views;
   const VIEWS = Object.entries(x.views) as [View, string][];
   const WEEKS = 3;
   /** How many dates a day shows before the rest is counted: in the month, in the 3 weeks, and of the releases in the list. */
@@ -52,9 +54,9 @@
   const active = $derived(works.filter((w) => w.status !== "dropped"));
   const ofType = (c: CalendarDates): CalendarDates => (type === "all" ? c : { ...c, schedules: c.schedules.filter((s) => s.work_id !== null) });
 
-  // What comes out besides the list, of the types that say it and that the person did not turn off.
-  const dated = $derived(types.filter((key) => DATED.includes(key)));
-  const wanted = $derived(app.settings.releases ? dated.filter((key) => (type === "all" || key === type) && !app.settings.releases_off.includes(key)) : []);
+  // What comes out besides the list, of every type that says it, also one that is off in the menu, but for those the person turned off here.
+  const dated = $derived(type === "all" ? DATED : DATED.filter((key) => key === type));
+  const wanted = $derived(app.settings.releases && view !== "season" ? dated.filter((key) => !app.settings.releases_off.includes(key)) : []);
   const answers = $derived(wanted.map((key) => releasedOf(key, from, to)));
   const waiting = $derived(answers.some((a) => !a?.reply));
 
@@ -194,138 +196,143 @@
 
 <!-- Left open past midnight, it is another day when the person comes back. -->
 <svelte:window onfocus={() => (now = today())} onwheel={stay} onkeydown={stay} onpointerdown={stay} />
-<h1 tabindex="-1" bind:this={heading}>{t.pages.calendar}</h1>
+<PageTitle name={t.pages.calendar} bind:heading />
 
 <div class="tools">
-  <div class="turn">
-    <button class="btn round" aria-label={view === "weeks" ? x.beforeWeeks : x.before} title={view === "weeks" ? x.beforeWeeks : x.before} onclick={() => step(-1)}><Icon name="earlier" /></button>
-    <button class="btn round" aria-label={view === "weeks" ? x.afterWeeks : x.after} title={view === "weeks" ? x.afterWeeks : x.after} onclick={() => step(1)}><Icon name="right" /></button>
-    <h2 id="{uid}-month" aria-live="polite">{name}</h2>
-    {#if away}<button class="btn" onclick={toToday}>{x.today}</button>{/if}
-  </div>
-  <select aria-label={x.type} bind:value={() => type, (to: MediaType | "all") => (app.calendar.type = to)}>
-    <option value="all">{t.types.all.many}</option>
-    {#each types as key (key)}<option value={key}>{t.types[key].many}</option>{/each}
-  </select>
   <div class="seg" role="group" aria-label={x.view}>
     {#each VIEWS as [key, text] (key)}<button aria-pressed={view === key} onclick={() => look(key)}>{text}</button>{/each}
   </div>
-  <button class="btn" title={x.exportHint} disabled={saving} bind:this={exportButton} onclick={save}>{x.export}</button>
-  <button class="btn main" onclick={() => form?.show(null)}><Icon name="plus" />{x.new}</button>
+  {#if view !== "season"}
+    <div class="turn">
+      <button class="btn round" aria-label={view === "weeks" ? x.beforeWeeks : x.before} title={view === "weeks" ? x.beforeWeeks : x.before} onclick={() => step(-1)}><Icon name="earlier" /></button>
+      <button class="btn round" aria-label={view === "weeks" ? x.afterWeeks : x.after} title={view === "weeks" ? x.afterWeeks : x.after} onclick={() => step(1)}><Icon name="right" /></button>
+      <h2 id="{uid}-month" aria-live="polite">{name}</h2>
+      {#if away}<button class="btn" onclick={toToday}>{x.today}</button>{/if}
+    </div>
+    <select aria-label={x.type} bind:value={() => type, (to: MediaType | "all") => (app.calendar.type = to)}>
+      <option value="all">{t.types.all.many}</option>
+      {#each types as key (key)}<option value={key}>{t.types[key].many}</option>{/each}
+    </select>
+    <button class="btn" title={x.exportHint} disabled={saving} bind:this={exportButton} onclick={save}>{x.export}</button>
+    <button class="btn main" onclick={() => form?.show(null)}><Icon name="plus" />{x.new}</button>
+  {/if}
 </div>
-{#if dated.length}
-  <div class="coming">
-    <label class="switch" title={x.releasesHint}><input type="checkbox" role="switch" checked={app.settings.releases} onchange={(e) => void set({ releases: e.currentTarget.checked })} />{x.releases}</label>
-    {#if app.settings.releases}
-      <div class="chips" role="group" aria-label={x.releaseTypes}>
-        {#each type === "all" ? dated : dated.filter((key) => key === type) as key (key)}
-          {@const on = !app.settings.releases_off.includes(key)}
-          <button class="chip" aria-pressed={on} onclick={() => void show(key, !on)}>{#if on}<Icon name="check" />{/if}{t.types[key].many}</button>
-        {/each}
-      </div>
-      {#if waiting && wanted.length}<span class="dim">{t.discover.asking}</span>{/if}
-    {/if}
-  </div>
-{/if}
-
-{#if !dates}
-  <!-- Keeps the height, so that Back can return to where this page was scrolled. -->
-  <p class="sr">{x.loading}</p>
-  <div style:height="{app.scroll + innerHeight}px"></div>
+{#if view === "season"}
+  <Season {now} />
 {:else}
-  {#if view !== "list"}
-    <table class:weeks={view === "weeks"} aria-labelledby="{uid}-month">
-      <thead>
-        <tr>{#each weeks[0] as day (day)}{@const weekday = WEEKDAYS[weekdayOf(day)]}<th scope="col"><abbr title={weekday}>{weekday.slice(0, 3)}</abbr></th>{/each}</tr>
-      </thead>
-      <tbody>
-        {#each weeks as week (week[0])}
-          <tr>
-            {#each week as day (day)}
-              {@const list = byDay.get(day) ?? []}
-              <td class:out={view === "month" && !day.startsWith(month)} aria-current={day === now ? "date" : undefined}>
-                <!-- The 3 weeks may be of two months: the first day of each says which. -->
-                <span class="num">{Number(day.slice(8))}{view === "weeks" && (day === from || day.endsWith("-01")) ? ` ${MONTHS[Number(day.slice(5, 7)) - 1]}` : ""}</span>
-                {#each list.slice(0, fit) as e (e.id)}
-                  {@const what = [sayWhat(e), sayWho(e, now)].filter(Boolean).join(", ")}
-                  <button class="date" class:told={e.kind !== "schedule" && !e.out} class:new={e.out} data-date={e.id} title="{e.title}: {what}" onclick={() => open(e)}>
-                    {@render art(e.work, e.out)}
-                    <span class="text"><b>{e.title}</b>{#if brief(e)}<i>{brief(e)}</i>{/if}<span class="sr">{what}</span></span>
-                  </button>
-                {/each}
-                {#if list.length > fit}<button class="more" aria-label={x.moreOn(list.length - fit, formatDay(day, app.settings))} onclick={() => openDay(day)}>{x.more(list.length - fit)}</button>{/if}
-              </td>
-            {/each}
-          </tr>
-        {/each}
-      </tbody>
-    </table>
-  {:else}
-    {#if passed}<button class="btn earlier" onclick={() => openDay(days[0][0])}>{x.earlier(passed)}</button>{/if}
-    {#each days.slice(passed) as [day, list] (day)}
-      {@const [mineOf, news] = [list.filter((e) => !e.out), list.filter((e) => e.out)]}
-      {@const few = !app.calendar.open.includes(day) && news.length > FIT_LIST + 1}
-      <section>
-        <h3 id="{uid}-{day}" tabindex="-1">{day === now ? `${x.today}, ` : day === plus(now, 1) ? `${x.tomorrow}, ` : ""}{WEEKDAYS[weekdayOf(day)]}, {formatDay(day, app.settings)}</h3>
-        {#if mineOf.length}<ul>
-          {#each mineOf as e (e.id)}
-            <li>
-              <button class="line" class:told={e.kind !== "schedule"} data-date={e.id} onclick={() => open(e)}>
-                {@render art(e.work)}
-                <span class="text"><b>{e.title}</b><span class="dim">{[sayWhat(e), sayWho(e, now)].filter(Boolean).join(", ")}</span></span>
-                {#if e.time}<i>{formatTime(e.time, app.settings)}</i>{/if}
-              </button>
-            </li>
+  {#if dated.length}
+    <div class="coming">
+      <label class="switch" title={x.releasesHint}><input type="checkbox" role="switch" checked={app.settings.releases} onchange={(e) => void set({ releases: e.currentTarget.checked })} />{x.releases}</label>
+      {#if app.settings.releases}
+        <div class="chips" role="group" aria-label={x.releaseTypes}>
+          {#each dated as key (key)}
+            {@const on = !app.settings.releases_off.includes(key)}
+            <button class="chip" aria-pressed={on} onclick={() => void show(key, !on)}>{#if on}<Icon name="check" />{/if}{t.types[key].many}</button>
           {/each}
-        </ul>{/if}
-        {#if news.length}
-          <ul class="news" aria-label={x.allReleases(formatDay(day, app.settings))}>
-            {#each few ? news.slice(0, FIT_LIST) : news as e (e.id)}
+        </div>
+        {#if waiting && wanted.length}<span class="dim">{t.discover.asking}</span>{/if}
+      {/if}
+    </div>
+  {/if}
+
+  {#if !dates}
+    <!-- Keeps the height, so that Back can return to where this page was scrolled. -->
+    <p class="sr">{x.loading}</p>
+    <div style:height="{app.scroll + innerHeight}px"></div>
+  {:else}
+    {#if view !== "list"}
+      <table class:weeks={view === "weeks"} aria-labelledby="{uid}-month">
+        <thead>
+          <tr>{#each weeks[0] as day (day)}{@const weekday = WEEKDAYS[weekdayOf(day)]}<th scope="col"><abbr title={weekday}>{weekday.slice(0, 3)}</abbr></th>{/each}</tr>
+        </thead>
+        <tbody>
+          {#each weeks as week (week[0])}
+            <tr>
+              {#each week as day (day)}
+                {@const list = byDay.get(day) ?? []}
+                <td class:out={view === "month" && !day.startsWith(month)} aria-current={day === now ? "date" : undefined}>
+                  <!-- The 3 weeks may be of two months: the first day of each says which. -->
+                  <span class="num">{Number(day.slice(8))}{view === "weeks" && (day === from || day.endsWith("-01")) ? ` ${MONTHS[Number(day.slice(5, 7)) - 1]}` : ""}</span>
+                  {#each list.slice(0, fit) as e (e.id)}
+                    {@const what = [sayWhat(e), sayWho(e, now)].filter(Boolean).join(", ")}
+                    <button class="date" class:told={e.kind !== "schedule" && !e.out} class:new={e.out} data-date={e.id} title="{e.title}: {what}" onclick={() => open(e)}>
+                      {@render art(e.work, e.out)}
+                      <span class="text"><b>{e.title}</b>{#if brief(e)}<i>{brief(e)}</i>{/if}<span class="sr">{what}</span></span>
+                    </button>
+                  {/each}
+                  {#if list.length > fit}<button class="more" aria-label={x.moreOn(list.length - fit, formatDay(day, app.settings))} onclick={() => openDay(day)}>{x.more(list.length - fit)}</button>{/if}
+                </td>
+              {/each}
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    {:else}
+      {#if passed}<button class="btn earlier" onclick={() => openDay(days[0][0])}>{x.earlier(passed)}</button>{/if}
+      {#each days.slice(passed) as [day, list] (day)}
+        {@const [mineOf, news] = [list.filter((e) => !e.out), list.filter((e) => e.out)]}
+        {@const few = !app.calendar.open.includes(day) && news.length > FIT_LIST + 1}
+        <section>
+          <h3 id="{uid}-{day}" tabindex="-1">{day === now ? `${x.today}, ` : day === plus(now, 1) ? `${x.tomorrow}, ` : ""}{WEEKDAYS[weekdayOf(day)]}, {formatDay(day, app.settings)}</h3>
+          {#if mineOf.length}<ul>
+            {#each mineOf as e (e.id)}
               <li>
-                <button class="new" data-date={e.id} onclick={() => open(e)}>
-                  {@render art(e.work, e.out)}
-                  <span class="text"><b>{e.title}</b><span class="dim">{[sayWhat(e), e.time && formatTime(e.time, app.settings), sayWho(e, now)].filter(Boolean).join(", ")}</span></span>
+                <button class="line" class:told={e.kind !== "schedule"} data-date={e.id} onclick={() => open(e)}>
+                  {@render art(e.work)}
+                  <span class="text"><b>{e.title}</b><span class="dim">{[sayWhat(e), sayWho(e, now)].filter(Boolean).join(", ")}</span></span>
+                  {#if e.time}<i>{formatTime(e.time, app.settings)}</i>{/if}
                 </button>
               </li>
             {/each}
-          </ul>
-          {#if few}<button class="more" aria-label={x.moreOn(news.length - FIT_LIST, formatDay(day, app.settings))} onclick={() => openRest(day)}>{x.more(news.length - FIT_LIST)}</button>{/if}
-        {/if}
-      </section>
-    {/each}
-  {/if}
-  {#if view !== "weeks" && days.length === passed && (view === "list" || !days.length) && !(waiting && wanted.length)}<p class="dim none">{passed ? x.emptyRest(name) : x.emptyMonth(name)}</p>{/if}
-  {#if days.some(([, list]) => list.some((e) => e.source && !e.out))}<p class="dim legend">{x.legend}</p>{/if}
-  {#if app.settings.releases}
-    {#if days.some(([, list]) => list.some((e) => e.out))}<p class="dim legend">{x.releasesLegend}</p>{/if}
-    {#if type !== "all" && !DATED.includes(type)}<p class="dim legend">{x.noneKnown(kindOf(type))}</p>{/if}
-    {#if wanted.some((_, i) => nobody(answers[i]))}
-      <div class="needs">
-        {#each wanted.filter((_, i) => nobody(answers[i])) as key (key)}<p class="dim legend">{x.needs[key]}</p>{/each}
-        <button class="btn" onclick={() => go({ screen: "settings", tab: "sources" })}>{t.found.openSources}</button>
-      </div>
+          </ul>{/if}
+          {#if news.length}
+            <ul class="news" aria-label={x.allReleases(formatDay(day, app.settings))}>
+              {#each few ? news.slice(0, FIT_LIST) : news as e (e.id)}
+                <li>
+                  <button class="new" data-date={e.id} onclick={() => open(e)}>
+                    {@render art(e.work, e.out)}
+                    <span class="text"><b>{e.title}</b><span class="dim">{[sayWhat(e), e.time && formatTime(e.time, app.settings), sayWho(e, now)].filter(Boolean).join(", ")}</span></span>
+                  </button>
+                </li>
+              {/each}
+            </ul>
+            {#if few}<button class="more" aria-label={x.moreOn(news.length - FIT_LIST, formatDay(day, app.settings))} onclick={() => openRest(day)}>{x.more(news.length - FIT_LIST)}</button>{/if}
+          {/if}
+        </section>
+      {/each}
     {/if}
-    {#if wanted.length}<div class="asked"><AskedLine {answers} onagain={() => askReleased(wanted, from, to, true)} /></div>{/if}
-  {/if}
+    {#if view !== "weeks" && days.length === passed && (view === "list" || !days.length) && !(waiting && wanted.length)}<p class="dim none">{passed ? x.emptyRest(name) : x.emptyMonth(name)}</p>{/if}
+    {#if days.some(([, list]) => list.some((e) => e.source && !e.out))}<p class="dim legend">{x.legend}</p>{/if}
+    {#if app.settings.releases}
+      {#if days.some(([, list]) => list.some((e) => e.out))}<p class="dim legend">{x.releasesLegend}</p>{/if}
+      {#if type !== "all" && !DATED.includes(type)}<p class="dim legend">{x.noneKnown(kindOf(type))}</p>{/if}
+      {#if wanted.some((_, i) => nobody(answers[i]))}
+        <div class="needs">
+          {#each wanted.filter((_, i) => nobody(answers[i])) as key (key)}<p class="dim legend">{x.needs[key]}</p>{/each}
+          <button class="btn" onclick={() => go({ screen: "settings", tab: "sources" })}>{t.found.openSources}</button>
+        </div>
+      {/if}
+      {#if wanted.length}<div class="asked"><AskedLine {answers} onagain={() => askReleased(wanted, from, to, true)} /></div>{/if}
+    {/if}
 
-  <section class="mine">
-    <h2>{x.yours}</h2>
-    {#if mine.length}
-      <ul>
-        {#each mine as { schedule, work, title } (schedule.id)}
-          <li class="own">{@render art(work)}<ScheduleRow {schedule} {title} named onedit={() => form?.show(schedule)} /></li>
-        {/each}
-      </ul>
-    {:else}
-      <p class="dim">{x.none}</p>
-    {/if}
-  </section>
+    <section class="mine">
+      <h2>{x.yours}</h2>
+      {#if mine.length}
+        <ul>
+          {#each mine as { schedule, work, title } (schedule.id)}
+            <li class="own">{@render art(work)}<ScheduleRow {schedule} {title} named onedit={() => form?.show(schedule)} /></li>
+          {/each}
+        </ul>
+      {:else}
+        <p class="dim">{x.none}</p>
+      {/if}
+    </section>
+  {/if}
 {/if}
 <ScheduleForm bind:this={form} onchange={changed} />
 
 <style>
-  h1{outline:0}
-  .tools{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:16px 0 14px}
+  .tools{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:0 0 14px}
   .turn{display:flex;align-items:center;gap:6px;margin-right:auto}
   .turn h2{margin:0 8px 0 6px;min-width:8.6em}
   .round{padding:6px;border-radius:99px}

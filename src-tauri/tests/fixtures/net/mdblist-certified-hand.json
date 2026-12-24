@@ -1,0 +1,5 @@
+{"title":"The Tide","year":1999,"ratings":[
+{"source":"tomatoes","value":96,"score":96,"votes":210},
+{"source":"popcorn","value":93,"score":93,"votes":5000},
+{"source":"metacritic","value":81,"score":81,"votes":40}
+],"keywords":[{"id":1,"name":"certified-fresh"},{"id":2,"name":"certified-hot"},{"id":3,"name":"sea"}]}

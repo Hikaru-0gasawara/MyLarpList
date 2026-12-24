@@ -232,6 +232,8 @@ export interface ExternalRating {
   votes: number | null;
   via: string | null;
   fetched_on: string;
+  /** The seal of Rotten Tomatoes: Certified Fresh, or Verified Hot of its audience. */
+  certified?: boolean;
 }
 
 export interface WorkCard {

@@ -51,10 +51,9 @@ const type = async (value: string) => {
 };
 const names = () => [...document.querySelectorAll("[data-note]")].map((b) => b.textContent!.trim());
 const open = async () => {
-  const onchange = vi.fn();
-  const view = render(Notes, { id: ID, onchange });
+  const view = render(Notes, { id: ID });
   await vi.waitFor(() => expect(title()).toBeTruthy());
-  return { ...view, onchange };
+  return view;
 };
 
 test("the newest note opens, and one without a title goes by its first line", async () => {
@@ -75,10 +74,10 @@ test("what is typed goes with its note, also when another opens before it is sav
 });
 
 test("a new note takes the focus, and the closing window saves what is in it", async () => {
-  const { onchange } = await open();
+  await open();
   await fireEvent.click(screen.getByRole("button", { name: t.notes.new }));
   await vi.waitFor(() => expect(document.activeElement).toBe(title()));
-  expect([names()[0], onchange.mock.calls.length]).toEqual([t.notes.untitled, 1]);
+  expect(names()[0]).toBe(t.notes.untitled);
   await fireEvent.click(screen.getByRole("button", { name: t.notes.board.tool.sticky }));
   await fireEvent.keyDown(sheet(), { key: "Enter" });
   await fireEvent.input(sheet().querySelector("textarea")!, { target: { value: "Last words." } });
@@ -99,14 +98,14 @@ test("a text that is refused says so, and is still there after another note was 
 });
 
 test("a deleted note comes back with Undo, and the focus goes to the one that opens", async () => {
-  const { onchange } = await open();
+  await open();
   await type("Changed.");
   await fireEvent.click(screen.getByRole("button", { name: t.notes.delete }));
   await vi.waitFor(() => expect(names()).toEqual(["Kaneki reads."]));
   expect(document.activeElement?.textContent).toContain("Kaneki reads.");
   await act(() => app.toast!.undo!() as Promise<void>);
   expect(names()).toEqual(["Ghouls", "Kaneki reads."]);
-  expect([body(), onchange.mock.calls.length]).toEqual([["Changed."], 2]);
+  expect(body()).toEqual(["Changed."]);
 });
 
 test("a double click on Delete takes one note, the one it was pressed on", async () => {

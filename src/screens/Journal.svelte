@@ -6,6 +6,7 @@
   import Confirm from "../lib/parts/Confirm.svelte";
   import Cover from "../lib/parts/Cover.svelte";
   import Icon from "../lib/parts/Icon.svelte";
+  import PageTitle from "../lib/parts/PageTitle.svelte";
   import Stub from "../lib/parts/Stub.svelte";
   import { app, fail, go, inOrder } from "../lib/state.svelte";
   import { t } from "../lib/strings";
@@ -99,7 +100,7 @@
   }
 </script>
 
-<h1 tabindex="-1" bind:this={heading}>{t.pages.journal}</h1>
+<PageTitle name={t.pages.journal} bind:heading />
 
 {#if day}
   <button class="btn all" onclick={() => go({ screen: "journal", day: null })}><Icon name="back" />{t.journal.allDays}</button>
@@ -139,7 +140,6 @@
 <Confirm bind:this={sure} title={t.journal.removeTitle(pending?.entry.title ?? "")} text={t.journal.removeText} yes={t.journal.removeYes} onyes={remove} />
 
 <style>
-  h1:focus{outline:0}
   .all{margin-bottom:12px}
   section{margin-top:22px}
   h2{font:600 15px/1.2 var(--num);color:var(--dim);margin-bottom:8px}
@@ -150,6 +150,7 @@
   li.ticket{grid-template-columns:minmax(0,1fr) 112px auto;padding:0;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);overflow:clip}
   .main{display:grid;grid-template-columns:48px minmax(0,1fr);gap:12px;align-items:start;padding:8px}
   li.ticket .main{padding:10px}
+  li.ticket>:global(.stub){align-self:stretch}
   .art{aspect-ratio:2/3;border-radius:calc(var(--r)*.5);overflow:hidden;background:var(--raise)}
   .text{display:grid;gap:3px;min-width:0}
   .name{justify-self:start;max-width:100%;border:0;background:none;padding:0;text-align:left;font-weight:600;color:var(--ink);overflow-wrap:anywhere}

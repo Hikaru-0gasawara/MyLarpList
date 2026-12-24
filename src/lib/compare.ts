@@ -17,6 +17,8 @@ export const PUBLIC: Partial<Record<MediaType, string[]>> = {
   board_game: ["boardgamegeek"],
 };
 export const CRITICS = ["rotten_tomatoes", "metacritic", "opencritic"];
+/** The two scores of Rotten Tomatoes, which are shown and turned off together. */
+export const CRITICS_AND_AUDIENCE = ["rotten_tomatoes", "rotten_tomatoes_audience"];
 
 const wanted = (type: MediaType, off: string[]) => (PUBLIC[type] ?? []).filter((o) => !off.includes(o));
 

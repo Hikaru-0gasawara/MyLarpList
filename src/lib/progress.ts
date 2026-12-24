@@ -1,4 +1,4 @@
-import { KINDS, type Unit } from "./library";
+import { AT_ONCE, KINDS, type Unit } from "./library";
 import { t } from "./strings";
 import type { MediaType, WorkCard } from "./types";
 
@@ -17,14 +17,15 @@ function wholeLatest(latest: string | null) {
 
 const NONE = Infinity; // a line without a total goes last in the orders that need one
 
-/** The numbers of the progress of a work: those of its line in Progress. */
+/** The numbers of the progress of a work: those of its line in Progress. No unit and no numbers for what has none, nor for a movie or a game the person wrote none of. */
 export function numbersOf(w: Pick<WorkCard, "media_type" | "done" | "total" | "latest">): Omit<Line, "work"> {
-  const { done } = w;
+  const { done, media_type } = w;
+  if (!KINDS[media_type].unit || (!done && (AT_ONCE.includes(media_type) || media_type === "game"))) return { unit: null, done, total: null, soFar: false, percent: null, left: null };
   const latest = w.total ? null : wholeLatest(w.latest);
   const total = w.total || latest;
   // Caught up with a work still coming out is never "0 left": no percent and nothing left, so it sorts as a line with no total.
   const of = latest !== null && done >= latest ? null : total;
-  return { unit: KINDS[w.media_type].unit, done, total, soFar: !w.total && latest !== null, percent: of ? percentOf(done, of) : null, left: of ? Math.max(of - done, 0) : null };
+  return { unit: KINDS[media_type].unit, done, total, soFar: !w.total && latest !== null, percent: of ? percentOf(done, of) : null, left: of ? Math.max(of - done, 0) : null };
 }
 
 /** "45 of 120 chapters", "12 of 1,131 so far", or only "12 chapters" without a total. For a type with a unit. */

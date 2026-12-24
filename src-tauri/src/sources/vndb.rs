@@ -5,7 +5,7 @@ use super::dated::{Asking, Out};
 use super::lists::whole_day;
 use super::order::empty;
 use super::synopsis::tidy;
-use super::text::{crew, facts, optional, post_json, rating, year_of, PAGE};
+use super::text::{about, crew, facts, optional, post_json, rating, year_of, PAGE};
 use crate::found::{Details, Extra, Found, Person, Release, PEOPLE_MAX};
 use crate::net::{Fetch, NetError};
 use crate::works::MediaType;
@@ -232,6 +232,7 @@ fn record(f: &dyn Fetch, t: MediaType, filters: Value) -> Result<Option<Details>
             ("platforms", Some(vn["platforms"].as_array().into_iter().flatten().filter_map(|p| PLATFORMS.iter().find(|(code, _)| p == code)).map(|(_, name)| *name).collect::<Vec<_>>().join(", ")).filter(|p| !p.is_empty())),
             // "zh-Hans" is the Chinese language, in one of its scripts.
             ("language", vn["olang"].as_str().and_then(|l| l.split("-Han").next()).map(str::to_string)),
+            ("time_to_beat", vn["length_minutes"].as_u64().filter(|m| *m > 0).map(|m| about(m.saturating_add(30) / 60))),
             ("start", released.map(str::to_string)),
             ("age_rating", whole.iter().find_map(|r| r["minage"].as_u64()).map(|age| if age == 0 { "All ages".to_string() } else { format!("{age}+") })),
             ("also_known_as", Some(others.join("; ")).filter(|s| !s.is_empty())),
@@ -245,7 +246,6 @@ fn record(f: &dyn Fetch, t: MediaType, filters: Value) -> Result<Option<Details>
         synopsis: story(vn["description"].as_str().unwrap_or_default()),
         cover: safe(&vn["image"]),
         genres,
-        total: vn["length_minutes"].as_u64().filter(|m| *m > 0).map(|m| (m.saturating_add(30) / 60).max(1) as u32),
         // 1 is still in development: one that comes out in parts is already there.
         release: Some(match (vn["devstatus"].as_u64(), released) {
             (Some(1), Some(day)) if *day <= *chrono::Utc::now().date_naive().to_string() => Release::Running,
@@ -325,13 +325,13 @@ mod tests {
         let d = details(&rec, None, Game, "v17").unwrap();
         assert_eq!((d.title.as_str(), d.original_title.as_deref(), d.year, d.creator.as_str(), d.release), ("Ever17 -out of infinity-", Some("Ever17 -the out of infinity-"), Some(2002), "KID, SDR Project", Some(Release::Ended)));
         assert_eq!(d.synopsis, "Seven people are trapped in an underwater park.\nThey have 119 hours [five days] to get out.");
-        assert_eq!((d.cover.as_deref(), d.total), (Some("https://t.vndb.org/cv/12/79412.jpg"), Some(33)));
+        assert_eq!((d.cover.as_deref(), d.total), (Some("https://t.vndb.org/cv/12/79412.jpg"), None));
         // a tag that is a spoiler, or that it has little of, is no genre
         assert_eq!(d.genres, ["Mystery", "Drama", "Romance", "Science Fiction"]);
         assert_eq!((d.ratings[0].origin.as_str(), d.ratings[0].value, d.ratings[0].out_of, d.ratings[0].votes), ("vndb", 8.45, 10, Some(8894)));
         // the code of a trial, and of a collection, is not its own
         assert_eq!(d.codes, [("steam".to_string(), "3".to_string())]);
-        assert_eq!(facts_of(&d.extras), ["format: Visual novel", "developer: KID, SDR Project", "publisher: KID", "platforms: Windows, PlayStation 2, PSP", "language: ja", "start: 2002-08-29", "age_rating: 15+", "also_known_as: Ever 17; Ebaa Sebuntiin"]);
+        assert_eq!(facts_of(&d.extras), ["format: Visual novel", "developer: KID, SDR Project", "publisher: KID", "platforms: Windows, PlayStation 2, PSP", "language: ja", "time_to_beat: About 33 hours", "start: 2002-08-29", "age_rating: 15+", "also_known_as: Ever 17; Ebaa Sebuntiin"]);
         let [(_, Extra::Cast(cast)), (_, Extra::Crew(crew)), _] = &d.extras[..] else { panic!("{:?}", d.extras) };
         // the main ones first, no spoiler, and no explicit picture
         let people: Vec<_> = cast.iter().map(|p| (p.name.as_str(), p.role.as_str(), p.photo.is_some())).collect();

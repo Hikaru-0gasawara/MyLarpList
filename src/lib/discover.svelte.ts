@@ -49,7 +49,7 @@ function once(found: Found[]) {
 /** Reads out loud what came for a type, if that is still on screen: All shows only the first page, and one type its popular works or the ones from A to Z. */
 function tell(type: MediaType, list: Popular, about: "first" | "next" | "titles", text: string) {
   const { route } = app;
-  if (listOf(type, route.screen === "discover" && route.type === type ? app.narrow : anyWork()) !== list || route.screen !== "discover" || route.view) return;
+  if (listOf(type, route.screen === "discover" && route.type === type ? app.narrow : anyWork()) !== list || route.screen !== "discover" || (route.view && route.view !== "popular")) return;
   const ordered = app.letter !== null && !!list.reply.titles;
   if (route.type === "all" ? about === "first" : route.type === type && (about === "titles") === ordered) say(text);
 }

@@ -1,10 +1,14 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import { colorOf, filterWorks, STATUSES, statusCounts, statusName, tagChoices, topicChoices, workTopics, type Filters } from "../lib/library";
   import Cover from "../lib/parts/Cover.svelte";
-  import Icon from "../lib/parts/Icon.svelte";
+  import FilterButton from "../lib/parts/FilterButton.svelte";
+  import Icon, { type IconName } from "../lib/parts/Icon.svelte";
+  import PageTitle from "../lib/parts/PageTitle.svelte";
   import Plate from "../lib/parts/Plate.svelte";
   import Poster from "../lib/parts/Poster.svelte";
   import TagBar from "../lib/parts/TagBar.svelte";
+  import UsedFilters from "../lib/parts/UsedFilters.svelte";
   import { app, go, openAdd, PAGE, shownWorks } from "../lib/state.svelte";
   import { t } from "../lib/strings";
   import { tierOf } from "../lib/tier";
@@ -20,6 +24,7 @@
   const tierName = $derived(app.settings.tiers.find((x) => x.key === f.tier)?.name ?? "");
   const SORTS = Object.entries(t.library.sorts) as [Filters["sort"], string][];
   const VIEWS = Object.entries(t.library.views) as [Filters["view"], string][];
+  const DRAWN: Record<Filters["view"], IconName> = { covers: "all", wall: "wall", table: "table" };
   const columns = t.library.columns;
 
   // Other filters are another list, drawn again from its first page.
@@ -30,12 +35,24 @@
 
   const toggle = (topic: string) => filter({ topics: f.topics.includes(topic) ? f.topics.filter((x) => x !== topic) : [...f.topics, topic] });
   const toggleTag = (tag: string) => filter({ tags: f.tags.includes(tag) ? f.tags.filter((x) => x !== tag) : [...f.tags, tag] });
+  const NONE = { topics: [], tags: [], tier: null };
+
+  const used = $derived([
+    ...(f.tier ? [{ name: tierName, off: () => filter({ tier: null }) }] : []),
+    ...f.topics.map((name) => ({ name, off: () => toggle(name) })),
+    ...f.tags.map((name) => ({ name, tag: { color: tint(name) }, off: () => toggleTag(name) })),
+  ]);
+  let filters = $state<FilterButton>();
+  /** The button goes away with its click, so the focus goes to the filters. */
+  async function clear() {
+    filter({ status: "all", ...NONE });
+    await tick();
+    filters?.focus();
+  }
+  const tint = (tag: string) => colorOf(app.tags.find((x) => x.name === tag)?.color);
 </script>
 
-<div class="head">
-  <h1>{t.types[f.type].many}</h1>
-  {#if anyOfType}<button class="btn main" onclick={() => openAdd(f.type)}><Icon name="plus" />{t.add.button}</button>{/if}
-</div>
+<PageTitle name={t.types[f.type].many} count={anyOfType ? works.length : undefined} of={works.length === 1 ? t.library.work : t.library.works} />
 
 {#if !anyOfType}
   <div class="empty">
@@ -45,50 +62,52 @@
       <button class="btn" onclick={() => go({ screen: "settings", tab: "menu" })}>{t.library.turnOn}</button>
     {:else}
       <p>{f.type === "all" ? t.library.empty : t.library.emptyType(t.types[f.type].many)}</p>
-      <button class="btn" onclick={() => openAdd(f.type)}>{t.library.addFirst}</button>
+      <button class="btn main" onclick={() => go({ screen: "discover", type: f.type })}>{t.library.addFirst}</button>
+      <button class="link" onclick={() => openAdd(f.type)}>{t.add.byHand}</button>
     {/if}
   </div>
 {:else}
   <div class="tools">
-    <div class="seg" role="group" aria-label={t.library.status}>
+    <div class="seg status" role="group" aria-label={t.library.status}>
       {#each ["all", ...STATUSES] as const as status (status)}
         <button aria-pressed={f.status === status} onclick={() => filter({ status })}>
-          {status === "all" ? t.status.all : statusName(status, f.type)} <i>{counts[status]}</i>
+          {#if status === "all"}{t.status.all}{:else}{statusName(status, f.type)} <i>{counts[status]}</i>{/if}
         </button>
       {/each}
     </div>
     <div class="right">
-      <select bind:value={() => f.sort, (sort) => filter({ sort })} aria-label={t.library.sort}>
-        {#each SORTS as [sort, name] (sort)}<option value={sort}>{name}</option>{/each}
-      </select>
-      <div class="seg" role="group" aria-label={t.library.view}>
+      <FilterButton bind:this={filters} on={used.length}>
+        <div><b aria-hidden="true">{t.library.sort}</b>
+          <select aria-label={t.library.sort} bind:value={() => f.sort, (sort) => filter({ sort })}>
+            {#each SORTS as [sort, name] (sort)}<option value={sort}>{name}</option>{/each}
+          </select>
+        </div>
+        {#if topics.length}
+          <div role="group" aria-label={t.library.topics}>
+            <b aria-hidden="true">{t.library.topics}</b>
+            <div class="chips">
+              {#each topics as topic (topic)}<button class="chip" aria-pressed={f.topics.includes(topic)} onclick={() => toggle(topic)}>{topic}</button>{/each}
+            </div>
+          </div>
+        {/if}
+        {#if tags.length}
+          <div role="group" aria-label={t.library.tags}>
+            <b aria-hidden="true">{t.library.tags}</b>
+            <div class="chips">
+              {#each tags as tag (tag)}<button class="chip" aria-pressed={f.tags.includes(tag)} onclick={() => toggleTag(tag)}><i class="dot" style:background={tint(tag)}></i>{tag}</button>{/each}
+            </div>
+          </div>
+        {/if}
+      </FilterButton>
+      <div class="seg view" role="group" aria-label={t.library.view}>
         {#each VIEWS as [view, name] (view)}
-          <button aria-pressed={f.view === view} onclick={() => filter({ view })}>{name}</button>
+          <button aria-pressed={f.view === view} aria-label={name} title={name} onclick={() => filter({ view })}><Icon name={DRAWN[view]} /></button>
         {/each}
       </div>
+      <button class="btn main add" onclick={() => openAdd(f.type)}><Icon name="plus" /><span>{t.add.button}</span></button>
     </div>
   </div>
-  {#if f.tier}
-    <div class="chips">
-      <button class="chip" aria-pressed="true" aria-label={t.library.removeTier(tierName)} onclick={() => filter({ tier: null })}>{tierName} <Icon name="close" /></button>
-    </div>
-  {/if}
-  {#if topics.length}
-    <div class="chips" role="group" aria-label={t.library.topics}>
-      {#each topics as topic (topic)}
-        <button class="chip" aria-pressed={f.topics.includes(topic)} onclick={() => toggle(topic)}>{topic}</button>
-      {/each}
-    </div>
-  {/if}
-  {#if tags.length}
-    <div class="chips" role="group" aria-label={t.library.tags}>
-      {#each tags as tag (tag)}
-        <button class="chip" aria-pressed={f.tags.includes(tag)} onclick={() => toggleTag(tag)}>
-          <i class="dot" style:background={colorOf(app.tags.find((x) => x.name === tag)?.color)}></i>{tag}
-        </button>
-      {/each}
-    </div>
-  {/if}
+  <UsedFilters items={used} onclear={() => filter(NONE)} last={() => filters?.focus()} />
   {#if f.tags.length === 1}
     {#key f.tags[0]}<TagBar name={f.tags[0]} />{/key}
   {/if}
@@ -97,7 +116,7 @@
     <div class="empty">
       <Icon name="search" />
       <p>{t.library.noMatch}</p>
-      <button class="btn" onclick={() => filter({ status: "all", topics: [], tags: [], tier: null })}>{t.library.clear}</button>
+      <button class="btn" onclick={clear}>{t.library.clear}</button>
     </div>
   {:else if f.view === "table"}
     <div class="sheet">
@@ -136,11 +155,13 @@
 {/if}
 
 <style>
-  .head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px;margin-bottom:16px}
-  .tools,.right{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px}
-  .tools{margin-bottom:16px}
+  .tools,.right{display:flex;flex-wrap:wrap;align-items:center;gap:10px 8px}
+  .tools{margin-bottom:18px}
   .right{margin-left:auto}
-  .chips{margin-bottom:14px}
+  .right :global(.seg button),.status button{min-height:calc(2.57em - 4px)}
+  .view button{display:grid;place-items:center;width:2.5em;padding:0}
+  .view button[aria-pressed=true]{box-shadow:inset 0 0 0 1.5px var(--ramp-2)} /* a picture has no bold to say it */
+  .add{height:2.57em;padding-block:0}
 
   .sheet{container-type:inline-size}
   table{width:100%;border-collapse:collapse}
@@ -156,6 +177,11 @@
   tr:hover th button{text-decoration:underline}
   .year{font-variant-numeric:tabular-nums}
   td.topics{color:var(--dim)}
+  @media (max-width:900px){
+    .add{width:2.57em;padding:0}
+    .add span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  }
+  @media (max-width:640px){.status i{display:none}}
   @container (max-width:54em){.topics{display:none}}
   @container (max-width:40em){.year{display:none}}
   @container (max-width:30em){.type{display:none}}

@@ -5,9 +5,9 @@ A private, local tracker for 12 kinds of media: movies, series, anime, manga, bo
 ## What Stage 1 does
 
 - Add a Work by hand: its Media Type, title, year, creator, synopsis, Topics and Status. Its cover is chosen on its page.
-- Browse your list by Media Type as covers, a wall or a table; filter it by Status and Topic, sort it, and search it with Ctrl+K.
+- Browse your list by Media Type as covers, a wall or a table; filter it by Status, sort it or narrow it by Topic and Tag behind the funnel button, and search it with Ctrl+K.
 - On a Work's page, set its Status and the dates of each Pass, give it a Score and write a short Review (500 characters). Everything saves as you type.
-- Keep as many Notes as you want on each Work: sheets with text, post-its, pen, highlighter, arrows, shapes and photos (chosen, pasted or dropped). The photos stay in the covers folder and go into the backups.
+- Keep as many Notes as you want on each Work, on a page of their own that opens from its page: sheets with text, post-its, pen, highlighter, arrows, shapes and photos (chosen, pasted or dropped). The photos stay in the covers folder and go into the backups.
 - Mark the volumes of a manga that you own, and follow the edition you buy: the Japanese one, or the one of Brazil, of Portugal or in English. The shelf shows which volumes are already out there and when the next one comes, and Update asks again.
 - Mark the next episode, chapter or issue with the +1 that shows on a Work under the pointer, on Home and on Progress, or with − and + on its page. Choosing an episode there also marks everything up to it.
 - Show every Score in the Score Format you choose (0 to 10, 0 to 100, percentage, letters or stars), with its Tier. Tiers can be added and removed, and you choose the name, the color and where each one starts.
@@ -16,13 +16,13 @@ A private, local tracker for 12 kinds of media: movies, series, anime, manga, bo
 
 ## What Stage A adds
 
-- A Home that shows what you can continue, a row of what is in progress for each Media Type, what you finished last, and what you planned with the best public score first. A side menu in two islands that you can reorder, hide and move to the other side.
-- Progress (chapters, episodes, pages) on each Work, and a Progress page that shows how much is left.
+- A Home that shows, in this order, what you can continue, what is popular now, what is suggested from your scores, a row of what is in progress for each Media Type, what you finished last, and what you planned with the best public score first. A side menu in two islands that you can reorder, hide and move to the other side.
+- Progress (chapters, episodes, pages) on each Work, and a Progress page that shows how much is left. The hours of a game are only written down, if you want: no total, and "I finished it" says when it is over.
 - Tags with colors, and Collections of Works in an order you choose.
 - A score and a short review for each episode, volume, act, chapter, issue or track (a manga switches between volumes and chapters, a book between acts and chapters), seen as a grid, wrapped, on a timeline or in a list.
 - A Journal of what you finished, dropped, scored and reviewed, day by day.
-- A Statistics page for this year, the last 12 months, any year or all time, of every type or of one: your highlights, top content and top interests, the story of each month, the people behind what you saw and read, when you are active, and your scores.
-- One panel with your Score and the ratings of each site, with the critics and the audience of Rotten Tomatoes apart. You choose which ratings you see, there or in Settings, Scores.
+- A Statistics page that opens with the hours you spent and with how many different Works, for this year, the last 12 months, any year or all time, of every type or of one: your highlights, top content and top interests, the story of each month, the people behind what you saw and read, when you are active, and your scores.
+- One panel with your Score and the ratings of each site, with the critics and the audience of Rotten Tomatoes apart and a picture for each: a tomato, a splat, a full or a tipped bucket of popcorn, and a seal when the site certified it. The pictures were drawn for this app. You choose which ratings you see, there or in Settings, Scores.
 - Everyone in the cast and the crew opens a window with their photo and the Works of your list they are in.
 - Settings in tabs, with themes: Dark, Light, Catppuccin, Dracula, Nord, Gruvbox, your own, and theme files to import and export.
 - Seven more types: comics, music, games, podcasts, audiobooks, board games and videos. They start turned off; turn them on in Settings, Menu. Each has its own Sources.
@@ -107,7 +107,7 @@ What leaves your computer from stage B on:
 - When Sources give more than one synopsis, a Work keeps the one in Portuguese, unless it is under 500 characters and the one in English says at least twice as much.
 - Wikipedia gives a synopsis, a cover, the people and the scores of the critics to a Work that the other Sources left without them, or with a synopsis under 500 characters. It also answers a search for games, comics and board games, and for movies while TMDB has no key and the IMDb Catalog is not on this computer or found nothing. The text is the article's synopsis section, never its plot; how the article starts only fills an album, or a Work with no other synopsis. Wikidata gets the Work's code (such as its IMDb, Steam or MusicBrainz id) and answers with its article; only a search of those four types also sends its text. It needs no key and can be turned off like any Source. The page of the Work links the article the text came from (CC BY-SA 4.0).
 - Discover asks for pages of popular, best rated or new Works, or of the genre you pick in Browse, or gets a cover by its code or address. Nothing else goes with it. The Suggestions are the exception: they send the codes of some Works you liked and the names of some genres you like, as told above, and nothing else. Turn them off and neither is sent.
-- The Calendar and Season ask for a month, a season, or what is ahead. TMDB and Steam also get the country you chose for where to watch. Nothing of your list goes with it: what you have is matched on your computer.
+- The Calendar and its Season view ask for a month, a season, or what is ahead. TMDB and Steam also get the country you chose for where to watch. Nothing of your list goes with it: what you have is matched on your computer.
 - A few Sources ask others for part of a page: MusicBrainz takes the covers from the Cover Art Archive and the popular albums from ListenBrainz; Open Library asks BrasilAPI for a synopsis in Portuguese, with the ISBN; and the episodes of a podcast come from the feed of that podcast, on the server its makers chose. Turning the Source off turns these off too.
 - The address of a photo of the cast or the crew, or of a service logo, goes to the Source that serves it (TMDB, TVmaze, Kitsu, VNDB, IGDB, Comic Vine, Open Library, or Wikimedia Commons for Wikipedia), only while that Source is on. The pictures are kept until the app opens again. A trailer opens in your browser.
 - "Look up on Wikipedia" and "Look up on IMDb", in the window of a person, open a search for that name in your browser. The app sends no name by itself.
@@ -121,7 +121,7 @@ The credits of the Sources in use are in Settings, Data. The page of a Work link
 
 ## The Calendar
 
-- The Calendar page shows the dates of your list as a month, as 3 weeks from this one on, or as a list, for all types or for one. A click on a date opens the Work.
+- The Calendar page shows the dates of your list as a month, as 3 weeks from this one on, as a list, or by Season, for all types or for one. A click on a date opens the Work.
 - A Schedule is a rule you make: some weekdays, every so many days, or one date, with an hour in any time zone, an end and a pause for a hiatus. It can belong to a Work or stand alone, such as a radio show. Its dates are worked out when they are shown, and daylight saving is respected in its zone and in yours.
 - Dates with a dashed outline come from your Sources and are only expected: the episodes of a series, the day and hour an anime airs in Japan (shown in your time), and releases. Your own Schedule for a Work takes their place.
 - The page of each Work says what comes next, and a Schedule can be made there too.
@@ -136,9 +136,9 @@ The credits of the Sources in use are in Settings, Data. The page of a Work link
 - What cannot be shown for lack of an honest Source: books, comics, podcasts, audiobooks, board games and videos, volumes of manga in Portuguese, and the chapters of manga. TVmaze and MangaBaka only look ahead, so past volumes are the ones the app saw, and past premieres of series need the TMDB key.
 - The Sources are asked once a day for each month you open, or when you press Ask again now. A Source that you turn off no longer shows, and one that you turn on is asked on your next visit.
 
-## Season
+**Season**
 
-- The Season page shows the anime of a season (winter, spring, summer or fall) by format, with what goes on from the seasons before, and the manga that began in it: the best known of Japan, Korea and China. Any season can be opened, before or after this one, and sorted by popularity, day or title.
+- The Season view of the Calendar opens on the season of today, with the one before and the one after a click away. It shows the anime of the season (winter, spring, summer or fall) by format, with what goes on from the seasons before, and the manga that began in it: the best known of Japan, Korea and China. Any season can be opened, before or after this one, and sorted by popularity, day or title.
 - Under each cover is its next episode or the day it began. A Work without a known day says so.
 - Anime comes from Kitsu or MyAnimeList, and manga from MangaBaka. No other type comes out in seasons; the others are on the Calendar.
 

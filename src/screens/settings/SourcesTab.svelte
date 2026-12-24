@@ -469,7 +469,6 @@
   h3{font:600 16px/1.3 var(--num);margin:0 0 10px}
   h4{font-weight:600;margin:0 0 6px}
   .hint{margin-top:4px;font-size:.92em;max-width:70ch}
-  .link{border:0;background:none;padding:0;color:var(--ink);text-decoration:underline;text-underline-offset:3px}
   ol{margin:8px 0 16px;padding-left:22px;display:grid;gap:4px;max-width:70ch}
   form label{display:block;margin-bottom:5px;font-weight:600}
   .row{display:flex;flex-wrap:wrap;gap:8px}

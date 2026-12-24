@@ -20,7 +20,8 @@
     <button class="tt" data-work={work.id} title={work.title} onclick={() => go({ screen: "work", id: work.id })}>{work.title}</button>
     {#if n.unit}
       <p>{amountOf(n)}</p>
-      {#if n.left === null}
+      {#if work.media_type === "game"}<!-- The hours alone: a game is not done at some number of them. -->
+      {:else if n.left === null}
         <p class="dim">{t.home.noTotal}</p>
       {:else}
         <p class="dim meter"><span class="bar" aria-hidden="true"><i style:width="{n.percent}%"></i></span>{n.left ? t.progress.left(n.left.toLocaleString("en-US")) : t.home.allDone}</p>

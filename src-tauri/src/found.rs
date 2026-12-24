@@ -39,6 +39,9 @@ pub struct Rating {
     /// The day the score is from, when who gave it keeps an older one. `None`: today.
     #[serde(default)]
     pub on: Option<chrono::NaiveDate>,
+    /// Rotten Tomatoes gave it its seal: Certified Fresh by the critics, or Verified Hot by the audience. Never worked out from the percentage.
+    #[serde(default)]
+    pub certified: bool,
 }
 
 /// Where a work is in its release: not out yet, still coming out, or done.
@@ -212,8 +215,8 @@ pub fn shows(people: &[Person]) -> usize {
 /// The most of the cast, and of the crew, a Source gives.
 pub const PEOPLE_MAX: usize = 20;
 /// The keys of the facts a Source may give.
-pub const FACT_KEYS: [&str; 20] = [
-    "format", "genres", "network", "studio", "developer", "publisher", "platforms", "label", "players", "playtime", "schedule", "runtime", "language", "start", "end", "based_on", "age_rating", "also_known_as",
+pub const FACT_KEYS: [&str; 21] = [
+    "format", "genres", "network", "studio", "developer", "publisher", "platforms", "label", "players", "playtime", "time_to_beat", "schedule", "runtime", "language", "start", "end", "based_on", "age_rating", "also_known_as",
     "airs", "until", // only for the Calendar: see `text::weekly`
 ];
 

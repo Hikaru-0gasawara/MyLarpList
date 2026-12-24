@@ -1,7 +1,8 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import { nextEpisode, otherMonth, seasonOf, seasonsOf } from "../lib/calendar";
-  import { formatDay, today } from "../lib/dates";
-  import { fromCatalog, kindOf, readCodes, readMarks, visible } from "../lib/discover.svelte";
+  import { formatDay } from "../lib/dates";
+  import { fromCatalog, kindOf, visible } from "../lib/discover.svelte";
   import { collator, onTypes } from "../lib/library";
   import AskedLine from "../lib/parts/AskedLine.svelte";
   import DiscoverPoster from "../lib/parts/DiscoverPoster.svelte";
@@ -13,19 +14,23 @@
   import { t } from "../lib/strings";
   import type { MediaType, Out } from "../lib/types";
 
-  // What came out, or comes out, in a season: only of the types that work by them. The others are on the Calendar, by day.
+  // The view of the Calendar by season: what came out, or comes out, in one, of the types that work by them. The others are in its other views, by day.
+  let { now }: { now: string } = $props();
   const x = t.season;
   const SORTS = Object.entries(x.sorts) as [typeof app.season.sort, string][];
   /** The groups, in order. A format that is not here goes with the OVAs and the specials. */
   const KINDS = ["tv", "continuing", "movie", "ona", "other", "manga", "manhwa", "manhua"];
   const WAIT_MS = 300; // the person may be going past this season
 
-  let now = $state(today());
   let heading = $state<HTMLElement>();
   const types = $derived(SEASONAL.filter((key) => onTypes(app.settings).includes(key)));
   const type = $derived<MediaType | undefined>(types.includes(app.season.type) ? app.season.type : types[0]);
   const at = $derived(seasonOf(app.season.day ?? now));
-  const name = $derived(x.name(at.key, at.year));
+  const nameOf = (s: ReturnType<typeof seasonOf>) => x.name(s.key, s.year);
+  const name = $derived(nameOf(at));
+  /** The seasons on both sides, by name, so that nobody has to know which one comes. */
+  const [before, after] = $derived([-3, 3].map((months) => seasonOf(`${otherMonth(at.first.slice(0, 7), months)}-01`)));
+  const years = $derived([1, 0, -1, -2].map((by) => String(Number(at.year) + by)));
   const answer = $derived(type && seasonAnswer(type, at.first));
 
   const byDay = (a: Out, b: Out) => (a.on ?? "9").localeCompare(b.on ?? "9");
@@ -41,17 +46,13 @@
     const wait = setTimeout(() => askSeason(mine, first), seasonAnswer(mine, first) ? 0 : WAIT_MS);
     return () => clearTimeout(wait);
   });
-  // A work of the list has its own cover here, with its status.
-  $effect(() => {
-    void app.works;
-    void readCodes();
-  });
-  $effect(() => {
-    void app.checks;
-    void readMarks();
-  });
 
   const turn = (first: string) => (app.season.day = first === seasonOf(now).first ? null : first);
+  async function toNow() {
+    app.season.day = null;
+    await tick();
+    heading?.focus(); // the button went away
+  }
 
   /** When it is on: the next episode of what has one a week, or the day it began. */
   function whenOn(o: Out) {
@@ -60,39 +61,40 @@
   }
 </script>
 
-<svelte:window onfocus={() => (now = today())} />
-<h1 tabindex="-1" bind:this={heading}>{t.pages.season}</h1>
-
 {#if !type}
   <p class="dim">{x.typesOff}</p>
   <button class="btn" onclick={() => go({ screen: "settings", tab: "menu" })}>{t.library.turnOn}</button>
 {:else}
+  <div class="near">
+    <button aria-label="{x.before}: {nameOf(before)}" title={x.before} onclick={() => turn(before.first)}><Icon name="earlier" /><span>{nameOf(before)}</span></button>
+    <div class="at" aria-live="polite">
+      <h2 tabindex="-1" bind:this={heading}>{name}</h2>
+      <p class:now={!app.season.day}>{x.span(at.key, !app.season.day)}</p>
+    </div>
+    <button aria-label="{x.after}: {nameOf(after)}" title={x.after} onclick={() => turn(after.first)}><span>{nameOf(after)}</span><Icon name="right" /></button>
+  </div>
   <div class="tools">
-    <div class="turn">
-      <button class="btn round" aria-label={x.before} title={x.before} onclick={() => turn(`${otherMonth(at.first.slice(0, 7), -3)}-01`)}><Icon name="earlier" /></button>
-      <button class="btn round" aria-label={x.after} title={x.after} onclick={() => turn(`${otherMonth(at.first.slice(0, 7), 3)}-01`)}><Icon name="right" /></button>
-      <h2 aria-live="polite">{name}</h2>
-      {#if app.season.day}<button class="btn" onclick={() => ((app.season.day = null), heading?.focus())}>{x.now}</button>{/if}
-    </div>
-    <div class="seg" role="group" aria-label={x.ofYear(at.year)}>
-      {#each seasonsOf(at.year) as { key, first } (key)}<button aria-pressed={key === at.key} onclick={() => turn(first)}>{x.names[key]}</button>{/each}
-    </div>
     {#if types.length > 1}
       <div class="seg" role="group" aria-label={x.type}>
         {#each types as key (key)}<button aria-pressed={key === type} onclick={() => (app.season.type = key)}>{t.types[key].many}</button>{/each}
       </div>
     {/if}
+    <select aria-label={x.pick} bind:value={() => at.first, turn}>
+      {#each years as year (year)}
+        <optgroup label={year}>{#each seasonsOf(year) as { key, first } (key)}<option value={first}>{x.name(key, year)}</option>{/each}</optgroup>
+      {/each}
+    </select>
     <select aria-label={x.sort} bind:value={app.season.sort}>
       {#each SORTS as [key, text] (key)}<option value={key}>{text}</option>{/each}
     </select>
+    {#if app.season.day}<button class="btn" onclick={toNow}>{x.back}</button>{/if}
+    {#if !nobody(answer)}<div class="asked"><AskedLine answers={[answer]} onagain={() => askSeason(type, at.first, true)} /></div>{/if}
   </div>
-  <p class="dim about">{x.about[type]?.(at.key, !app.season.day)}</p>
 
   {#if nobody(answer)}
     <p>{x.needs[type]}</p>
     <button class="btn" onclick={() => go({ screen: "settings", tab: "sources" })}>{t.found.openSources}</button>
   {:else}
-    <div class="asked"><AskedLine answers={[answer]} onagain={() => askSeason(type, at.first, true)} /></div>
     {#each groups as group (group.kind)}
       <section aria-labelledby="season-{group.kind}">
         <div class="rowhead"><RowHead id="season-{group.kind}" name={x.kinds[group.kind]} count={group.works.length} /></div>
@@ -107,12 +109,21 @@
 {/if}
 
 <style>
-  h1{outline:0}
-  .tools{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:16px 0 10px}
-  .turn{display:flex;align-items:center;gap:6px;margin-right:auto}
-  .turn h2{margin:0 8px 0 6px;min-width:7.4em}
-  .round{padding:6px;border-radius:99px}
-  .about{margin:0 0 8px;font-size:.93em}
-  .asked{margin-bottom:18px}
+  /* The season on screen in the middle, and the ones before and after it at the sides: one click each. */
+  .near{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px 16px;margin:0 0 14px;padding:10px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel)}
+  .near button{display:flex;align-items:center;gap:8px;min-width:0;min-height:3em;padding:8px 12px;border:0;border-radius:calc(var(--r)*.7);background:none;color:var(--dim);font:500 1.14em/1.2 var(--num);text-align:left;transition:background .14s,color .14s}
+  .near button:last-child{justify-content:flex-end;text-align:right}
+  .near button:hover{background:var(--raise);color:var(--ink)}
+  .at{text-align:center}
+  h2{margin:0;font-size:2em;font-weight:700;line-height:1.1;color:var(--ink);outline-offset:6px}
+  .at p{margin-top:4px;font-size:.93em;color:var(--dim)}
+  .at p.now{color:var(--accent)}
+  .tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 22px}
+  .asked{margin-left:auto}
+  .asked:has(:global(.problem)){flex-basis:100%;margin:0}
   section{margin-bottom:30px}
+  @media (max-width:640px){
+    .near{grid-template-columns:1fr 1fr}
+    .near .at{grid-column:1/-1;grid-row:1}
+  }
 </style>

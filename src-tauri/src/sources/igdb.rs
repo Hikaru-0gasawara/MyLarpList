@@ -8,7 +8,7 @@ use serde_json::Value;
 use super::dated::{Asking, Out};
 use super::lists::{is_number, topics, word, Wanted};
 use super::order::{empty, TITLE, YEAR};
-use super::text::{encode, facts, fold, offset, rating, year_of, youtube, PAGE};
+use super::text::{about, encode, facts, fold, offset, rating, year_of, youtube, PAGE};
 use crate::found::{Details, Extra, Found, Person, Release, Trailer, PEOPLE_MAX};
 use crate::net::{Fetch, NetError};
 use crate::works::MediaType;
@@ -247,6 +247,7 @@ pub fn details(f: &dyn Fetch, key: Option<&str>, t: MediaType, code: &str) -> Re
             ("publisher", companies(game, "publisher")),
             ("platforms", names(each(&game["platforms"]), ", ")),
             ("players", players(game)),
+            ("time_to_beat", seconds.map(|s| about((s + 1800) / 3600))),
             ("start", start(game)),
             ("age_rating", age_rating(game)),
             ("also_known_as", names(each(&game["alternative_names"]).filter(|n| n["name"] != title.as_str()), "; ")),
@@ -257,7 +258,6 @@ pub fn details(f: &dyn Fetch, key: Option<&str>, t: MediaType, code: &str) -> Re
         synopsis: ["summary", "storyline"].iter().find_map(|k| game[*k].as_str()).unwrap_or_default().trim().to_string(),
         cover: picture(&game["cover"], "t_cover_big_2x"),
         genres: each(&game["genres"]).filter_map(|g| g["name"].as_str()).map(str::to_string).collect(),
-        total: seconds.map(|s| ((s + 1800) / 3600).max(1) as u32),
         release: match (game["game_status"].as_u64(), date) {
             // Alpha, beta and early access.
             (Some(2..=4), _) => Some(Release::Running),
@@ -411,14 +411,14 @@ mod tests {
     fn a_game_comes_whole_in_one_call() {
         let rec = Recorded::new(&[(TOKEN_CALL, 200, Some("igdb-token.json")), (&game(11), 200, Some("igdb-game-hand.json"))]);
         let d = details(&rec, Some(KEY), Game, "11").unwrap();
-        assert_eq!((d.title.as_str(), d.year, d.creator.as_str(), d.release, d.total), ("Example Quest", Some(2020), "Example Studio", Some(Release::Ended), Some(22)));
+        assert_eq!((d.title.as_str(), d.year, d.creator.as_str(), d.release, d.total), ("Example Quest", Some(2020), "Example Studio", Some(Release::Ended), None));
         assert_eq!((d.synopsis.as_str(), d.cover.as_deref()), ("A hero climbs out of the underworld.", Some("https://images.igdb.com/igdb/image/upload/t_cover_big_2x/co1abc.jpg")));
         assert_eq!(d.genres, ["Role-playing (RPG)", "Adventure"]);
         assert_eq!((d.ratings[0].origin.as_str(), d.ratings[0].shown.as_str(), d.ratings[0].votes), ("igdb", "87.5/100", Some(1234)));
         assert_eq!(d.codes, [("steam".to_string(), "1145360".to_string())]);
         assert_eq!(
             facts_of(&d.extras),
-            ["developer: Example Studio", "publisher: Example Studio, Example Press", "platforms: PC (Microsoft Windows), Nintendo Switch", "players: 1–4", "start: 2020-09-17", "age_rating: 14", "also_known_as: 例のクエスト; EQ"]
+            ["developer: Example Studio", "publisher: Example Studio, Example Press", "platforms: PC (Microsoft Windows), Nintendo Switch", "players: 1–4", "time_to_beat: About 22 hours", "start: 2020-09-17", "age_rating: 14", "also_known_as: 例のクエスト; EQ"]
         );
         let person = |name: &str, photo: Option<&str>| Person { name: name.into(), role: String::new(), photo: photo.map(str::to_string) };
         assert_eq!(d.extras[0].1, Extra::Cast(vec![person("The Keeper", Some("https://images.igdb.com/igdb/image/upload/t_cover_big/ch1abc.jpg")), person("The Tide", None)]));

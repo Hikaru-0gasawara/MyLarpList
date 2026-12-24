@@ -1,5 +1,5 @@
 import { formatDay } from "./dates";
-import { KINDS } from "./library";
+import { AT_ONCE, KINDS } from "./library";
 import { partUnits } from "./parts";
 import { t } from "./strings";
 import type { MediaType, Settings, Work } from "./types";
@@ -33,7 +33,8 @@ export function factRows(w: Work, s: Settings): { label: string; value: string }
   const rows: [string, string | false | null | undefined][] = [
     [f.format, fact("format")],
     [f.genres, fact("genres")],
-    [unit ? f.units[unit](w.total ?? 0) : "", unit && w.total?.toLocaleString("en-US")],
+    // How long a movie runs is its Runtime, and nobody counts a game to an end.
+    [unit ? f.units[unit](w.total ?? 0) : "", unit && type !== "game" && !AT_ONCE.includes(type) && w.total?.toLocaleString("en-US")],
     // A movie that is out says so in its release day, so "Released" is not said twice.
     [t.work.status, w.release && !(whole && w.release !== "upcoming" && fact("start")) && f.release[whole ? "whole" : airs ? "airs" : "other"][w.release]],
     [f.start[type] ?? f.start.other, fact("start")],
@@ -47,6 +48,7 @@ export function factRows(w: Work, s: Settings): { label: string; value: string }
     [f.platforms, fact("platforms")],
     [f.players, fact("players")],
     [f.playtime, fact("playtime")],
+    [f.time_to_beat, fact("time_to_beat")],
     [f.runtime, fact("runtime")],
     [f.language, language && /^[a-z]{2}(-([a-z]{2}|419))?$/.test(language) ? LANGUAGES.of(language) : language],
     [f.based_on, fact("based_on")],
@@ -96,7 +98,7 @@ export const castTitle = (type: MediaType) => (["manga", "comic", "book", "audio
 export const trailerTitle = (type: MediaType) => (type === "video" ? t.types.video.one : t.work.trailer);
 
 /** Whether anyone else told what they think of the work. */
-export const hasRatings = (w: Work) => w.ratings.length > 0 || !!w.popularity;
+export const hasRatings = (w: Work) => w.ratings.length > 0 || !!w.popularity || (!!w.source && (w.media_type === "movie" || w.media_type === "series"));
 
 // Whether a section has something to show. The review is in `scores`, so a work of the list always has it. `links` arrives in stage D.
 const HAS: Record<SectionKey, (w: Work, s: Settings) => boolean> = {

@@ -394,7 +394,8 @@ test("the next page keeps what the list may be narrowed to", async () => {
   await act(() => app.more!());
   await settle();
   expect(titles("Popular movies")).toEqual(["Page 1 of movie", "Page 2 of movie"]);
-  expect(screen.getByLabelText(t.discover.genre)).toBeTruthy();
+  await press(t.filter.title);
+  expect(within(screen.getByRole("group", { name: t.discover.genre })).getByRole("button", { name: "Horror" })).toBeTruthy();
   expect(button(t.discover.byRating)).toBeTruthy();
 });
 
@@ -406,8 +407,11 @@ test("one type is narrowed to the best rated, a genre or a decade, and Back find
   await press(t.discover.byRating);
   await settle();
   expect(titles("Best rated movies")).toEqual(["Best movie"]);
-  await fireEvent.change(screen.getByLabelText(t.discover.genre), { target: { value: "Horror" } });
+  const genre = (name: string) => fireEvent.click(within(screen.getByRole("group", { name: t.discover.genre })).getByRole("button", { name }));
+  await press(t.filter.title);
+  await genre("Horror");
   await fireEvent.change(screen.getByLabelText(t.discover.decade), { target: { value: "1990" } });
+  expect(button(t.filter.on(2)).getAttribute("aria-expanded")).toBe("true"); // the button says how many are in use, open or not
   await settle();
   expect(titles("Best rated horror movies from the 1990s")).toEqual(["Best Horror 1990"]);
   expect(asked()).toEqual([wants({ best: true }), wants({ best: true, topic: "Horror" }), wants({ best: true, topic: "Horror", decade: 1990 })]);
@@ -416,17 +420,29 @@ test("one type is narrowed to the best rated, a genre or a decade, and Back find
   await settle();
   expect(titles("Best rated horror movies from the 1990s")).toHaveLength(1);
   expect(asked()).toHaveLength(3);
-  await fireEvent.change(screen.getByLabelText(t.discover.genre), { target: { value: "Western" } });
+  // Both are in sight while the filters are closed, each with its own way out, and the focus never falls off the page.
+  expect(screen.queryByRole("group", { name: t.discover.genre })).toBeNull();
+  await press(t.filter.remove("1990s"));
+  expect(app.narrow).toEqual(wants({ best: true, topic: "Horror" }));
+  expect(document.activeElement).toBe(button(t.filter.remove("Horror")));
+  await press(t.filter.remove("Horror"));
+  expect(app.narrow).toEqual(wants({ best: true }));
+  expect(document.activeElement).toBe(button(t.filter.title));
+  await press(t.filter.title);
+  await genre("Western");
   await settle();
   expect(screen.getAllByText(t.discover.noneNarrow)).toHaveLength(2); // on screen, and read out loud
   // A live Source answers for a genre or for the best rated, not for both.
   await press("Series");
   await settle();
   expect(app.narrow).toEqual(wants({}));
-  await fireEvent.change(screen.getByLabelText(t.discover.genre), { target: { value: "Horror" } });
+  await press(t.filter.title);
+  await genre("Horror");
   await press(t.discover.byRating);
   expect(app.narrow).toEqual(wants({ best: true }));
-  await fireEvent.change(screen.getByLabelText(t.discover.genre), { target: { value: "Horror" } });
+  expect(screen.queryByRole("group", { name: t.discover.genre })).toBeNull(); // the focus left the panel, which closed
+  await press(t.filter.title);
+  await genre("Horror");
   expect(app.narrow).toEqual(wants({ topic: "Horror" }));
   expect(screen.queryByLabelText(t.discover.decade)).toBeNull();
 });

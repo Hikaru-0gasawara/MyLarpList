@@ -4,6 +4,7 @@
   --font:'Segoe UI Variable Text','Segoe UI',system-ui,sans-serif;
   --num:Bahnschrift,'Segoe UI Variable Display','Segoe UI',sans-serif;
   --fs:14px;--cover:148px;--r:12px;--top:calc(var(--fs)*2.6 + 17px);color-scheme:dark;
+  --ease-out:cubic-bezier(.23,1,.32,1);
   /* How much room panels, covers, table rows and menu items get: 1, or less in the compact density. */
   --space:1;
   /* The text color in four steps over the panel, for quantity: a quantity is not read first, so never the accent. */
@@ -32,6 +33,7 @@ svg.ic{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-wid
 
 /* Layout shared by the screens */
 .wrap{position:relative;max-width:1240px;margin:0 auto}
+.wide{max-width:1720px;margin:0 auto}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:calc(18px*var(--space)) calc(20px*var(--space)) calc(20px*var(--space));min-width:0}
 .posters{display:grid;grid-template-columns:repeat(auto-fill,minmax(var(--cover),1fr));gap:calc(22px*var(--space)) calc(16px*var(--space));align-items:start}
 .wall{display:grid;grid-template-columns:repeat(auto-fill,minmax(calc(var(--cover)*.94),1fr));gap:calc(6px*var(--space))}
@@ -67,14 +69,19 @@ button.poster:not(:disabled):hover .art{transform:translateY(-3px)}
 
 /* Controls */
 /* A button has no outline, so that it is not taken for a field: a soft tint of the text color, which works on the page and on a panel, and rounder corners. */
-.btn{--tint:8%;display:inline-flex;gap:7px;align-items:center;justify-content:center;border:1px solid transparent;background:color-mix(in srgb,var(--ink) var(--tint),transparent);border-radius:calc(var(--r)*1.4);padding:6px 14px;font-weight:500;white-space:nowrap;transition:background .14s}
+.btn{--tint:8%;display:inline-flex;gap:7px;align-items:center;justify-content:center;border:1px solid transparent;background:color-mix(in srgb,var(--ink) var(--tint),transparent);border-radius:calc(var(--r)*1.4);padding:6px 14px;font-weight:500;white-space:nowrap;transition:background .14s,transform .16s var(--ease-out)}
 .btn:hover{--tint:15%}
 .btn:active{--tint:20%}
+@media (prefers-reduced-motion:no-preference){.btn:active:not(:disabled,[aria-disabled=true]){transform:scale(.97)}}
 .btn[aria-pressed=true]{--tint:20%}
 .btn svg.ic{width:1.15em;height:1.15em;opacity:.8}
 .btn:is(:disabled,[aria-disabled=true]){opacity:.55;cursor:default}
 .btn.main:hover{background:color-mix(in srgb,var(--accent) 86%,var(--ink))}
 .btn.main{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
+/* A square button with only an icon, as high as the controls beside it. */
+.btn.sq{position:relative;display:grid;place-items:center;width:2.57em;height:2.57em;padding:0;border-radius:calc(var(--r)*.75)}
+.link{border:0;background:none;padding:0;color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+.link:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:calc(var(--r)*.3)}
 .seg{display:inline-flex;flex-wrap:wrap;gap:2px;background:var(--raise);border-radius:calc(var(--r)*.75);padding:2px}
 .seg button{border:0;background:transparent;border-radius:calc(var(--r)*.6);padding:5px 11px;color:var(--dim);overflow-wrap:anywhere}
 .seg button:hover{color:var(--ink)}
@@ -84,6 +91,7 @@ button.poster:not(:disabled):hover .art{transform:translateY(-3px)}
 .chip{border:1px solid var(--line);background:transparent;border-radius:99px;padding:3px 11px;color:var(--dim);max-width:100%;overflow-wrap:anywhere}
 .chip:hover{color:var(--ink);border-color:var(--dim)}
 .chip[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+@media (forced-colors:active){.seg button[aria-pressed=true],.chip[aria-pressed=true]{outline:2px solid;outline-offset:-2px}} /* Windows takes the backgrounds away in high contrast */
 /* A choice that says only what is chosen, with an icon for what it is about: the list opens in the colors of the theme. */
 .pick{position:relative;display:inline-flex;align-items:center}
 .pick>svg.ic{position:absolute;left:13px;color:var(--accent);pointer-events:none}
@@ -122,3 +130,4 @@ select,.field{border:1px solid var(--line);background:var(--panel);border-radius
 /* The color of a tag: only ever a dot beside its name. */
 .dot{display:inline-block;flex:none;width:.7em;height:.7em;border-radius:50%;margin-right:.45em;box-shadow:0 0 0 1px color-mix(in srgb,var(--ink) 30%,transparent)}
 .dot:not([style]){display:none}
+.wait{min-height:calc(var(--cover)*1.5 + 5em)} /* as high as the covers to come, so that the rows below stay where they are */

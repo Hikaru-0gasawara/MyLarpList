@@ -3,6 +3,7 @@
   import * as api from "./lib/api";
   import { FONTS } from "./lib/fonts";
   import Icon from "./lib/parts/Icon.svelte";
+  import PageTitle from "./lib/parts/PageTitle.svelte";
   import SideMenu from "./lib/parts/SideMenu.svelte";
   import TopBar from "./lib/parts/TopBar.svelte";
   import { derive, resolve } from "./lib/themes";
@@ -20,7 +21,7 @@
   import Library from "./screens/Library.svelte";
   import Progress from "./screens/Progress.svelte";
   import Import from "./screens/Import.svelte";
-  import Season from "./screens/Season.svelte";
+  import NotesPage from "./screens/NotesPage.svelte";
   import Problem from "./screens/Problem.svelte";
   import Search from "./screens/Search.svelte";
   import Settings from "./screens/Settings.svelte";
@@ -88,12 +89,13 @@
     if (!main) return;
     main.scrollTop = app.scroll;
     if (route === last) return;
-    const from = last.screen === "work" ? `[data-work="${last.id}"]` : last.screen === "found" ? `[data-found=${JSON.stringify(keyOf(last.found))}]` : last.screen === "settings" && last.source ? `[data-source="${last.source}"]` : "";
+    const from = last.screen === "work" ? `[data-work="${last.id}"]` : last.screen === "found" ? `[data-found=${JSON.stringify(keyOf(last.found))}]` : last.screen === "notes" ? "[data-notes]" : last.screen === "settings" && last.source ? `[data-source="${last.source}"]` : "";
     // The Home has a work in progress in two rows: the one in view is the one that was used.
     const all = from ? [...main.querySelectorAll<HTMLElement>(from)] : [];
     const { top, bottom } = main.getBoundingClientRect();
     const opened = all.map((x) => ({ x, at: x.getBoundingClientRect() })).find(({ at }) => at.bottom > top && at.top < bottom)?.x ?? all[0];
     last = route;
+    kept = route.screen === "work" ? { from, to: app.scroll } : null;
     // When the control that was used went away with its screen, the keyboard would start over from the top.
     if (document.activeElement !== document.body && document.activeElement !== main) return;
     (opened ?? landing())?.focus({ preventScroll: true });
@@ -101,6 +103,17 @@
     opened?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
     main.scrollTop = app.scroll;
   });
+
+  /** The page of a work reads it first: only then is there what was used on it, and the height to scroll to. */
+  let kept: { from: string; to: number } | null = null;
+  function onread() {
+    if (!kept || !main) return;
+    const { from, to } = kept;
+    kept = null;
+    const { activeElement } = document;
+    if (from && (activeElement === document.body || activeElement === main || activeElement === landing())) main.querySelector<HTMLElement>(from)?.focus({ preventScroll: true });
+    main.scrollTop = to;
+  }
 
   // A notice waits while the pointer is over it or the focus is in it, and gets its whole time again once left.
   // The pointer holds the notice it names, so that a new one under a still pointer is not held by mistake.
@@ -193,9 +206,11 @@
       {/if}
       <main tabindex="-1" bind:this={main} onscroll={(e) => onScroll(e.currentTarget)} onfocusin={(e) => onScroll(e.currentTarget)}>
         {#if app.route.screen === "work"}
-          {#key app.route.id}<WorkPage id={app.route.id} />{/key}
+          {#key app.route.id}<WorkPage id={app.route.id} {onread} />{/key}
         {:else if app.route.screen === "found"}
           {#key app.route.found}<FoundPage found={app.route.found} />{/key}
+        {:else if app.route.screen === "notes"}
+          <div class="wide">{#key app.route.id}<NotesPage id={app.route.id} />{/key}</div>
         {:else if app.route.screen === "collection"}
           <div class="wrap">{#key app.route.id}<Collection id={app.route.id} />{/key}</div>
         {:else}
@@ -209,9 +224,7 @@
             {:else if app.route.screen === "progress"}
               <Progress />
             {:else if app.route.screen === "calendar"}
-              {#if canCount()}<Calendar />{:else}<h1>{t.pages.calendar}</h1><p class="dim">{t.calendar.old}</p>{/if}
-            {:else if app.route.screen === "season"}
-              {#if canCount()}<Season />{:else}<h1>{t.pages.season}</h1><p class="dim">{t.calendar.old}</p>{/if}
+              {#if canCount()}<Calendar />{:else}<PageTitle name={t.pages.calendar} /><p class="dim">{t.calendar.old}</p>{/if}
             {:else if app.route.screen === "statistics"}
               <Statistics />
             {:else if app.route.screen === "journal"}

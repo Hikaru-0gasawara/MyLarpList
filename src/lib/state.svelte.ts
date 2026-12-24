@@ -7,10 +7,10 @@ import type { ThemeFile } from "./themes";
 import type { Found, MediaType, Narrow, News, Queue, Released, Releases, Settings, Status, Suggested, Tag, WorkCard } from "./types";
 
 /** The parts of Discover. Without one, the lists to browse. */
-export type DiscoverView = "suggestions" | "new";
+export type DiscoverView = "popular" | "suggestions" | "new";
 export type SettingsTab = "appearance" | "menu" | "scores" | "sources" | "data";
 export const SETTINGS_TABS: SettingsTab[] = ["appearance", "menu", "scores", "sources", "data"];
-export type Route = { screen: "home" } | { screen: "library" } | { screen: "work"; id: number } | { screen: "found"; found: Found } | { screen: "search" } | { screen: "settings"; tab: SettingsTab; source?: string } | { screen: "discover"; type: MediaType | "all"; view?: DiscoverView } | { screen: "progress" } | { screen: "calendar" } | { screen: "season" } | { screen: "import"; service?: string } | { screen: "statistics" } | { screen: "collections" } | { screen: "journal"; day: string | null } | { screen: "collection"; id: number };
+export type Route = { screen: "home" } | { screen: "library" } | { screen: "work"; id: number } | { screen: "notes"; id: number } | { screen: "found"; found: Found } | { screen: "search" } | { screen: "settings"; tab: SettingsTab; source?: string } | { screen: "discover"; type: MediaType | "all"; view?: DiscoverView } | { screen: "progress" } | { screen: "calendar" } | { screen: "import"; service?: string } | { screen: "statistics" } | { screen: "collections" } | { screen: "journal"; day: string | null } | { screen: "collection"; id: number };
 /** What the person wrote in the form to add a work. Without `title` or `type` the form follows the search. */
 export type AddFields = { title?: string; type?: MediaType; year: string; creator: string; synopsis: string; topics: string[]; status: Status; when: "unknown" | "today" | "another"; date: string };
 export const blankAdd = (): AddFields => ({ year: "", creator: "", synopsis: "", topics: [], status: "planned", when: "unknown", date: "" });
@@ -66,8 +66,8 @@ class App {
   /** "New for you", as Rust sent it last. */
   news = $state.raw<News[]>([]);
   /** Where the person left the Calendar: a month as `YYYY-MM`, none for the one of today, the first day of the 3 weeks, none for this week, and the view, none for the one that fits the window. `open`: the days whose releases all show in the list. */
-  calendar = $state<{ month: string | null; week: string | null; view: "month" | "weeks" | "list" | null; type: MediaType | "all"; whole: boolean; open: string[] }>({ month: null, week: null, view: null, type: "all", whole: false, open: [] });
-  /** Where the person left Season: its first day, none for the one of today. */
+  calendar = $state<{ month: string | null; week: string | null; view: "month" | "weeks" | "list" | "season" | null; type: MediaType | "all"; whole: boolean; open: string[] }>({ month: null, week: null, view: null, type: "all", whole: false, open: [] });
+  /** Where the person left the seasons of the Calendar: its first day, none for the one of today. */
   season = $state<{ day: string | null; type: MediaType; sort: "popular" | "day" | "title" }>({ day: null, type: "anime", sort: "popular" });
   /** What comes out, by type and days (see `released.svelte.ts`). */
   released = $state<Record<string, Answer<Released>>>({});
@@ -250,12 +250,12 @@ function open(route: Route) {
   app.narrow = anyWork();
 }
 
-/** A work of a type that is off is hidden everywhere, so nothing lands on its page, nor on the page of such a result or of one that is in the list by now, nor on that type of Discover. */
+/** A work of a type that is off is hidden everywhere, so nothing lands on its page, nor on that type of Discover, nor on the page of a result that is in the list by now. */
 function isGone({ route }: Place) {
   const on: string[] = onTypes(app.settings);
-  if (route.screen === "found") return !on.includes(route.found.media_type) || app.added[keyOf(route.found)] !== undefined;
+  if (route.screen === "found") return app.added[keyOf(route.found)] !== undefined;
   if (route.screen === "discover") return route.type !== "all" && !on.includes(route.type);
-  return route.screen === "work" && app.works.some((w) => w.id === route.id && !on.includes(w.media_type));
+  return (route.screen === "work" || route.screen === "notes") && app.works.some((w) => w.id === route.id && !on.includes(w.media_type));
 }
 
 /** Goes to the nearest place of one pile, and leaves this one on the other. */
@@ -280,6 +280,12 @@ function step(from: Place[], to: Place[]) {
 }
 
 export const back = () => step(past, future);
+/** To the page of a work: Back when the person came from it, so that it is where it was left. */
+export function toWork(id: number) {
+  const from = past.at(-1)?.route;
+  if (from?.screen === "work" && from.id === id) back();
+  else go({ screen: "work", id });
+}
 export const forward = () => step(future, past);
 
 /** Opens a tab of the settings, which is a place like any other. From the open card of a Source, the Sources tab leads to the cards. */
@@ -299,8 +305,8 @@ export function openType(type: Filters["type"]) {
 /** Opens the works of a row of the Home: the library on its type and status, or sorted by score for the highest. The last works marked open Progress, and what is not in the list opens Discover. */
 export function openRow(key: string, type: MediaType | null = null) {
   if (key === "continue") return go({ screen: "progress" });
-  if (key === "popular" || key === "news") return go({ screen: "discover", type: "all" });
-  if (key === "suggested") return go({ screen: "discover", type: "all", view: "suggestions" });
+  if (key === "news") return go({ screen: "discover", type: "all" });
+  if (key === "popular" || key === "suggested") return go({ screen: "discover", type: "all", view: key === "popular" ? "popular" : "suggestions" });
   const status = ({ in_progress: "in_progress", recently_finished: "finished", planned: "planned" } as Record<string, Status>)[key] ?? "all";
   go({ screen: "library" });
   app.filters = { ...app.filters, type: type ?? "all", status, topics: [], tags: [], tier: null, sort: key === "highest" ? "score" : app.filters.sort };
@@ -347,6 +353,8 @@ export const landing = () => document.querySelector<HTMLElement>(app.route.scree
 /** Adds a result to the list with this status. One that was already there keeps its own. */
 export async function addResult(f: Found, status: Status) {
   const added = await api.addFromSource(f.media_type, f.source, f.code); // not queued: it only creates a work, and Rust serialises it
+  // The Calendar also shows what comes out of the types that are off: a work of one of them would be added and never seen.
+  if (!onTypes(app.settings).includes(f.media_type)) await changeSettings((s) => ({ ...s, menu_types: s.menu_types.map((x) => (x.key === f.media_type ? { ...x, shown: true } : x)) })).catch(fail);
   if (added.existing) {
     app.joined[keyOf(f)] = added.id;
     return added;
@@ -381,7 +389,7 @@ export function dropWork(id: number) {
   app.codes = Object.fromEntries(Object.entries(app.codes).filter(([, work]) => work !== id));
   // 0 is no work: its row can still say that all it found was in the list.
   for (const { search } of [...past, ...future, app]) for (const { rows } of search.answers.sections) for (const row of rows) row.in_list = row.in_list.map((w) => (w === id ? 0 : w));
-  drop((route) => route.screen === "work" && route.id === id);
+  drop((route) => (route.screen === "work" || route.screen === "notes") && route.id === id);
 }
 
 /** The same for a collection that was deleted. */

@@ -122,12 +122,16 @@ check(healthy, "the library shows 3 works, the search shows 1 of them and Esc br
 });
 
 check(healthy, "a work opens from a filtered library, and Alt+Left returns to the same filter", async (evaluate, _dir, send) => {
-  await evaluate("[...document.querySelectorAll('.chip')].find((e) => e.textContent === 'Horror').click()");
+  await topic(evaluate, send, "Horror");
   if (!(await until(evaluate, `${shown}.length === 2`))) return false;
+  // A press on what takes no focus, as a name between the filters, leaves their panel open.
+  await click(evaluate, send, ".float b");
+  await sleep(100);
+  if (!(await evaluate("!!document.querySelector('.float')"))) throw new Error("the panel of the filters closed");
   await evaluate("document.querySelector('[data-work]').click()");
   if (!(await until(evaluate, "document.querySelector('h1').textContent === 'The Shining'"))) return false;
   await press(send, "ArrowLeft", 37, ALT);
-  return until(evaluate, `${shown}.length === 2 && document.querySelector(".chip[aria-pressed=true]").textContent === "Horror"`);
+  return until(evaluate, `${shown}.length === 2 && !!document.querySelector('.chips [aria-label="Remove the filter: Horror"]')`);
 });
 
 // Tab stops twice in a date field, on the text and then on its calendar button. Only a real window has that button.
@@ -161,6 +165,13 @@ const click = async (evaluate, send, selector, text = "") => {
   for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x, y, button: type === "mouseMoved" ? "none" : "left", clickCount: 1 });
 };
 const type = (send, text) => send("Input.insertText", { text });
+// A topic or a tag, in the panel of the funnel. The panel stays open until something outside of it is used.
+const topic = async (evaluate, send, name) => {
+  if (!(await evaluate("!!document.querySelector('.float .chip')"))) await click(evaluate, send, "main .btn.sq[aria-expanded]");
+  await until(evaluate, "!!document.querySelector('.float .chip')");
+  await sleep(200); // it opens in 167 ms
+  await click(evaluate, send, ".float .chip", name);
+};
 const enter = async (send) => {
   await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", windowsVirtualKeyCode: 13, text: "\r" });
   await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", windowsVirtualKeyCode: 13 });
@@ -181,7 +192,7 @@ const stub = "[...document.querySelectorAll('.stub > *')].map((e) => e.textConte
 const review = "document.querySelector('.cols textarea')?.value";
 
 check(adding, "Hereditary is added by hand with the keyboard, and its page opens", async (evaluate, _dir, send) => {
-  await click(evaluate, send, ".empty button", "Add");
+  await click(evaluate, send, ".empty button", "Add by hand");
   if (!(await until(evaluate, "document.activeElement.name === 'title'"))) return false;
   await type(send, "Hereditary");
   await press(send, "Tab", 9);
@@ -359,9 +370,11 @@ check(pages, "what comes out shows on the Calendar and by season, and the switch
   plantReleased(dir);
   await evaluate("location.reload()");
   await until(evaluate, "!!document.querySelector('nav')");
-  await click(evaluate, send, "nav button", "Season");
-  if (!(await until(evaluate, `document.querySelectorAll("main section .poster").length >= 10 && document.body.textContent.includes("Endless Harbor")`))) return false;
   await click(evaluate, send, "nav button", "Calendar");
+  await until(evaluate, heading("Calendar"));
+  await click(evaluate, send, "main .seg button", "Season");
+  if (!(await until(evaluate, `document.querySelectorAll("main section .poster").length >= 10 && document.body.textContent.includes("Endless Harbor")`))) return false;
+  await click(evaluate, send, "main .seg button", "Month");
   if (!(await until(evaluate, `document.querySelectorAll("main .new").length > 5 && document.body.textContent.includes("Harbor Lights")`))) return false;
   await click(evaluate, send, ".coming .switch", "New releases");
   if (!(await until(evaluate, `!document.querySelector("main .new")`))) return false;
@@ -410,8 +423,8 @@ const drag = async (send, ...points) => {
 check(pages, "a note is drawn and written on, gets a photo, and all of it is stored and shown again", async (evaluate, dir, send) => {
   await library(evaluate, send);
   await click(evaluate, send, "[data-work]", "Lantern Road");
-  await until(evaluate, "!!document.querySelector('[role=tab]')");
-  await click(evaluate, send, "[role=tab]", "Notes");
+  await until(evaluate, "!!document.querySelector('[data-notes]')");
+  await click(evaluate, send, "[data-notes]");
   await until(evaluate, "!!document.querySelector('.new')");
   await click(evaluate, send, ".new");
   if (!(await until(evaluate, "!!document.querySelector('.sheet')"))) return false;
@@ -440,8 +453,9 @@ check(pages, "a note is drawn and written on, gets a photo, and all of it is sto
   console.log(`     ${note.title}: ${items.map((i) => i.t).join()} ${photo}`);
   if (note.title !== "Why it works" || items.map((i) => i.t).join() !== "pen,sticky,photo" || items[1].text !== "The harbor chapter." || items[0].pts.length < 6) return false;
   if (!existsSync(join(dir, "covers", photo))) return false;
-  await click(evaluate, send, "[role=tab]", "Overview");
-  await click(evaluate, send, "[role=tab]", "Notes");
+  await click(evaluate, send, "main .back");
+  if (!(await until(evaluate, `${heading("Lantern Road")} && document.activeElement?.matches("[data-notes]")`))) return false;
+  await click(evaluate, send, "[data-notes]");
   return until(evaluate, "document.querySelectorAll('.piece').length === 2 && !!document.querySelector('g.pen') && document.querySelector('.sticky textarea').value === 'The harbor chapter.'");
 });
 
@@ -702,7 +716,7 @@ const letter = async (send, key, code) => {
   await send("Input.dispatchKeyEvent", { type: "keyDown", key, text: key, windowsVirtualKeyCode: code });
   await send("Input.dispatchKeyEvent", { type: "keyUp", key, windowsVirtualKeyCode: code });
 };
-const chip = `document.querySelector(".chip[aria-pressed=true]")?.textContent`;
+const chip = `document.querySelector(".float .chip[aria-pressed=true]")?.textContent`;
 const big = [];
 
 check(big, "the first card is painted within 2 s of starting the program", async (evaluate, _dir, _send, _child, started) => {
@@ -712,11 +726,14 @@ check(big, "the first card is painted within 2 s of starting the program", async
   return painted - started <= 2000;
 });
 
-check(big, "a topic filter", async (evaluate, _dir, send) =>
-  (await timed(evaluate, "click", () => click(evaluate, send, ".chip", "Horror"))) && until(evaluate, `${chip} === "Horror"`));
+check(big, "a topic filter", async (evaluate, _dir, send) => {
+  await click(evaluate, send, "main .btn.sq[aria-expanded]");
+  await sleep(400);
+  return (await timed(evaluate, "click", () => click(evaluate, send, ".float .chip", "Horror"))) && until(evaluate, `${chip} === "Horror"`);
+});
 
 check(big, "the same topic off, back to every work", async (evaluate, _dir, send) =>
-  (await timed(evaluate, "click", () => click(evaluate, send, ".chip", "Horror"))) && until(evaluate, `${chip} === undefined`));
+  (await timed(evaluate, "click", () => click(evaluate, send, ".float .chip", "Horror"))) && until(evaluate, `${chip} === undefined`));
 
 check(big, "the first letter in the search, which every work matches", async (evaluate, _dir, send) => {
   await press(send, "k", 75, CTRL);
@@ -727,10 +744,10 @@ check(big, "erasing it, back to every work", async (evaluate, _dir, send) =>
   (await timed(evaluate, "keydown", () => press(send, "Backspace", 8))) && until(evaluate, heading("Everything")));
 
 check(big, "the table", async (evaluate, _dir, send) =>
-  (await timed(evaluate, "click", () => click(evaluate, send, ".seg button", "Table"))) && until(evaluate, "!!document.querySelector('table')"));
+  (await timed(evaluate, "click", () => click(evaluate, send, ".seg [aria-label=Table]"))) && until(evaluate, "!!document.querySelector('table')"));
 
 check(big, "Back to a work of the second page, to the same place and card", async (evaluate, _dir, send) => {
-  await click(evaluate, send, ".seg button", "Covers");
+  await click(evaluate, send, ".seg [aria-label=Covers]");
   // To the end of the first page (200 works, PAGE in state.svelte.ts), which brings the second.
   await evaluate("(() => { const main = document.querySelector('main'); main.scrollTop = main.scrollHeight; })()");
   if (!(await until(evaluate, "document.querySelectorAll('[data-work]').length > 250"))) return false;
@@ -1061,7 +1078,7 @@ async function shots(evaluate, send, out, dir) {
     await click(evaluate, send, `${parts} .seg button`, "Chapters");
     await evaluate(`document.querySelector('${parts}').scrollIntoView({ block: "start" })`);
     await snap("work-chapters", label);
-    await click(evaluate, send, "[role=tab]", "Notes");
+    await click(evaluate, send, "[data-notes]");
     await until(evaluate, "!!document.querySelector('[data-note]')");
     await click(evaluate, send, "[data-note]", "What stayed with me");
     if (!(await until(evaluate, "document.querySelectorAll('.piece').length === 5"))) throw new Error("the note did not show");
@@ -1086,7 +1103,7 @@ async function shots(evaluate, send, out, dir) {
     await frame(1280, 800);
 
     await open("Everything");
-    await click(evaluate, send, ".chip", "favorite");
+    await topic(evaluate, send, "favorite");
     await until(evaluate, `${shown}.length === 4`);
     await snap("library-tag", label);
 
@@ -1212,10 +1229,13 @@ async function shots(evaluate, send, out, dir) {
     rmSync(planted);
     await evaluate(`(() => { const s = document.querySelector("header select"); s.value = "all"; s.dispatchEvent(new Event("change", { bubbles: true })); })()`);
 
-    for (const page of ["Progress", "Statistics", "Journal", "Collections", "Season", "Calendar"]) {
+    for (const page of ["Progress", "Statistics", "Journal", "Collections", "Calendar"]) {
       await open(page);
       await snap(page.toLowerCase(), label);
     }
+    await click(evaluate, send, "main .seg button", "Season");
+    await snap("season", label);
+    await click(evaluate, send, "main .seg button", "Month");
     if (!(await until(evaluate, "document.querySelectorAll('main [data-date]').length > 4"))) throw new Error("the Calendar did not show its dates");
     await snap("calendar", label);
     await evaluate("document.querySelector('main').scrollTop = 1e6");

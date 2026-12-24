@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Component } from "svelte";
+  import PageTitle from "../lib/parts/PageTitle.svelte";
   import Tabs from "../lib/parts/Tabs.svelte";
   import { app, SETTINGS_TABS, setTab, type SettingsTab } from "../lib/state.svelte";
   import { t } from "../lib/strings";
@@ -31,7 +32,7 @@
   });
 </script>
 
-<h1>{t.settings.title}</h1>
+<PageTitle name={t.settings.title} />
 
 <Tabs {uid} label={t.settings.tabsLabel} tabs={SETTINGS_TABS.map((name) => ({ name, text: t.settings.tabs[name] }))} open={tab} onopen={setTab} />
 
@@ -43,7 +44,6 @@
 </div>
 
 <style>
-  h1{margin-bottom:16px}
   [role=tabpanel]{outline:0}
   h2:not(:first-child){margin-top:28px}
 </style>

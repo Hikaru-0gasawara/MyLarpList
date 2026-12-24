@@ -54,7 +54,7 @@ O menu lateral tem **duas ilhas** e um pé fixo **(você)**.
 
 | Parte | Itens, na ordem inicial | O que a pessoa pode mudar |
 |---|---|---|
-| Ilha de cima | Home, Discover, Progress, Calendar, Season, Statistics, Journal, Collections | esconder e reordenar cada item |
+| Ilha de cima | Home, Discover, Progress, Calendar, Statistics, Journal, Collections | esconder e reordenar cada item |
 | Ilha de baixo | Everything e os doze tipos | esconder e reordenar cada item |
 | Pé | Settings | nada |
 
@@ -225,7 +225,7 @@ Substitui a página da versão 1, que lembrava demais o Floppy **(você)**. Mist
 
 1. **Faixa de topo:** a capa desfocada ao fundo ou, quando a pessoa escolheu um banner, a imagem dela atrás de todo o cabeçalho (capa, título e bilhete), sumindo num degradê na parte de baixo **(você, 2026-12-22)**; a capa à esquerda, o título, o tipo, o ano, o criador e até 3 temas.
 2. **A sua parte:** situação, progresso, nota e o botão de sincronizar. Fica sempre aqui.
-3. **Três números lado a lado**, como no IMDb: a sua nota, a nota do público e a popularidade na fonte (posição ou número de membros). Abaixo, a frase de comparação da versão 1. A crítica (Rotten Tomatoes, Metacritic) fica numa linha própria, como no Metacritic.
+3. **Três números lado a lado**, como no IMDb: a sua nota, a nota do público e a popularidade na fonte (posição ou número de membros). Abaixo, a frase de comparação da versão 1. A crítica (Rotten Tomatoes, Metacritic) fica numa linha própria, como no Metacritic. O Rotten Tomatoes mostra sempre a crítica e o público juntos, cada um com a figura do seu estado: tomate, mancha, balde cheio ou tombado, e um selo quando o site certificou **(você, 2026-12-24)**. As figuras foram desenhadas para o app, porque as dos sites são deles **(minha)**. Quando falta uma nota que uma chave traria, a página diz qual chave.
 4. **Sinopse na largura toda** **(você)**, em duas colunas quando é longa. A sua resenha fica ao lado das notas, no bloco 3: uma caixa de tamanho fixo, com até 500 caracteres. Uma resenha antiga mais longa fica inteira **(você, 2026-12-22)**.
 5. **Ficha de fatos**, como no MyAnimeList: formato (TV, filme, OVA, capa dura…), episódios ou páginas, situação de publicação, datas, estúdio ou editora, **obra de origem** (mangá, light novel, original…), gêneros e títulos alternativos.
 6. Onde assistir.
@@ -241,7 +241,7 @@ Substitui a página da versão 1, que lembrava demais o Floppy **(você)**. Mist
 9. **Related** e **Recommendations**, em blocos separados.
 10. Suas tags e coleções.
 
-**Aba Notes** **(você, 2026-12-22)**: quantas notas a pessoa quiser em cada obra. Cada nota é uma folha livre, no espírito do Paint e do OneNote: texto em qualquer lugar, post-its, caneta, marca-texto, linhas, setas, formas, borracha e fotos (escolhidas, coladas ou soltas na folha), com desfazer e refazer. A folha tem largura fixa e cresce para baixo; as cores são da pessoa e não mudam com o tema. As fotos vão para as cópias de segurança **(minha)**.
+**Notes** **(você, 2026-12-22; numa página própria desde 2026-12-24)**: a entrada fica na página da obra, na mesma linha de Tags, Collections e Calendar, e abre uma página só para as notas daquela obra, com um botão que volta para a obra e o menu sempre à mão. quantas notas a pessoa quiser em cada obra. Cada nota é uma folha livre, no espírito do Paint e do OneNote: texto em qualquer lugar, post-its, caneta, marca-texto, linhas, setas, formas, borracha e fotos (escolhidas, coladas ou soltas na folha), com desfazer e refazer. A folha tem largura fixa e cresce para baixo; as cores são da pessoa e não mudam com o tema. As fotos vão para as cópias de segurança **(minha)**.
 
 - As partes 1 e 2 são fixas. As outras podem ser escondidas e reordenadas nos ajustes, numa lista só, que vale para todos os tipos **(minha)**.
 - Seção sem dado não aparece.
@@ -283,7 +283,7 @@ Exemplo: "One Piece, todo domingo, 00:00 de Tóquio". As datas seguintes são ca
 
 **Tela.** Visão de mês e visão em lista, filtro por tipo. Clicar numa data abre a obra. A página da obra mostra a próxima data e as agendas dela **(minha, 2026-12-22)**. A pessoa pode exportar os próximos 12 meses num arquivo `.ics` para o Google Calendar ou o Outlook; é um arquivo salvo uma vez, não um endereço que fica no ar. Aviso do Windows na hora de um lançamento fica para depois **(minha)**.
 
-**Lançamentos fora da lista (você, 2026-12-23).** O calendário mostra também o que sai em cada dia, mesmo que não esteja na lista, com uma chave para ligar e desligar tudo e um botão por tipo. Há uma visão de 3 semanas. Filmes, séries e jogos ficam no calendário; anime e mangá têm ainda a página **Season**, com as obras de cada estação do ano. Desenho e fontes em [2026-12-23-release-calendar.md](../plans/2026-12-23-release-calendar.md).
+**Lançamentos fora da lista (você, 2026-12-23).** O calendário mostra também o que sai em cada dia, mesmo que não esteja na lista, com uma chave para ligar e desligar tudo e um botão por tipo. Há uma visão de 3 semanas. Filmes, séries e jogos ficam no calendário; anime e mangá têm ainda a visão **Season**, com as obras de cada estação do ano. Ela fica dentro do Calendar e abre na estação de hoje, com a anterior e a próxima a um clique **(você, 2026-12-24)**. Desenho e fontes em [2026-12-23-release-calendar.md](../plans/2026-12-23-release-calendar.md).
 
 ## Sincronizar
 
@@ -466,17 +466,21 @@ Tudo vale na hora, sem botão de salvar, como na versão 1. Cada aba mostra só 
 
 ## Home, Journal e Statistics
 
-- **Home** responde a três perguntas, nesta ordem: o que está em andamento, o que acabou há pouco e o que vem a seguir **(você, 2026-12-22)**.
+- **Home**, de cima para baixo: Continue, Popular now, Suggested from your scores, New for you, as fileiras em andamento de cada tipo, Recently finished e Planned **(você, 2026-12-24)**.
   - **Continue**: a barra de cartões baixos no alto, com as 6 obras em andamento mexidas por último **(você)**.
   - **[Tipo] in progress**: uma fileira de capas para cada tipo com obra em andamento, com a barra de progresso e o +1 **(você)**. As fileiras curtas dividem a linha **(minha)**.
   - **Recently finished** e **Planned**, com todos os tipos juntos **(você)**. A Planned começa pelas de melhor nota do público **(você)**, mostrada em cada capa **(minha)**.
-  - **Popular now**, com o que está em alta e ainda não está na lista **(você)**. Sem internet ou sem Source pronta, a fileira não aparece.
+  - **Popular now**, com o que está em alta e ainda não está na lista **(você)**. Sem internet ou sem Source pronta, a fileira não aparece. A seta dela abre no Discover só o que está em alta **(você, 2026-12-24)**.
   - Cada fileira tem uma seta discreta ao lado do título, até 30 obras e, no fim, um cartão "See all" **(você)**. O botão "Pick one for me" saiu **(você)**.
-  - **New for you** e **Suggested from your scores** entraram na etapa D, entre as obras em andamento e as terminadas. Sem nada para mostrar, não aparecem **(minha)**.
+  - **New for you** e **Suggested from your scores** entraram na etapa D. Sem nada para mostrar, não aparecem **(minha)**.
 - **Botões** **(você, 2026-12-22)**: sem borda, com um tom leve da cor do texto que escurece sob o ponteiro, e a mesma forma em todo o app. O botão principal de uma tela continua cheio **(minha)**.
+- **Títulos** **(você, 2026-12-24)**: o nome da página é a maior coisa dela, em negrito, com no máximo um dado leve ao lado (quantas obras, o dia). A mesma peça serve a todas as páginas.
+- **Páginas de cada tipo** **(você, 2026-12-24)**: título em cima; embaixo, as situações à esquerda e, à direita, o funil, os três modos de ver e o Add. Ordem, temas e tags ficam dentro do funil, um botão quadrado que diz quantos filtros estão em uso; o mesmo botão serve a toda página que filtra por tema. Numa lista vazia, "Add the first one" abre o Discover já no tipo, e "Add by hand" fica ao lado.
+- **Jogos** **(você, 2026-12-24)**: as horas são só um campo opcional, sem total nem barra. Quem diz que acabou é o botão "I finished it", que leva à nota.
+- **Collections** **(você, 2026-12-24)**: cada coleção é um cartão largo, com o nome grande, a descrição e as primeiras capas em leque.
 - **Journal** continua como na versão 1.
 - **Statistics** ganha os blocos de tempo gasto: o total, por tipo e por tema, com o selo de estimativa, e quanto do total é medido e quanto é estimado. Os outros blocos da versão 1 continuam, aplicados aos tipos novos quando fizer sentido.
-- **A página Statistics de 2026-12-23 (você):** sem o título na tela; a frase "You finished…" à esquerda e os dois filtros, de tempo e de tipo, à direita, com ícone e só o valor escolhido. A palavra "period" saiu. Depois dos números vêm os destaques em capas, **Top content** e **Top interests**, a história de cada mês, os líderes de cada função com as obras deles, a atividade por mês, dia da semana e hora, a atividade por tipo, e todos os gráficos que já existiam. A referência é a página do Floppy, da qual só as ideias foram usadas.
+- **A página Statistics de 2026-12-23 e 2026-12-24 (você):** abre com o número grande, "You spent 4,000 hours with 357 different works", que muda com o tipo filtrado ("…with 30 different movies"); "You finished…" vem abaixo, menor. As horas contam as obras terminadas pela duração das fontes, as em andamento até onde a pessoa foi e os jogos pelas horas escritas **(minha)**. À direita ficam os dois filtros, de tempo e de tipo, à direita, com ícone e só o valor escolhido. A palavra "period" saiu. Depois dos números vêm os destaques em capas, **Top content** e **Top interests**, a história de cada mês, os líderes de cada função com as obras deles, a atividade por mês, dia da semana e hora, a atividade por tipo, e todos os gráficos que já existiam. A referência é a página do Floppy, da qual só as ideias foram usadas.
 - As cores dos tipos num gráfico são oito, sempre as mesmas, conferidas para daltonismo sobre o painel claro e o escuro; os quatro tipos mais raros dividem um cinza **(minha)**.
 - Na etapa A, essas três páginas funcionam com o que o app já guarda: situação, nota, passadas e eventos. Os blocos que dependem de partes ou de fontes aparecem quando elas chegam.
 
@@ -502,6 +506,7 @@ Cada etapa termina utilizável e testada, e ganha o próprio plano antes de come
 | E | importação | só para casar obras |
 | F | os sete tipos novos, com as fontes deles e os catálogos do VNDB e do Podcast Index | sim |
 | G | estatísticas completas com tempo gasto; polimento, logo e animações | não |
+| H | **Canvas** **(você, 2026-12-24)**: uma página na ilha de cima, ao lado de Home, Discover e Progress, para organizar as ideias de forma livre, como uma mistura de Paint, Obsidian e Miro: anotar, desenhar com o mouse, pôr adesivos e setas, trazer obras da lista para a folha, ligar uma obra a outra e juntar obras em grupos. Parte da folha que as Notes de cada obra já usam. É uma página geral: as Notes de cada obra continuam só dela | não |
 
 O polimento visual acontece em cada tela à medida que ela é feita, com as skills de design do projeto. A etapa G é a passada final.
 

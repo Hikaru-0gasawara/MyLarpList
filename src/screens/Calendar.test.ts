@@ -274,7 +274,7 @@ test("Export saves the next 12 months of what shows, or says there is nothing", 
 });
 
 test("the page is in the menu after Progress", () => {
-  expect(DEFAULTS.menu_top.map((p) => t.pages[p.key])).toEqual(["Home", "Discover", "Progress", "Calendar", "Season", "Statistics", "Journal", "Collections"]);
+  expect(DEFAULTS.menu_top.map((p) => t.pages[p.key])).toEqual(["Home", "Discover", "Progress", "Calendar", "Statistics", "Journal", "Collections"]);
 });
 
 const news = () => [...document.querySelectorAll<HTMLElement>(".new b")].map((e) => e.textContent);
@@ -284,7 +284,7 @@ test("what comes out shows after the dates of the list, opens its page, and says
   await open({ parts: [part(5, "2026-12-24")] }, WITH);
   await waitFor(() => expect(news()).toEqual(["Persona 4 Revival", "Fable"]));
   // The days on screen, and only of the types that a Source tells.
-  expect(vi.mocked(api.released).mock.calls.map((c) => c[0]).sort()).toEqual(["anime", "game", "manga", "movie", "series"]);
+  expect(vi.mocked(api.released).mock.calls.map((c) => c[0]).sort()).toEqual(["anime", "game", "manga", "movie", "music", "series"]); // also a type that is off in the menu
   expect(vi.mocked(api.released).mock.calls[0].slice(1)).toEqual(["2026-11-29", "2027-01-02", false]);
   expect(within(cell(24)).getAllByRole("button").map((b) => b.title.split(":")[0])).toEqual(["Severance", "Persona 4 Revival", "Fable"]);
   expect(within(cell(24)).getAllByRole("button")[1].title).toBe("Persona 4 Revival: Game release, expected, from Steam");
@@ -334,6 +334,15 @@ test("one that is back in the theaters is known by its code, whatever its year",
   vi.mocked(api.listCodes).mockResolvedValue([["tmdb", "movie/597", old.id]]);
   app.works = [...app.works, old];
   await waitFor(() => expect(news()).toEqual(["Dune"]));
+});
+
+test("one of a type that is off in the menu stands as any other release", async () => {
+  out = { movie: [comes("Dune", { media_type: "movie", source: "tmdb", on: "2026-12-24", year: 2026 })] };
+  await open({}, { ...WITH, menu_types: WITH.menu_types.map((x) => ({ ...x, shown: x.shown && x.key !== "movie" })) });
+  app.works = [...app.works, card("Dune", { media_type: "movie", year: 2026 })];
+  await waitFor(() => expect(news()).toEqual(["Dune"]));
+  await fireEvent.click(within(cell(24)).getAllByRole("button")[0]);
+  expect(app.route.screen).toBe("found");
 });
 
 test("an album of the same name by another artist is another album", async () => {

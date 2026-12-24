@@ -14,8 +14,8 @@
   import type { Note } from "../../lib/types";
   import NoteEditor, { leaving } from "./NoteEditor.svelte";
 
-  // The Notes of a work: a row with the name of each, and the open one under it, with the whole width for its board. `onchange`: one came or went.
-  let { id: given, onchange }: { id: number; onchange: () => unknown } = $props();
+  // The Notes of a work: a row with the name of each, and the open one under it, with the whole width for its board.
+  let { id: given }: { id: number } = $props();
   const id = untrack(() => given); // one of these is one work
   const x = t.notes;
   let notes = $state.raw<Note[] | null>(null); // in the order they were read: the one being written must not jump to the top
@@ -52,7 +52,6 @@
     try {
       const made = await inOrder(() => api.addNote(id, title, body));
       shown?.(id, made);
-      onchange();
     } catch (e) {
       return fail(e);
     }
@@ -77,7 +76,6 @@
     notes = notes!.filter((n) => n.id !== of);
     picked = (notes[at] ?? notes.at(-1))?.id ?? null;
     wanted = null;
-    onchange();
     notify(x.deleted(nameOf(gone)), () => add(gone.title, gone.body));
     await tick();
     section?.querySelector<HTMLElement>(picked === null ? ".new" : "[data-note][aria-pressed=true]")?.focus(); // the button that was pressed is gone

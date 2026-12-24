@@ -3,6 +3,7 @@
   import { today } from "../lib/dates";
   import { onTypes } from "../lib/library";
   import Icon from "../lib/parts/Icon.svelte";
+  import PageTitle from "../lib/parts/PageTitle.svelte";
   import { entriesOf, gridRange, periodOf } from "../lib/stats";
   import { app, fail, inOrder, shownWorks } from "../lib/state.svelte";
   import { t } from "../lib/strings";
@@ -61,19 +62,24 @@
 
   const works = $derived(shownWorks());
   const list = $derived(stats ? entriesOf(stats.seen, works) : []);
-  // "You finished 12 movies": the counts are in color, and the year at the end is not.
-  const said = $derived(!stats || empty || !stats.finished_by_type.length ? [] : t.stats.opening(stats.finished_by_type, "", t.types).split(/(\d[\d,]*)/));
-  const hours = $derived(Math.round(list.reduce((sum, e) => sum + (e.minutes ?? 0), 0) / 60));
+  const timed = $derived(list.filter((e) => e.minutes));
+  const hours = $derived(Math.round(timed.reduce((sum, e) => sum + e.minutes!, 0) / 60));
+  const finished = $derived(!stats || empty || !stats.finished_by_type.length ? "" : t.stats.opening(stats.finished_by_type, when, t.types));
+  // The time comes first: it is the number that says the most. The two numbers of it are in color, and the year at the end is not.
+  const spent = $derived(hours ? t.stats.spent(hours, timed.length, chosen, t.types).split(/(\d[\d,]*)/) : []);
 </script>
 
-<h1 class="sr">{t.pages.statistics}</h1>
+<PageTitle name={t.pages.statistics} />
 
 <header>
   <div class="opening">
     {#if stats}
-      {#if said.length}
-        <p class="big">{#each said as part, i (i)}{#if i % 2}<em>{part}</em>{:else}{part}{/if}{/each}{when}.</p>
-        {#if hours}<p class="dim">{t.stats.hours(hours)}</p>{/if}
+      {#if spent.length}
+        <p class="big">{#each spent as part, i (i)}{#if i % 2}<em>{part}</em>{:else}{part}{/if}{/each} {when}.</p>
+        {#if finished}<p class="then">{finished}</p>{/if}
+        <p class="how">{t.stats.hoursHint}</p>
+      {:else if finished}
+        <p class="big">{finished}</p>
       {:else}
         <p class="big">{empty ? t.stats.nothing(when) : t.stats.unfinished(when)}</p>
       {/if}
@@ -153,8 +159,10 @@
 <style>
   header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:16px 28px;margin-bottom:24px}
   .opening{flex:1 1 20em;min-width:0;display:grid;gap:8px}
-  .big{font:700 clamp(1.7em,3.1vw,2.5em)/1.16 var(--num);letter-spacing:-.01em;text-wrap:balance;max-width:34ch}
-  .big em{font-style:normal;color:var(--accent)}
+  .big{font:600 clamp(1.86em,3.6vw,3.43em)/1.1 var(--num);letter-spacing:-.02em;text-wrap:balance;max-width:26ch}
+  .big em{font-style:normal;font-weight:700;color:var(--accent)}
+  .then{font-size:1.14em;color:var(--dim)}
+  .how{font-size:.86em;color:var(--dim)}
   .picks{display:flex;flex-wrap:wrap;gap:10px;margin-left:auto}
   /* Quantities wear the accent here: this page is about them, and nothing else on it asks for the first look. */
   .blocks{--ramp-1:color-mix(in srgb,var(--accent) 34%,var(--panel));--ramp-2:color-mix(in srgb,var(--accent) 56%,var(--panel));--ramp-3:color-mix(in srgb,var(--accent) 80%,var(--panel));--ramp-4:var(--accent);display:grid;grid-template-columns:minmax(0,1fr);gap:calc(32px*var(--space))}

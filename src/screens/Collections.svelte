@@ -3,6 +3,7 @@
   import * as api from "../lib/api";
   import Cover from "../lib/parts/Cover.svelte";
   import Icon from "../lib/parts/Icon.svelte";
+  import PageTitle from "../lib/parts/PageTitle.svelte";
   import { app, fail, go, inOrder, sentence, shownWorks } from "../lib/state.svelte";
   import { t } from "../lib/strings";
   import type { CollectionCard } from "../lib/types";
@@ -51,10 +52,8 @@
   }
 </script>
 
-<div class="head">
-  <h1>{t.pages.collections}</h1>
-  {#if !adding}<button class="btn" bind:this={newButton} onclick={open}><Icon name="plus" />{t.collections.new}</button>{/if}
-</div>
+<PageTitle name={t.pages.collections} count={cards?.length || undefined} />
+{#if !adding}<button class="btn main new" bind:this={newButton} onclick={open}><Icon name="plus" />{t.collections.new}</button>{/if}
 
 {#if adding}
   <form class="panel" onsubmit={create} aria-label={t.collections.new}>
@@ -80,11 +79,14 @@
       {@const works = shown(c)}
       <li>
         <button onclick={() => go({ screen: "collection", id: c.id })}>
-          <span class="covers" aria-hidden="true">
-            {#each works.slice(0, 4) as work (work.id)}<span class="art"><Cover {work} thumb /></span>{/each}
+          <span class="tx">
+            <b>{c.name}</b>
+            {#if c.description.trim()}<span class="about">{c.description}</span>{/if}
+            <span class="dim">{t.collections.count(works.length)}</span>
           </span>
-          <b>{c.name}</b>
-          <span class="dim">{t.collections.count(works.length)}</span>
+          <span class="covers" aria-hidden="true">
+            {#each works.slice(0, 4) as work, i (work.id)}<span class="art" style:--i={i}><Cover {work} thumb /></span>{/each}
+          </span>
         </button>
       </li>
     {/each}
@@ -97,19 +99,22 @@
 {/if}
 
 <style>
-  .head{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:16px}
-  .head h1{margin:0}
+  .new{margin-bottom:22px}
   form{display:grid;gap:12px;max-width:560px;margin-bottom:22px}
   label{display:grid;gap:3px;font-size:.86em;color:var(--dim)}
   textarea{min-height:72px;resize:vertical;padding:8px 10px}
   .acts{display:flex;justify-content:flex-end;gap:8px}
   .err{min-height:1.4em;margin:0}
-  ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px}
-  li button{display:grid;gap:6px;width:100%;height:100%;align-content:start;text-align:left;padding:10px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);color:var(--ink)}
-  li button:hover{background:var(--raise)}
-  .covers{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;min-height:calc((100cqw - 20px) / 4 * 1.5)}
-  li button{container-type:inline-size}
-  .art{display:block;aspect-ratio:2/3;border-radius:calc(var(--r)*.4);overflow:hidden;background:var(--raise)}
-  b{overflow-wrap:anywhere}
-  .dim{font-size:.86em}
+  ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,30em),1fr));gap:16px}
+  li button{position:relative;display:grid;grid-template-columns:minmax(0,1fr) 15.4em;gap:18px;width:100%;height:13.4em;padding:0 0 0 20px;overflow:clip;text-align:left;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);color:var(--ink);transition:border-color .14s}
+  li button:hover{border-color:color-mix(in srgb,var(--dim) 55%,var(--line))}
+  .tx{display:flex;flex-direction:column;gap:8px;min-width:0;padding:18px 0 16px}
+  b{font:700 1.86em/1.12 var(--num);letter-spacing:-.015em;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:3;overflow:hidden;overflow-wrap:anywhere}
+  .about{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
+  .tx .dim{margin-top:auto}
+  /* The first covers, one over the other as books held in a hand. They run out of the card at its foot. */
+  .covers{position:relative}
+  .art{position:absolute;top:18px;left:calc(var(--i)*2.7em);z-index:calc(4 - var(--i));width:8.6em;aspect-ratio:2/3;border-radius:calc(var(--r)*.6);overflow:hidden;background:var(--raise);box-shadow:0 0 0 1px var(--panel),0 10px 22px -10px #000a;transform:translateY(calc(var(--i)*.5em));transition:transform .2s var(--ease-out)}
+  @media (hover:hover) and (pointer:fine){li button:hover .art{transform:translateX(calc(var(--i)*.34em)) translateY(calc(var(--i)*.3em))}}
+  @media (max-width:560px){li button{grid-template-columns:minmax(0,1fr) 10em}.art{left:calc(var(--i)*1.5em)}}
 </style>

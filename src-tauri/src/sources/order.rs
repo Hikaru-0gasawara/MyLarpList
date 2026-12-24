@@ -648,7 +648,7 @@ pub fn run_add(f: &dyn Fetch, catalogs: &Catalogs, plan: &AddPlan) -> Fetched {
 fn told(d: &Details) -> bool {
     let has = |kind: &str| d.extras.iter().any(|(_, e)| e.kind() == kind);
     let people = match d.media_type {
-        MediaType::Movie | MediaType::Series => has("cast") && d.ratings.iter().any(|r| r.origin == "rotten_tomatoes"),
+        MediaType::Movie | MediaType::Series => has("cast") && ["rotten_tomatoes", "metacritic"].iter().all(|o| d.ratings.iter().any(|r| r.origin == *o)),
         MediaType::Anime | MediaType::Manga | MediaType::Book => false,
         MediaType::Game | MediaType::Music => has("crew") && d.ratings.iter().any(|r| r.origin == "metacritic"),
         // Wikipedia may tell in Portuguese what the others tell in English.
@@ -985,8 +985,8 @@ mod tests {
     const TMDB_MOVIE: &str = "https://api.themoviedb.org/3/movie/603?append_to_response=external_ids,translations,credits,videos,watch/providers&language=en-US&api_key=";
     const TMDB_MOVIE_COVER: &str = "https://image.tmdb.org/t/p/w500/f89U3ADr1oiB1s9GkdPOEpXUk5H.jpg";
     // The MDBList answer only gives ratings, so the movie's answer stands for the show's too.
-    const MDB_SHOW: &str = "https://api.mdblist.com/imdb/show/tt0903747?apikey=";
-    const MDB_MOVIE: &str = "https://api.mdblist.com/imdb/movie/tt0133093?apikey=";
+    const MDB_SHOW: &str = "https://api.mdblist.com/imdb/show/tt0903747?apikey=&append_to_response=keyword";
+    const MDB_MOVIE: &str = "https://api.mdblist.com/imdb/movie/tt0133093?apikey=&append_to_response=keyword";
     const TVMAZE_BY_IMDB: &str = "https://api.tvmaze.com/lookup/shows?imdb=tt0903747";
     const TVMAZE_OTHER: &str = "https://api.tvmaze.com/shows/1690?embed%5B%5D=episodes&embed%5B%5D=crew&embed%5B%5D=previousepisode&embed%5B%5D=cast";
     const OL_WORK: &str = "https://openlibrary.org/works/OL893414W.json";

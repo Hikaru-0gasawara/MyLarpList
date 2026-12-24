@@ -32,6 +32,7 @@ beforeEach(() => {
   vi.mocked(api.listCollections).mockResolvedValue([]);
   vi.mocked(api.listTopics).mockResolvedValue(["Grief", "Horror"]);
   vi.mocked(api.sourcesState).mockResolvedValue([]);
+  vi.mocked(api.discover).mockResolvedValue({ source: null, catalog: false, found: [], more: false, titles: null, problem: null });
   vi.mocked(api.catalogsState).mockResolvedValue([]);
   vi.mocked(api.listCodes).mockResolvedValue([]);
   vi.mocked(api.listHidden).mockResolvedValue([]);
@@ -53,6 +54,11 @@ const open = async () => {
 };
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const press = (name: string | RegExp) => fireEvent.click(button(name));
+/** A topic is chosen in the panel of the funnel, which stays open. */
+const narrow = async (topic: string) => {
+  if (!screen.queryByRole("group", { name: t.filter.title })) await press(new RegExp(`^${t.filter.title}`));
+  await press(topic);
+};
 const cards = () => [...document.querySelectorAll("[data-work]")].map((e) => e.getAttribute("aria-label")?.split(",")[0]);
 const field = () => screen.getByLabelText(t.search.label) as HTMLInputElement;
 const main = () => screen.getByRole("main");
@@ -142,14 +148,24 @@ test("a work without a year does not leave a comma behind", async () => {
 
 test("status and topics filter the list, and Clear filters brings it back", async () => {
   await open();
-  await press("Horror");
+  await narrow("Horror");
   expect(button("Horror").getAttribute("aria-pressed")).toBe("true");
   expect(cards()).toEqual(["Hereditary", "The Shining"]);
-  expect(button(/^All/).textContent).toContain("2");
+  expect(button(t.filter.on(1)).getAttribute("aria-expanded")).toBe("true");
+  // Esc closes the panel, with the focus on its button. What is in use stays in sight, and one click takes it off.
+  await fireEvent.keyDown(button("Horror"), { key: "Escape" });
+  expect(screen.queryByRole("button", { name: "Horror" })).toBeNull();
+  expect(document.activeElement).toBe(button(t.filter.on(1)));
+  await press(t.filter.remove("Horror"));
+  expect(cards()).toHaveLength(4);
+  expect(document.activeElement).toBe(button(t.filter.title));
+  await narrow("Horror");
+  expect(document.querySelector("main header p")!.textContent).toBe(`2${t.library.works}`); // the title says how many are on screen
   await press(/^Planned/);
   expect(screen.getByText(t.library.noMatch)).toBeTruthy();
   await press(t.library.clear);
   expect(cards()).toHaveLength(4);
+  expect(document.activeElement).toBe(button(t.filter.title)); // the button that was pressed is gone
   expect(button("Horror").getAttribute("aria-pressed")).toBe("false");
 });
 
@@ -165,7 +181,7 @@ test("the table is a real one, opened by the title", async () => {
 
 test("Back and Alt+Left return to the same filters, scroll and card", async () => {
   await open();
-  await press("Horror");
+  await narrow("Horror");
   main().scrollTop = 120;
   await fireEvent.scroll(main());
   const opened = button(/^Hereditary/);
@@ -289,7 +305,7 @@ test("another filter, type, order or view draws its list from the first page aga
     expect(cards()).toHaveLength(PAGE + 50);
   };
   await deeper();
-  await press("Horror");
+  await narrow("Horror");
   expect(cards()).toHaveLength(PAGE);
   await deeper();
   await press(/^Movies/);
@@ -305,7 +321,7 @@ test("another filter, type, order or view draws its list from the first page aga
 test("Clear filters draws the list from its first page", async () => {
   vi.mocked(api.listWorks).mockResolvedValue(many(PAGE + 50));
   await open();
-  await press("Horror");
+  await narrow("Horror");
   await scrollTo(8900);
   expect(cards()).toHaveLength(PAGE + 50);
   await press(/^Work 230,/);
@@ -313,6 +329,7 @@ test("Clear filters draws the list from its first page", async () => {
   app.works = many(PAGE + 50).map((w) => ({ ...w, topics: [] })); // meanwhile the topic left every work
   await press(t.back);
   expect(screen.getByText(t.library.noMatch)).toBeTruthy();
+  await scrollTo(0); // as a window does by itself, with nothing left to scroll
   await press(t.library.clear);
   expect(cards()).toHaveLength(PAGE);
 });
@@ -371,16 +388,19 @@ test("the search shows what is in the list, or says that nothing is", async () =
   expect(field().value).toBe("");
 });
 
-test("an empty list offers the first step, which is the form", async () => {
+test("an empty list offers the first step, which is Discover", async () => {
   vi.mocked(api.listWorks).mockResolvedValue([]);
   await open();
   expect(screen.getByText(t.library.empty)).toBeTruthy();
   expect(screen.queryByLabelText(t.library.sort)).toBeNull();
   expect(screen.queryByRole("button", { name: t.add.button })).toBeNull(); // one button for the same thing
-  button(t.library.addFirst).focus();
-  await press(t.library.addFirst);
+  await press(t.add.byHand); // what no Source has is written by the person
   await heading(t.add.title);
   expect(document.activeElement).toBe(title());
+  await act(back);
+  await press(t.library.addFirst);
+  await heading(t.pages.discover);
+  expect(app.route).toEqual({ screen: "discover", type: "all" });
 });
 
 test("Add opens the form, with the focus in the title", async () => {
@@ -407,13 +427,13 @@ test("the page of each type has its own Add, on that type, and the bar at the to
   expect(screen.queryByRole("button", { name: t.add.button })).toBeNull();
 });
 
-test("the first one of an empty type is added on that type", async () => {
+test("the first one of an empty type is looked for in Discover, on that type", async () => {
   vi.mocked(api.listWorks).mockResolvedValue([]);
   await open();
   await press(/^Manga/);
   await press(t.library.addFirst);
-  await heading(t.add.title);
-  expect((document.querySelector("form select") as HTMLSelectElement).value).toBe("manga");
+  await heading(t.pages.discover);
+  expect(app.route).toEqual({ screen: "discover", type: "manga" });
 });
 
 test("with no result the form is already open, follows the search, and never takes the focus from it", async () => {
@@ -459,7 +479,7 @@ test("a work added from the search opens its page, and Back goes to the library 
   vi.mocked(api.createWork).mockResolvedValue(made);
   vi.mocked(api.getWork).mockResolvedValue(made);
   await open();
-  await press("Horror");
+  await narrow("Horror");
   await search("Zama");
   vi.mocked(api.listWorks).mockResolvedValue([card("Zama", { id: 900, topics: ["Horror"] }), ...WORKS]);
   await press(t.form.save);
@@ -468,7 +488,7 @@ test("a work added from the search opens its page, and Back goes to the library 
   expect(field().value).toBe("");
   await press(t.back);
   await vi.waitFor(() => expect(cards()).toEqual(["Zama", "Hereditary", "The Shining"]));
-  expect(button("Horror").getAttribute("aria-pressed")).toBe("true");
+  expect(button(t.filter.remove("Horror"))).toBeTruthy();
 });
 
 test("a work that is stored after the person left the form does not pull them back", async () => {
@@ -978,10 +998,27 @@ test("the colors of the theme are on the root, and a preview replaces them until
   expect([bg(), document.documentElement.dataset.theme]).toEqual(["#21222c", "dark"]);
 });
 
+test("Back from the notes of a work finds its page where it was left, on the button that opened them", async () => {
+  vi.mocked(api.getWork).mockResolvedValue(work({ id: WORKS[0].id, title: WORKS[0].title }));
+  vi.mocked(api.listNotes).mockResolvedValue([]);
+  await open();
+  await press(new RegExp(`^${WORKS[0].title}`));
+  await heading(WORKS[0].title);
+  main().scrollTop = 700;
+  await fireEvent.scroll(main());
+  await press(t.notes.first);
+  expect(app.route).toMatchObject({ screen: "notes", id: WORKS[0].id });
+  expect(main().scrollTop).toBe(0);
+  expect(button(/^Movies/)).toBeTruthy(); // the way to anywhere else stays
+  await press(t.notes.back(WORKS[0].title));
+  await vi.waitFor(() => expect(document.activeElement).toBe(button(t.notes.first)));
+  expect(main().scrollTop).toBe(700);
+});
+
 test("a work that does not exist sends the person back with the sentence", async () => {
   vi.mocked(api.getWork).mockRejectedValue("That work could not be found. It may have been deleted.");
   await open();
-  await press("Horror");
+  await narrow("Horror");
   await press(/^Hereditary/);
   await vi.waitFor(() => expect(screen.getByRole("alert").textContent).toContain("That work could not be found."));
   expect(cards()).toEqual(["Hereditary", "The Shining"]);
