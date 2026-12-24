@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { SOURCE_CATALOG, cardState, giveMark, inUse, type SourceInfo } from "./sources";
+import { IMPORTERS, SOURCE_CATALOG, cardState, giveMark, inUse, type SourceInfo } from "./sources";
 import type { SourceState } from "./types";
 
 const info = (extra: Partial<SourceInfo> = {}): SourceInfo => ({
@@ -91,12 +91,23 @@ test("a_source_with_a_key_has_a_link_and_steps", () => {
   }
 });
 
+test("what_can_be_imported_says_how", () => {
+  expect(IMPORTERS.map((x) => x.id)).toEqual(["audiobookshelf", "boardgamegeek", "goodreads", "hardcover", "howlongtobeat", "imdb", "kitsu", "letterboxd", "myanimelist", "opml", "simkl", "storygraph", "trakt"]);
+  for (const s of IMPORTERS) {
+    expect(s.roles, s.id).toContain("import");
+    expect(s.file!.steps.length, s.id).toBeGreaterThan(1);
+    if (s.file!.link) expect(s.file!.link).toMatch(/^https:\/\//);
+    if (s.roles.length === 1) expect(cardState(s, undefined), s.id).toBe("ready");
+  }
+  // One that also gives data only has the role of what it does today.
+  for (const s of SOURCE_CATALOG) if (s.roles.includes("data") && s.roles.includes("import")) expect(s.file, s.id).toBeDefined();
+});
+
 test("arrives_follows_one_rule", () => {
   const arrives = (id: string) => SOURCE_CATALOG.find((c) => c.id === id)!.arrives;
   for (const id of ["plex", "kodi", "xbox", "kavita", "jellyfin", "wetrakr", "nuvio", "navidrome"]) expect(arrives(id), id).toBeNull();
-  for (const id of ["letterboxd", "goodreads", "storygraph", "trakt", "audiobookshelf", "skoob"]) expect(arrives(id), id).toBe("E");
   for (const id of ["steamgriddb", "podcastindex", "discogs", "fanart"]) expect(arrives(id), id).toBe("F");
   for (const id of ["shikimori", "thetvdb", "omdb", "google-books", "hardcover", "clz"]) expect(arrives(id), id).toBeNull();
-  for (const id of ["imdb", "myanimelist", "kitsu", "mangadex"]) expect(SOURCE_CATALOG.find((c) => c.id === id)!.roles).toContain("import");
+  for (const s of SOURCE_CATALOG) expect(s.arrives, "every stage up to E is here").not.toBe("E");
   expect(SOURCE_CATALOG.some((c) => /verified|first version/.test(c.blurb))).toBe(false);
 });

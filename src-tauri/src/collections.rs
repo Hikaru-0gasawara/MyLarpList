@@ -2,7 +2,7 @@ use chrono::NaiveDateTime;
 use rusqlite::{params, Connection};
 use serde::Serialize;
 
-const MAX_NAME: usize = 80;
+pub(crate) const MAX_NAME: usize = 80;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CollectionCard {

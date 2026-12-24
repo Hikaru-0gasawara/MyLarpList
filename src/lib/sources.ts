@@ -26,6 +26,8 @@ export type SourceInfo = {
   credit?: { text: string; link?: string; logo?: string };
   /** It answers only from its downloaded Catalog, as order.rs says. */
   catalogOnly?: true;
+  /** Its history can be imported: how to get the file. `server`: it gives none, and is read at its address. */
+  file?: { steps: string[]; link?: string; server?: true };
   /** A Source the app cannot use itself, whose data arrives through this one: its credit shows while this one is on. */
   creditVia?: string;
 };
@@ -70,13 +72,16 @@ export const SOURCE_CATALOG: SourceInfo[] = [
   }),
   data("imdb", "IMDb", "Movie and series titles, episodes and ratings from the free data files.", SCREEN, "none", {
     roles: ["data", "import"],
+    file: {
+      steps: ["Sign in at imdb.com. Open Your Ratings and choose Export, and do the same on your Watchlist and on each list.", "Wait until each file is ready on the exports page, then download them. If the name of a file is only numbers and letters, rename it to the name of its list.", "Choose them all here at once."],
+      link: "https://www.imdb.com/exports/",
+    },
     arrives: "B",
     catalogOnly: true,
     gives: { movie: [g("search"), g("details"), g("score")], series: [g("search"), g("details"), g("score")] },
     credit: { text: "Information courtesy of IMDb (https://www.imdb.com). Used with permission.", link: "https://www.imdb.com" },
   }),
   data("mdblist", "MDBList", "Rotten Tomatoes, Metacritic and Letterboxd ratings for movies and series.", SCREEN, "key", {
-    roles: ["data", "import"],
     arrives: "B",
     gives: { movie: [g("score", true)], series: [g("score", true)] },
     keyLink: "https://mdblist.com/preferences/",
@@ -85,6 +90,10 @@ export const SOURCE_CATALOG: SourceInfo[] = [
   }),
   data("myanimelist", "MyAnimeList", "Anime and manga with official scores, relations and recommendations.", ["anime", "manga"], "key", {
     roles: ["data", "import"],
+    file: {
+      steps: ["Sign in to MyAnimeList on the website and open the export page.", "Export the anime list, then the manga list: each one is a file.", "Choose both here. They can stay zipped. Files of other apps in the same format also work."],
+      link: "https://myanimelist.net/panel.php?go=export",
+    },
     arrives: "B",
     gives: {
       anime: [g("search", true), g("details", true), g("cover", true), g("score", true), g("releases", true)],
@@ -101,6 +110,7 @@ export const SOURCE_CATALOG: SourceInfo[] = [
   }),
   data("kitsu", "Kitsu", "Anime and manga with synopses, covers, characters, voices and ratings.", ["anime", "manga"], "none", {
     roles: ["data", "import"],
+    file: { steps: ["Sign in at kitsu.app and open Settings, then Export. Not every account has it.", "Download the anime library and the manga library.", "Choose both files here."], link: "https://kitsu.app" },
     arrives: "B",
     gives: {
       anime: [g("search"), g("details"), g("cover"), g("cast"), g("score"), g("releases")],
@@ -115,7 +125,6 @@ export const SOURCE_CATALOG: SourceInfo[] = [
     credit: { text: "Anime data from the manami anime database, licensed ODbL 1.0", link: "https://github.com/manami-project/anime-offline-database" },
   }),
   data("mangadex", "MangaDex", "Manga covers, authors, ratings and the latest chapters.", ["manga"], "none", {
-    roles: ["data", "import"],
     arrives: "B",
     gives: { manga: [g("search"), g("details"), g("cover"), g("score"), g("releases")] },
     credit: { text: "Manga data from MangaDex.", link: "https://mangadex.org" },
@@ -156,7 +165,6 @@ export const SOURCE_CATALOG: SourceInfo[] = [
   data("thetvdb", "TheTVDB", "Series and anime data.", ["series", "anime"], "key"),
   data("shikimori", "Shikimori", "Anime characters, crew and episode calendar; many descriptions are in Russian.", ["anime"], "none"),
   data("anilist", "AniList", "Anime and manga lists and data.", ["anime", "manga"], "account", {
-    roles: ["data", "import"],
     unavailable: "Its terms forbid list-tracking apps.",
   }),
   data("jikan", "Jikan", "An unofficial gateway to MyAnimeList data.", ["anime", "manga"], "none", {
@@ -177,7 +185,9 @@ export const SOURCE_CATALOG: SourceInfo[] = [
     creditVia: "openlibrary",
     credit: { text: "Some synopses in Portuguese come from the Câmara Brasileira do Livro, through BrasilAPI.", link: "https://brasilapi.com.br" },
   }),
-  data("hardcover", "Hardcover", "Book ratings from readers.", ["book"], "account"),
+  imp("hardcover", "Hardcover", "Import your Hardcover export file.", ["book"], "none", {
+    file: { steps: ["Open the exports page of your account at hardcover.app.", "Generate the CSV export and download it when it is ready.", "Choose the file here."], link: "https://hardcover.app/account/exports" },
+  }),
   data("google-books", "Google Books", "Book search used as a backup.", ["book"], "key"),
   data("bookbrainz", "BookBrainz", "A weekly archive of book data.", ["book"], "none"),
   data("comicvine", "Comic Vine", "Comics with synopses, covers, characters, creators and issues.", ["comic"], "key", {
@@ -227,11 +237,12 @@ export const SOURCE_CATALOG: SourceInfo[] = [
   data("giantbomb", "Giant Bomb", "Game search and people.", ["game"], "key"),
   data("mobygames", "MobyGames", "Game search and screenshots.", ["game"], "key"),
   data("pcgamingwiki", "PCGamingWiki", "Maps game ids from Steam.", ["game"], "none", { unavailable: "It blocks automated requests." }),
-  data("howlongtobeat", "HowLongToBeat", "Time to finish a game.", ["game"], "none", {
-    roles: ["data", "import"],
-    unavailable: "No public API.",
+  imp("howlongtobeat", "HowLongToBeat", "Import your HowLongToBeat games.", ["game"], "none", {
+    file: { steps: ["Open your profile at howlongtobeat.com and export your games as a CSV file.", "Choose the file here. It has no year, so you confirm which game each one is."], link: "https://howlongtobeat.com" },
   }),
   data("boardgamegeek", "BoardGameGeek", "Board games with covers, designers, players and ratings.", ["board_game"], "key", {
+    roles: ["data", "import"],
+    file: { steps: ["Sign in at boardgamegeek.com and open your collection.", "Choose Download board games, then All.", "Choose the CSV file here."], link: "https://boardgamegeek.com" },
     arrives: "C",
     gives: { board_game: [g("search", true), g("details", true), g("cover", true), g("cast", true), g("score", true)] },
     keyLink: "https://boardgamegeek.com/applications",
@@ -255,7 +266,6 @@ export const SOURCE_CATALOG: SourceInfo[] = [
     credit: { text: "Albums, podcasts and audiobooks from Apple. Listen on Apple Music and Apple Podcasts, or get them on Apple Books.", link: "https://music.apple.com" },
   }),
   data("listenbrainz", "ListenBrainz", "The popular albums, and listening history. MusicBrainz uses it.", ["music"], "none", {
-    roles: ["data", "import"],
     creditVia: "musicbrainz",
     credit: { text: "Popular albums from ListenBrainz.", link: "https://listenbrainz.org" },
   }),
@@ -273,7 +283,9 @@ export const SOURCE_CATALOG: SourceInfo[] = [
   data("gpodder", "gPodder", "Podcast subscriptions.", ["podcast"], "none"),
   data("pocketcasts", "Pocket Casts", "Podcast subscriptions from your account.", ["podcast"], "account"),
   data("listennotes", "Listen Notes", "Podcast search.", ["podcast"], "key"),
-  data("audiobookshelf", "Audiobookshelf", "Audiobooks and podcasts from your own server.", ["audiobook", "podcast"], "account", { roles: ["data", "import"], arrives: "E" }),
+  imp("audiobookshelf", "Audiobookshelf", "Import what you listened to from your own server.", ["audiobook", "podcast"], "account", {
+    file: { steps: ["Get a key for your user. An administrator makes it in Audiobookshelf, under Settings, API Keys.", "Type the address of the server, as in the browser, and the key."], server: true },
+  }),
   data("audnexus", "Audnexus", "Audiobook data by Audible code; a community service.", ["audiobook"], "none", { arrives: "F" }),
   data("audible", "Audible", "Audiobook search.", ["audiobook"], "none"),
   data("librivox", "LibriVox", "Public-domain audiobooks, with chapters and readers.", ["audiobook"], "none", {
@@ -288,8 +300,12 @@ export const SOURCE_CATALOG: SourceInfo[] = [
   }),
   data("imdb-api", "IMDb API", "The official IMDb service.", SCREEN, "paid", { unavailable: "Paid, and the terms have not been read." }),
   data("omdb", "OMDb", "The IMDb rating of a movie or series.", SCREEN, "key"),
-  data("trakt", "Trakt", "Ratings and lists.", SCREEN, "key", { roles: ["data", "import"], arrives: "E" }),
-  data("simkl", "SIMKL", "Ratings and lists.", SCREEN, "account", { roles: ["data"] }),
+  imp("trakt", "Trakt", "Import your Trakt export file.", SCREEN, "none", {
+    file: { steps: ["Sign in to Trakt on the web, open Settings, then Data, and choose Export.", "Wait while the site makes the file. A long history can take a while.", "Choose the zip file here."], link: "https://app.trakt.tv/settings/data" },
+  }),
+  imp("simkl", "SIMKL", "Import your SIMKL backup file.", [...SCREEN, "anime"], "none", {
+    file: { steps: ["Sign in at simkl.com and open the backup page.", "Choose Download backup, the one with the JSON file.", "Choose the file here. It can stay zipped."], link: "https://simkl.com/apps/backup/" },
+  }),
   data("rottentomatoes", "Rotten Tomatoes", "Critic and audience scores.", SCREEN, "none", { unavailable: "Scraping is against its rules; use MDBList instead." }),
   data("justwatch", "JustWatch", "Where to watch.", SCREEN, "none", {
     unavailable: "No public API; reached only through TMDB.",
@@ -301,17 +317,26 @@ export const SOURCE_CATALOG: SourceInfo[] = [
   data("isbndb", "ISBNdb", "Book data by ISBN.", ["book"], "paid"),
   data("taddy", "Taddy", "A podcast archive.", ["podcast"], "key"),
 
-  // Importers and sync targets: stage E only for the ones the spec names, otherwise not planned.
-  imp("letterboxd", "Letterboxd", "Import your Letterboxd export file.", ["movie"], "none", { arrives: "E" }),
-  imp("goodreads", "Goodreads", "Import your Goodreads export file.", ["book"], "none", { arrives: "E" }),
-  imp("storygraph", "StoryGraph", "Import your StoryGraph export file.", ["book"], "none", { arrives: "E" }),
+  // Importers and sync targets: without `file`, not planned.
+  imp("letterboxd", "Letterboxd", "Import your Letterboxd export file.", ["movie"], "none", {
+    file: { steps: ["Sign in at letterboxd.com on a computer and open Settings, then Data.", "Choose Export your data.", "Choose the zip file here."], link: "https://letterboxd.com/settings/data/" },
+  }),
+  imp("goodreads", "Goodreads", "Import your Goodreads export file.", ["book"], "none", {
+    file: { steps: ["Open Import and export, under My Books, on the Goodreads website.", "Choose Export Library, wait a little and load the page again.", "Download the CSV file and choose it here."], link: "https://www.goodreads.com/review/import" },
+  }),
+  imp("storygraph", "StoryGraph", "Import your StoryGraph export file.", ["book"], "none", {
+    file: { steps: ["Open your profile on the StoryGraph website, then Manage Account, and choose Export StoryGraph Library.", "Generate the export. An email says when it is ready.", "Download the CSV file and choose it here."], link: "https://app.thestorygraph.com" },
+  }),
+  imp("opml", "Podcast apps", "Import the podcasts you follow in Pocket Casts, AntennaPod and other apps.", ["podcast"], "none", {
+    file: { steps: ["In your podcast app, look for Export or OPML in the settings.", "Save the file and choose it here."] },
+  }),
   imp("clz", "CLZ", "Import your CLZ export file.", ["book", "movie", "game", "music", "comic"], "none"),
   imp("tvtime", "TV Time", "Import your TV Time export file.", SCREEN, "none"),
   imp("playnite", "Playnite", "Import your Playnite export file.", ["game"], "none"),
   imp("grouvee", "Grouvee", "Import your Grouvee export file.", ["game"], "none"),
   imp("youtube-takeout", "YouTube Takeout", "Import your Google Takeout watch history.", ["video"], "none"),
   imp("yamtrack-csv", "Yamtrack CSV", "Import a Yamtrack CSV file.", ["movie", "series", "anime", "manga", "book", "game"], "none"),
-  imp("skoob", "Skoob", "Import from Skoob.", ["book"], "none", { arrives: "E" }),
+  imp("skoob", "Skoob", "Import from Skoob.", ["book"], "none", { unavailable: "Skoob has no file with your shelf to export." }),
   imp("wetrakr", "WeTrakr", "Import from your WeTrakr account.", SCREEN, "account"),
   ...[
     ["plex", "Plex", SCREEN, "your Plex server"],
@@ -338,9 +363,12 @@ export const SOURCE_CATALOG: SourceInfo[] = [
   imp("nuvio", "Nuvio", "Not released by its authors yet.", SCREEN, "account", { unavailable: "The service does not exist yet." }),
 ];
 
+/** What can be imported, by name. */
+export const IMPORTERS = SOURCE_CATALOG.filter((x) => x.file).sort((a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" }));
+
 /** The state a card shows, given what Rust says about the Source (undefined: the app does not use it yet). */
 export function cardState(info: SourceInfo, live: SourceState | undefined): CardState {
-  if (!live) return info.unavailable ? "unavailable" : "later";
+  if (!live) return info.unavailable ? "unavailable" : info.file ? "ready" : "later";
   if (!live.on) return "off";
   if (!live.needs_key) return "no_key";
   if (!live.key_saved) return "needs_key";

@@ -87,13 +87,15 @@ pub fn due(conn: &Connection, now: NaiveDateTime, tmdb_ready: bool) -> Result<Ve
             let tried = last.is_none() && fetched_at.is_some_and(|f| f.date() == now.date());
             let checked_at = stamp(last);
             let (source, finished): (String, bool) = (r.get(3)?, r.get(12)?);
+            // An import only has its title and codes: until a Source completes it, a dropped one is asked for too.
+            let bare = fetched_at.is_none();
             // Each part by its own date: the work by its fetch, a TMDB rating and the oldest TMDB section by their own day (an unreadable one counts as old).
             let day_old = old_day(r.get(10)?) || old_day(r.get(11)?);
             // Only a ready TMDB can renew its data: without it, the work would be fetched at every opening for nothing.
             let keep_by = tmdb_ready && (day_old || (tmdb_work && fetched_at.is_none_or(|f| old(now - f))));
             // How far past its day the check is; never checked is the latest of all.
             let late = checked_at.map_or(i64::MAX, |c| (now - c - Duration::days(days_of(t, release, &source, finished))).num_seconds());
-            Ok((!tried && (late >= 0 && !dropped || keep_by), late, Due { work_id: r.get(0)?, source, code: r.get(4)?, checked_at, keep_by, cover: r.get(8)? }))
+            Ok((!tried && (late >= 0 && (!dropped || bare) || keep_by), late, Due { work_id: r.get(0)?, source, code: r.get(4)?, checked_at, keep_by, cover: r.get(8)? }))
         })?
         .collect::<Result<Vec<_>, _>>()?;
     due.retain(|(due, ..)| *due);

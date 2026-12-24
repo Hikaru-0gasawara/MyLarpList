@@ -1,0 +1,4 @@
+{"data":[
+ {"id":"3","type":"mappings","attributes":{"externalSite":"myanimelist/manga","externalId":"13"},"relationships":{"item":{"data":{"type":"manga","id":"81"}}}}],
+ "included":[
+ {"id":"81","type":"manga","attributes":{"canonicalTitle":"Minato","titles":{"en":"The Glass Harbor"},"subtype":"novel","startDate":"2011-02-01","posterImage":null}}]}

@@ -6,6 +6,7 @@
 // With --shots <folder> it seeds invented works in a temporary folder and saves a PNG of every screen, in three themes, for a visual review.
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { createServer } from "node:http";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -40,6 +41,7 @@ const killed = [];
 const closed = [];
 const pages = [];
 const suggesting = [];
+const importing = [];
 const damaged = [];
 const blocked = [];
 
@@ -564,6 +566,73 @@ check(blocked, "a file named covers does not stop the list from opening", async 
   });
   console.log(`     backup_problem: ${ok?.backup_problem}`);
   return ok?.problem === null && typeof ok?.backup_problem === "string" && made.ok?.title === "Still works";
+});
+
+// An invented Audiobookshelf on this computer, the one address the program may ask while it is offline.
+const ABS_KEY = "smoke-key";
+const absAnswer = (file) => readFileSync(`src-tauri/tests/fixtures/net/import-abs-${file}-hand.json`);
+async function plantServer() {
+  const asked = [];
+  const server = createServer((req, res) => {
+    asked.push(`${req.method} ${req.url} ${req.headers.authorization === `Bearer ${ABS_KEY}`}`);
+    const body = { "/api/me": "me", "/api/items/batch/get": "items" }[req.url];
+    res.writeHead(body ? 200 : 404, { "content-type": "application/json" }).end(body ? absAnswer(body) : "{}");
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  return { asked, address: `http://127.0.0.1:${server.address().port}`, close: () => server.close() };
+}
+
+// Reads the server on the Import page, up to the review.
+const readServer = async (evaluate, send, address) => {
+  if (!(await until(evaluate, "!!document.querySelector('main summary')"))) return false;
+  await click(evaluate, send, "summary", "Audiobookshelf");
+  await click(evaluate, send, "details[open] input:not([type=password])");
+  await evaluate("document.activeElement.select()"); // the address of the time before stays while the page is open
+  await type(send, address);
+  await click(evaluate, send, "details[open] input[type=password]");
+  await type(send, ABS_KEY);
+  await enter(send);
+  return until(evaluate, "document.querySelectorAll('main [role=tab]').length === 3");
+};
+const tabs = "[...document.querySelectorAll('main [role=tab]')].map((e) => e.textContent).join()";
+
+check(importing, "what a server tells is reviewed, then enters, and nothing recorded changes", async (evaluate, dir, send) => {
+  await call(evaluate, "create_work", { new: { media_type: "audiobook", title: "The Tide Table", year: null, creator: "Ana Prado", synopsis: "", topics: [], status: "planned", finished_on: null, finished_now: false } });
+  await evaluate("location.reload()");
+  if (!(await until(evaluate, "!!document.querySelector('nav')")) || !(await settings(evaluate, send, "Data"))) return false;
+  await click(evaluate, send, "main button", "Import from another service");
+  if (!(await until(evaluate, heading("Import")))) return false;
+  const server = await plantServer();
+  try {
+    if (!(await readServer(evaluate, send, server.address))) return false;
+    if (!(await until(evaluate, `${tabs} === "Matched 2,In doubt 0,Not found 1"`))) return false;
+    await click(evaluate, send, "main [role=tab]", "Not found");
+    await click(evaluate, send, "main button", "Add all by hand");
+    await click(evaluate, send, "main button", "Import 3 works");
+    if (!(await until(evaluate, "document.querySelector('main h2')?.textContent === 'Import finished'"))) return false;
+    const { ok } = await call(evaluate, "list_works");
+    const mine = ok.find((w) => w.title === "The Tide Table");
+    const copies = readdirSync(join(dir, "backups")).filter((f) => f.startsWith("before-import-"));
+    console.log(`     asked: ${server.asked.join(", ")}`);
+    return ok.length === 3 && mine.status === "planned" && copies.length === 1
+      && server.asked.join() === "GET /api/me true,POST /api/items/batch/get true";
+  } finally {
+    server.close();
+  }
+});
+
+check(importing, "the same import a second time adds nothing", async (evaluate, _dir, send) => {
+  const before = await call(evaluate, "list_works");
+  await click(evaluate, send, "main button", "Import more files");
+  const server = await plantServer();
+  try {
+    if (!(await readServer(evaluate, send, server.address)) || !(await until(evaluate, `${tabs} === "Matched 3,In doubt 0,Not found 0"`))) return false;
+    await click(evaluate, send, "main button", "Import 3 works");
+    if (!(await until(evaluate, "document.querySelector('main .sums')?.textContent.includes('3 already the same')"))) return false;
+    return JSON.stringify((await call(evaluate, "list_works")).ok) === JSON.stringify(before.ok);
+  } finally {
+    server.close();
+  }
 });
 
 // --big: how long the program takes with 5000 works of 3 topics each, 300 of them with a cover of 200 kB.
@@ -1404,6 +1473,8 @@ try {
     const kept = folder();
     plantDiscover(kept);
     ok = (await run("what Discover kept of today", kept, suggesting)) && ok;
+
+    ok = (await run("importing from a server on this computer", folder(), importing)) && ok;
 
     // A work from a Source, checked long ago: offline, the check at open does not run, so nothing about it changes and its Source is not asked. What Home asks for its popular row is of other types.
     const sourced = folder();

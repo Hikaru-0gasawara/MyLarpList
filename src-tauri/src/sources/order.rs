@@ -290,7 +290,7 @@ pub(crate) fn asked_failure(conn: &Connection, asked: &Asked, e: NetError, now: 
 }
 
 /// The same, for a whole operation: it names the Source, so the screen can say which one failed.
-fn named_failure(conn: &Connection, def: &SourceDef, e: NetError, now: NaiveDateTime) -> SourceError {
+pub(crate) fn named_failure(conn: &Connection, def: &SourceDef, e: NetError, now: NaiveDateTime) -> SourceError {
     match failure(conn, def, e, now) {
         SourceError::Net(NetError::Said(s)) => SourceError::Said(s),
         SourceError::Net(e) => SourceError::Search(def.name, e),

@@ -51,6 +51,11 @@ fn decoded(bytes: &[u8]) -> Cow<'_, str> {
     if !["iso-8859-1", "windows-1252"].iter().any(|old| head.contains(old)) {
         return String::from_utf8_lossy(bytes);
     }
+    old(bytes).into()
+}
+
+/// The text of a file in windows-1252, the old encoding of one byte a letter.
+pub fn old(bytes: &[u8]) -> String {
     bytes.iter().map(|b| if (0x80..0xa0).contains(b) { CURLY.chars().nth((b - 0x80).into()).unwrap_or_default() } else { *b as char }).collect()
 }
 

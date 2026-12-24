@@ -19,6 +19,7 @@
   import Statistics from "./screens/Statistics.svelte";
   import Library from "./screens/Library.svelte";
   import Progress from "./screens/Progress.svelte";
+  import Import from "./screens/Import.svelte";
   import Season from "./screens/Season.svelte";
   import Problem from "./screens/Problem.svelte";
   import Search from "./screens/Search.svelte";
@@ -219,6 +220,8 @@
               <Collections />
             {:else if app.route.screen === "search"}
               <Search />
+            {:else if app.route.screen === "import"}
+              <Import service={app.route.service} />
             {:else if app.route.screen === "settings"}
               <Settings />
             {/if}

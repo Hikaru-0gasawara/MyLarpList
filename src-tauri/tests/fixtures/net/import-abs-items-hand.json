@@ -1,0 +1,5 @@
+{"libraryItems":[
+ {"id":"li-1","mediaType":"book","media":{"duration":36000,"metadata":{"title":"The Tide Table","authorName":"Ana Prado","publishedYear":"2019","isbn":"978-0-261-10357-3","asin":"B000000001"}}},
+ {"id":"li-2","mediaType":"book","media":{"duration":6000,"metadata":{"title":"Salt Roads","authorName":"Mia Holt","publishedYear":null,"isbn":null}}},
+ {"id":"li-3","mediaType":"podcast","media":{"metadata":{"title":"Harbor Stories","author":"Ana Prado","feedUrl":"https://feeds.example/harbor","itunesId":"502"}}},
+ {"id":"li-4","mediaType":"book","media":{"duration":6000,"metadata":{"title":"Only Opened","authorName":"Mia Holt"}}}]}

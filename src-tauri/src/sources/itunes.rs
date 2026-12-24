@@ -80,6 +80,15 @@ pub fn search(f: &dyn Fetch, _key: Option<&str>, t: MediaType, text: &str, page:
     Ok((exact_first(all.skip(from).take(PAGE).collect(), text), hits.len() >= to && to < MOST))
 }
 
+/// The podcasts of a search, each with the address of its feed. That address is only compared by who asks.
+pub fn with_feeds(f: &dyn Fetch, title: &str) -> Result<Vec<(String, Found)>, NetError> {
+    let (media, store) = store(MediaType::Podcast);
+    let reply = get_json(f, &format!("{API}/search?media={media}&term={}&limit={PAGE}&{store}", encode(title)))?;
+    let hits = reply["results"].as_array().ok_or(NetError::Unreadable)?;
+    let one = |r: &Value| Some((r["feedUrl"].as_str().unwrap_or_default().to_string(), found(MediaType::Podcast, r["collectionId"].as_u64()?.to_string(), r["collectionName"].as_str()?, r)));
+    Ok(hits.iter().filter_map(one).collect())
+}
+
 /// What is listened to the most now, at Apple: the albums and the podcasts in Brazil, the audiobooks in the United States.
 pub fn popular(f: &dyn Fetch, _key: Option<&str>, t: MediaType, page: u32, _adult: bool) -> Result<(Vec<Found>, bool), NetError> {
     let list = match t {

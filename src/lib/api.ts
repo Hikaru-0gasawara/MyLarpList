@@ -1,7 +1,7 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import type { Added, Boot, CalendarDates, CatalogState, CollectionCard, Credit, DiscoverReply, Edition, Found, KeyRead, JournalDay, MediaType, Narrow, News, NewWork, Note, Period, Preview, Queue, Released, Releases, Rule, Saved, Schedule, SearchReply, Settings, PartUnit, SourceState, Stats, Status, Suggested, Tag, Work, WorkCard, WorkEdit } from "./types";
+import type { Added, Boot, CalendarDates, CatalogState, CollectionCard, Credit, DiscoverReply, Edition, Found, ImportLine, ImportOptions, ImportPick, ImportReport, ImportState, KeyRead, JournalDay, MediaType, Narrow, News, NewWork, Note, Period, Preview, Queue, Released, Releases, Rule, Saved, Schedule, SearchReply, Settings, PartUnit, SourceState, Stats, Status, Suggested, Tag, Work, WorkCard, WorkEdit } from "./types";
 
 let coversDir = "";
 
@@ -113,6 +113,20 @@ export const sourcesState = () => invoke<SourceState[]>("sources_state");
 export const saveKey = (source: string, key: string) => invoke<Saved>("save_key", { source, key });
 /** Asks for a file with keys and saves each. Null when the person cancelled. */
 export const importKeys = () => invoke<KeyRead[] | null>("import_keys");
+/** Asks for the files of other services, reads them on this computer and starts to look for their works. Null when the person cancelled. */
+export const importPick = () => invoke<ImportState | null>("import_pick");
+/** The same from an Audiobookshelf server. The address and the key are kept nowhere. */
+export const importServer = (address: string, key: string) => invoke<ImportState | null>("import_server", { address, key });
+/** Null when no import is open. */
+export const importState = () => invoke<ImportState | null>("import_state");
+/** Rejects while the search goes on. */
+export const importRows = () => invoke<ImportLine[]>("import_rows");
+export const importStop = () => invoke<void>("import_stop");
+/** Looks for the works not looked for yet. */
+export const importAgain = () => invoke<ImportState | null>("import_again");
+export const importClose = () => invoke<void>("import_close");
+/** Saves a copy of the list, then writes: one pick for each row, in their order. */
+export const importWrite = (picks: ImportPick[], options: ImportOptions) => invoke<ImportReport>("import_write", { picks, options });
 export const removeKey = (source: string) => invoke<void>("remove_key", { source });
 export const catalogsState = () => invoke<CatalogState[]>("catalogs_state");
 /** Rejects with a sentence when the Source is off, the disk is short or the Catalog is already being downloaded. */

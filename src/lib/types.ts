@@ -484,6 +484,75 @@ export interface KeyRead {
 }
 
 /** A search result of a Source. Only Rust downloads `thumb` (see `searchThumb`). */
+/** What came out of the files of other services (see `import/job.rs`). */
+export interface ImportState {
+  /** Their names. */
+  services: string[];
+  works: number;
+  /** How many were looked for, and whether the search goes on. */
+  done: number;
+  looking: boolean;
+  /** Why some were not found, when a Source failed. */
+  problem: string | null;
+  left: ImportLeft[];
+  /** How many days the files say only in part. */
+  vague: number;
+  lists: number;
+  tags: number;
+}
+/** What did not come in, and why. */
+export interface ImportLeft {
+  title: string;
+  why: string;
+}
+/** A work that a row may be. `work_id`: it is in the list already. */
+export interface ImportMatch {
+  work_id: number | null;
+  found: Found;
+  /** It has the title of the file. */
+  exact: boolean;
+}
+/** A work of the files, to review. `sure`: the first of `found` is the one. `looked`: everything that could tell was asked. */
+export interface ImportLine {
+  title: string;
+  /** False: the file gives only a number, which is in the place of the title. */
+  named: boolean;
+  year: number | null;
+  creator: string;
+  media_type: MediaType;
+  status: Status | null;
+  score: number | null;
+  times: number;
+  last: string | null;
+  found: ImportMatch[];
+  sure: boolean;
+  looked: boolean;
+}
+/** What the person says of a line: left out, added by hand, or the match in that place. */
+export type ImportPick = "out" | "hand" | { one: number };
+/** `plans`: works that are only planned take the Status of the file. `unsaid`: the Status when the file gives none. */
+export interface ImportOptions {
+  lists: boolean;
+  tags: boolean;
+  plans: boolean;
+  unsaid: Status;
+}
+export interface ImportReport {
+  added: number;
+  filled: number;
+  same: number;
+  left: ImportLeft[];
+  /** What the list says in another way than the file, and stays. */
+  kept: ImportLeft[];
+  /** What the files had that was no work to review, and what else there is to know of them. */
+  unread: ImportLeft[];
+  /** How many wait for the key of each Source, by its name. */
+  waiting: [string, number][];
+  backup: string;
+  /** Nothing completes the new works by itself. */
+  check_off: boolean;
+}
+
 export interface Found {
   source: string;
   code: string;

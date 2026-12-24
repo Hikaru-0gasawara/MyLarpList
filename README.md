@@ -142,6 +142,19 @@ The credits of the Sources in use are in Settings, Data. The page of a Work link
 - Under each cover is its next episode or the day it began. A Work without a known day says so.
 - Anime comes from Kitsu or MyAnimeList, and manga from MangaBaka. No other type comes out in seasons; the others are on the Calendar.
 
+## Import
+
+Import brings your history from other services, through the files they export. Open it in Settings, Data, or on the card of a service in Settings, Sources, which says how to get each file.
+
+- It reads the files of Letterboxd, MyAnimeList (and apps with the same format), Kitsu, Goodreads, StoryGraph, Hardcover, IMDb, Trakt, SIMKL, HowLongToBeat and BoardGameGeek, and the podcasts you follow, as OPML. Audiobookshelf gives no file: it is read from your own server, with its address and a key.
+- Several files can be chosen at once, zipped or not. The same Work in two of them enters once, and the same day is not counted twice.
+- Each Work is looked for in your list, and then in your Sources. Nothing is written until you review three groups: Matched (by a code, an ISBN, or the exact title with its year or author), In doubt (you choose the right one) and Not found (you add it by hand or leave it out).
+- An import never makes a second copy of a Work and never changes what you recorded. It only fills what is empty and adds the times your list lacks. A backup is made just before it writes.
+- Scores become 0 to 100. Dates, reviews and the times you saw it again come along. Lists become Collections and shelves become Tags, if you want. A row without a day does not enter the Journal.
+- At the end, a report says what came in, what did not, and why.
+
+What leaves your computer in an import: what a search sends, which is the title, year, author, ISBN and codes of each Work that was not matched for sure in your list, to the Sources that are on. A Source you turn off while the search goes on gets nothing more. Your scores, dates, reviews, tags and the names of your lists are never sent, and neither is the address of a podcast feed. The key of Audiobookshelf goes only to the server you typed, and is kept nowhere.
+
 ## Measurements
 
 With 5000 Works of 3 Topics each, 300 of them with a 200 kB cover, measured by `node scripts/smoke.mjs --big` on the release build. The time of an action runs from the click or key to the next painted frame. Three runs each.

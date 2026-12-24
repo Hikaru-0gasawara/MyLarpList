@@ -11,6 +11,7 @@
   import * as api from "../../lib/api";
   import { formatDay, formatTime } from "../../lib/dates";
   import { fold, onTypes, TYPES } from "../../lib/library";
+  import { openImport } from "../../lib/importing.svelte";
   import Confirm from "../../lib/parts/Confirm.svelte";
   import Icon, { type IconName } from "../../lib/parts/Icon.svelte";
   import SlotList from "../../lib/parts/SlotList.svelte";
@@ -183,6 +184,13 @@
       <p>{info.unavailable}</p>
     {:else if state === "later"}
       <p>{info.arrives ? t.sources.arrives(info.arrives) : t.sources.notPlanned}</p>
+    {/if}
+
+    {#if info.file}
+      <section>
+        <button class="btn" class:main={!one} onclick={() => openImport(info.id)}>{t.import.from(info.name)}</button>
+        <p class="dim hint">{info.file.server ? t.import.fromServer : t.import.fromHint}</p>
+      </section>
     {/if}
 
     {#if one}

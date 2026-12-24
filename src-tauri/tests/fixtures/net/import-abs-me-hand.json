@@ -1,0 +1,9 @@
+{"id":"usr-1","username":"sampleuser","bookmarks":[],"mediaProgress":[
+ {"libraryItemId":"li-1","episodeId":null,"progress":1,"isFinished":true,"ebookProgress":null,"startedAt":1774346400000,"finishedAt":1774346400000},
+ {"libraryItemId":"li-2","episodeId":null,"progress":0.42,"isFinished":false,"ebookProgress":null,"startedAt":1779616800000,"finishedAt":null},
+ {"libraryItemId":"li-3","episodeId":"ep-1","progress":1,"isFinished":true,"startedAt":1781168400000,"finishedAt":1781172000000},
+ {"libraryItemId":"li-3","episodeId":"ep-2","progress":1,"isFinished":true,"startedAt":1781258400000,"finishedAt":1781262000000},
+ {"libraryItemId":"li-3","episodeId":"ep-3","progress":0.2,"isFinished":false,"startedAt":1781358400000,"finishedAt":null},
+ {"libraryItemId":"li-4","episodeId":null,"progress":0,"isFinished":false,"startedAt":1781358400000,"finishedAt":null},
+ {"libraryItemId":"li-5","episodeId":null,"progress":1,"isFinished":true,"startedAt":1781358400000,"finishedAt":1781358400000},
+ {"libraryItemId":null,"episodeId":null,"progress":1,"isFinished":true,"startedAt":1781358400000,"finishedAt":1781358400000}]}

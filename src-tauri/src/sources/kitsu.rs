@@ -187,6 +187,41 @@ fn found_in(reply: &Value, t: MediaType, adult: bool) -> Result<(Vec<Found>, boo
     Ok((hits.iter().filter_map(|hit| one(hit, included, t, adult)).take(20).collect(), more))
 }
 
+/// A work of MyAnimeList as Kitsu knows it.
+pub struct Mapped {
+    /// Its number there.
+    pub id: String,
+    pub found: Found,
+    /// A list of MyAnimeList has its novels among the manga.
+    pub novel: bool,
+    /// Its other titles.
+    pub also: Vec<String>,
+}
+
+/// How many works one call asks for: Kitsu gives no more on a page.
+pub const MAPPED: usize = 20;
+
+/// The works with these numbers at MyAnimeList, at most `MAPPED`. One that Kitsu does not have is not in the answer.
+pub fn mapped(f: &dyn Fetch, t: MediaType, ids: &[&str]) -> Result<Vec<Mapped>, NetError> {
+    let site = kind(t);
+    let reply = get_json_with(
+        f,
+        &format!("{API}/mappings?filter%5BexternalSite%5D=myanimelist%2F{site}&filter%5BexternalId%5D={}&include=item&page%5Blimit%5D={MAPPED}&fields%5B{site}%5D=canonicalTitle,titles,subtype,startDate,posterImage,nsfw,ageRating", ids.join(",")),
+        &ACCEPT,
+    )?;
+    let included = reply["included"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let all = reply["data"].as_array().ok_or(NetError::Unreadable)?.iter().filter_map(|m| {
+        let id = &m["relationships"]["item"]["data"]["id"];
+        let mut item = included.iter().find(|i| i["type"] == site && i["id"] == *id)?.clone();
+        let novel = item["attributes"]["subtype"] == "novel";
+        item["attributes"]["subtype"] = Value::Null;
+        let titles = item["attributes"]["titles"].as_object().into_iter().flat_map(|t| t.values()).chain([&item["attributes"]["canonicalTitle"]]);
+        let also = titles.filter_map(Value::as_str).filter(|t| !t.trim().is_empty()).map(str::to_string).collect();
+        Some(Mapped { id: m["attributes"]["externalId"].as_str()?.to_string(), found: one(&item, &[], t, true)?, novel, also })
+    });
+    Ok(all.collect())
+}
+
 /// One work. `included`: where the names of its categories are.
 fn one(hit: &Value, included: &[Value], t: MediaType, adult: bool) -> Option<Found> {
     let attrs = &hit["attributes"];

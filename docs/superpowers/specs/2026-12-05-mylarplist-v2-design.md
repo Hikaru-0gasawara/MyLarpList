@@ -388,13 +388,14 @@ Traz o histórico de outros serviços sem redigitar **(você)**. A ordem de cons
 | Serviço | Como | Notas |
 |---|---|---|
 | Letterboxd | arquivo zip exportado pelo site | sem código de obra: casa por título e ano |
-| MyAnimeList | arquivo XML exportado | traz o código MAL; casa exato. O mesmo formato serve para Kitsu e MangaDex |
-| Goodreads | arquivo CSV | casa por ISBN, depois por título |
-| StoryGraph | arquivo CSV | casa por ISBN, depois por título |
+| MyAnimeList | arquivo XML exportado | traz o código MAL; casa exato. O mesmo formato serve para o Kitsu e outros programas |
+| Goodreads | arquivo CSV | casa por ISBN, depois por título e autor |
+| StoryGraph | arquivo CSV | casa por ISBN, depois por título e autor |
 | IMDb | arquivo CSV de notas, de "watchlist" e de listas | traz o código IMDb |
 | Trakt | arquivo zip exportado | traz códigos TMDB e IMDb |
 | Audiobookshelf | endereço e token do servidor da pessoa | o servidor é dela; nada sai da rede dela |
-| Skoob | a pesquisar | só entra se houver um jeito sem a senha da pessoa |
+| Simkl, Hardcover, HowLongToBeat, BoardGameGeek, podcasts (OPML) | arquivo exportado | entraram depois da pesquisa de 2026-12-23 **(minha)** |
+| Skoob | fora | não tem exportação oficial, e o app não pede a senha da pessoa |
 
 **Regras de toda importação (minhas):**
 
@@ -402,8 +403,9 @@ Traz o histórico de outros serviços sem redigitar **(você)**. A ordem de cons
 - O app faz uma cópia de segurança antes de importar.
 - Antes de gravar, uma tela de revisão mostra três grupos: casadas, em dúvida (a pessoa escolhe entre candidatas) e não achadas (a pessoa adiciona à mão ou pula).
 - **Nunca cria uma segunda cópia** de uma obra que já está na lista, e **nunca sobrescreve** o que a pessoa registrou. Só preenche o que está vazio.
-- Conta como casada só a obra achada por código (MAL, IMDb, TMDB), por ISBN, ou por título e ano exatos. Todo o resto vai para "em dúvida" **(minha)**.
+- Conta como casada só a obra achada por código (MAL, IMDb, TMDB), por ISBN, ou por título e ano exatos (título e autor em livro, audiolivro e podcast, cujo ano muda com a edição). Todo o resto vai para "em dúvida" **(minha)**.
 - Nota é convertida para 0 a 100: escalas de 5 estrelas vezes 20, escalas de 10 vezes 10. Vazio ou zero significa "sem nota", não nota zero.
+- A Situação de uma obra que já está na lista não muda. Uma opção, desligada, deixa o arquivo decidir a das que estão só como Planned.
 - Situação, datas, revisões (como passadas novas) e resenhas são trazidas. Listas do serviço viram coleções e "shelves" viram tags, se a pessoa quiser.
 - No fim, um relatório diz o que entrou, o que foi pulado e por quê.
 

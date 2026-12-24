@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick } from "svelte";
   import * as api from "../../lib/api";
+  import { openImport } from "../../lib/importing.svelte";
   import Confirm from "../../lib/parts/Confirm.svelte";
   import { TYPES } from "../../lib/library";
   import { app, drafts, dropWork, fail, inOrder, notify, refreshWorks, saveAll, start } from "../../lib/state.svelte";
@@ -111,6 +112,12 @@
 </section>
 
 <section class="panel">
+  <h2>{t.import.title}</h2>
+  <p class="dim about">{t.import.lead}</p>
+  <button class="btn" onclick={() => openImport()}>{t.import.open}</button>
+</section>
+
+<section class="panel">
   <h2 id="{uid}-delete">{t.settings.deleteType}</h2>
   <div class="acts">
     <select aria-labelledby="{uid}-delete" bind:value={kind}>
@@ -132,5 +139,6 @@
   .path{overflow-wrap:anywhere;font-weight:600}
   .acts{display:flex;flex-wrap:wrap;gap:8px}
   .folder .acts{margin-top:4px}
+  .about{max-width:70ch;margin:-6px 0 12px}
   .typed{display:block;width:100%;margin-top:14px}
 </style>

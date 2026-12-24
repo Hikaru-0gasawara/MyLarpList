@@ -26,7 +26,8 @@ use std::sync::Arc;
 use tauri_plugin_opener::OpenerExt;
 
 use crate::catalog::{self, CatalogError, CatalogState, Catalogs, CATALOGS};
-use crate::net::Fetch;
+use crate::import::job::ImportState;
+use crate::net::{Fetch, NetError};
 use crate::notes::{self, Note};
 use crate::parts::{self, PartUnit, Place};
 use crate::found::Found;
@@ -37,7 +38,7 @@ use crate::sources::order::{self, Added, Asked, CatalogTurn, DiscoverReply, Gath
 use crate::sources::{self, Saved, SourceState};
 use crate::sync::SyncError;
 use crate::vault::Vault;
-use crate::{backup, check, covers, db, sync};
+use crate::{backup, check, covers, db, import, sync};
 
 /// The connection, or the sentence that says why the list could not be opened.
 pub struct AppState {
@@ -54,6 +55,8 @@ pub struct AppState {
     pub restores: AtomicU32,
     /// Of each type, whether what comes out is being asked: who comes after waits, and finds the answers kept.
     pub asking: [tauri::async_runtime::Mutex<()>; MediaType::ALL.len()],
+    /// The import that is open. Closing the app forgets it.
+    pub import: Mutex<Option<import::job::Session>>,
 }
 
 #[derive(Serialize)]
@@ -155,6 +158,8 @@ pub fn restore_from(state: &AppState, zip: &Path) -> Result<PathBuf, String> {
         Ok((copy, settings::load(c)))
     })?;
     forget_seen(state);
+    // What it found names works of the list from before.
+    import::job::close(state);
     if let Ok(s) = s {
         cancel_for_off_sources(&state.catalogs, &s);
     }
@@ -579,6 +584,71 @@ pub async fn import_keys(app: AppHandle, state: State<'_, AppState>) -> Result<O
     }
     after_keys(app, &state, read.iter().any(|k| k.saved == Some(Saved::Ok)));
     Ok(Some(read))
+}
+
+/// Asks for the files of other services, reads them on this computer and starts to look for their works. Nothing when the person cancelled.
+#[tauri::command]
+pub async fn import_pick(app: AppHandle, state: State<'_, AppState>) -> Result<Option<ImportState>, String> {
+    let mut dialog = app.dialog().file().add_filter("Exports", &["zip", "csv", "xml", "gz", "json", "opml"]).add_filter("All files", &["*"]);
+    if let Some(window) = app.get_webview_window("main") {
+        dialog = dialog.set_parent(&window);
+    }
+    let Some(paths) = dialog.blocking_pick_files() else { return Ok(None) };
+    let paths = paths.into_iter().filter_map(|p| picked(Some(p)).transpose()).collect::<Result<Vec<_>, _>>()?;
+    let told = off_thread(move || import::read::files(&paths, now().date()).map_err(text)).await?;
+    Ok(begin_import(app.clone(), &state, told))
+}
+
+/// Reads an Audiobookshelf server. The address and the key are used now and kept nowhere.
+#[tauri::command]
+pub async fn import_server(app: AppHandle, state: State<'_, AppState>, address: String, key: String) -> Result<Option<ImportState>, String> {
+    let fetch = state.fetch.clone();
+    let told = off_thread(move || import::audiobookshelf::read(fetch.as_ref(), &address, &key).and_then(|told| told.settled(now().date()).ok_or(NetError::Said("You have not listened to anything on that server yet."))).map_err(text)).await?;
+    Ok(begin_import(app.clone(), &state, told))
+}
+
+fn begin_import(app: AppHandle, state: &AppState, told: import::Told) -> Option<ImportState> {
+    import::job::begin(state, told);
+    import::job::look(app);
+    import::job::view(state)
+}
+
+#[tauri::command]
+pub async fn import_state(state: State<'_, AppState>) -> Result<Option<ImportState>, String> {
+    Ok(import::job::view(&state))
+}
+
+#[tauri::command]
+pub async fn import_rows(state: State<'_, AppState>) -> Result<Vec<import::job::Line>, String> {
+    import::job::lines(&state)
+}
+
+#[tauri::command]
+pub async fn import_stop(state: State<'_, AppState>) -> Result<(), String> {
+    import::job::stop(&state);
+    Ok(())
+}
+
+/// Looks again for the works that were not looked for: the search was stopped, or a Source failed.
+#[tauri::command]
+pub async fn import_again(app: AppHandle, state: State<'_, AppState>) -> Result<Option<ImportState>, String> {
+    import::job::look(app.clone());
+    Ok(import::job::view(&state))
+}
+
+#[tauri::command]
+pub async fn import_close(state: State<'_, AppState>) -> Result<(), String> {
+    import::job::close(&state);
+    Ok(())
+}
+
+/// Writes what the person chose, after a copy of the list. The check in the background then brings the covers and the rest.
+#[tauri::command]
+pub async fn import_write(app: AppHandle, picks: Vec<import::write::Pick>, options: import::write::Options) -> Result<import::job::Wrote, String> {
+    let writer = app.clone();
+    let wrote = off_thread(move || import::job::write(&writer.state::<AppState>(), &picks, &options, now())).await?;
+    after_keys(app.clone(), &app.state::<AppState>(), true);
+    Ok(wrote)
 }
 
 // As with the key, the list is locked only to plan and to write, never while the Catalog is read or a Source is called.
@@ -1446,6 +1516,7 @@ mod tests {
             seen: Default::default(),
             restores: Default::default(),
             asking: Default::default(),
+            import: Default::default(),
         };
         let _ = std::thread::scope(|s| s.spawn(|| with(&state, |_| -> Result<(), String> { panic!("boom") })).join());
         assert!(state.conn.is_poisoned());
@@ -1466,6 +1537,7 @@ mod tests {
             seen: Default::default(),
             restores: Default::default(),
             asking: Default::default(),
+            import: Default::default(),
         };
         assert_eq!(with(&state, |c| works::list(c).map_err(text)).unwrap_err(), "Nope.");
     }
@@ -1531,6 +1603,7 @@ mod tests {
             seen: Default::default(),
             restores: Default::default(),
             asking: Default::default(),
+            import: Default::default(),
         };
         let g = manami_downloading(&state.catalogs);
         restore_from(&state, &zip).unwrap();
@@ -1562,6 +1635,7 @@ mod tests {
             seen: Default::default(),
             restores: Default::default(),
             asking: Default::default(),
+            import: Default::default(),
         };
         std::fs::create_dir_all(d.path().join("discover")).unwrap();
         std::fs::write(d.path().join("discover/suggested-movie.json"), "{}").unwrap();
@@ -1586,6 +1660,7 @@ mod tests {
             seen: Default::default(),
             restores: Default::default(),
             asking: Default::default(),
+            import: Default::default(),
         };
         let url = "https://static.tvmaze.com/uploads/images/medium_portrait/501/1253519.jpg";
         assert_eq!(tauri::async_runtime::block_on(thumb_for(&state, "tvmaze".into(), url.into())), Err("That Source is off.".to_owned()));
@@ -1608,6 +1683,7 @@ mod tests {
             seen: Default::default(),
             restores: Default::default(),
             asking: Default::default(),
+            import: Default::default(),
         }
     }
 

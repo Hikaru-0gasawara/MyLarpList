@@ -54,6 +54,10 @@ pub trait Fetch: Send + Sync {
     fn get(&self, url: &str, headers: &[(&str, &str)]) -> Result<Reply, NetError>;
     /// Same rules as `get`, and never follows a redirect.
     fn post_json(&self, url: &str, headers: &[(&str, &str)], body: &str) -> Result<Reply, NetError>;
+    /// A call to a server of the person, which may be in their house, with its key in a header. Never follows a redirect. `post`: the body of a POST.
+    fn own(&self, _url: &str, _key: &str, _post: Option<&str>) -> Result<Reply, NetError> {
+        Err(NetError::Refused)
+    }
     /// A big download, resumable from byte `from` when `tag` is the validator the last call returned. Only on `hosts`.
     fn stream(&self, _url: &str, _hosts: &[&str], _from: u64, _tag: Option<&str>) -> Result<Opened, NetError> {
         Err(NetError::Refused)
@@ -204,6 +208,23 @@ fn require_public(url: &str) -> Result<(), NetError> {
     if url.starts_with("https://") && public { Ok(()) } else { Err(NetError::Refused) }
 }
 
+/// Whether the address is of this computer or of the network of the house.
+pub(crate) fn at_home(url: &str) -> bool {
+    use std::net::IpAddr;
+    let Some(host) = url.parse::<ureq::http::Uri>().ok().and_then(|u| u.host().map(|h| h.trim_matches(['[', ']']).trim_end_matches('.').to_ascii_lowercase())) else { return false };
+    match host.parse() {
+        // 100.64.0.0/10 is the network that joins the devices of one person from afar.
+        Ok(IpAddr::V4(ip)) => ip.is_private() || ip.is_loopback() || ip.is_link_local() || ip.octets()[0] == 100 && ip.octets()[1] & 0xc0 == 64,
+        Ok(IpAddr::V6(ip)) => ip.is_loopback() || ip.segments()[0] & 0xfe00 == 0xfc00 || ip.segments()[0] & 0xffc0 == 0xfe80,
+        Err(_) => !host.is_empty() && host.rsplit_once('.').is_none_or(|(_, last)| ["local", "localhost", "internal", "lan", "home", "arpa"].contains(&last)),
+    }
+}
+
+/// The key of a server never crosses the internet in the open.
+fn require_own(url: &str) -> Result<(), NetError> {
+    if url.starts_with("https://") || url.starts_with("http://") && at_home(url) { Ok(()) } else { Err(NetError::Said("Without https, only an address of your own network can be used: the key would cross the internet in the open.")) }
+}
+
 /// Where a redirect of a plain call goes: any public site, always by https.
 fn moved(current: &str, location: &str) -> Result<String, NetError> {
     let next = match location.strip_prefix("http://") {
@@ -327,7 +348,11 @@ impl Web {
         let follow = post.is_none() && may_follow_redirects(url, headers);
         let mut at = url.to_owned();
         for _ in 0..=5 {
-            let Answer { status, location, body, .. } = retry_on_429(|| self.once(&at, headers, post), &std::thread::sleep)?;
+            let once = || {
+                self.gate.wait(host_of(&at));
+                self.once(&at, headers, post, true)
+            };
+            let Answer { status, location, body, .. } = retry_on_429(once, &std::thread::sleep)?;
             match location.filter(|_| follow && matches!(status, 301 | 302 | 303 | 307 | 308)) {
                 Some(next) => at = moved(&at, &next)?,
                 None if (200..300).contains(&status) => return Ok(Reply { status, body }),
@@ -337,20 +362,19 @@ impl Web {
         Err(NetError::Refused)
     }
 
-    fn once(&self, url: &str, headers: &[(&str, &str)], post: Option<&str>) -> Result<Answer, NetError> {
-        self.gate.wait(host_of(url));
+    fn once(&self, url: &str, headers: &[(&str, &str)], post: Option<&str>, secure: bool) -> Result<Answer, NetError> {
         // Every ureq error is dropped here on purpose: its text may hold the address.
         // A 3xx comes back as an answer, not as an error.
         let mut response = match post {
             None => {
-                let mut request = self.agent.get(url).config().max_redirects(0).max_redirects_will_error(false).build();
+                let mut request = self.agent.get(url).config().https_only(secure).max_redirects(0).max_redirects_will_error(false).build();
                 for (name, value) in headers {
                     request = request.header(*name, *value);
                 }
                 request.call()
             }
             Some(body) => {
-                let mut request = self.agent.post(url).config().max_redirects(0).max_redirects_will_error(false).build();
+                let mut request = self.agent.post(url).config().https_only(secure).max_redirects(0).max_redirects_will_error(false).build();
                 if !headers.iter().any(|(name, _)| name.eq_ignore_ascii_case("content-type")) {
                     request = request.header("Content-Type", "application/json");
                 }
@@ -465,6 +489,16 @@ impl Fetch for Web {
 
     fn post_json(&self, url: &str, headers: &[(&str, &str)], body: &str) -> Result<Reply, NetError> {
         self.call(url, headers, Some(body))
+    }
+
+    fn own(&self, url: &str, key: &str, post: Option<&str>) -> Result<Reply, NetError> {
+        require_own(url)?;
+        // The smoke check has a server of its own on this computer.
+        if self.offline && !url.starts_with("http://127.0.0.1:") {
+            return Err(NetError::NoAnswer);
+        }
+        let Answer { status, body, .. } = self.once(url, &[("Authorization", &format!("Bearer {key}"))], post, false)?;
+        if (200..300).contains(&status) { Ok(Reply { status, body }) } else { Err(NetError::Status(status)) }
     }
 }
 
@@ -632,6 +666,11 @@ impl Fetch for Recorded {
         require_public(url)?;
         self.answer(format!("POST {} {body}", redact(url)))
     }
+
+    fn own(&self, url: &str, _key: &str, post: Option<&str>) -> Result<Reply, NetError> {
+        require_own(url)?;
+        self.answer(post.map_or_else(|| url.to_owned(), |body| format!("POST {url} {body}")))
+    }
 }
 
 impl fmt::Debug for Reply {
@@ -659,6 +698,41 @@ mod tests {
             }),
         );
         (gate, pauses)
+    }
+
+    #[test]
+    fn a_server_of_the_person_may_be_at_home_and_only_there_without_https() {
+        for good in ["http://192.168.0.10:13378/api/me", "http://10.0.0.2/", "http://100.100.1.2/", "http://nas/", "http://nas.local/", "http://[fd00::1]:80/", "http://127.0.0.1:1/", "https://books.example.com/api/me"] {
+            assert!(require_own(good).is_ok(), "{good}");
+        }
+        for bad in ["http://books.example.com/", "http://8.8.8.8/", "http://100.200.1.2/", "ftp://nas/", "http://"] {
+            assert!(require_own(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_key_of_a_server_goes_to_it_and_nowhere_else() {
+        use std::io::Write;
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/api/me", server.local_addr().unwrap());
+        let answers = ["HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}", "HTTP/1.1 302 Found\r\nLocation: /other\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"];
+        let asked = std::thread::spawn(move || {
+            answers.map(|answer| {
+                let (mut to, _) = server.accept().unwrap();
+                let (mut head, mut some) = (vec![], [0; 1024]);
+                while !head.windows(4).any(|w| w == b"\r\n\r\n") {
+                    let n = to.read(&mut some).unwrap();
+                    head.extend(&some[..n]);
+                }
+                to.write_all(answer.as_bytes()).unwrap();
+                String::from_utf8(head).unwrap().to_lowercase()
+            })
+        });
+        let web = Web::new("0", true);
+        assert_eq!(web.own(&url, "abc", None).unwrap().body, b"{}");
+        assert_eq!(web.own(&url, "abc", None).unwrap_err(), NetError::Status(302));
+        assert!(asked.join().unwrap().iter().all(|head| head.starts_with("get /api/me ") && head.contains("authorization: bearer abc")));
+        assert_eq!(web.own("https://books.example.com/api/me", "abc", None).unwrap_err(), NetError::NoAnswer, "offline is offline");
     }
 
     #[test]

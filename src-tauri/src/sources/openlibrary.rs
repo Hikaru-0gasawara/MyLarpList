@@ -203,6 +203,34 @@ pub fn lookup(f: &dyn Fetch, key: Option<&str>, t: MediaType, codes: &[(String, 
     details(f, key, t, code).map(Some)
 }
 
+/// How many books one call asks for.
+pub const BY_ISBN: usize = 40;
+
+/// The works that these ISBNs are editions of, at most `BY_ISBN`. One that it does not have is not in the answer.
+pub fn by_isbn(f: &dyn Fetch, isbns: &[&str]) -> Result<Vec<(String, Found)>, NetError> {
+    let asked = isbns.iter().map(|i| format!("ISBN:{i}")).collect::<Vec<_>>().join(",");
+    let reply = get_json(f, &format!("{SITE}/api/books?bibkeys={asked}&format=json&jscmd=details"))?;
+    let all = reply.as_object().ok_or(NetError::Unreadable)?.iter().filter_map(|(key, book)| {
+        let d = &book["details"];
+        let found = Found {
+            source: "openlibrary".into(),
+            code: d["works"][0]["key"].as_str()?.strip_prefix("/works/")?.to_string(),
+            media_type: MediaType::Book,
+            title: d["title"].as_str().filter(|t| !t.trim().is_empty())?.to_string(),
+            // The one of the edition, which is not the one of the work.
+            year: None,
+            creator: d["authors"].as_array().into_iter().flatten().filter_map(|a| a["name"].as_str()).take(3).collect::<Vec<_>>().join(", "),
+            thumb: d["covers"][0].as_i64().filter(|id| *id > 0).map(|id| cover(id, 'M')),
+            adult: false,
+            anime_like: false,
+            topics: vec![],
+            on: None,
+        };
+        Some((key.strip_prefix("ISBN:")?.to_string(), found))
+    });
+    Ok(all.collect())
+}
+
 /// The small cover of its own code.
 pub fn picture(f: &dyn Fetch, _key: Option<&str>, _t: MediaType, code: &str) -> Result<Option<String>, NetError> {
     let reply = get_json(f, &format!("{SITE}/search.json?q={}&fields=cover_i", encode(&format!("key:/works/{code}"))))?;

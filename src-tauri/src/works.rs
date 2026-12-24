@@ -403,6 +403,7 @@ pub fn purge_tmdb_extras(conn: &Connection, today: NaiveDate) -> rusqlite::Resul
 
 /// What a Sync writes, inside the caller's transaction. Never touches what the person recorded, nor `changed_at`.
 /// Empty text is filled, and a synopsis that is still, word for word, one a better one took the place of is replaced, or one from Wikipedia, once it answered or is not needed; release and latest (with its Source and today) when the record has them; a total not below the progress, and of a finished work only when its parts come out one by one;
+/// the progress of a finished work that has none;
 /// each External Rating replaced by origin, unless the one there is of a later day; new codes, skipping one another work owns; a missing cover; `fetched_at`;
 /// the sections, as `write_extras` says, `answered` being the Sources that answered.
 pub(crate) fn refresh_from_source(tx: &Transaction, id: i64, d: &Details, cover: Option<&str>, now: NaiveDateTime, answered: &[&str]) -> rusqlite::Result<()> {
@@ -431,6 +432,12 @@ pub(crate) fn refresh_from_source(tx: &Transaction, id: i64, d: &Details, cover:
            fetched_at = ?12
          WHERE id = ?1",
         params![id, d.original_title, year, d.creator, d.synopsis, total, d.release.as_ref().map(to_text), latest, d.latest_from, today, cover, stamp, fill, volumes_in(d, now.date()), d.article, d.media_type.comes_out()],
+    )?;
+    // A finished work with nothing counted, as an import brings, is all done now that its total is known.
+    tx.execute(
+        "UPDATE pass SET done = (SELECT total FROM work WHERE id = ?1)
+         WHERE id = (SELECT max(id) FROM pass WHERE work_id = ?1) AND done = 0 AND EXISTS (SELECT 1 FROM work WHERE id = ?1 AND status = 'finished' AND total IS NOT NULL)",
+        [id],
     )?;
     for (source, code) in std::iter::once((&d.source, &d.code)).chain(d.codes.iter().map(|(s, c)| (s, c))) {
         let code = code.trim();

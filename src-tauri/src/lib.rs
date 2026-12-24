@@ -8,6 +8,7 @@ pub mod covers;
 pub mod db;
 pub mod discover;
 pub mod found;
+pub mod import;
 pub mod journal;
 pub mod net;
 pub mod news;
@@ -83,7 +84,7 @@ pub fn run() {
             let catalogs = Arc::new(catalog::Catalogs::new(data_dir.join("catalogs")));
             // Nothing is being built at start: what a build left half-done goes.
             catalogs.tidy();
-            app.manage(AppState { data_dir, conn: Mutex::new(conn), backup_problem, fetch, vault, catalogs, synced: Default::default(), seen: Default::default(), restores: Default::default(), asking: Default::default() });
+            app.manage(AppState { data_dir, conn: Mutex::new(conn), backup_problem, fetch, vault, catalogs, synced: Default::default(), seen: Default::default(), restores: Default::default(), asking: Default::default(), import: Default::default() });
             commands::refresh_at_open(&app.state::<AppState>());
             if check::wanted(&app.state::<AppState>().conn, offline) {
                 check::start(app.handle().clone());
@@ -154,6 +155,14 @@ pub fn run() {
             commands::sources_state,
             commands::save_key,
             commands::import_keys,
+            commands::import_pick,
+            commands::import_server,
+            commands::import_state,
+            commands::import_rows,
+            commands::import_stop,
+            commands::import_again,
+            commands::import_close,
+            commands::import_write,
             commands::search_sources,
             commands::search_more,
             commands::discover,

@@ -56,7 +56,7 @@ pub(super) fn entity(name: &str) -> Option<char> {
     }
 }
 
-/// HTML to plain text: no tags, no script or style, `<br>` and `</p>` as line breaks, entities decoded.
+/// HTML to plain text: no tags, no script or style, `<br>` and `</p>` as line breaks, entities decoded. A `<` that opens no tag, as in "I <3 it" and "</3", stays.
 pub fn plain(html: &str) -> String {
     let html = cut_blocks(&cut_blocks(html, "script"), "style");
     let mut text = String::new();
@@ -64,6 +64,12 @@ pub fn plain(html: &str) -> String {
     while let Some(i) = rest.find('<') {
         text.push_str(&rest[..i]);
         rest = &rest[i..];
+        let after = &rest[1..];
+        if !after.starts_with('!') && !after.strip_prefix(['/', '?']).unwrap_or(after).starts_with(|c: char| c.is_ascii_alphabetic()) {
+            text.push('<');
+            rest = after;
+            continue;
+        }
         let Some(end) = rest.find('>') else { break };
         let tag = rest[1..end].trim().to_ascii_lowercase();
         if tag == "/p" || tag == "br" || tag.starts_with("br/") || tag.starts_with("br ") {
@@ -342,6 +348,8 @@ mod tests {
         let html = "<style>p{}</style><p>Tom &amp; Jerry &lt;3 &quot;hi&quot; it&#39;s<br>two&nbsp;words</p><SCRIPT type=x>alert(1)</SCRIPT>\n\n\n<p>&#65;&#x42;</p><p></p><p>end</p>";
         assert_eq!(plain(html), "Tom & Jerry <3 \"hi\" it's\ntwo words\n\nAB\n\nend");
         assert_eq!(plain("&amp;lt; <b>x</b>"), "&lt; x");
+        assert_eq!(plain("The end </3 me. <i>Never</i> again<?xml:namespace prefix = o />"), "The end </3 me. Never again");
+        assert_eq!(plain("I <3 it -> <i>all</i> of it, 1 < 2"), "I <3 it -> all of it, 1 < 2");
         assert_eq!(plain(""), "");
         assert_eq!(year_of("2008-01-20"), Some(2008));
         assert_eq!(year_of("19"), None);

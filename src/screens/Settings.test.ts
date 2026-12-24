@@ -747,7 +747,7 @@ test("every option is still there in the five tabs, each group under its name", 
   await press(t.settings.tabs.sources);
   expect(await screen.findByRole("list", { name: t.sources.all })).toBeTruthy();
   await press(t.settings.tabs.data);
-  expect(titles()).toEqual([t.settings.backup, t.settings.deleteType, t.settings.parts.about]);
+  expect(titles()).toEqual([t.settings.backup, t.import.title, t.settings.deleteType, t.settings.parts.about]);
   expect(screen.getByText(t.settings.version("1.2.3"))).toBeTruthy();
   expect(screen.getByRole("heading", { level: 3, name: t.settings.credits })).toBeTruthy();
 });
