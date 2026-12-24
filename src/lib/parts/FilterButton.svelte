@@ -41,5 +41,6 @@
   .box{position:relative}
   .float{position:absolute;z-index:6;top:calc(100% + 8px);right:0;display:grid;gap:18px;width:min(24em,calc(100vw - 96px));max-height:min(30em,62vh);overflow-y:auto;overscroll-behavior:contain;padding:16px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);box-shadow:var(--shade);transform-origin:100% 0;outline:0;transition:opacity .167s var(--ease-out),transform .167s var(--ease-out)}
   @starting-style{.float{opacity:0;transform:scale(.97)}}
+  .box:has(>.btn:focus-visible) .float{transition:none} /* what the keyboard opens is there at once */
   .float :global(b){display:block;margin:0 0 8px;font-weight:600}
 </style>

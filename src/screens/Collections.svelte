@@ -67,7 +67,7 @@
     </label>
     <p class="err" role="alert" id="{uid}-error">{error}</p>
     <div class="acts">
-      <button class="btn">{t.collections.create}</button>
+      <button class="btn main">{t.collections.create}</button>
       <button type="button" class="btn" onclick={close}>{t.form.cancel}</button>
     </div>
   </form>
@@ -115,6 +115,6 @@
   /* The first covers, one over the other as books held in a hand. They run out of the card at its foot. */
   .covers{position:relative}
   .art{position:absolute;top:18px;left:calc(var(--i)*2.7em);z-index:calc(4 - var(--i));width:8.6em;aspect-ratio:2/3;border-radius:calc(var(--r)*.6);overflow:hidden;background:var(--raise);box-shadow:0 0 0 1px var(--panel),0 10px 22px -10px #000a;transform:translateY(calc(var(--i)*.5em));transition:transform .2s var(--ease-out)}
-  @media (hover:hover) and (pointer:fine){li button:hover .art{transform:translateX(calc(var(--i)*.34em)) translateY(calc(var(--i)*.3em))}}
+  @media (hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference){li button:hover .art{transform:translateX(calc(var(--i)*.34em)) translateY(calc(var(--i)*.3em))}}
   @media (max-width:560px){li button{grid-template-columns:minmax(0,1fr) 10em}.art{left:calc(var(--i)*1.5em)}}
 </style>

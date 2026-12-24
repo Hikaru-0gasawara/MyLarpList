@@ -117,16 +117,13 @@
   section{padding-top:18px;border-top:1px solid var(--line)}
   h3{font:600 16px/1.3 var(--num);margin:0 0 10px}
   .bar{height:8px;border-radius:4px;background:var(--raise);border:1px solid var(--line);overflow:hidden;max-width:440px;margin:6px 0}
-  .bar span{display:block;height:100%;background:var(--dim);transition:width .3s}
+  .bar span{display:block;height:100%;background:var(--dim)}
   .bar .wait{width:40%;animation:slide 1.4s ease-in-out infinite alternate}
-  @keyframes slide{from{margin-left:0}to{margin-left:60%}}
-  @media (prefers-reduced-motion:reduce){.bar .wait{animation:none;width:100%;opacity:.5}.bar span{transition:none}}
+  @keyframes slide{to{transform:translateX(150%)}} /* of its own width: 60% of the bar */
+  @media (prefers-reduced-motion:reduce){.bar .wait{animation:none;width:100%;opacity:.5}}
   .check{display:flex;gap:9px;align-items:center;margin-top:12px;font-weight:600}
-  .check input{accent-color:var(--ink);width:17px;height:17px;margin:0}
   .hint{margin-top:4px;font-size:.92em;max-width:70ch}
   .acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
   .said{margin-top:6px}
   .said:empty{position:absolute}
-  .err{color:#e5604f}
-  :global([data-theme=light]) .err{color:#b02a1a}
 </style>

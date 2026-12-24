@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/svelte";
+import { tick } from "svelte";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { statusName } from "../library";
 import { t } from "../strings";
@@ -66,6 +67,23 @@ test("a scroll closes it, as it would be left away from its button", async () =>
   onclose.mockClear();
   await fireEvent.scroll(document.body); // gone with the menu
   expect(onclose).not.toHaveBeenCalled();
+});
+
+test("it grows from its button, also over it and where the window ends", async () => {
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(180);
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(160);
+  onTestFinished(() => void vi.restoreAllMocks());
+  const from = async (left: number, top: number) => {
+    opener().getBoundingClientRect = () => new DOMRect(left, top, 30, 30);
+    const view = render(StatusMenu, { label: t.found.addAs("Dune"), header: t.found.addAsHead, type: "book", current: null, onpick: vi.fn(), onclose: vi.fn() });
+    await tick();
+    const { transformOrigin } = screen.getByRole("menu").style;
+    view.unmount();
+    return transformOrigin;
+  };
+  expect(await from(100, 100)).toBe("0px 0px");
+  expect(await from(100, innerHeight - 40)).toBe("0px 100%");
+  expect(await from(innerWidth - 40, 100)).toBe("148px 0px"); // the menu ends 8 before the window, and its button starts 40 before it
 });
 
 test("a window switch closes it with the focus on its button, not on the page", async () => {

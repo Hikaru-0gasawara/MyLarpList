@@ -3,6 +3,7 @@
   import * as api from "../api";
   import { localZone, nextOf, zoneName } from "../calendar";
   import { formatTime, parseTime, today } from "../dates";
+  import { optionOf, workNamed } from "../library";
   import { app, inOrder, notify, sentence, shownWorks } from "../state.svelte";
   import { t } from "../strings";
   import type { Rule, Schedule, WorkCard } from "../types";
@@ -35,17 +36,9 @@
   let error = $state("");
   let busy = $state(false);
 
-  const nameOf = (w: Linked & { year?: number | null }) => x.option(w.title, [t.types[w.media_type].one, w.year].filter(Boolean).join(", "));
   const works = $derived(open && !fixed ? shownWorks() : []);
   // What is chosen from the suggestions, or a title that only one work has.
-  const linked = $derived.by((): Linked | null => {
-    if (fixed) return fixed;
-    const typed = title.trim().toLowerCase();
-    const same = works.filter((w) => w.title.toLowerCase() === typed);
-    const named = works.filter((w) => nameOf(w).toLowerCase() === typed);
-    // Two works may read the same: the one it already has stays.
-    return named.find((w) => w.id === old?.work_id) ?? named[0] ?? (same.length === 1 ? same[0] : null);
-  });
+  const linked = $derived<Linked | null>(fixed ?? workNamed(title, works, old?.work_id));
   const fits = $derived(linked && ["anime", "manga"].includes(linked.media_type) ? TOKYO : localZone());
   const chosen = $derived(zone ?? fits);
   const zones = $derived.by(() => {
@@ -60,7 +53,7 @@
     const work = shownWorks().find((w) => w.id === schedule?.work_id);
     old = schedule;
     open = true;
-    title = work ? nameOf(work) : (schedule?.title ?? "");
+    title = work ? optionOf(work) : (schedule?.title ?? "");
     repeat = schedule?.repeat ?? "weekly";
     weekdays = schedule?.weekdays.length ? schedule.weekdays : [new Date(`${now}T00:00:00Z`).getUTCDay()];
     everyDays = schedule?.every_days ?? 7;
@@ -154,7 +147,7 @@
         <div class="item">
           <label for="{uid}-title">{x.title}</label>
           <input id="{uid}-title" class="field" bind:value={title} list="{uid}-works" required maxlength="300" aria-invalid={bad === "title" || undefined} autocomplete="off" aria-describedby="{uid}-link {uid}-e" />
-          <datalist id="{uid}-works">{#each works as w (w.id)}<option value={nameOf(w)}></option>{/each}</datalist>
+          <datalist id="{uid}-works">{#each works as w (w.id)}<option value={optionOf(w)}></option>{/each}</datalist>
           <p class="hint" id="{uid}-link">{title.trim() ? (linked ? x.linked : x.loose) : ""}</p>
         </div>
       {/if}
@@ -234,7 +227,6 @@
 
 <style>
   dialog{width:min(35em,calc(100vw - 40px));padding:22px 24px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);color:var(--ink);box-shadow:var(--shade)}
-  dialog::backdrop{background:#0009}
   form{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
   h2{margin:0}
   .of{margin-top:-10px;color:var(--dim);overflow-wrap:anywhere}
@@ -250,5 +242,5 @@
   .item .hint{margin-top:0}
   .acts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:4px}
   .quiet{margin-right:auto;border:0;background:none;padding:4px 8px;margin-left:-8px;border-radius:calc(var(--r)*.5);color:var(--dim)}
-  .quiet:hover{color:#e5604f;text-decoration:underline}
+  .quiet:hover{color:var(--bad);text-decoration:underline}
 </style>

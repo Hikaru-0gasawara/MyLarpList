@@ -70,10 +70,6 @@
 <style>
   .sq i{position:absolute;top:-6px;right:-6px;display:grid;place-items:center;min-width:1.55em;height:1.55em;padding:0 .35em;border-radius:99px;background:var(--accent);color:var(--on-accent);font:600 .86em/1 var(--num);box-shadow:0 0 0 2px var(--bg)}
   dialog{width:min(47em,calc(100vw - 40px));max-height:calc(100dvh - 40px);padding:0;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);color:var(--ink);box-shadow:var(--shade)}
-  dialog::backdrop{background:#0009}
-  /* A window over the page has no button to grow from: it comes in at its own center. */
-  dialog[open]{transition:opacity .18s var(--ease-out),transform .18s var(--ease-out)}
-  @starting-style{dialog[open]{opacity:0;transform:scale(.97)}}
   /* The name and the buttons stay in sight, and what is between them scrolls. */
   form{display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;max-height:calc(100dvh - 42px)}
   h2{margin:0;padding:20px 24px 12px}
@@ -87,7 +83,7 @@
   label span{min-width:0;overflow-wrap:anywhere;line-height:1.2}
   label :global(svg.ic){flex:none;width:1.2em;height:1.2em;color:var(--dim)}
   .dot{flex:none;margin:0}
-  input{flex:none;width:17px;height:17px;margin:0;accent-color:var(--pop)}
+  input{accent-color:var(--pop)}
   .hint{margin:0;padding:0 24px 12px;font-size:.93em;color:var(--dim)}
   .hint:empty{padding:0}
   .acts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;padding:14px 24px;border-top:1px solid var(--line)}

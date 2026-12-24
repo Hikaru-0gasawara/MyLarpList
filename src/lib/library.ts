@@ -130,6 +130,16 @@ export function statusName(s: Status, type: MediaType | "all"): string {
 /** "Movie, 2018", or only "Movie" without a year. */
 export const workMeta = (w: Pick<WorkCard, "media_type" | "year">) => [t.types[w.media_type].one, w.year].filter(Boolean).join(", ");
 
+/** A work among suggestions: "Dune (Book, 1965)". */
+export const optionOf = (w: Pick<WorkCard, "title" | "media_type" | "year">) => t.calendar.form.option(w.title, workMeta(w));
+/** The work that a text says: the one chosen from the suggestions, or a title that only one of them has. `was`: of two that read the same, the one it already was. */
+export function workNamed(text: string, works: WorkCard[], was?: number | null): WorkCard | null {
+  const typed = text.trim().toLowerCase();
+  const same = works.filter((w) => w.title.toLowerCase() === typed);
+  const named = works.filter((w) => optionOf(w).toLowerCase() === typed);
+  return named.find((w) => w.id === was) ?? named[0] ?? (same.length === 1 ? same[0] : null);
+}
+
 /** A color from Rust, safe to put in a style only when it is `#rrggbb`. */
 export const colorOf = (c: string | null | undefined) => (c && /^#[0-9a-f]{6}$/.test(c) ? c : undefined);
 

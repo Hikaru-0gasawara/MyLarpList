@@ -20,5 +20,5 @@
   .stub::before{top:-7px}
   .stub::after{bottom:-7px}
   strong{font:600 33px/1 var(--num)}
-  span{font-size:11.5px;line-height:1.2;font-weight:600}
+  span{font-size:max(12px,.86em);line-height:1.2;font-weight:600}
 </style>

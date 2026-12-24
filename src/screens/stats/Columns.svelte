@@ -33,8 +33,8 @@
   .cols :global(.col){display:grid;grid-template-rows:13em auto;gap:6px;border-radius:6px;padding-top:1.5em}
   .cols :global(.col:hover){background:color-mix(in srgb,var(--ink) 5%,transparent)}
   .room{display:flex;flex-direction:column;justify-content:flex-end;align-items:center;min-height:0;border-bottom:1px solid var(--line)}
-  .room b{font-size:.82em;line-height:1.5;margin-top:-1.5em;font-variant-numeric:tabular-nums}
+  .room b{font-size:max(12px,.82em);line-height:1.5;margin-top:-1.5em;font-variant-numeric:tabular-nums}
   .stack{display:flex;flex-direction:column-reverse;gap:2px;width:min(100%,2.6em);min-height:0;border-radius:4px 4px 0 0;overflow:hidden}
   .stack i{display:block;flex:1 1 0;min-height:2px;background:var(--ramp-3)}
-  .name{font-size:.78em;text-align:center;white-space:nowrap;overflow:hidden}
+  .name{font-size:max(12px,.78em);text-align:center;white-space:nowrap;overflow:hidden}
 </style>

@@ -28,6 +28,7 @@ beforeEach(async () => {
   vi.mocked(api.moveInCollection).mockResolvedValue(undefined);
   HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   HTMLDialogElement.prototype.close = function () { this.open = false; };
+  Element.prototype.getAnimations = () => []; // jsdom has none, and Svelte asks a row that leaves
   await start();
 });
 

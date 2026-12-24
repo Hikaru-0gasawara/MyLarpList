@@ -277,6 +277,22 @@ pub async fn set_pass_dates(state: State<'_, AppState>, id: i64, pass_id: i64, s
 }
 
 #[tauri::command]
+pub async fn set_pass_minutes(state: State<'_, AppState>, id: i64, pass_id: i64, minutes: Option<u32>) -> Result<Work, String> {
+    with(&state, |c| {
+        let r = works::set_pass_minutes(c, id, pass_id, minutes, now());
+        changed(c, id, r)
+    })
+}
+
+#[tauri::command]
+pub async fn set_link(state: State<'_, AppState>, id: i64, other: i64, linked: bool) -> Result<Work, String> {
+    with(&state, |c| {
+        let r = works::set_link(c, id, other, linked, now());
+        changed(c, id, r)
+    })
+}
+
+#[tauri::command]
 pub async fn start_again(state: State<'_, AppState>, id: i64) -> Result<Work, String> {
     with(&state, |c| {
         let r = works::start_again(c, id, now());

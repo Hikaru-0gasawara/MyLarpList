@@ -110,7 +110,7 @@
   .services{list-style:none;margin:0;padding:0;border-top:1px solid var(--line);max-width:820px}
   .services>li{border-bottom:1px solid var(--line)}
   summary{display:flex;flex-wrap:wrap;gap:2px 12px;align-items:baseline;padding:.75em 4px;cursor:pointer;border-radius:calc(var(--r)*.5)}
-  summary::before{content:"";flex:none;align-self:center;width:.42em;height:.42em;border:solid var(--dim);border-width:0 .14em .14em 0;transform:rotate(-45deg);transition:transform .14s ease-out}
+  summary::before{content:"";flex:none;align-self:center;width:.42em;height:.42em;border:solid var(--dim);border-width:0 .14em .14em 0;transform:rotate(-45deg);transition:transform .14s var(--ease-out)}
   details[open]>summary::before{transform:rotate(45deg)}
   summary:hover b{text-decoration:underline;text-underline-offset:.2em}
   ol{margin:0 0 14px;padding-left:2.9em;display:grid;gap:4px;max-width:70ch}
@@ -121,5 +121,5 @@
   .panel{display:grid;gap:12px;max-width:820px}
   progress{width:100%;height:.6em;appearance:none;border:0;border-radius:99px;overflow:hidden;background:var(--raise)}
   progress::-webkit-progress-bar{background:var(--raise)}
-  progress::-webkit-progress-value{background:var(--accent);transition:width .3s ease-out}
+  progress::-webkit-progress-value{background:var(--accent)}
 </style>

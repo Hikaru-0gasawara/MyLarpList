@@ -7,7 +7,7 @@
   import SideMenu from "./lib/parts/SideMenu.svelte";
   import TopBar from "./lib/parts/TopBar.svelte";
   import { derive, resolve } from "./lib/themes";
-  import { app, back, drafts, fail, forward, keyOf, landing, nearEnd, PAGE, refreshWorks, saveAll, start, type Route } from "./lib/state.svelte";
+  import { app, back, cameBack, drafts, fail, forward, keyOf, landing, nearEnd, PAGE, refreshWorks, saveAll, start, type Route } from "./lib/state.svelte";
   import { canCount } from "./lib/calendar";
   import { t } from "./lib/strings";
   import Calendar from "./screens/Calendar.svelte";
@@ -89,7 +89,8 @@
     if (!main) return;
     main.scrollTop = app.scroll;
     if (route === last) return;
-    const from = last.screen === "work" ? `[data-work="${last.id}"]` : last.screen === "found" ? `[data-found=${JSON.stringify(keyOf(last.found))}]` : last.screen === "notes" ? "[data-notes]" : last.screen === "settings" && last.source ? `[data-source="${last.source}"]` : "";
+    // The page of a work has the ones linked to it, also when the person goes on from one to the other: only Back returns to what was used.
+    const from = last.screen === "work" ? (route.screen !== "work" || cameBack(last) ? `[data-work="${last.id}"]` : "") : last.screen === "found" ? `[data-found=${JSON.stringify(keyOf(last.found))}]` : last.screen === "notes" ? "[data-notes]" : last.screen === "settings" && last.source ? `[data-source="${last.source}"]` : "";
     // The Home has a work in progress in two rows: the one in view is the one that was used.
     const all = from ? [...main.querySelectorAll<HTMLElement>(from)] : [];
     const { top, bottom } = main.getBoundingClientRect();
@@ -181,7 +182,8 @@
 </script>
 
 <!-- A file dropped anywhere else would open in the window, in place of the program. -->
-<svelte:document ondragover={(e) => e.dataTransfer?.types.includes("Files") && e.preventDefault()} ondrop={(e) => e.dataTransfer?.types.includes("Files") && e.preventDefault()} />
+<!-- What is typed after the warning is not what it was about: the next close warns again. -->
+<svelte:document oninput={() => (warned = false)} ondragover={(e) => e.dataTransfer?.types.includes("Files") && e.preventDefault()} ondrop={(e) => e.dataTransfer?.types.includes("Files") && e.preventDefault()} />
 <svelte:window onkeydown={onKey} onmouseup={onMouse} />
 
 {#snippet dismiss(action: () => void)}
@@ -203,7 +205,7 @@
         <div class="banner" role="status">
           <Icon name="warning" />
           <p><b>{t.backupProblem}</b> {app.backupProblem}</p>
-          {@render dismiss(() => (app.backupProblem = null))}
+          {@render dismiss(() => ((app.backupProblem = null), landing()?.focus({ preventScroll: true })))}
         </div>
       {/if}
       <main tabindex="-1" bind:this={main} onscroll={(e) => onScroll(e.currentTarget)} onfocusin={(e) => onScroll(e.currentTarget)}>
@@ -288,7 +290,10 @@
   .x{display:grid;border:0;background:none;padding:6px;border-radius:calc(var(--r)*.6);color:var(--dim)}
   .x:hover{background:var(--raise);color:var(--ink)}
   .toasts{position:fixed;inset:auto 14px 20px;display:grid;justify-items:center;pointer-events:none;z-index:9}
-  .toast{pointer-events:auto;max-width:560px;min-height:44px;padding:8px 10px 8px 16px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);box-shadow:var(--shade)}
+  .toast{pointer-events:auto;max-width:560px;min-height:44px;padding:8px 10px 8px 16px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);box-shadow:var(--shade);transition:opacity .167s var(--ease-out),transform .167s var(--ease-out)}
+  /* It comes in from below. One that takes the place of another is the same box, and stays still. */
+  @starting-style{.toast{opacity:0;transform:translateY(8px)}}
+  :global(body:has(:focus-visible)) .toast{transition:none} /* nothing that the keyboard starts moves */
   [role=status] .toast:not(:has(.btn)){padding-right:16px}
   [role=alert] .toast{border-color:#d8412f}
   [role=alert] .toast>:global(.ic){color:#e5604f}

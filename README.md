@@ -1,3 +1,5 @@
+<img src="src-tauri/icons/128x128.png" width="96" alt="">
+
 # MyLarpList
 
 A private, local tracker for 12 kinds of media: movies, series, anime, manga, books and more. It runs as a Windows desktop app (Tauri 2 + Svelte 5) and keeps your data on your own computer, in `%APPDATA%\dev.mylarplist.desktop`. It uses the internet only for the Sources you leave on; what is sent is listed below.
@@ -9,6 +11,7 @@ A private, local tracker for 12 kinds of media: movies, series, anime, manga, bo
 - On a Work's page, set its Status and the dates of each Pass, give it a Score and write a short Review (500 characters). Everything saves as you type.
 - Keep as many Notes as you want on each Work, on a page of their own that opens from its page: sheets with text, post-its, pen, highlighter, arrows, shapes and photos (chosen, pasted or dropped). The photos stay in the covers folder and go into the backups.
 - Mark the volumes of a manga that you own, and follow the edition you buy: the Japanese one, or the one of Brazil, of Portugal or in English. The shelf shows which volumes are already out there and when the next one comes, and Update asks again.
+- Link two Works of your list that belong together, such as a book and its movie. The link shows on both pages.
 - Mark the next episode, chapter or issue with the +1 that shows on a Work under the pointer, on Home and on Progress, or with − and + on its page. Choosing an episode there also marks everything up to it.
 - Show every Score in the Score Format you choose (0 to 10, 0 to 100, percentage, letters or stars), with its Tier. Tiers can be added and removed, and you choose the name, the color and where each one starts.
 - Make a backup copy at the first start of each day, or whenever you ask, and restore one from Settings.
@@ -16,16 +19,17 @@ A private, local tracker for 12 kinds of media: movies, series, anime, manga, bo
 
 ## What Stage A adds
 
-- A Home that shows, in this order, what you can continue, what is popular now, what is suggested from your scores, a row of what is in progress for each Media Type, what you finished last, and what you planned with the best public score first. A side menu in two islands that you can reorder, hide and move to the other side.
-- Progress (chapters, episodes, pages) on each Work, and a Progress page that shows how much is left. The hours of a game are only written down, if you want: no total, and "I finished it" says when it is over.
+- A Home that shows, in this order, what you can continue, what is popular now, what is suggested from your scores, what is new in your list, a row of what is in progress for each Media Type, what you finished last, and what you planned with the best public score first. A side menu in two islands that you can reorder, hide and move to the other side.
+- Progress (chapters, episodes, pages) on each Work, and a Progress page that shows how much is left, also in time, or that you are caught up with what is still coming out. The hours of a game are only written down, if you want: no total, and "I finished it" says when it is over.
 - Tags with colors, and Collections of Works in an order you choose.
 - A score and a short review for each episode, volume, act, chapter, issue or track (a manga switches between volumes and chapters, a book between acts and chapters), seen as a grid, wrapped, on a timeline or in a list.
 - A Journal of what you finished, dropped, scored and reviewed, day by day.
-- A Statistics page that opens with the hours you spent and with how many different Works, for this year, the last 12 months, any year or all time, of every type or of one: every day of the year at a glance, your highlights, top content and top interests, the story of each month, the people behind what you saw and read, when you are active, and your scores.
+- A Statistics page that opens with the hours you spent and with how many different Works, for this year, the last 12 months, any year or all time, of every type or of one: every day of the year at a glance, your highlights, top content and top interests, the story of each month, the people behind what you saw and read, when you are active, and your scores. It also shows your Time Spent, how your scores compare with the public, how you scored each season, and the same story in two formats when you linked two Works.
+- Time Spent: how long each Work took. The time you type wins; without it, the length the Source gives; without that, an Estimate, always written with "about". The numbers behind the Estimates are in Settings, Appearance.
 - Your Score beside your review, and under them the ratings of each site, with the critics and the audience of Rotten Tomatoes apart and a picture for each: a tomato, a splat, a full or a tipped bucket of popcorn, and a seal when the site certified it. The pictures were drawn for this app. You choose which ratings you see, there or in Settings, Scores.
 - Everyone in the cast and the crew opens a window with their photo and the Works of your list they are in.
 - Settings in tabs, with themes: Dark, Light, Catppuccin, Dracula, Nord, Gruvbox, your own, and theme files to import and export.
-- Seven more types: comics, music, games, podcasts, audiobooks, board games and videos. They start turned off; turn them on in Settings, Menu. Each has its own Sources.
+- Seven more types: comics, music, games, podcasts, audiobooks, board games and videos. They start turned off; turn them on in Settings, Menu and pages. Each has its own Sources.
 
 ## What Stage B adds
 
@@ -183,13 +187,14 @@ What changed: a long list draws 200 Works and adds the next 200 as you scroll or
 
 **Connections:** with that list open on a Work's page, Settings and the covers, `mylarplist.exe` and its six `msedgewebview2.exe` processes had no connection other than the smoke test's own `127.0.0.1:9333` debug port (`Get-NetTCPConnection` and `Get-NetUDPEndpoint`, read every 0.3 s). Without that port they had none.
 
-**Installer:** `MyLarpList_0.1.0_x64-setup.exe`, 3.15 MiB (the program inside it is 12.6 MiB). It is not signed.
+**Installer:** `MyLarpList_0.1.0_x64-setup.exe`. The program inside it is 20.8 MiB. It is not signed.
 
 ## Requirements
 
 - Node.js and npm
 - Rust (stable, via rustup)
-- Visual Studio Build Tools with the C++ workload, and WebView2
+- Visual Studio Build Tools with the C++ workload
+- WebView2 144 or newer, for the time zones of the Calendar. Windows keeps it up to date by itself.
 
 ## Commands
 

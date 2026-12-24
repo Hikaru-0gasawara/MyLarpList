@@ -134,6 +134,17 @@ fn numbered(mut list: Vec<Said>, total: usize) -> Vec<Episode> {
     list.into_iter().enumerate().map(|(i, (_, out, title))| Episode { season: 1, number: (before + i + 1) as u32, title, aired_on: out.map(|d| d.date_naive()), airs_at: None, rating: None }).collect()
 }
 
+/// "01:02:03", "62:03" or "3723", as the feeds write how long an episode is.
+fn seconds(text: &str) -> Option<u32> {
+    text.trim().split(':').try_fold(0u32, |sum, part| sum.checked_mul(60)?.checked_add(part.parse().ok()?)).filter(|s| *s > 0)
+}
+
+/// How many minutes an episode of the feed has, on average.
+fn usual(feed: &Node) -> Option<u64> {
+    let long: Vec<u64> = feed.all("item").filter_map(|i| seconds(i.text_of("itunes:duration")?)).map(u64::from).collect();
+    (!long.is_empty()).then(|| (long.iter().sum::<u64>() / long.len() as u64 + 30) / 60)
+}
+
 fn podcast(f: &dyn Fetch, code: &str, reply: &Value) -> Option<Details> {
     let results = reply["results"].as_array()?;
     let show = results.iter().find(|r| r["kind"] == "podcast")?;
@@ -163,6 +174,7 @@ fn podcast(f: &dyn Fetch, code: &str, reply: &Value) -> Option<Details> {
         ("format", feed.text_of("itunes:type").map(pretty)),
         ("start", start.clone()),
         ("end", day(episodes.last()).filter(|_| ended)),
+        ("runtime", minutes(usual(&feed))),
         ("language", feed.text_of("language").map(str::to_lowercase)),
         ("age_rating", show["contentAdvisoryRating"].as_str().map(str::to_string)),
     ]);
@@ -352,12 +364,19 @@ mod tests {
         assert_eq!((d.synopsis.as_str(), d.synopsis_pt), ("Uma conversa inventada para os testes, com piadas e uma pauta que não existe.", true));
         assert_eq!(d.genres, ["Comedy", "Society & Culture"]);
         assert!(d.cover.as_deref().unwrap().starts_with("https://is1-ssl.mzstatic.com/") && d.cover.as_deref().unwrap().ends_with("/600x600bb.jpg"));
-        assert_eq!(facts_of(&d.extras), ["format: Episodic", "start: 2006-04-02", "language: pt-br", "age_rating: Clean"]);
+        // 1:30:00, 45:00 and 3,600 seconds; the first one tells nothing.
+        assert_eq!(facts_of(&d.extras), ["format: Episodic", "start: 2006-04-02", "runtime: 65 min", "language: pt-br", "age_rating: Clean"]);
         assert_eq!(made(&d), ["First Host: Host", "Second Host: Host"]);
         // Two of one day keep the order of their hours.
         let episodes: Vec<_> = d.episodes.unwrap().1.into_iter().map(|e| (e.number, e.title, e.aired_on.unwrap().to_string())).collect();
         assert_eq!(episodes[0], (1, "NerdCast 1".into(), "2006-04-02".into()));
         assert_eq!(episodes[2], (3, "NerdCast Empreendedor 96 - A Arte, Satisfação & Riscos de Criar Estampas!".into(), "2026-12-18".into()));
+    }
+
+    #[test]
+    fn a_length_of_an_episode_is_read_in_the_ways_the_feeds_write_it() {
+        assert_eq!(["01:02:03", "62:03", "3723", " 90 "].map(seconds), [Some(3723), Some(3723), Some(3723), Some(90)]);
+        assert_eq!(["", "0", "00:00:00", "an hour", "1:x"].map(seconds), [None; 5]);
     }
 
     #[test]

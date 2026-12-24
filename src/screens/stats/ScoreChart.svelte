@@ -50,7 +50,7 @@
   .chart{padding:8px 16px 0 46px}
   .plot{position:relative;height:230px}
   .level{position:absolute;left:0;right:0;border-top:1px solid var(--line)}
-  .score{position:absolute;right:calc(100% + 16px);transform:translateY(-50%);font-size:.78em;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .score{position:absolute;right:calc(100% + 16px);transform:translateY(-50%);font-size:max(12px,.78em);font-variant-numeric:tabular-nums;white-space:nowrap}
   svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
   polyline{fill:none;stroke:var(--dim);stroke-width:2px;stroke-linejoin:round;stroke-linecap:round;vector-effect:non-scaling-stroke}
   .stop{position:absolute;top:100%;height:6px;border-left:1px solid var(--dim);opacity:.6}
@@ -65,7 +65,8 @@
   .pt:is(:hover,:focus-visible,[aria-pressed=true]){z-index:1}
   .pt:hover::before{inset:3px}
   .pt[aria-pressed=true]::before{inset:3px;box-shadow:0 0 0 2px var(--panel),0 0 0 4px var(--ink)}
-  .ticks{position:relative;height:1.4em;margin-top:10px;font-size:.78em}
+  @media (forced-colors:active){.pt::before{forced-color-adjust:none;box-shadow:0 0 0 1px CanvasText}}
+  .ticks{position:relative;height:1.4em;margin-top:10px;font-size:max(12px,.78em)}
   .plot:has(input)+.ticks{margin-top:18px}
   .ticks span{position:absolute;transform:translateX(-50%);white-space:nowrap}
 </style>

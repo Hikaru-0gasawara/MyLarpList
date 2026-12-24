@@ -1,6 +1,6 @@
 :root{
   --side:#0f0e0c;--bg:#161512;--panel:#201e1a;--raise:#2c2a26;--line:#34312c;--ink:#f2f0eb;--dim:#9c9890;
-  --accent:#a7adff;--on-accent:#131428;--pop:#ffb020;--on-pop:#261a05;--shade:0 1px 2px #0006,0 10px 28px -14px #000c;
+  --accent:#a7adff;--on-accent:#131428;--pop:#ffb020;--on-pop:#261a05;--bad:#e5604f;--shade:0 1px 2px #0006,0 10px 28px -14px #000c;
   --font:'Segoe UI Variable Text','Segoe UI',system-ui,sans-serif;
   --num:Bahnschrift,'Segoe UI Variable Display','Segoe UI',sans-serif;
   --fs:14px;--cover:148px;--r:12px;--top:calc(var(--fs)*2.6 + 17px);color-scheme:dark;
@@ -16,7 +16,7 @@
 /* The four statuses, the same in every theme: they stand over covers, and are learned by their color. */
 :root{--st-planned:#2b67d8;--st-in-progress:#f4ad0b;--st-finished:#127a45;--st-dropped:#5d6470}
 [data-density=compact]{--space:.75}
-[data-theme=light]{--ramp-1:color-mix(in srgb,var(--ink) 50%,var(--panel));--ramp-2:color-mix(in srgb,var(--ink) 67%,var(--panel));--ramp-3:color-mix(in srgb,var(--ink) 83%,var(--panel));color-scheme:light;--side:#fbfaf7;--bg:#f4f2ee;--panel:#fffefd;--raise:#e9e7e1;--line:#dcd9d2;--ink:#181611;--dim:#67635a;--accent:#4b48ce;--on-accent:#fff;--pop:#c2410c;--on-pop:#fff;--shade:0 1px 2px #1a1d2b14,0 10px 24px -16px #1a1d2b59}
+[data-theme=light]{--ramp-1:color-mix(in srgb,var(--ink) 50%,var(--panel));--ramp-2:color-mix(in srgb,var(--ink) 67%,var(--panel));--ramp-3:color-mix(in srgb,var(--ink) 83%,var(--panel));color-scheme:light;--side:#fbfaf7;--bg:#f4f2ee;--panel:#fffefd;--raise:#e9e7e1;--line:#dcd9d2;--ink:#181611;--dim:#67635a;--accent:#4b48ce;--on-accent:#fff;--pop:#c2410c;--on-pop:#fff;--bad:#b02a1a;--shade:0 1px 2px #1a1d2b14,0 10px 24px -16px #1a1d2b59}
 *{box-sizing:border-box;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
 html,body,#app{height:100%;margin:0}
 body{background:var(--bg);color:var(--ink);font:var(--fs)/1.45 var(--font)}
@@ -45,8 +45,9 @@ button.poster{border:0;background:transparent;padding:0;text-align:left;display:
 .poster:focus-visible{outline-offset:4px}
 .poster{scroll-margin-inline:6px} /* a cover brought into view in its row shows its focus ring whole */
 .poster:disabled{opacity:.6}
-.poster .art{position:relative;display:block;aspect-ratio:2/3;border-radius:var(--r);overflow:hidden;background:var(--raise);box-shadow:var(--shade);transition:transform .16s ease-out}
-button.poster:not(:disabled):hover .art{transform:translateY(-3px)}
+.poster .art{position:relative;display:block;aspect-ratio:2/3;border-radius:var(--r);overflow:hidden;background:var(--raise);box-shadow:var(--shade);transition:transform .16s var(--ease-out)}
+@media (hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference){button.poster:not(:disabled):hover .art{transform:translateY(-3px)}}
+button.poster:not(:disabled):active .art{transform:none}
 .poster .art::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1px #ffffff1f;pointer-events:none}
 .poster b,.poster b~span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:3;overflow:hidden;overflow-wrap:anywhere;flex:none}
 .poster b{margin-top:9px;line-height:1.25}
@@ -72,16 +73,20 @@ button.poster:not(:disabled):hover .art{transform:translateY(-3px)}
 /* Controls */
 /* A button has no outline, so that it is not taken for a field: a soft tint of the text color, which works on the page and on a panel, and rounder corners. */
 .btn{--tint:8%;display:inline-flex;gap:7px;align-items:center;justify-content:center;border:1px solid transparent;background:color-mix(in srgb,var(--ink) var(--tint),transparent);border-radius:calc(var(--r)*1.4);padding:6px 14px;font-weight:500;white-space:nowrap;transition:background .14s,transform .16s var(--ease-out)}
-.btn:hover{--tint:15%}
-.btn:active{--tint:20%}
+/* `:where`, here and below: a button that is off does not answer, and the rule weighs no more than before. */
+.btn:where(:not(:disabled,[aria-disabled=true])):hover{--tint:15%}
+.btn:where(:not(:disabled,[aria-disabled=true])):active{--tint:20%}
 @media (prefers-reduced-motion:no-preference){.btn:active:not(:disabled,[aria-disabled=true]){transform:scale(.97)}}
 .btn[aria-pressed=true]{--tint:20%}
 .btn svg.ic{width:1.15em;height:1.15em;opacity:.8}
 .btn:is(:disabled,[aria-disabled=true]){opacity:.55;cursor:default}
-.btn.main:hover{background:color-mix(in srgb,var(--pop) 86%,var(--ink))}
+.btn.main:where(:not(:disabled,[aria-disabled=true])):hover{background:color-mix(in srgb,var(--pop) 86%,var(--ink))}
 /* What a screen is for wears the third color, which nothing calm has. */
 .btn.main{background:var(--pop);border-color:var(--pop);color:var(--on-pop);font-weight:600}
 .btn.main svg.ic{opacity:1}
+/* A strong button that is not what the screen is for. */
+.btn.solid{background:var(--ink);border-color:var(--ink);color:var(--bg);font-weight:600}
+.btn.solid:where(:not(:disabled,[aria-disabled=true])):hover{background:color-mix(in srgb,var(--ink) 84%,var(--bg))}
 /* A square button with only an icon, as high as the controls beside it. */
 .btn.sq{position:relative;display:grid;place-items:center;width:2.57em;height:2.57em;padding:0;border-radius:calc(var(--r)*.75)}
 .link{border:0;background:none;padding:0;color:var(--ink);text-decoration:underline;text-underline-offset:3px}
@@ -95,20 +100,39 @@ button.poster:not(:disabled):hover .art{transform:translateY(-3px)}
 .chip{border:1px solid var(--line);background:transparent;border-radius:99px;padding:3px 11px;color:var(--dim);max-width:100%;overflow-wrap:anywhere}
 .chip:hover{color:var(--ink);border-color:var(--dim)}
 .chip[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
-@media (forced-colors:active){.seg button[aria-pressed=true],.chip[aria-pressed=true]{outline:2px solid;outline-offset:-2px}} /* Windows takes the backgrounds away in high contrast */
+.seg button:not([aria-pressed=true]):active,.chip:not([aria-pressed=true]):active{background:color-mix(in srgb,var(--ink) 14%,transparent)}
+/* Windows takes the backgrounds and the shadows away in high contrast: what is chosen gets an outline, and what is drawn only by its color gets one of the theme of Windows.
+   The rules of the screens weigh more, so these are !important. A color that is written on the bar itself is what it says, and stays. */
+@media (forced-colors:active){
+  :is([aria-pressed=true],[aria-selected=true],[aria-current=page]){outline:2px solid;outline-offset:-2px}
+  :is([aria-pressed=true],[aria-selected=true],[aria-current=page]):focus-visible{outline:4px double;outline-offset:2px}
+  :is(.bar,.meter):has(>i[style*=width]),.marks>i{outline:1px solid CanvasText}
+  :is(.bar,.meter,.stack)>i,[role=progressbar]>span,.marks>:is(.seen,.now),.dot{forced-color-adjust:none}
+  :is(.bar,.meter,.stack)>i:not([style*=background]),[role=progressbar]>span,.marks>:is(.seen,.now),.l4{background:CanvasText!important}
+  .l1,.l2,.l3,.l4{forced-color-adjust:none;outline-color:CanvasText}
+  .l1{background:color-mix(in srgb,CanvasText 35%,Canvas)!important}
+  .l2{background:color-mix(in srgb,CanvasText 55%,Canvas)!important}
+  .l3{background:color-mix(in srgb,CanvasText 78%,Canvas)!important}
+}
 /* A box in place of what a screen cannot show, with what to do about it. */
 .lack{display:flex;flex-wrap:wrap;gap:8px;padding:16px 18px;border:1px dashed var(--line);border-radius:var(--r);max-width:640px}
 .lack p{flex:1 0 100%;margin-bottom:4px;overflow-wrap:anywhere}
 /* The title of a row of Discover, and where the row came from. */
 .rowhead{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;min-height:2.3em;margin-bottom:8px}
 .switch{display:inline-flex;gap:9px;align-items:center;font-weight:600}
-.switch input{accent-color:var(--ink);width:17px;height:17px;margin:0}
+/* The one look of what is checked. `:where`, so that a part may still change it. */
+input:where([type=checkbox],[type=radio]){flex:none;accent-color:var(--ink);width:17px;height:17px;margin:0}
 select,.field{border:1px solid var(--line);background:var(--panel);border-radius:calc(var(--r)*.75);padding:6px 10px}
 .field[aria-invalid=true]{border-color:#d8412f;outline-color:#d8412f}
-.err{color:#e5604f;font-size:.88em;overflow-wrap:anywhere}
-[data-theme=light] .err{color:#b02a1a}
+.err{color:var(--bad);font-size:.88em;overflow-wrap:anywhere}
 .err:empty{position:absolute} /* stays there for the screen reader, without taking a row and its gap */
-@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+/* A window over the page has no button to grow from: it comes in at its own center, over a veil that fades. One that the keyboard opened is there at once, and all leave at once.
+   The window has the focus itself when it opened before its controls were drawn. */
+dialog::backdrop{background:#0009}
+dialog[open],dialog[open]::backdrop{transition:opacity .167s var(--ease-out),transform .167s var(--ease-out)}
+@starting-style{dialog[open]{opacity:0;transform:scale(.97)}dialog[open]::backdrop{opacity:0}}
+dialog:is(:focus-visible,:has(:focus-visible)),dialog:is(:focus-visible,:has(:focus-visible))::backdrop{transition:none}
+@media (prefers-reduced-motion:reduce){*,::before,::after,::backdrop{transition:none!important}}
 
 /* Scores */
 .plate{display:inline-grid;place-items:center;align-content:center;text-align:center;font-family:var(--num);font-weight:600;background-color:var(--t,transparent);color:var(--tk,var(--dim));border-radius:calc(var(--r)*.5);font-variant-numeric:tabular-nums}

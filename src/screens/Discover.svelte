@@ -70,6 +70,8 @@
   const news = $derived(browsing ? newsShown().filter((x) => !picked.types.length || picked.types.includes(x.news.found?.media_type ?? x.work.media_type)) : []);
   // Of books there is only what people read this week, and of series what is on the air: both may be old ones.
   const fresh = $derived(browsing ? mixed(chosen.filter((x) => x !== "book" && x !== "series").map((x) => visible(app.popular.releases[x]?.reply?.lists.find((l) => l.kind === "new")?.found ?? []))) : []);
+  /** Some may still come, and none is here: the row waits as high as it will be, over the ones that are being read. */
+  const newer = $derived(!fresh.length && chosen.some((x) => x !== "book" && x !== "series" && app.popular.releases[x]?.busy && !app.popular.releases[x].reply));
   const best = $derived(browsing ? mixed(chosen.map((x) => visible(listOf(x, BEST)?.reply.found ?? []))) : []);
   // The best rated are asked for last, once what is popular came.
   $effect(() => {
@@ -343,7 +345,13 @@
   {/if}
   {#if others.length}{@render row("row-suggested", t.home.rows.suggested, others.map((s) => ({ found: s.found, why: reasonOf(s, app.settings, 1) })), () => toView("suggestions"))}{/if}
   {#each alike as { work, items } (work.id)}{@render row(`row-liked-${work.id}`, t.discover.becauseLiked(work.title), items)}{/each}
-  {#if fresh.length}{@render row("row-new", t.discover.views.new, fresh.map((found) => ({ found, note: whenOut(found, true) })), () => toView("new"))}{/if}
+  {#if fresh.length}{@render row("row-new", t.discover.views.new, fresh.map((found) => ({ found, note: whenOut(found, true) })), () => toView("new"))}
+  {:else if newer}
+    <section>
+      <div class="rowhead"><RowHead name={t.discover.views.new} /></div>
+      <p class="wait dim">{t.discover.loading(t.discover.views.new)}</p>
+    </section>
+  {/if}
   {#each chosen as x (x)}
     {@const one = app.popular.of[x]}
     {@const popular = t.discover.popular(kindOf(x))}
@@ -371,11 +379,8 @@
 <style>
   /* One line: the parts at one end, and at the other who gave the list and the one button that filters it. */
   .head{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;margin-bottom:18px}
-  section{margin-bottom:24px}
+  section{margin-bottom:28px}
   .asking{min-height:16em} /* as high as the suggestion to come */
-  /* A strong button that is not the accent, which no other action here needs. */
-  .solid{background:var(--ink);border-color:var(--ink);color:var(--bg);font-weight:600}
-  .solid:hover{background:color-mix(in srgb,var(--ink) 84%,var(--bg))}
   .tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin-left:auto}
   .count{margin-bottom:10px}
   /* At the very top of the page, over the padding that App.svelte gives it. */

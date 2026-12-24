@@ -36,5 +36,4 @@
 <style>
   .pick{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,15em),1fr));gap:7px 16px}
   label{display:flex;gap:8px;align-items:center;min-width:0}
-  input{flex:none;accent-color:var(--ink);width:17px;height:17px;margin:0}
 </style>

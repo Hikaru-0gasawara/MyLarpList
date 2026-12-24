@@ -56,4 +56,10 @@
   .track .gap{top:9px;height:4px;width:auto;border:0;border-radius:0;transform:none;background:var(--dim)}
   .key{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:.86em}
   .key span::before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;background:var(--t,var(--dim))}
+  @media (forced-colors:active){
+    .track::before,.track i,.key span::before{forced-color-adjust:none}
+    .track::before{background:GrayText}
+    .track i{border-color:CanvasText}
+    .track .gap{background:CanvasText}
+  }
 </style>

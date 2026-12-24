@@ -41,6 +41,14 @@ export interface Pass {
   finished_on: string | null;
   /** Progress of this pass, in the unit of the type. */
   done: number;
+  /** How long it took, when the person says so. */
+  minutes: number | null;
+}
+
+/** Minutes that are known, and minutes that are an Estimate. */
+export interface Spent {
+  minutes: number;
+  estimated: number;
 }
 
 export interface Work {
@@ -60,6 +68,8 @@ export interface Work {
   /** In alphabetical order. */
   tags: string[];
   passes: Pass[];
+  /** The time of every pass. */
+  spent: Spent;
   added_on: string;
   /** How many there are, when known. */
   total: number | null;
@@ -94,6 +104,8 @@ export interface Work {
   edition: Edition | null;
   /** How many volumes of an edition are out, as the person typed it. */
   volumes_out: [Edition, number][];
+  /** The works that the person linked to it. */
+  links: number[];
 }
 
 /** The first one, in the country of the work, and those of Brazil, of Portugal and in English. */
@@ -259,6 +271,8 @@ export interface WorkCard {
   latest: string | null;
   /** Whose rating, and what it is out of 100. Those with few votes are left out. */
   rated: [origin: string, percent: number][];
+  /** Minutes: of one episode, or of the whole of what has none. */
+  runtime: number | null;
 }
 
 /** `color` is "#rrggbb" in lowercase, or null. */
@@ -330,10 +344,19 @@ export interface Settings {
   work_sections: Slot[];
   /** What manga and books are scored by. */
   read_by: "volumes" | "chapters";
+  /** Whether the name of an episode is hidden until it was seen once. */
+  hide_unseen: boolean;
   date_format: DateFormat;
   clock: Clock;
   /** 0 is Sunday. */
   week_start: number;
+  /** "1h 30m" or "90 min". */
+  duration: "hours" | "minutes";
+  /** What the Estimates of Time Spent suppose. */
+  words_per_page: number;
+  words_per_minute: number;
+  chapter_minutes: number;
+  issue_minutes: number;
   /** Sources turned off. */
   sources_off: string[];
   /** The External Ratings the person does not want to see, by origin. */
@@ -389,12 +412,14 @@ export interface Group {
   scores: number[];
 }
 
-/** What was done with a work in the stretch: finishes, days, and the minutes its finishes took, when a Source told its length. */
+/** What was done with a work in the stretch: finishes, days, the minutes that are known, those that are an Estimate besides them, and how much of what the type counts. */
 export interface Seen {
   id: number;
   times: number;
   days: number;
   minutes: number | null;
+  estimated: number;
+  done: number;
 }
 
 export type Job = "director" | "writer" | "cast" | "musician" | "artist" | "composer" | "developer" | "designer" | "narrator";
@@ -439,6 +464,10 @@ export interface Stats {
   seen: Seen[];
   /** Forty of each job at most, those with more works first. */
   people: Talent[];
+  /** The series with three scored seasons or more, of all time. */
+  seasons: { id: number; scores: [season: number, score: number][] }[];
+  /** The works linked by the person, two by two. */
+  links: [number, number][];
 }
 
 export type JournalKind = "finished" | "dropped" | "scored" | "reviewed" | "progress" | "planned";

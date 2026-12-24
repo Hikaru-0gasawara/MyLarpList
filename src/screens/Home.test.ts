@@ -187,6 +187,9 @@ test("what_is_in_progress_has_a_row_for_each_type_with_how_far_and_the_plus_one"
   expect(list.getByText("7 of 28 episodes")).toBeTruthy();
   expect(list.getByRole("button", { name: /^Frieren,.*7 of 28 episodes/ }).querySelector<HTMLElement>(".meter i")!.style.width).toBe("25%");
   expect(row("Anime in progress").querySelector<HTMLElement>(`[data-plus="${anime.id}"]`)!.tabIndex).toBe(0);
+  // Caught up with one that goes on has the whole bar, as on its page.
+  app.works = app.works.map((w) => (w.id === anime.id ? { ...w, done: 28, release: "running" } : w));
+  await vi.waitFor(() => expect(row("Anime in progress").querySelector<HTMLElement>(".meter:not(.none) i")!.style.width).toBe("100%"));
   // A movie has nothing to count: its type and year stay.
   expect(within(row("Movies in progress")).getByText("Movie, 1995")).toBeTruthy();
   expect(row("Movies in progress").querySelector("[data-plus]")).toBeNull();

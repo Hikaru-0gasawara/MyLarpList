@@ -18,6 +18,7 @@
   let { work, wall = false, tab, i, badge = false, progress = false, rated = false, next }: { work: WorkCard; wall?: boolean; tab?: 0 | -1; i?: number; badge?: boolean; progress?: boolean; rated?: boolean; next?: Ahead } = $props();
   const status = $derived(statusName(work.status, work.media_type));
   const n = $derived(numbersOf(work));
+  const percent = $derived(n.caught ? 100 : n.percent);
   const far = $derived(progress && n.unit ? amountOf(n) : "");
   const most = $derived(rated && work.score === null ? publicOf(work, app.settings.ratings_off) : null);
 </script>
@@ -40,12 +41,12 @@
     <Cover {work} />
     {#if badge}<StateMark status={work.status} type={work.media_type} ribbon />{/if}
     {#if wall}<span class="over">{@render text()}</span>{/if}
-    {#if !far && work.status === "in_progress" && n.percent !== null}<span class="bar" aria-hidden="true"><i style:width="{n.percent}%"></i></span>{/if}
+    {#if !far && work.status === "in_progress" && percent !== null}<span class="bar" aria-hidden="true"><i style:width="{percent}%"></i></span>{/if}
     {#if work.score !== null}<Plate score={work.score} settings={app.settings} />{/if}
     {#if most !== null}<span class="most" aria-hidden="true"><Icon name="star" />{scoreText(most, app.settings)}</span>{/if}
     {#if next}<Countdown {...next} />{/if}
   </span>
-  {#if far}<span class="meter" class:none={n.percent === null} aria-hidden="true"><i style:width="{n.percent}%"></i></span>{/if}
+  {#if far}<span class="meter" class:none={percent === null} aria-hidden="true"><i style:width="{percent}%"></i></span>{/if}
   {#if !wall}{@render text()}{/if}
 </button>
 

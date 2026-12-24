@@ -83,7 +83,7 @@ test("a refused plus one says why and shows the list as it is", async () => {
 });
 
 test("with nothing left the button finishes, never on the second click of a double-click, and Undo gives the dates back", async () => {
-  const pass = { id: 5, started_on: "2026-11-20", finished_on: null, done: 62 };
+  const pass = { id: 5, started_on: "2026-11-20", finished_on: null, done: 62, minutes: null };
   const bb = series("Breaking Bad", { done: 61 });
   await open(bb);
   await fireEvent.click(plus(), { detail: 1 });

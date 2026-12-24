@@ -48,13 +48,15 @@
 <style>
   nav{position:relative;display:flex;flex-direction:column;gap:2px;padding:0 12px 14px;background:var(--side);border-right:1px solid var(--line);overflow-y:auto;scroll-padding-bottom:4.5em} /* relative: it also clips the hidden names of the icon rail, which would make the window scroll */
   .brand{font:600 20px/1 var(--num);letter-spacing:-.01em;height:var(--top);display:flex;align-items:center;gap:9px;padding:0 10px;flex:none}
-  .brand :global(.ic){width:26px;height:26px;flex:none}
+  .brand :global(.ic){width:26px;height:26px;flex:none;color:var(--accent)}
   hr{width:100%;border:0;border-top:1px solid var(--line);margin:8px 0}
   :global(.app[data-side=right]) nav{order:1;border-right:0;border-left:1px solid var(--line)}
   button{display:flex;gap:11px;align-items:center;border:0;background:transparent;text-align:left;padding:calc(8px*var(--space)) 10px;border-radius:calc(var(--r)*.7);color:var(--dim);transition:background .12s,color .12s}
   nav>:nth-last-child(2){margin-bottom:2px} /* room for its focus ring above Settings */
-  .end{margin-top:auto;position:sticky;bottom:0;background:var(--side);box-shadow:0 14px 0 var(--side)} /* in sight also when a low window makes the menu scroll */
+  .end{margin-top:auto;position:sticky;bottom:0;background:var(--side)} /* in sight also when a low window makes the menu scroll */
+  .end::after{content:"";position:absolute;inset:100% 0 auto;z-index:-1;height:14px;background:var(--side)} /* under the ring of the focus */
   button:hover{color:var(--ink);background:var(--panel)}
+  button:active{background:var(--raise)}
   [aria-current=page]{background:var(--raise);color:var(--ink);font-weight:600}
   [aria-current=page] :global(.ic){color:var(--accent)}
   i{font:400 .9em/1 var(--num);color:var(--dim);margin-left:auto;font-variant-numeric:tabular-nums}

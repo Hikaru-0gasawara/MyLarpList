@@ -21,6 +21,8 @@
     {#if n.unit}
       <p>{amountOf(n)}</p>
       {#if work.media_type === "game"}<!-- The hours alone: a game is not done at some number of them. -->
+      {:else if n.caught}
+        <p class="dim">{t.progress.caughtUp}</p>
       {:else if n.left === null}
         <p class="dim">{t.home.noTotal}</p>
       {:else}

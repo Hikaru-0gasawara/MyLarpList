@@ -335,6 +335,21 @@ test("New releases has a list for each kind, with the day of each work, and a ne
   expect(row("Movies coming soon")!.className).toContain("grid");
 });
 
+test("All keeps the room of the new releases while they are asked for, and only then", async () => {
+  let come = () => {};
+  vi.mocked(api.releases).mockImplementation((type) => new Promise((done) => {
+    const before = come;
+    come = () => (before(), done({ asked_at: AT, lists: type === "movie" ? [{ kind: "new", source: "tmdb", found: [one("Out now", "movie")] }] : [], problem: null }));
+  }));
+  await open();
+  const room = () => screen.queryByText(t.discover.loading(t.discover.views.new));
+  expect(room()).toBeTruthy();
+  come();
+  await settle();
+  expect(room()).toBeNull();
+  expect(titles(t.discover.views.new)).toEqual(["Out now"]);
+});
+
 test("the old series that TMDB says are on the air are no news in All, and its premieres are not called new seasons", async () => {
   lists = { series: [{ kind: "new", source: "tmdb", found: [one("On the air since 2005", "series", { year: 2005 })] }, { kind: "soon", source: "tmdb", found: [one("First day", "series", { on: "2027-01-02" })] }] };
   await open();

@@ -74,6 +74,18 @@ test("a short page ends the asking, and a long one asks for the days before the 
   await vi.waitFor(() => expect(api.journalPage).toHaveBeenLastCalledWith(expect.anything(), "2026-10-31", 30));
 });
 
+test("an empty Journal says what goes there, with a way to start while the list is empty too; an empty day is one line", async () => {
+  vi.mocked(api.journalPage).mockResolvedValue([]);
+  render(Journal, { day: null });
+  expect(await screen.findByText(t.journal.empty)).toBeTruthy();
+  await fireEvent.click(screen.getByRole("button", { name: t.library.addFirst }));
+  expect(app.route).toEqual({ screen: "discover", type: "all" });
+  cleanup();
+  render(Journal, { day: "2026-12-05" });
+  expect(await screen.findByText(t.journal.emptyDay)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: t.library.addFirst })).toBeNull();
+});
+
 test("an answer that arrives after the types changed is ignored", async () => {
   let late!: (d: JournalDay[]) => void;
   vi.mocked(api.journalPage).mockReset();

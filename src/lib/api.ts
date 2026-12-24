@@ -28,6 +28,8 @@ export const deleteWork = (id: number) => invoke<void>("delete_work", { id });
 export const setStatus = (id: number, status: Status) => invoke<Work>("set_status", { id, status });
 export const setPassDates = (id: number, passId: number, startedOn: string | null, finishedOn: string | null) =>
   invoke<Work>("set_pass_dates", { id, passId, startedOn, finishedOn });
+export const setPassMinutes = (id: number, passId: number, minutes: number | null) => invoke<Work>("set_pass_minutes", { id, passId, minutes });
+export const setLink = (id: number, other: number, linked: boolean) => invoke<Work>("set_link", { id, other, linked });
 export const startAgain = (id: number) => invoke<Work>("start_again", { id });
 export const setProgress = (id: number, done: number) => invoke<Work>("set_progress", { id, done });
 export const setTotal = (id: number, total: number | null) => invoke<Work>("set_total", { id, total });

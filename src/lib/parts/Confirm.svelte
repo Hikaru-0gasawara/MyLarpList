@@ -25,7 +25,6 @@
 
 <style>
   dialog{max-width:min(440px,calc(100vw - 40px));padding:22px 24px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);color:var(--ink);box-shadow:var(--shade);overflow-wrap:anywhere}
-  dialog::backdrop{background:#0009}
   p{color:var(--dim)}
   .acts{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
   .danger{background:#b3321f;border-color:#b3321f;color:#fff;font-weight:600}

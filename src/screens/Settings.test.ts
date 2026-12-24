@@ -828,8 +828,8 @@ test("the last page of the menu cannot be hidden, and a move is saved at once", 
 test("the_work_page_tab_moves_and_hides_sections", async () => {
   open("menu");
   expect(screen.getByText(t.settings.workHint)).toBeTruthy();
-  expect(screen.getAllByText(t.settings.nothingYet)).toHaveLength(1);
-  expect(screen.getByRole("checkbox", { name: t.work.sections.links }).closest("li")!.textContent).toContain(t.settings.nothingYet);
+  await fireEvent.click(screen.getByRole("switch", { name: t.settings.hideUnseen }));
+  await vi.waitFor(() => expect(stored.hide_unseen).toBe(true));
   await press(t.settings.readBys.chapters);
   await vi.waitFor(() => expect(stored.read_by).toBe("chapters"));
   await press(t.collections.moveDown(t.work.sections.scores));
@@ -892,6 +892,7 @@ test("turning_a_type_on_offers_its_catalog_once", async () => {
   expect(await screen.findByText(offered("Movies and series"))).toBeTruthy();
   expect(screen.getAllByText(/can be searched on this computer/)).toHaveLength(1);
   expect(stored.catalogs_offered).toEqual([]);
+  await settle(); // the second type is asked about too
   await press(t.sources.catalog.notNow);
   await vi.waitFor(() => expect(stored.catalogs_offered).toEqual(["imdb"]));
   expect(api.downloadCatalog).not.toHaveBeenCalled();
@@ -1063,4 +1064,26 @@ test("a refused download is said in the offer line", async () => {
   await screen.findByText(offered("Anime", "manami"));
   await press(t.sources.catalog.offerDownload);
   expect(await screen.findByText("There is not enough room on the disk.")).toBeTruthy();
+});
+
+test("the format of a length and the numbers of the estimates are saved, and a refused number goes back", async () => {
+  open("appearance");
+  await press(t.settings.durations.minutes);
+  await vi.waitFor(() => expect(stored.duration).toBe("minutes"));
+  const field = screen.getByLabelText<HTMLInputElement>(t.settings.guesses.words_per_page);
+  expect(field.value).toBe("275");
+  await fireEvent.change(field, { target: { value: "300" } });
+  await vi.waitFor(() => expect(stored.words_per_page).toBe(300));
+  await fireEvent.change(field, { target: { value: "" } });
+  await vi.waitFor(() => expect(field.value).toBe("300"));
+  vi.mocked(api.saveSettings).mockRejectedValueOnce("The settings could not be saved.");
+  await fireEvent.change(field, { target: { value: "9000" } });
+  await vi.waitFor(() => expect(field.value).toBe("300"));
+  // Rust cannot even read these: they go as the nearest it can, and it refuses them in words.
+  for (const [typed, sent] of [["-5", 0], ["70000", 65_535]] as const) {
+    vi.mocked(api.saveSettings).mockRejectedValueOnce("Words on a page must be from 50 to 1000.");
+    await fireEvent.change(field, { target: { value: typed } });
+    await vi.waitFor(() => expect(field.value).toBe("300"));
+    expect(api.saveSettings).toHaveBeenLastCalledWith(expect.objectContaining({ words_per_page: sent }));
+  }
 });

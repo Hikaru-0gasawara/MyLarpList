@@ -14,7 +14,6 @@
     slots={app.settings.work_sections}
     name={(key) => t.work.sections[key as SectionKey]}
     keep={() => true}
-    note={(key) => (key === "links" ? t.settings.nothingYet : undefined)}
     onchange={(work_sections) => set({ work_sections })} />
   <div class="set">
     <span id="{uid}-r">{t.settings.readBy}</span>
@@ -25,10 +24,15 @@
       <p class="dim hint">{t.settings.readByHint}</p>
     </div>
   </div>
+  <label class="switch">
+    <input type="checkbox" role="switch" checked={app.settings.hide_unseen} aria-describedby="{uid}-h" onchange={(e) => void set({ hide_unseen: e.currentTarget.checked })} />
+    {t.settings.hideUnseen}
+  </label>
+  <p class="dim hint" id="{uid}-h">{t.settings.hideUnseenHint}</p>
 </section>
 
 <style>
-  .set{margin-top:18px}
+  .set,.switch{margin-top:18px}
   .hint{margin:6px 0 0;font-size:.86em}
   .fixed{max-width:560px;margin-bottom:14px;padding:8px 10px;border:1px dashed var(--line);border-radius:calc(var(--r)*.7);color:var(--dim)}
 </style>

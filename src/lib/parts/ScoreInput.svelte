@@ -216,7 +216,7 @@
   .num .field{flex:none;width:4.6em;text-align:center;font:600 1.21em/1.2 var(--num)}
   .err{min-height:1.4em}
   .letters{display:grid;grid-template-columns:repeat(6,minmax(0,4em));gap:4px}
-  .letters button{border:1px solid var(--line);background:var(--panel);border-radius:5px;padding:.4em 0;font:600 1.07em/1 var(--num)}
+  .letters button{border:1px solid var(--line);background:var(--panel);border-radius:calc(var(--r)*.4);padding:.4em 0;font:600 1.07em/1 var(--num)}
   .letters button:hover{background:var(--raise)}
   .letters button[aria-pressed=true]{background:var(--t);color:var(--tk);border-color:transparent}
   .starbox{display:flex;align-items:center;gap:12px}

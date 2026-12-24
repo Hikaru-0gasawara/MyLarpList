@@ -435,7 +435,6 @@
   .tools label{display:grid;gap:4px}
   .tools label span{font-size:.86em;color:var(--dim)}
   .tools .used{display:flex;gap:8px;align-items:center;padding-bottom:7px}
-  .used input{accent-color:var(--ink);width:17px;height:17px;margin:0}
   .find{flex:1 1 220px;max-width:360px}
   .count{margin-left:auto;padding-bottom:7px;color:var(--dim);font-variant-numeric:tabular-nums}
   .none{display:grid;justify-items:start;gap:12px;padding:32px 0;color:var(--dim)}
@@ -455,8 +454,7 @@
   .state{display:inline-flex;align-items:center;gap:5px;font-weight:600;white-space:nowrap}
   .state :global(.ic){width:15px;height:15px}
   .state[data-state=ready] :global(.ic),.state[data-state=no_key] :global(.ic){color:var(--ink)}
-  .state[data-state=attention]{color:#e5604f}
-  :global([data-theme=light]) .state[data-state=attention]{color:#b02a1a}
+  .state[data-state=attention]{color:var(--bad)}
   .state[data-state=off],.state[data-state=unavailable],.state[data-state=later]{color:var(--dim);font-weight:400}
 
   .ghost{margin:-8px 0 10px -10px;padding:5px 10px;background:none}
@@ -483,8 +481,7 @@
   .gives .mark{color:var(--dim);font-size:.86em}
   li[data-mark=works] :global(.ic){color:var(--ink)}
   li[data-mark=none],li[data-mark=off]{color:var(--dim)}
-  li[data-mark=failed]{color:#e5604f}
-  :global([data-theme=light]) li[data-mark=failed]{color:#b02a1a}
+  li[data-mark=failed]{color:var(--bad)}
 
   .order{margin-top:28px}
   .order .hint{margin:-6px 0 16px}

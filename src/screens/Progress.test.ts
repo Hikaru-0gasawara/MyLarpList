@@ -40,7 +40,7 @@ test("a line shows the numbers, the percent and what is left, or that there is n
   const berserk = line("Berserk");
   expect(berserk.textContent).toContain("45 / 120");
   expect(berserk.textContent).toContain("37%");
-  expect(berserk.textContent).toContain("75 chapters left");
+  expect(berserk.textContent).toContain("75 chapters left, about 6–9h");
   const vagabond = line("Vagabond");
   expect(vagabond.textContent).toContain(t.progress.noTotal);
   expect(vagabond.textContent).not.toContain("%");
@@ -55,6 +55,7 @@ test("the latest chapter stands in for a total, and caught up with it nothing is
   expect(caughtUp).toContain("1,131 of 1,131 so far");
   expect(caughtUp).not.toContain("%");
   expect(caughtUp).not.toContain("left");
+  expect(caughtUp).toContain(t.progress.caughtUp);
 });
 
 test("a type that is off never shows, and the filter lists only the types that are on", async () => {
@@ -65,6 +66,19 @@ test("a type that is off never shows, and the filter lists only the types that a
   await fireEvent.change(screen.getByLabelText(t.progress.type), { target: { value: "book" } });
   expect(screen.queryByText("Berserk")).toBeNull();
   expect(line("Dune")).toBeTruthy();
+});
+
+test("with nothing in progress it leads to the works of the type, or to Discover when there are none", async () => {
+  await open();
+  app.works = [card("Dune", { media_type: "book", status: "planned" })];
+  await fireEvent.click(await screen.findByRole("button", { name: t.progress.fromList }));
+  expect([app.route.screen, app.filters.type]).toEqual(["library", "all"]);
+  await fireEvent.change(screen.getByLabelText(t.progress.type), { target: { value: "book" } });
+  await fireEvent.click(screen.getByRole("button", { name: t.progress.fromList }));
+  expect([app.route.screen, app.filters.type]).toEqual(["library", "book"]);
+  await fireEvent.change(screen.getByLabelText(t.progress.type), { target: { value: "manga" } });
+  await fireEvent.click(screen.getByRole("button", { name: t.library.addFirst }));
+  expect(app.route).toEqual({ screen: "discover", type: "manga" });
 });
 
 test("a line opens its work", async () => {

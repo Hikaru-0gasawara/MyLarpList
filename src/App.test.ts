@@ -850,8 +850,10 @@ test("a missed backup copy is told at the top until it is dismissed, even after 
   expect(cards()).toHaveLength(4);
   await act(start); // what a restore does
   expect(screen.getByText(/The folder is gone\./)).toBeTruthy();
+  screen.getByRole("button", { name: t.dismiss }).focus();
   await press(t.dismiss);
   expect(screen.queryByText(/The folder is gone\./)).toBeNull();
+  expect(document.activeElement).toBe(main()); // the button that was pressed went away with the warning
   await act(start);
   expect(screen.queryByText(/The folder is gone\./)).toBeNull();
 });
@@ -1337,4 +1339,38 @@ test("works that are all in types turned off do not say the list is empty, and l
   expect(screen.getByText(t.library.allOff)).toBeTruthy();
   await press(t.library.turnOn);
   expect(app.route).toEqual({ screen: "settings", tab: "menu" });
+});
+
+test("what is typed after the warning of a close warns again", async () => {
+  vi.mocked(api.setReview).mockReset().mockRejectedValue(SQL);
+  await open();
+  await press(/^Hereditary/);
+  await heading("Hereditary");
+  const review = screen.getByLabelText(t.work.review);
+  await fireEvent.input(review, { target: { value: "One" } });
+  await shut();
+  await fireEvent.input(review, { target: { value: "One, and more" } });
+  const second = { preventDefault: vi.fn() };
+  await shut(second);
+  expect(second.preventDefault).toHaveBeenCalled();
+  const third = { preventDefault: vi.fn() };
+  await shut(third); // the person read the sentence, and insists
+  expect(third.preventDefault).not.toHaveBeenCalled();
+});
+
+test("Back from a work linked to another returns to its card, and going on to it does not", async () => {
+  const [a, b] = WORKS;
+  vi.mocked(api.getWork).mockImplementation(async (id) => work({ ...WORKS.find((w) => w.id === id), links: [id === a.id ? b.id : a.id] } as Partial<Work>));
+  await open();
+  go({ screen: "work", id: a.id });
+  await heading(a.title);
+  const to = (id: number) => main().querySelector<HTMLElement>(`[data-work="${id}"]`)!;
+  to(b.id).focus();
+  await fireEvent.click(to(b.id));
+  await heading(b.title);
+  await vi.waitFor(() => expect(to(a.id)).toBeTruthy());
+  expect(document.activeElement).not.toBe(to(a.id));
+  await press(t.back);
+  await heading(a.title);
+  await vi.waitFor(() => expect(document.activeElement).toBe(to(b.id)));
 });

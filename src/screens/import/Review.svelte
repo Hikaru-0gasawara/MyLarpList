@@ -181,7 +181,6 @@
   .state{font-size:.86em;color:var(--dim);text-align:right}
   .pickone{display:inline-flex;gap:8px;align-items:center;cursor:pointer;grid-column:4}
   .cant{opacity:.55;cursor:default}
-  input:is([type=checkbox],[type=radio]){accent-color:var(--accent);width:17px;height:17px;margin:0;flex:none}
   fieldset{grid-column:2/-1;border:0;margin:4px 0 0;padding:0;display:grid;gap:2px;min-width:0}
   fieldset label{display:grid;grid-template-columns:auto 2.2em minmax(0,1fr) auto;gap:10px;align-items:center;padding:5px 8px;border-radius:calc(var(--r)*.6);cursor:pointer}
   fieldset label:hover{background:color-mix(in srgb,var(--raise) 60%,transparent)}
@@ -190,7 +189,7 @@
   fieldset .pic{width:2.2em}
   fieldset b{font-weight:500}
   .panel{margin-top:24px;display:grid;gap:12px;justify-items:start}
-  .panel h2{font-size:17px;margin:0}
+  .panel h2{margin:0}
   .switch{font-weight:500}
   .unsaid{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
   .note{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center}

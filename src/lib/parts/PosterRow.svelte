@@ -61,17 +61,20 @@
   ul{list-style:none;display:grid;grid-auto-flow:column;grid-auto-columns:var(--cover);gap:calc(16px*var(--space));align-items:start;overflow-x:auto;scrollbar-width:none;padding:6px;margin:-6px -6px 0}
   li{position:relative;min-width:0} /* the box of what goes over a cover (PosterActions) */
   /* As high as the covers, over the one that the edge cuts, which fades into the page. */
-  .go{position:absolute;top:-6px;height:calc(var(--cover)*1.5 + 12px);width:64px;display:grid;align-items:center;padding:0 2px;border:0;color:var(--ink)}
-  .go :global(svg.ic){width:2em;height:2em;opacity:.75;transition:translate .16s ease-out,opacity .16s}
+  .go{position:absolute;top:-6px;height:calc(var(--cover)*1.5 + 12px);width:64px;display:grid;align-items:center;padding:0 2px;border:0;color:var(--ink);transition:opacity .083s var(--ease-out)}
+  @starting-style{.go{opacity:0}}
+  .go :global(svg.ic){width:2em;height:2em;opacity:.75;transition:translate .16s var(--ease-out),opacity .16s}
   .go:hover :global(svg.ic){opacity:1}
   .prev{left:-6px;justify-items:start;background:linear-gradient(to left,transparent,var(--bg) 78%)}
   .next{right:-6px;justify-items:end;background:linear-gradient(to right,transparent,var(--bg) 78%)}
-  .prev:hover :global(svg.ic){translate:-3px}
-  .next:hover :global(svg.ic){translate:3px}
-  .all .art{display:grid;place-content:center;justify-items:center;gap:4px;background:color-mix(in srgb,var(--ink) 6%,transparent);box-shadow:none;font-weight:600;transition:transform .16s ease-out,background .16s}
+  @media (hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference){
+    .prev:hover :global(svg.ic){translate:-3px}
+    .next:hover :global(svg.ic){translate:3px}
+  }
+  .all .art{display:grid;place-content:center;justify-items:center;gap:4px;background:color-mix(in srgb,var(--ink) 6%,transparent);box-shadow:none;font-weight:600;transition:transform .16s var(--ease-out),background .16s}
   .all:hover .art{background:color-mix(in srgb,var(--ink) 11%,transparent)}
   .all small{font-size:.86em;font-weight:400;color:var(--dim)}
   .ring{display:grid;place-items:center;width:2.8em;height:2.8em;margin-bottom:6px;border:1px solid color-mix(in srgb,var(--ink) 26%,transparent);border-radius:50%}
   /* With the keyboard in the row, the arrow keys do their work, and an arrow would cover the ring of the cover at the edge. */
-  .box:has(:focus-visible) .go{display:none}
+  .box:has(:global(:focus-visible)) .go{display:none}
 </style>

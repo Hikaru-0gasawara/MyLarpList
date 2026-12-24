@@ -375,7 +375,8 @@
 
 <style>
   .board{border:1px solid var(--line);border-radius:var(--r);background:var(--panel);min-width:0}
-  .tools{position:sticky;top:0;z-index:3;display:flex;flex-wrap:wrap;gap:6px 14px;padding:8px 10px;border-bottom:1px solid var(--line);border-radius:var(--r) var(--r) 0 0;background:var(--panel)}
+  /* At the very top of the page, over the padding that App.svelte gives it. */
+  .tools{position:sticky;top:-26px;z-index:3;display:flex;flex-wrap:wrap;gap:6px 14px;padding:8px 10px;border-bottom:1px solid var(--line);border-radius:var(--r) var(--r) 0 0;background:var(--panel)}
   .set{display:flex;flex-wrap:wrap;gap:2px;align-items:center}
   .end{margin-left:auto}
   .tools button{display:grid;place-items:center;width:32px;height:32px;padding:0;border:0;border-radius:calc(var(--r)*.5);background:none;color:var(--dim)}
@@ -385,6 +386,7 @@
   .tools button.paint{width:28px}
   .paint::before{content:"";width:16px;height:16px;border-radius:50%;background:var(--c);box-shadow:0 0 0 1px color-mix(in srgb,var(--ink) 25%,transparent)}
   .tools i{width:var(--d);height:var(--d);border-radius:50%;background:currentColor}
+  @media (max-width:900px){.tools{top:-16px}}
 
   /* The paints of the person, not colors of the program: the same in every theme, but for the ink, which is the color of its text. */
   [data-paint=ink]{--c:var(--ink)}
@@ -395,6 +397,13 @@
   [data-paint=blue]{--c:oklch(.64 .16 250)}
   [data-paint=purple]{--c:oklch(.63 .19 300)}
   [data-paint=pink]{--c:oklch(.7 .18 350)}
+  @media (forced-colors:active){
+    [data-paint=ink]{--c:CanvasText}
+    .paint::before,.tools i,.sticky{forced-color-adjust:none}
+    .paint::before{box-shadow:0 0 0 1px CanvasText}
+    .tools i{background:ButtonText}
+    .sticky.picked{outline-color:CanvasText!important}
+  }
 
   .view{overflow-x:auto;overflow-y:hidden}
   /* The sheet has its own units, in pixels, and is scaled whole: words must break in the same place in every window, or the arrows would point at others. */

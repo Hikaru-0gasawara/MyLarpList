@@ -33,10 +33,10 @@ const TYPE_SLOTS: &[(&str, bool)] = &[
     ("comic", false), ("music", false), ("game", false), ("podcast", false), ("audiobook", false), ("board_game", false), ("video", false),
 ];
 // `continue` is the last works marked, `in_progress` a row for each type, and `popular` what the Sources list, of every type.
-const ROWS: &[(&str, bool)] = &[("continue", true), ("popular", true), ("suggested", true), ("in_progress", true), ("news", true), ("recently_finished", true), ("planned", true), ("highest", false)];
+const ROWS: &[(&str, bool)] = &[("continue", true), ("popular", true), ("suggested", true), ("news", true), ("in_progress", true), ("recently_finished", true), ("planned", true), ("highest", false)];
 /// The order they had before what is popular went up.
 const OLD_ROWS: [&str; 8] = ["continue", "in_progress", "news", "suggested", "recently_finished", "planned", "popular", "highest"];
-// The sections of the work page below the cover and the ticket. `links` (stage D) has nothing to show yet.
+// The sections of the work page below the cover and the ticket.
 const SECTIONS: &[(&str, bool)] = &[("scores", true), ("story", true), ("facts", true), ("watch", true), ("parts", true), ("people", true), ("links", true), ("mine", true)];
 pub const PRESETS: [&str; 7] = ["dark", "light", "catppuccin_mocha", "catppuccin_latte", "dracula", "nord", "gruvbox_dark"];
 
@@ -119,6 +119,15 @@ pub enum Clock {
     H12,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DurationFormat {
+    /// "1h 30m".
+    Hours,
+    /// "90 min".
+    Minutes,
+}
+
 /// What the books and the manga are scored by.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -159,10 +168,18 @@ pub struct Settings {
     pub home_rows: Vec<Slot>,
     pub work_sections: Vec<Slot>,
     pub read_by: ReadBy,
+    /// Whether the name of an episode is hidden until it was seen once.
+    pub hide_unseen: bool,
     pub date_format: DateFormat,
     pub clock: Clock,
     /// 0 is Sunday.
     pub week_start: u8,
+    pub duration: DurationFormat,
+    /// What the Estimates of Time Spent suppose, when nobody knows the real one.
+    pub words_per_page: u16,
+    pub words_per_minute: u16,
+    pub chapter_minutes: u16,
+    pub issue_minutes: u16,
     /// Sources the person turned off.
     pub sources_off: Vec<String>,
     /// The External Ratings the person does not want to see, by origin ("imdb").
@@ -272,15 +289,21 @@ impl Default for Settings {
             cover_size: 148,
             card_topics: 3,
             menu_side: Side::Right,
-            brand: Brand::Name,
+            brand: Brand::Both,
             menu_top: slots(PAGES),
             menu_types: slots(TYPE_SLOTS),
             home_rows: slots(ROWS),
             work_sections: slots(SECTIONS),
             read_by: ReadBy::Volumes,
+            hide_unseen: false,
             date_format: DateFormat::Long,
             clock: Clock::H24,
             week_start: 0,
+            duration: DurationFormat::Hours,
+            words_per_page: 275,
+            words_per_minute: 250,
+            chapter_minutes: 6,
+            issue_minutes: 12,
             sources_off: vec![],
             ratings_off: vec![],
             show_adult: false,
@@ -406,7 +429,8 @@ fn check_themes(s: &Settings) -> Result<(), SettingsError> {
 
 fn check(s: &Settings) -> Result<(), SettingsError> {
     check_tiers(&s.tiers)?;
-    let ranges = [("Text size", s.text_size.into(), 12, 18), ("Corners", s.corners.into(), 0, 18), ("Cover size", s.cover_size, 90, 200), ("Card topics", s.card_topics.into(), 0, 3), ("Week start", s.week_start.into(), 0, 6)];
+    let ranges = [("Text size", s.text_size.into(), 12, 18), ("Corners", s.corners.into(), 0, 18), ("Cover size", s.cover_size, 90, 200), ("Card topics", s.card_topics.into(), 0, 3), ("Week start", s.week_start.into(), 0, 6),
+        ("Words on a page", s.words_per_page, 50, 1000), ("Words read in a minute", s.words_per_minute, 50, 1000), ("Minutes for a chapter", s.chapter_minutes, 1, 240), ("Minutes for an issue", s.issue_minutes, 1, 240)];
     for (what, value, lo, hi) in ranges {
         if !(lo..=hi).contains(&value) {
             return Err(SettingsError::OutOfRange { what, lo, hi });
@@ -655,6 +679,15 @@ mod tests {
         put(&conn, r#"{"menu_top":[{"key":"collections","shown":true},{"key":"progress","shown":false},{"key":"home","shown":true}]}"#);
         let keys: Vec<_> = load(&conn).unwrap().menu_top.into_iter().map(|s| s.key).collect();
         assert_eq!(keys, ["collections", "progress", "calendar", "statistics", "journal", "home", "discover"]);
+    }
+
+    #[test]
+    fn the_numbers_of_the_estimates_have_defaults_and_limits() {
+        let (_d, conn) = setup();
+        put(&conn, r#"{"text_size":16,"chapter_minutes":0,"issue_minutes":20}"#);
+        let s = load(&conn).unwrap();
+        assert_eq!((s.text_size, s.words_per_page, s.words_per_minute, s.chapter_minutes, s.issue_minutes, s.duration), (16, 275, 250, 6, 20, DurationFormat::Hours));
+        assert!(matches!(save(&conn, &Settings { words_per_minute: 0, ..s }), Err(SettingsError::OutOfRange { .. })), "it divides by this one");
     }
 
     #[test]

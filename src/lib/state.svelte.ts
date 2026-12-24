@@ -290,6 +290,8 @@ export function toWork(id: number) {
   else go({ screen: "work", id });
 }
 export const forward = () => step(future, past);
+/** Whether Back led here from that page. */
+export const cameBack = (left: Route) => future.at(-1)?.route === left;
 
 /** Opens a tab of the settings, which is a place like any other. From the open card of a Source, the Sources tab leads to the cards. */
 export function setTab(tab: SettingsTab) {

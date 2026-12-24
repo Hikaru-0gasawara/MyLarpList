@@ -9,6 +9,7 @@
   import { app, fail, inOrder, shownWorks } from "../lib/state.svelte";
   import { t } from "../lib/strings";
   import type { MediaType, Stats } from "../lib/types";
+  import Beside from "./stats/Beside.svelte";
   import ByType from "./stats/ByType.svelte";
   import Content from "./stats/Content.svelte";
   import Days from "./stats/Days.svelte";
@@ -18,10 +19,13 @@
   import Months from "./stats/Months.svelte";
   import Numbers from "./stats/Numbers.svelte";
   import Overview from "./stats/Overview.svelte";
+  import Pairs from "./stats/Pairs.svelte";
   import Pile from "./stats/Pile.svelte";
   import ScoreGroups from "./stats/ScoreGroups.svelte";
+  import Seasons from "./stats/Seasons.svelte";
   import Story from "./stats/Story.svelte";
   import Tiers from "./stats/Tiers.svelte";
+  import Time from "./stats/Time.svelte";
   import Timeline from "./stats/Timeline.svelte";
   import TipBubble from "./stats/TipBubble.svelte";
   import Trends from "./stats/Trends.svelte";
@@ -50,7 +54,7 @@
     const mine = ++asked;
     inOrder(() => api.getStats(sent, period)).then(
       (s) => mine === asked && ((stats = s), (failed = false), (years = [...new Set([...years, ...s.years])].sort((a, b) => b - a))),
-      (e) => mine === asked && ((failed = true), fail(e)),
+      (e) => mine === asked && ((stats = null), (failed = true), fail(e)), // the numbers of another time range must not stay under the name of this one
     );
   });
 
@@ -115,6 +119,7 @@
           <div><Interests {list} /></div>
         </div>
       {/if}
+      <Time {list} />
       <Story months={stats.months} {works} byYear={stats.by_year} />
       <Leaders people={stats.people} {list} />
       {#if stats.days.length || stats.when.flat().some(Boolean) || stats.months.some((b) => b.works.length)}
@@ -135,6 +140,7 @@
             {#if stats.timeline.length}<div class="wide"><Timeline {stats} /></div>{/if}
             <div><Tiers {stats} /></div>
             <div><ScoreGroups {stats} /></div>
+            <div><Beside {list} /></div>
           </div>
         </section>
       {/if}
@@ -145,6 +151,9 @@
         <div class="charts">
           {#if !empty && stats.finished_by_type.length}<div><ByType {stats} {list} /></div>{/if}
           {#if stats.pile.planned + stats.pile.in_progress + stats.pile.finished + stats.pile.dropped}<div><Pile {stats} /></div>{/if}
+          <!-- Of the whole list, whatever the time range. -->
+          <div><Seasons seasons={stats.seasons} {works} /></div>
+          <div><Pairs links={stats.links} {works} type={chosen} /></div>
         </div>
       </section>
     {/if}
@@ -167,4 +176,6 @@
   .charts>div{flex:1 1 460px;min-width:0;display:grid;grid-template-columns:minmax(0,1fr)}
   .charts>div:empty{display:none}
   .charts>.wide{flex-basis:100%}
+  /* What is an Estimate, in every chart of time. */
+  .blocks :global(i.guess){background:repeating-linear-gradient(-45deg,var(--ramp-3) 0 2px,var(--ramp-1) 2px 5px)}
 </style>

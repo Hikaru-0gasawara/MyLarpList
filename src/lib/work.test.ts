@@ -8,14 +8,14 @@ const ALL: SectionKey[] = ["scores", "story", "facts", "watch", "parts", "people
 const order = (keys: SectionKey[], off: SectionKey[] = []): Settings => ({ ...DEFAULTS, work_sections: keys.map((key) => ({ key, shown: !off.includes(key) })) });
 const shown = <T>(data: T) => ({ source: "tmdb", fetched_on: "2026-12-04", data });
 const rating: ExternalRating = { origin: "imdb", value: 8.1, out_of: 10, shown: "8.1/10", votes: 2000, via: null, fetched_on: "2026-12-04" };
-const pass = (id: number) => ({ id, started_on: null, finished_on: null, done: 0 });
+const pass = (id: number) => ({ id, started_on: null, finished_on: null, done: 0, minutes: null });
 const hand = work({ title: "Dune", synopsis: "Sand." });
 // Every section that can have data has it.
 const full = work({ media_type: "series", synopsis: "A test.", ratings: [rating], passes: [pass(1), pass(2)], total: 10, watch: shown({ country: "BR", offers: [{ kind: "stream" as const, name: "Netflix", logo: null }] }) });
 
 test("sections_follow_the_saved_order_and_leave_out_the_hidden", () => {
-  expect(sectionsOf(full, order(["mine", "people", "story", "scores", "facts", "watch", "parts", "links"], ["story", "watch"]))).toEqual(["mine", "people", "scores", "facts", "parts"]);
-  expect(sectionsOf(full, order(ALL))).toEqual(["scores", "story", "facts", "watch", "parts", "people", "mine"]);
+  expect(sectionsOf(full, order(["mine", "people", "story", "scores", "facts", "watch", "parts", "links"], ["story", "watch"]))).toEqual(["mine", "people", "scores", "facts", "parts", "links"]);
+  expect(sectionsOf(full, order(ALL))).toEqual(["scores", "story", "facts", "watch", "parts", "people", "links", "mine"]);
 });
 
 test("a_photo_of_wikimedia_commons_leads_to_the_page_that_names_its_author", () => {
@@ -37,27 +37,27 @@ test("a_work_leads_to_its_page_at_each_site_that_knows_it", () => {
 
 test("a_section_without_data_is_left_out", () => {
   const s = order(ALL);
-  expect(sectionsOf(hand, s)).toEqual(["scores", "story", "mine"]);
-  expect(sectionsOf({ ...hand, passes: [pass(1), pass(2)] }, s)).toEqual(["scores", "story", "people", "mine"]);
+  expect(sectionsOf(hand, s)).toEqual(["scores", "story", "links", "mine"]);
+  expect(sectionsOf({ ...hand, passes: [pass(1), pass(2)] }, s)).toEqual(["scores", "story", "people", "links", "mine"]);
   // The review is in `scores`, with or without ratings.
-  expect(sectionsOf({ ...hand, synopsis: "" }, s)).toEqual(["scores", "mine"]);
+  expect(sectionsOf({ ...hand, synopsis: "" }, s)).toEqual(["scores", "links", "mine"]);
   expect([hand, { ...hand, ratings: [rating] }, { ...hand, popularity: shown({ rank: 3, members: null }) }].map(hasRatings)).toEqual([false, true, true]);
   // Details: any row of `factRows`.
   for (const more of [{ facts: shown([{ key: "studio", value: "A24" }]) }, { release: "ended" as const }, { topics: ["A", "B", "C", "D"] }, { original_title: "Dyuna" }]) {
-    expect(sectionsOf({ ...hand, ...more }, s)).toEqual(["scores", "story", "facts", "mine"]);
+    expect(sectionsOf({ ...hand, ...more }, s)).toEqual(["scores", "story", "facts", "links", "mine"]);
   }
   // A movie has no unit to count a total in, and a key Rust does not give is not a row.
   for (const less of [{ topics: ["A", "B", "C"] }, { original_title: "Dune" }, { facts: shown([]) }, { total: 120 }, { facts: shown([{ key: "budget", value: "x" }]) }]) {
-    expect(sectionsOf({ ...hand, ...less }, s)).toEqual(["scores", "story", "mine"]);
+    expect(sectionsOf({ ...hand, ...less }, s)).toEqual(["scores", "story", "links", "mine"]);
   }
-  expect(sectionsOf({ ...hand, watch: shown({ country: "BR", offers: [] }) }, s)).toEqual(["scores", "story", "mine"]);
-  expect(sectionsOf({ ...hand, cast: shown([{ name: "Toni Collette", role: "Annie", photo: null }]) }, s)).toEqual(["scores", "story", "people", "mine"]);
-  expect(sectionsOf({ ...hand, trailer: shown({ url: "https://www.youtube.com/watch?v=x", name: "Trailer" }) }, s)).toEqual(["scores", "story", "people", "mine"]);
+  expect(sectionsOf({ ...hand, watch: shown({ country: "BR", offers: [] }) }, s)).toEqual(["scores", "story", "links", "mine"]);
+  expect(sectionsOf({ ...hand, cast: shown([{ name: "Toni Collette", role: "Annie", photo: null }]) }, s)).toEqual(["scores", "story", "people", "links", "mine"]);
+  expect(sectionsOf({ ...hand, trailer: shown({ url: "https://www.youtube.com/watch?v=x", name: "Trailer" }) }, s)).toEqual(["scores", "story", "people", "links", "mine"]);
 });
 
-test("parts_show_for_a_type_that_has_them_and_links_never_yet", () => {
-  expect(sectionsOf(full, order(ALL))).not.toContain("links");
-  expect(sectionsOf({ ...hand, media_type: "book", total: 120 }, order(ALL))).toEqual(["scores", "story", "facts", "parts", "mine"]);
+test("parts_show_for_a_type_that_has_them_and_links_always", () => {
+  expect(sectionsOf(hand, order(ALL))).toContain("links");
+  expect(sectionsOf({ ...hand, media_type: "book", total: 120 }, order(ALL))).toEqual(["scores", "story", "facts", "parts", "links", "mine"]);
   expect(sectionsOf({ ...hand, media_type: "game" }, order(ALL))).not.toContain("parts");
 });
 
@@ -130,4 +130,11 @@ test("cards of the same width go in rows that end together", () => {
         }
         expect(at, `${cards} cards, ${pair}, ${most}`).toBe(0);
       }
+});
+
+test("the runtime follows the format of the settings, and what is no number of minutes stays as it came", () => {
+  const movie = (runtime: string) => work({ facts: facts(["runtime", runtime]) });
+  expect(rows(movie("117 min"))).toContain("Runtime: 1h 57m");
+  expect(rows(movie("117 min"), { ...DEFAULTS, duration: "minutes" })).toContain("Runtime: 117 min");
+  expect(rows(movie("60 to 90 min"))).toContain("Runtime: 60 to 90 min");
 });

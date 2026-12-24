@@ -18,6 +18,7 @@ pub mod people;
 pub mod released;
 pub mod settings;
 pub mod sources;
+pub mod spent;
 pub mod stats;
 pub mod sync;
 pub mod tags;
@@ -101,6 +102,8 @@ pub fn run() {
             commands::delete_work,
             commands::set_status,
             commands::set_pass_dates,
+            commands::set_pass_minutes,
+            commands::set_link,
             commands::start_again,
             commands::set_progress,
             commands::set_total,

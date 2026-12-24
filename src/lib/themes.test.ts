@@ -47,6 +47,14 @@ test("a_title_on_a_panel_or_dialog_is_in_the_text_color", () => {
   expect(css).toMatch(/\.panel h2,\s*dialog h2\{color:var\(--ink\)\}/);
 });
 
+test("red words read on the page and on a panel, dark and light", () => {
+  const [dark, light] = [...css.matchAll(/--bad:(#[0-9a-f]{6})/g)].map((m) => m[1]);
+  for (const [bad, preset] of [[dark, PRESETS.dark], [light, PRESETS.light]] as const) {
+    const { background, panel } = derive(preset);
+    expect(Math.min(contrast(bad, background), contrast(bad, panel)), preset.name).toBeGreaterThanOrEqual(4.5);
+  }
+});
+
 test("derive_fills_only_what_is_missing", () => {
   const p = derive(night);
   expect(p.sidebar).toBe("#050505");

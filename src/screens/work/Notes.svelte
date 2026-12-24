@@ -86,7 +86,7 @@
   <div class="all">
     <button class="btn new" onclick={() => add()}><Icon name="plus" />{x.new}</button>
     {#each notes ?? [] as n (n.id)}
-      <button class="btn" data-note={n.id} aria-pressed={n.id === picked} title={formatDay(n.changed_at.slice(0, 10), app.settings)} onclick={() => open(n.id)}>{nameOf(n)}</button>
+      <button class="btn" data-note={n.id} aria-pressed={n.id === picked} title="{nameOf(n)}, {formatDay(n.changed_at.slice(0, 10), app.settings)}" onclick={() => open(n.id)}>{nameOf(n)}</button>
     {/each}
   </div>
   {#if note}

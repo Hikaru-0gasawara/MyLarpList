@@ -300,6 +300,16 @@ test("what comes out shows after the dates of the list, opens its page, and says
   expect(app.route).toMatchObject({ screen: "found", found: { source: "steam", title: "Persona 4 Revival" } });
 });
 
+test("the word that the Sources are being asked has its room before and after", async () => {
+  await open({}, WITH);
+  const word = () => screen.getByText(t.discover.asking, { selector: ".coming [aria-hidden]" });
+  await waitFor(() => expect(word().classList.contains("still")).toBe(true));
+  vi.mocked(api.released).mockReturnValue(new Promise(() => {}));
+  await press(x.after);
+  await waitFor(() => expect(word().classList.contains("still")).toBe(false));
+  expect(document.querySelector(".coming [role=status]")!.textContent).toBe(t.discover.asking);
+});
+
 test("the releases are turned off, all of them or of one type, and then nobody is asked", async () => {
   out = { game: [comes("Fable", { on: "2026-12-24" })], series: [comes("The Pitt", { media_type: "series", source: "tvmaze", on: "2026-12-25" })] };
   await open({}, WITH);

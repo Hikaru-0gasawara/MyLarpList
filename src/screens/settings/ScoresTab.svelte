@@ -283,7 +283,6 @@
   .add :is(.field,select){width:var(--from)}
   .add .err{flex-basis:100%}
   .check{display:flex;gap:8px;align-items:center;margin-top:10px}
-  .check input{accent-color:var(--ink);width:17px;height:17px;margin:0}
   .list>.btn{margin-top:12px}
   /* Two lines for each tier: the name, and under it where it starts and what it covers. */
   @container (max-width:39em){

@@ -17,21 +17,22 @@
   const uid = $props.id();
   let dialog = $state<HTMLDialogElement>();
   let who = $state.raw<Who | null>(null);
-  let credits = $state.raw<Credit[] | null>(null); // null: not known yet
+  let credits = $state.raw<Credit[]>([]);
 
   const works = $derived.by(() => {
     const of = new Map(shownWorks().map((w) => [w.id, w]));
-    return (credits ?? []).flatMap(({ id, role, cast }) => (of.has(id) ? [{ work: of.get(id)!, role: role && cast ? t.work.as(role) : role }] : []));
+    return credits.flatMap(({ id, role, cast }) => (of.has(id) ? [{ work: of.get(id)!, role: role && cast ? t.work.as(role) : role }] : []));
   });
   const page = $derived(photoPage(who?.photo ?? null));
 
   export async function show(x: Who) {
     who = x;
-    credits = null;
+    // The works first, which are read from the list: a window that is open and then grows moves what is being read.
+    const all = await api.worksOfPerson(x.name).catch((e) => (fail(e), []));
+    if (who !== x) return;
+    credits = all;
     await tick();
     dialog?.showModal();
-    const all = await api.worksOfPerson(x.name).catch((e) => (fail(e), []));
-    if (who === x) credits = all;
   }
 
   /** The window goes away first: the page that opens takes the focus. */
@@ -70,7 +71,7 @@
           {/each}
         </ul>
       {:else}
-        <p class="dim" role="status">{credits ? t.person.none : t.person.looking}</p>
+        <p class="dim">{t.person.none}</p>
       {/if}
       <button class="x" aria-label={t.person.close} title={t.person.close} onclick={() => dialog?.close()}><Icon name="close" /></button>
     </div>
@@ -79,7 +80,6 @@
 
 <style>
   dialog{width:min(560px,calc(100vw - 40px));max-height:min(720px,calc(100vh - 60px));padding:0;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);color:var(--ink);box-shadow:var(--shade);overflow:auto;overflow-wrap:anywhere}
-  dialog::backdrop{background:#0009}
   .in{position:relative;padding:22px 24px 20px}
   .top{display:grid;grid-template-columns:9.6em minmax(0,1fr);gap:20px;padding-right:24px}
   .photo{display:block;aspect-ratio:2/3;border-radius:var(--r);overflow:hidden;background:var(--raise);box-shadow:var(--shade)}

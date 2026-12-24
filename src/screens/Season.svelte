@@ -65,8 +65,10 @@
 </script>
 
 {#if !type}
-  <p class="dim">{x.typesOff}</p>
-  <button class="btn" onclick={() => go({ screen: "settings", tab: "menu" })}>{t.library.turnOn}</button>
+  <div class="lack">
+    <p>{x.typesOff}</p>
+    <button class="btn" onclick={() => go({ screen: "settings", tab: "menu" })}>{t.library.turnOn}</button>
+  </div>
 {:else}
   <div class="near">
     <button aria-label="{x.before}: {nameOf(before)}" title={x.before} onclick={() => turn(before.first)}><Icon name="earlier" /><span>{nameOf(before)}</span></button>
@@ -95,8 +97,10 @@
   </div>
 
   {#if nobody(answer)}
-    <p>{x.needs[type]}</p>
-    <button class="btn" onclick={() => go({ screen: "settings", tab: "sources" })}>{t.found.openSources}</button>
+    <div class="lack">
+      <p>{x.needs[type]}</p>
+      <button class="btn solid" onclick={() => go({ screen: "settings", tab: "sources" })}>{t.found.openSources}</button>
+    </div>
   {:else}
     {#each groups as group (group.kind)}
       <section aria-labelledby="season-{group.kind}">

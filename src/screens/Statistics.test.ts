@@ -28,6 +28,8 @@ const NOTHING: Stats = {
   pile: { planned: 0, in_progress: 0, finished: 0, dropped: 0, months_to_clear: null, drop_rate: null },
   seen: [],
   people: [],
+  seasons: [],
+  links: [],
 };
 const scores = Array(101).fill(0);
 scores[92] = 2;
@@ -277,7 +279,7 @@ function full() {
     card("Dracula", { id: 4, media_type: "book", score: 90, year: 1897, topics: ["Vampires"], creator: "Bram Stoker" }),
     card("Emma", { id: 5, media_type: "book", score: null, year: 1815, topics: [], creator: "Jane Austen" }),
   ];
-  const seen = (id: number, days: number, minutes: number | null) => ({ id, times: 1, days, minutes });
+  const seen = (id: number, days: number, minutes: number | null, estimated = 0, done = 0) => ({ id, times: 1, days, minutes, estimated, done });
   vi.mocked(api.getStats).mockResolvedValue({
     ...structuredClone(STATS),
     finished_by_type: [["movie", 3], ["book", 2]],
@@ -313,7 +315,7 @@ test("the top content is by score, time or days, and a line opens its work", asy
   expect(lines(box)).toEqual(["Hereditary", "Dracula", "It", "Smile"]);
   await fireEvent.click(within(box).getByRole("button", { name: t.stats.content.by.time }));
   expect(lines(box)).toEqual(["It", "Hereditary", "Smile"]);
-  expect(within(box).getByText("2 h 15 min")).toBeTruthy();
+  expect(within(box).getByText("2h 15m")).toBeTruthy();
   await fireEvent.click(within(box).getByRole("button", { name: t.stats.content.by.days }));
   expect(lines(box)[0]).toBe("Dracula");
   await fireEvent.click(box.querySelector("ol button")!);
@@ -395,4 +397,79 @@ test("the overview stacks the types of each month and names them with their coun
   const box = await region(t.stats.overview.title);
   expect(within(box).getByRole("img", { name: "Dec 2026: 3 movies" })).toBeTruthy();
   expect([...box.querySelectorAll("li")].map((e) => e.textContent?.trim())).toEqual(["Movies 3", "Books 2"]);
+});
+
+test("the time spent keeps what is known apart from what is an estimate, by type and by topic", async () => {
+  full();
+  const old = await api.getStats([], "this_year");
+  // Dracula has 320 pages: 352 minutes by the usual reading speed.
+  vi.mocked(api.getStats).mockResolvedValue({ ...old, seen: old.seen.map((s) => (s.id === 4 ? { ...s, estimated: 352, done: 320 } : s)) });
+  render(Statistics);
+  const box = await region(t.stats.time.title);
+  const text = () => box.textContent!.replace(/\s+/g, " ");
+  expect(text()).toContain("about 11–13h"); // 377 minutes known, and 80% to 120% of 352
+  expect(text()).toContain("6h 17m known");
+  expect(text()).toContain("about 5–7h estimated");
+  expect(within(box).getByRole("img", { name: "Books: about 5–7h" }).querySelectorAll("i.guess")).toHaveLength(1);
+  expect(within(box).getByRole("img", { name: "Movies: 6h 17m" }).querySelectorAll("i.guess")).toHaveLength(0);
+  await fireEvent.click(within(box).getByRole("button", { name: t.stats.time.by.topics }));
+  expect(within(box).getByRole("img", { name: "Horror: 6h 17m" })).toBeTruthy();
+  expect(within(box).getByText(t.stats.time.topics)).toBeTruthy();
+  expect((await region(t.stats.byType.title)).textContent).toContain("320 pages read.");
+  // The sentence at the top still tells only the time that is known.
+  expect(document.querySelector(".big")!.textContent).toBe("You spent 6 hours with 3 different titles.");
+});
+
+test("without any time there is no block of time", async () => {
+  render(Statistics);
+  await region(t.stats.pile.title);
+  expect(screen.queryByRole("region", { name: t.stats.time.title })).toBeNull();
+});
+
+test("a score more than 5 points away from the public one is on a side of its own", async () => {
+  full();
+  const theirs: Record<number, number> = { 1: 70, 2: 75, 3: 80 };
+  app.works = app.works.map((w) => ({ ...w, rated: theirs[w.id] ? [["imdb", theirs[w.id]]] : [] }));
+  render(Statistics);
+  const box = await region(t.stats.beside.title);
+  for (const name of [t.stats.beside.more, t.stats.beside.same, t.stats.beside.less]) expect(within(box).getByRole("img", { name: t.stats.beside.tip(name, 1) })).toBeTruthy();
+  await fireEvent.click(within(box).getByRole("button", { name: t.stats.beside.work("Hereditary", "9.5", "7.0") }));
+  expect(app.route).toEqual({ screen: "work", id: 1 });
+  expect(within(box).queryByRole("button", { name: /^It:/ }), "5 points away is about the same").toBeNull();
+});
+
+test("a series tells how each season was, and linked works stand side by side", async () => {
+  full();
+  app.works = [...app.works, card("Dracula, the movie", { id: 6, score: 60 }), card("The Office", { id: 7, media_type: "series" }), card("Lost", { id: 8, media_type: "series" })];
+  const old = await api.getStats([], "this_year");
+  vi.mocked(api.getStats).mockResolvedValue({ ...old, seasons: [{ id: 8, scores: [[0, 10], [1, 80], [2, 78], [3, 77]] }, { id: 7, scores: [[1, 60], [2, 85], [3, 90]] }], links: [[4, 6], [1, 2], [4, 5]] });
+  render(Statistics);
+  const seasons = await region(t.stats.seasons.title);
+  expect([...seasons.querySelectorAll("li")].map((li) => li.textContent!.replace(/\s+/g, " ").trim())).toEqual([
+    expect.stringMatching(/^The Office.*Went up$/), // changed the most
+    expect.stringMatching(/^Lost.*Held on$/), // the specials do not count
+  ]);
+  expect(within(seasons).getByRole("img", { name: t.stats.seasons.season(0, "1.0") })).toBeTruthy();
+  // Two movies, and a book with no score beside it, are no pair.
+  const pairs = await region(t.stats.pairs.title);
+  expect(pairs.querySelectorAll("li")).toHaveLength(1);
+  expect(pairs.textContent).toContain(t.stats.pairs.won("book", "movie"));
+  cleanup();
+  // They are of the whole list: a time range with no score has them too.
+  vi.mocked(api.getStats).mockResolvedValue({ ...(await api.getStats([], "this_year")), scores: Array(101).fill(0) });
+  render(Statistics);
+  expect(await region(t.stats.pairs.title)).toBeTruthy();
+  expect(await region(t.stats.seasons.title)).toBeTruthy();
+  expect(screen.queryByRole("heading", { name: t.stats.yourScores })).toBeNull();
+});
+
+test("a time range that cannot be read does not show the numbers of the one before", async () => {
+  full();
+  render(Statistics);
+  await region(t.stats.content.title);
+  vi.mocked(api.getStats).mockRejectedValue(new Error("The list could not be read."));
+  await check("2025");
+  await showIt();
+  expect(await screen.findByText(t.stats.failed)).toBeTruthy();
+  expect(screen.queryByRole("region", { name: t.stats.content.title })).toBeNull();
 });

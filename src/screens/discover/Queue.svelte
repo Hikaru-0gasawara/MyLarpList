@@ -129,8 +129,6 @@
   .marks .mine{background:var(--accent)}
   .until{margin-left:auto;font-size:.86em}
   .steps{display:flex;gap:8px;margin-left:auto}
-  .solid{background:var(--ink);border-color:var(--ink);color:var(--bg);font-weight:600}
-  .solid:hover{background:color-mix(in srgb,var(--ink) 84%,var(--bg))}
   .end{display:grid;justify-items:center;gap:12px;padding:44px 24px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);text-align:center}
   .end>:global(svg.ic){width:2.6em;height:2.6em;stroke-width:1.6;color:var(--accent)}
   .end p b{display:block;font:600 1.45em/1.3 var(--num)}

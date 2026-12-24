@@ -1,6 +1,7 @@
 import { formatDay } from "./dates";
 import { AT_ONCE, KINDS } from "./library";
 import { partUnits } from "./parts";
+import { timeText } from "./spent";
 import { t } from "./strings";
 import type { MediaType, Settings, Work } from "./types";
 
@@ -49,7 +50,7 @@ export function factRows(w: Work, s: Settings): { label: string; value: string }
     [f.players, fact("players")],
     [f.playtime, fact("playtime")],
     [f.time_to_beat, fact("time_to_beat")],
-    [f.runtime, fact("runtime")],
+    [f.runtime, fact("runtime")?.replace(/^(\d+) min$/, (_, n) => timeText(Number(n), s, true))],
     [f.language, language && /^[a-z]{2}(-([a-z]{2}|419))?$/.test(language) ? LANGUAGES.of(language) : language],
     [f.based_on, fact("based_on")],
     [f.age_rating, fact("age_rating")],
@@ -110,7 +111,7 @@ export function gridOf(cards: number, pair: boolean, most: number) {
 /** Whether anyone else told what they think of the work. */
 export const hasRatings = (w: Work) => w.ratings.length > 0 || !!w.popularity || (!!w.source && (w.media_type === "movie" || w.media_type === "series"));
 
-// Whether a section has something to show. The review is in `scores`, so a work of the list always has it. `links` arrives in stage D.
+// Whether a section has something to show. The review is in `scores`, so a work of the list always has it.
 const HAS: Record<SectionKey, (w: Work, s: Settings) => boolean> = {
   scores: () => true,
   story: (w) => !!w.synopsis,
@@ -118,7 +119,7 @@ const HAS: Record<SectionKey, (w: Work, s: Settings) => boolean> = {
   watch: (w) => !!w.watch?.data.offers.length,
   parts: (w, s) => partUnits(w.media_type, s).length > 0,
   people: (w) => !!w.cast?.data.length || !!w.crew?.data.length || !!w.trailer || w.passes.length > 1,
-  links: () => false,
+  links: () => true,
   mine: () => true,
 };
 

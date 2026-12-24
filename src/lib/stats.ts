@@ -1,6 +1,7 @@
 import { tierOf } from "./tier";
 import { TYPES } from "./library";
-import type { Bucket, Group, Job, MediaType, Period, Seen, Settings, Stats, Talent, Tier, WorkCard } from "./types";
+import { publicOf } from "./compare";
+import type { Bucket, Group, Job, MediaType, Period, Seen, Settings, Spent, Stats, Talent, Tier, WorkCard } from "./types";
 
 /** The choice of the period control: "this_year", "last_12", "all", or "y:2025". */
 export const periodOf = (choice: string): Period => (choice.startsWith("y:") ? { year: Number(choice.slice(2)) } : (choice as Period));
@@ -81,11 +82,45 @@ export function entriesOf(seen: Seen[], works: WorkCard[]): Entry[] {
 export type ContentBy = "score" | "time" | "days";
 /** The works that lead the stretch, and by how much. */
 export function topContent(list: Entry[], by: ContentBy, most = 6): { work: WorkCard; value: number }[] {
-  const value = (e: Entry) => (by === "score" ? e.work.score : by === "time" ? e.minutes : e.days);
+  const value = (e: Entry) => (by === "score" ? e.work.score : by === "time" ? (e.minutes ?? 0) + e.estimated : e.days);
   return list
     .flatMap((e) => (value(e) ? [{ work: e.work, value: value(e)! }] : []))
     .sort((a, b) => b.value - a.value || byScore(a.work, b.work) || a.work.title.localeCompare(b.work.title))
     .slice(0, most);
+}
+
+/** The time of all these works. */
+export const timeOf = (list: Entry[]): Spent => list.reduce((sum, e) => ({ minutes: sum.minutes + (e.minutes ?? 0), estimated: sum.estimated + e.estimated }), { minutes: 0, estimated: 0 });
+
+export type TimeBy = "types" | "topics";
+/** Where the time went, the most first. A work counts in full in each of its topics. */
+export function timeBy(list: Entry[], by: TimeBy, most = 12): (Spent & { name: string })[] {
+  const groups = new Map<string, Entry[]>();
+  for (const e of list) for (const name of by === "types" ? [e.work.media_type] : e.work.topics) groups.set(name, [...(groups.get(name) ?? []), e]);
+  const all = (x: Spent) => x.minutes + x.estimated;
+  return [...groups].map(([name, of]) => ({ name, ...timeOf(of) })).filter(all).sort((a, b) => all(b) - all(a) || a.name.localeCompare(b.name)).slice(0, most);
+}
+
+/** A score beside the public one, out of 100. */
+export type Beside = { work: WorkCard; they: number; gap: number };
+/** The works that were liked more and less than by most people, the widest apart first, and how many were liked about the same: at most 5 points away, as in `compare`. */
+export function besidePublic(works: WorkCard[], off: string[]): { more: Beside[]; same: number; less: Beside[] } {
+  const all = works.flatMap((work): Beside[] => {
+    const they = publicOf(work, off);
+    return work.score === null || they === null ? [] : [{ work, they, gap: work.score - they }];
+  });
+  const more = all.filter((b) => b.gap > 5).sort((a, b) => b.gap - a.gap), less = all.filter((b) => b.gap < -5).sort((a, b) => a.gap - b.gap);
+  return { more, same: all.length - more.length - less.length, less };
+}
+
+/** The works linked by the person that tell the same story in two ways: of two types, both with a score, the one liked most first. */
+export function pairsOf(links: [number, number][], works: WorkCard[], type: MediaType | "all"): [WorkCard, WorkCard][] {
+  const of = new Map(works.map((w) => [w.id, w]));
+  return links.flatMap(([a, b]): [WorkCard, WorkCard][] => {
+    const pair = [of.get(a), of.get(b)];
+    if (!pair[0] || !pair[1] || pair[0].media_type === pair[1].media_type || pair.some((w) => w!.score === null)) return [];
+    return type === "all" || pair.some((w) => w!.media_type === type) ? [(pair as [WorkCard, WorkCard]).sort(byScore)] : [];
+  });
 }
 
 export type InterestBy = "topics" | "makers" | "types" | "decades";
@@ -148,7 +183,7 @@ export function storyOf(months: Bucket[], works: WorkCard[]): Chapter[] {
       if (!n) return [];
       const list = [...new Set(finished)].sort(byScore);
       const types = countTypes(finished);
-      const [topic] = topInterests(list.map((work) => ({ id: work.id, times: 1, days: 1, minutes: null, work })), "topics", 1);
+      const [topic] = topInterests(list.map((work) => ({ id: work.id, times: 1, days: 1, minutes: null, estimated: 0, done: 0, work })), "topics", 1);
       const back = types.find(([type]) => i - (last.get(type) ?? i) > 2);
       types.forEach(([type]) => last.set(type, i));
       const [kind, name]: [Chapter["kind"], string] =

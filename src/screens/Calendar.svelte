@@ -208,7 +208,11 @@
         <button class="chip" aria-pressed={isOn(key)} onclick={() => void show(key, !isOn(key))}>{#if isOn(key)}<Icon name="check" />{/if}{t.types[key].many}</button>
       {/each}
     </div>
-    {#if waiting && wanted.length}<span class="dim">{t.discover.asking}</span>{/if}
+    {#if wanted.length}
+      <!-- Its room is always there: a word that came and went would push the days. -->
+      <span class="dim" class:still={!waiting} aria-hidden="true">{t.discover.asking}</span>
+      <span class="sr" role="status">{waiting ? t.discover.asking : ""}</span>
+    {/if}
   </div>
 
   {#if !dates}
@@ -314,7 +318,8 @@
   .coming .chip{display:inline-flex;align-items:center;gap:5px;font-size:.93em}
   .coming .chip[aria-pressed=true]{background:var(--raise);border-color:var(--line);color:var(--ink)}
   .coming .chip :global(svg.ic){width:1em;height:1em;stroke-width:2.4}
-  .coming .dim{font-size:.9em}
+  .coming .dim{margin-left:auto;font-size:.9em}
+  .still{visibility:hidden}
 
   /* The month. Each day has the height of three dates, so that a week with nothing keeps the shape of the others. */
   table{width:100%;table-layout:fixed;border-collapse:separate;border-spacing:0;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);overflow:hidden}

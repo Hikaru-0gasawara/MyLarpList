@@ -10,7 +10,7 @@
 
   const opener = document.activeElement as HTMLElement | null;
   let menu: HTMLDivElement;
-  let at = $state({ left: 0, top: 0 });
+  let at = $state({ left: 0, top: 0, from: "" });
   const items = () => [...menu.querySelectorAll<HTMLElement>("[role=menuitemradio]")];
 
   const back = () => {
@@ -22,7 +22,9 @@
     // Fixed to the window, so that a row that scrolls sideways does not cut it; over the button when there is no room under it.
     const b = opener?.getBoundingClientRect() ?? new DOMRect();
     const { offsetWidth: w, offsetHeight: h } = menu;
-    at = { left: Math.max(8, Math.min(b.left, innerWidth - w - 8)), top: b.bottom + 6 + h <= innerHeight ? b.bottom + 6 : Math.max(8, b.top - 6 - h) };
+    const left = Math.max(8, Math.min(b.left, innerWidth - w - 8));
+    const under = b.bottom + 6 + h <= innerHeight;
+    at = { left, top: under ? b.bottom + 6 : Math.max(8, b.top - 6 - h), from: `${Math.max(0, b.left - left)}px ${under ? "0" : "100%"}` };
     items()[STATUSES.indexOf(current ?? "planned")].focus({ preventScroll: true });
     // Placed once: a scroll would carry its button away from it.
     document.addEventListener("scroll", back, true);
@@ -52,7 +54,7 @@
   }
 </script>
 
-<div class="menu" role="menu" aria-label={label} tabindex="-1" bind:this={menu} style:left="{at.left}px" style:top="{at.top}px" onkeydown={keydown} onfocusout={leave}>
+<div class="menu" role="menu" aria-label={label} tabindex="-1" bind:this={menu} style:left="{at.left}px" style:top="{at.top}px" style:transform-origin={at.from} onkeydown={keydown} onfocusout={leave}>
   <p aria-hidden="true">{header}</p>
   {#each STATUSES as s (s)}
     <button role="menuitemradio" aria-checked={s === current} tabindex="-1" onclick={() => pick(s)}><Icon name="check" />{statusName(s, type)}</button>
@@ -60,7 +62,10 @@
 </div>
 
 <style>
-  .menu{position:fixed;z-index:10;min-width:13em;display:grid;gap:2px;padding:5px;background:var(--panel);border:1px solid var(--line);border-radius:calc(var(--r)*.8);box-shadow:var(--shade)}
+  .menu{position:fixed;z-index:10;min-width:13em;display:grid;gap:2px;padding:5px;background:var(--panel);border:1px solid var(--line);border-radius:calc(var(--r)*.8);box-shadow:var(--shade);transition:opacity .167s var(--ease-out),transform .167s var(--ease-out)}
+  /* It grows from its button, but what the keyboard opens is there at once. */
+  @starting-style{.menu{opacity:0;transform:scale(.97)}}
+  .menu:has(:focus-visible){transition:none}
   p{font-size:.86em;color:var(--dim);padding:5px 9px 3px}
   button{display:flex;align-items:center;gap:9px;border:0;background:none;text-align:left;padding:7px 9px;border-radius:calc(var(--r)*.55)}
   button:hover{background:var(--raise)}

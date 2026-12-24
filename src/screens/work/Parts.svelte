@@ -42,7 +42,14 @@
   const VIEWS: View[] = ["grid", "wrapped", "timeline", "list"];
 
   // The ratings of a site that the person turned off are not there.
-  const parts = $derived(partsOf(work, unit).map((p) => (p.source && app.settings.ratings_off.includes(p.source) ? { ...p, rating: null } : p)));
+  // Nor the name of an episode that was never seen, when they ask for that: one seen in an earlier time keeps it, and a time that ended with no number saw them all.
+  // One with a score or a review was seen, whatever the progress says: the specials have no place in it.
+  const parts = $derived.by(() => {
+    const all = partsOf(work, unit);
+    const order = placesOf(work, all);
+    const seen = app.settings.hide_unseen && unit === "episode" ? Math.max(0, ...work.passes.map((p) => p.done || (p.finished_on || work.status === "finished" ? Infinity : 0))) : Infinity;
+    return all.map((p) => ({ ...p, rating: p.source && app.settings.ratings_off.includes(p.source) ? null : p.rating, title: p.score === null && !p.review.trim() && (order.get(keyOfPart(p)) ?? Infinity) > seen ? "" : p.title }));
+  });
   const seasons = $derived(seasonsOf(parts));
   const many = $derived(seasons.length > 1);
   const columns = $derived(columnsOf(seasons));
@@ -254,14 +261,15 @@
   .cell:hover{filter:brightness(1.12)}
   .cell[aria-pressed=true]{outline:2px solid var(--ink);outline-offset:1px;z-index:1}
   .cell:focus-visible{outline:2px solid var(--accent);outline-offset:2px;z-index:1}
-  .cell em{font:400 .8em/1.1 var(--num);opacity:.85}
-  .cell small{font-size:.72em;font-weight:400;opacity:.8}
+  .cell em{font:400 max(12px,.8em)/1.1 var(--num);opacity:.85}
+  .cell small{font-size:max(12px,.72em);font-weight:400;opacity:.8}
+  @media (forced-colors:active){.cell{forced-color-adjust:none}.cell[aria-pressed=true]{outline-color:CanvasText}.cell:focus-visible{outline:4px double CanvasText}}
 
   .scroll{overflow:auto;max-height:min(720px,80vh);padding:3px}
   .cols{display:flex;gap:4px;width:max-content}
   .col{min-width:3.1em;display:grid;gap:4px;grid-template-rows:1.7em repeat(var(--rows),minmax(32px,auto)) 1.9em;text-align:center}
   .names{min-width:0;position:sticky;left:-3px;z-index:2;padding:0 8px 0 3px;background:var(--bg);text-align:left;align-items:center}
-  .names span{font-size:.82em}
+  .names span{font-size:max(12px,.82em)}
   .top{font-size:.86em;white-space:nowrap}
   .avg{align-self:center;font:600 .95em/1 var(--num)}
 

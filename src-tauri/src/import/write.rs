@@ -304,21 +304,21 @@ fn fill(tx: &Transaction, id: i64, e: &Entry, o: &Options, fresh: bool, report: 
 struct Told {
     id: Option<i64>,
     pass: Pass,
-    /// HH:MM, how much was done and whether the Journal shows it.
-    rest: (Option<String>, u32, bool),
+    /// HH:MM, how much was done, whether the Journal shows it and how long it took.
+    rest: (Option<String>, u32, bool, Option<u32>),
 }
 
 /// Adds the times that the file tells of and the list does not have, and the days it lacks. The Status stays, but for a planned work when `plans`.
 fn times(tx: &Transaction, id: i64, e: &Entry, (t, status): (MediaType, Status), plans: bool, title: &str, report: &mut Report) -> Result<bool, Error> {
     let date = |s: Option<String>| crate::works::date(s);
     let mut have: Vec<Told> = tx
-        .prepare("SELECT id, started_on, finished_on, finished_time, done, in_journal FROM pass WHERE work_id = ?1 ORDER BY id")?
-        .query_map([id], |r| Ok(Told { id: r.get(0)?, pass: Pass { started: date(r.get(1)?)?, finished: date(r.get(2)?)? }, rest: (r.get(3)?, r.get(4)?, r.get(5)?) }))?
+        .prepare("SELECT id, started_on, finished_on, finished_time, done, in_journal, minutes FROM pass WHERE work_id = ?1 ORDER BY id")?
+        .query_map([id], |r| Ok(Told { id: r.get(0)?, pass: Pass { started: date(r.get(1)?)?, finished: date(r.get(2)?)? }, rest: (r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?) }))?
         .collect::<rusqlite::Result<_>>()?;
     let other = e.status.filter(|s| *s != status && *s != Status::Planned);
     if let (Status::Planned, Some(to), true) = (status, other, plans) {
         // Nothing was recorded of it but the plan.
-        if have.iter().all(|p| p.pass == Pass::default() && p.rest.1 == 0) {
+        if have.iter().all(|p| p.pass == Pass::default() && p.rest.1 == 0 && p.rest.3.is_none()) {
             tx.execute("DELETE FROM pass WHERE work_id = ?1", [id])?;
             tx.execute("UPDATE work SET status = ?2, total = coalesce(total, ?3) WHERE id = ?1", params![id, to_text(&to), e.total.filter(|_| t.has_total())])?;
             let total: Option<u32> = tx.query_row("SELECT total FROM work WHERE id = ?1", [id], |r| r.get(0))?;
@@ -368,7 +368,7 @@ fn times(tx: &Transaction, id: i64, e: &Entry, (t, status): (MediaType, Status),
             // A time with no day is this one, unless it began later.
             None => match have.iter().position(|h| h.pass.finished.is_none() && h.pass.started.is_none_or(|s| Some(s) <= p.finished)) {
                 Some(i) => have.remove(i),
-                None => Told { id: None, pass: Pass::default(), rest: (None, whole, true) },
+                None => Told { id: None, pass: Pass::default(), rest: (None, whole, true, None) },
             },
         };
         one.pass = Pass { started: one.pass.started.or(p.started), finished: p.finished };
@@ -386,7 +386,7 @@ fn times(tx: &Transaction, id: i64, e: &Entry, (t, status): (MediaType, Status),
             Some(i) => have.remove(i),
             None if missing > 0 => {
                 missing -= 1;
-                Told { id: None, pass: *p, rest: (None, whole, true) }
+                Told { id: None, pass: *p, rest: (None, whole, true, None) }
             }
             None => break,
         };
@@ -394,7 +394,7 @@ fn times(tx: &Transaction, id: i64, e: &Entry, (t, status): (MediaType, Status),
         changed = true;
     }
     for _ in 0..missing {
-        have.insert(0, Told { id: None, pass: Pass::default(), rest: (None, whole, true) });
+        have.insert(0, Told { id: None, pass: Pass::default(), rest: (None, whole, true, None) });
         changed = true;
     }
     if let Some(mut now_on) = current {
@@ -418,10 +418,10 @@ fn times(tx: &Transaction, id: i64, e: &Entry, (t, status): (MediaType, Status),
     let mut ids: Vec<i64> = have.iter().filter_map(|p| p.id).collect();
     ids.sort_unstable();
     let mut ids = ids.into_iter();
-    for Told { pass, rest: (time, done, shown), .. } in have {
+    for Told { pass, rest: (time, done, shown, minutes), .. } in have {
         match ids.next() {
-            Some(row) => tx.execute("UPDATE pass SET started_on = ?2, finished_on = ?3, finished_time = ?4, done = ?5, in_journal = ?6 WHERE id = ?1", params![row, day(pass.started), day(pass.finished), time, done, shown])?,
-            None => tx.execute("INSERT INTO pass (work_id, started_on, finished_on, finished_time, done, in_journal) VALUES (?1, ?2, ?3, ?4, ?5, ?6)", params![id, day(pass.started), day(pass.finished), time, done, shown])?,
+            Some(row) => tx.execute("UPDATE pass SET started_on = ?2, finished_on = ?3, finished_time = ?4, done = ?5, in_journal = ?6, minutes = ?7 WHERE id = ?1", params![row, day(pass.started), day(pass.finished), time, done, shown, minutes])?,
+            None => tx.execute("INSERT INTO pass (work_id, started_on, finished_on, finished_time, done, in_journal, minutes) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)", params![id, day(pass.started), day(pass.finished), time, done, shown, minutes])?,
         };
     }
     Ok(true)
@@ -555,12 +555,13 @@ mod tests {
     #[test]
     fn what_the_person_recorded_stays() {
         with(&[(Movie, "Heat", Some(1995), "Mine", Status::Finished, &[])], |conn| {
-            conn.execute_batch("UPDATE work SET score = 40, review = 'My words'; UPDATE pass SET finished_on = '2024-06-01', finished_time = '21:30', in_journal = 0").unwrap();
+            conn.execute_batch("UPDATE work SET score = 40, review = 'My words'; UPDATE pass SET finished_on = '2024-06-01', finished_time = '21:30', in_journal = 0, minutes = 175").unwrap();
             let report = run(conn, &[row(heat(), "", Some(1))], &ALL);
             assert_eq!(counts(&report), (0, 1, 0));
             let w = works::get(conn, 1).unwrap();
             assert_eq!((w.score, w.review.as_str(), w.creator.as_str()), (Some(40), "My words", "Mine"));
             assert_eq!(times(&w), [Pass::default(), on("2024-02-09"), on("2024-06-01")], "the times it lacks");
+            assert_eq!(w.passes.iter().map(|p| p.minutes).collect::<Vec<_>>(), [None, None, Some(175)], "how long it took goes with its own time");
             let last: (Option<String>, i64) = conn.query_row("SELECT finished_time, in_journal FROM pass ORDER BY id DESC LIMIT 1", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
             assert_eq!(last, (Some("21:30".into()), 0), "its hour and what was hidden go with the day");
             assert!(events(conn).is_empty(), "a score that did not enter is no event");

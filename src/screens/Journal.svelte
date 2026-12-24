@@ -134,7 +134,15 @@
     </ul>
   </section>
 {:else}
-  {#if ended}<p class="dim">{day ? t.journal.emptyDay : t.journal.empty}</p>{/if}
+  {#if ended && day}
+    <p class="dim">{t.journal.emptyDay}</p>
+  {:else if ended}
+    <div class="empty">
+      <Icon name="journal" />
+      <p>{t.journal.empty}</p>
+      {#if !app.works.length}<button class="btn main" onclick={() => go({ screen: "discover", type: "all" })}>{t.library.addFirst}</button>{/if}
+    </div>
+  {/if}
 {/each}
 
 <Confirm bind:this={sure} title={t.journal.removeTitle(pending?.entry.title ?? "")} text={t.journal.removeText} yes={t.journal.removeYes} onyes={remove} />

@@ -6,7 +6,7 @@
   import StatusMenu from "./StatusMenu.svelte";
 
   // The round buttons over a cover in a row, beside its button in the row's item: Bookmark adds it as Planned, the other opens the status menu.
-  // `status` is null for a result that is not in the list: then `onhide`, where there is one, takes it out of Discover. They take the cover's `tab`, and show on hover and with the focus in the item.
+  // `status` is null for a result that is not in the list: then `onhide`, where there is one, takes it out of Discover. They take the cover's `tab`, and show on hover, with the keyboard in the item and while their menu is open.
   let { title, type, tab, status, onbookmark, onstatus, onhide }: { title: string; type: MediaType; tab: 0 | -1; status: Status | null; onbookmark: () => unknown; onstatus: (s: Status) => unknown; onhide?: () => unknown } = $props();
 
   let menu = $state(false);
@@ -60,10 +60,12 @@
 <style>
   /* Over the foot of the cover: the row's item is their box (see PosterRow), as wide as a cover. */
   .acts{position:absolute;inset:calc(var(--cover)*1.5 - 3.2em) 0 auto;display:flex;justify-content:center;gap:8px;opacity:0;transition:opacity .14s;pointer-events:none}
-  :global(li:is(:hover,:focus-within)) > .acts{opacity:1}
-  :global(li:is(:hover,:focus-within)) > .acts > :global(*){pointer-events:auto}
-  .act{display:grid;place-items:center;width:2.4em;height:2.4em;padding:0;border:1px solid var(--line);border-radius:50%;background:var(--panel);box-shadow:var(--shade);transition:background .12s}
+  :global(li:is(:hover,:has(:focus-visible,[role=menu]))) > .acts{opacity:1}
+  :global(li:is(:hover,:has(:focus-visible,[role=menu]))) > .acts > :global(*){pointer-events:auto}
+  @media (hover:none){.acts{opacity:1}.acts > :global(*){pointer-events:auto}} /* a finger never hovers, and would press what it cannot see */
+  .act{display:grid;place-items:center;width:2.4em;height:2.4em;padding:0;border:1px solid var(--line);border-radius:50%;background:var(--panel);box-shadow:var(--shade);transition:background .12s,transform .16s var(--ease-out)}
   .act:is(:hover,[aria-expanded=true]){background:var(--raise)}
+  @media (prefers-reduced-motion:no-preference){.act:active{transform:scale(.94)}}
   .act:focus-visible{outline-offset:-2px} /* on the button, not on the cover around it */
   .act :global(svg.ic){width:1.2em;height:1.2em}
 </style>

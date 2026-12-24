@@ -26,7 +26,7 @@ const put = (over: Partial<Work>) => (stored = structuredClone({ ...stored, ...o
 beforeEach(async () => {
   stored = work({
     id: ID, title: "Hereditary", year: 2018, creator: "Ari Aster", synopsis: "A family.\nA house.", topics: ["Horror", "Grief"],
-    status: "finished", score: 92, review: "The car scene.", passes: [{ id: 1, started_on: "2026-11-20", finished_on: "2026-11-21", done: 0 }],
+    status: "finished", score: 92, review: "The car scene.", passes: [{ id: 1, started_on: "2026-11-20", finished_on: "2026-11-21", done: 0, minutes: null }],
   });
   vi.resetAllMocks();
   vi.mocked(api.boot).mockResolvedValue({ problem: null, backup_problem: null, covers_dir: "C:\\covers", version: "0.1.0" });
@@ -48,7 +48,7 @@ beforeEach(async () => {
   vi.mocked(api.setTotal).mockImplementation(async (_, total) => put({ total }));
   vi.mocked(api.setScore).mockImplementation(async (_, score) => put({ score }));
   vi.mocked(api.setReview).mockImplementation(async (_, review) => put({ review }));
-  vi.mocked(api.startAgain).mockImplementation(async () => put({ status: "in_progress", passes: [...stored.passes, { id: 9, started_on: "2026-12-04", finished_on: null, done: 0 }] }));
+  vi.mocked(api.startAgain).mockImplementation(async () => put({ status: "in_progress", passes: [...stored.passes, { id: 9, started_on: "2026-12-04", finished_on: null, done: 0, minutes: null }] }));
   vi.mocked(api.setPassDates).mockImplementation(async (_, pass, started_on, finished_on) => {
     if (started_on && finished_on && finished_on < started_on) throw REVERSED;
     return put({ passes: stored.passes.map((p) => (p.id === pass ? { ...p, started_on, finished_on } : p)) });
@@ -114,20 +114,20 @@ test("from_the_second_pass_the_status_label_says_which_time", async () => {
   await open();
   expect(label(t.work.status).value).toBe("finished");
   cleanup();
-  put({ passes: [1, 2].map((id) => ({ id, started_on: null, finished_on: `202${id}-01-01`, done: 0 })) });
+  put({ passes: [1, 2].map((id) => ({ id, started_on: null, finished_on: `202${id}-01-01`, done: 0, minutes: null })) });
   await open();
   expect(screen.queryByLabelText(t.work.status)).toBeNull();
   expect(label("Status · 2nd time").value).toBe("finished");
 });
 
 test("sections_follow_the_order_in_settings", async () => {
-  put({ ratings: [{ origin: "imdb", value: 8.1, out_of: 10, shown: "8.1/10", votes: 2000, via: null, fetched_on: "2026-12-04" }], passes: [1, 2].map((id) => ({ id, started_on: null, finished_on: `202${id}-01-01`, done: 0 })) });
+  put({ ratings: [{ origin: "imdb", value: 8.1, out_of: 10, shown: "8.1/10", votes: 2000, via: null, fetched_on: "2026-12-04" }], passes: [1, 2].map((id) => ({ id, started_on: null, finished_on: `202${id}-01-01`, done: 0, minutes: null })) });
   const first = await open();
-  expect(sections()).toEqual([t.work.sections.scores, t.work.sections.story, t.work.sections.people, t.work.sections.mine]);
+  expect(sections()).toEqual([t.work.sections.scores, t.work.sections.story, t.work.sections.people, t.work.sections.links, t.work.sections.mine]);
   first.unmount();
   app.settings = { ...app.settings, work_sections: ["mine", "people", "facts", "story", "watch", "scores", "parts", "links"].map((key) => ({ key, shown: key !== "people" })) };
   await open();
-  expect(sections()).toEqual([t.work.sections.mine, t.work.sections.story, t.work.sections.scores]);
+  expect(sections()).toEqual([t.work.sections.mine, t.work.sections.story, t.work.sections.scores, t.work.sections.links]);
 });
 
 test("the way to the notes stays when the section that has it is hidden", async () => {
@@ -167,6 +167,26 @@ test("tags_and_collections_are_at_the_bottom", async () => {
   expect(within(mine).getByRole("combobox", { name: t.tags.label })).toBeTruthy();
   expect(within(mine).getByRole("heading", { name: t.collections.ofWork })).toBeTruthy();
   expect(mine.compareDocumentPosition(button(t.work.remove)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+test("the box of the collections keeps the focus when its form closes, by Cancel or by Create", async () => {
+  vi.mocked(api.createCollection).mockResolvedValue(3);
+  await open();
+  const picker = () => screen.queryByRole("combobox", { name: t.collections.addTo });
+  const openForm = async () => {
+    await fireEvent.change(picker()!, { target: { value: "new" } });
+    await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText(t.collections.name)));
+  };
+  await openForm();
+  await fireEvent.input(screen.getByLabelText(t.collections.name), { target: { value: "Scary" } });
+  await press(t.form.cancel);
+  await vi.waitFor(() => expect(picker()).toBeTruthy());
+  expect(document.activeElement).toBe(picker());
+  await openForm();
+  await press(t.collections.create); // the name typed before is still there
+  await vi.waitFor(() => expect(api.createCollection).toHaveBeenCalledWith("Scary", ""));
+  await vi.waitFor(() => expect(picker()).toBeTruthy());
+  expect(document.activeElement).toBe(picker());
 });
 
 test("what is missing leaves no loose comma, dot or empty space", async () => {
@@ -243,8 +263,8 @@ test("a work that does not exist goes back by itself and says why", async () => 
 // Status
 
 test("the status is saved at once, the page shows the answer and the list is read again", async () => {
-  put({ status: "planned", passes: [{ id: 1, started_on: null, finished_on: null, done: 0 }] });
-  vi.mocked(api.setStatus).mockImplementation(async (_, status) => put({ status, passes: [{ id: 1, started_on: "2026-12-04", finished_on: null, done: 0 }] }));
+  put({ status: "planned", passes: [{ id: 1, started_on: null, finished_on: null, done: 0, minutes: null }] });
+  vi.mocked(api.setStatus).mockImplementation(async (_, status) => put({ status, passes: [{ id: 1, started_on: "2026-12-04", finished_on: null, done: 0, minutes: null }] }));
   await open();
   const words = [...(label(t.work.status) as unknown as HTMLSelectElement).options].map((o) => o.textContent);
   expect(words).toEqual(["Planned", "Watching", "Watched", "Dropped"]);
@@ -603,7 +623,7 @@ test("two dates changed in a row do not undo each other", async () => {
   await typed(t.work.finished, "30/11/2026");
   await fireEvent.blur(label(t.work.finished));
   await settle();
-  expect(stored.passes[0]).toEqual({ id: 1, started_on: "2026-11-01", finished_on: "2026-11-30", done: 0 });
+  expect(stored.passes[0]).toEqual({ id: 1, started_on: "2026-11-01", finished_on: "2026-11-30", done: 0, minutes: null });
   expect(label(t.work.started).value).toBe("01/11/2026");
 });
 
@@ -622,12 +642,12 @@ test("a date refused while the person leaves the page is not lost in silence, be
 });
 
 test("a planned or dropped work shows only the dates that exist", async () => {
-  put({ status: "dropped", passes: [{ id: 1, started_on: null, finished_on: null, done: 0 }] });
+  put({ status: "dropped", passes: [{ id: 1, started_on: null, finished_on: null, done: 0, minutes: null }] });
   const view = await open();
   expect(screen.queryByLabelText(t.work.started)).toBeTruthy();
   expect(screen.queryByLabelText(t.work.finished)).toBeNull();
   view.unmount();
-  put({ status: "planned", passes: [{ id: 1, started_on: null, finished_on: "2020-01-01", done: 0 }] });
+  put({ status: "planned", passes: [{ id: 1, started_on: null, finished_on: "2020-01-01", done: 0, minutes: null }] });
   await open();
   expect(screen.queryByLabelText(t.work.started)).toBeNull();
   expect((screen.getByLabelText(t.work.finished) as HTMLInputElement).value).toBe("01/01/2020");
@@ -649,14 +669,14 @@ test("a finished work can start again, once for each press", async () => {
 });
 
 test("a book is read again, and the page says how many times", async () => {
-  put({ media_type: "book", passes: [1, 2, 3].map((id) => ({ id, started_on: null, finished_on: `202${id}-01-01`, done: 0 })) });
+  put({ media_type: "book", passes: [1, 2, 3].map((id) => ({ id, started_on: null, finished_on: `202${id}-01-01`, done: 0, minutes: null })) });
   await open();
   expect(button(t.verbs.read.again)).toBeTruthy();
   expect(screen.getByText(t.verbs.read.times(3))).toBeTruthy();
 });
 
 test("earlier passes come newest first, and their dates can be corrected", async () => {
-  put({ passes: [1, 2, 3].map((id) => ({ id, started_on: null, finished_on: `202${id}-01-01`, done: 0 })) });
+  put({ passes: [1, 2, 3].map((id) => ({ id, started_on: null, finished_on: `202${id}-01-01`, done: 0, minutes: null })) });
   await open();
   const groups = within(screen.getByRole("region", { name: t.work.earlier })).getAllByRole("group");
   expect(groups.map((g) => g.getAttribute("aria-label") ?? document.getElementById(g.getAttribute("aria-labelledby")!)?.textContent)).toEqual(["2nd time", "1st time"]);
@@ -880,7 +900,7 @@ test("each episode has a cell, and the chosen one gets a score and a review", as
 });
 
 test("the chosen episode marks the work up to it, across the seasons, and takes it back", async () => {
-  put({ media_type: "series", status: "in_progress", total: 3, parts: EPISODES, passes: [{ id: 1, started_on: null, finished_on: null, done: 1 }] });
+  put({ media_type: "series", status: "in_progress", total: 3, parts: EPISODES, passes: [{ id: 1, started_on: null, finished_on: null, done: 1, minutes: null }] });
   await open();
   const cells = () => [...document.querySelectorAll<HTMLElement>(".cell")];
   const done = () => cells().map((c) => c.classList.contains("done"));
@@ -1126,16 +1146,16 @@ test("the hours of a game are only written, with no total, and finishing it leav
 });
 
 test("a game taken up again keeps its line, and the day it was finished once does not come back", async () => {
-  put({ media_type: "game", status: "in_progress", total: null, passes: [{ id: 1, started_on: "2026-01-02", finished_on: "2026-01-10", done: 12 }] });
+  put({ media_type: "game", status: "in_progress", total: null, passes: [{ id: 1, started_on: "2026-01-02", finished_on: "2026-01-10", done: 12, minutes: null }] });
   await open();
-  expect([...document.querySelectorAll(".mine .row.four > :not(p)")].map((e) => e.querySelector("label")?.textContent ?? e.textContent!.trim())).toEqual([t.work.status, t.work.started, t.work.hours, t.work.finishedIt]);
+  expect([...document.querySelectorAll(".mine .row.even > :not(p)")].map((e) => e.querySelector("label")?.textContent ?? e.textContent!.trim())).toEqual([t.work.status, t.work.started, t.work.hours, t.work.finishedIt]);
   // A start after that day is not refused for a date that nobody sees.
   await typed(t.work.started, "1/3/2026");
   await fireEvent.blur(label(t.work.started));
   await vi.waitFor(() => expect(dates()).toEqual([[ID, 1, "2026-03-01", null]]));
   cleanup();
   vi.mocked(api.setPassDates).mockClear();
-  put({ passes: [{ id: 1, started_on: "2026-01-02", finished_on: "2026-01-10", done: 12 }] });
+  put({ passes: [{ id: 1, started_on: "2026-01-02", finished_on: "2026-01-10", done: 12, minutes: null }] });
   await open();
   await press(t.work.finishedIt); // finished today: the stored day goes first
   await vi.waitFor(() => expect(api.setStatus).toHaveBeenLastCalledWith(ID, "finished"));
@@ -1236,7 +1256,7 @@ test("progress: two fields, only for a type with a unit, saved on change, with R
   const first = await open();
   expect(screen.queryByLabelText(t.work.done)).toBeNull();
   first.unmount();
-  put({ media_type: "manga", status: "in_progress", total: 120, passes: [{ id: 1, started_on: "2026-11-20", finished_on: null, done: 45 }] });
+  put({ media_type: "manga", status: "in_progress", total: 120, passes: [{ id: 1, started_on: "2026-11-20", finished_on: null, done: 45, minutes: null }] });
   await open();
   expect(document.querySelector(".line p:not(.err)")!.textContent).toBe("45 of 120 chapters");
   await fireEvent.change(label(t.work.done), { target: { value: "50" } });
@@ -1250,7 +1270,7 @@ test("progress: two fields, only for a type with a unit, saved on change, with R
 });
 
 test("the buttons beside Done count every fast press, and stop at the ends without losing the focus", async () => {
-  put({ media_type: "manga", status: "in_progress", total: 47, passes: [{ id: 1, started_on: "2026-11-20", finished_on: null, done: 45 }] });
+  put({ media_type: "manga", status: "in_progress", total: 47, passes: [{ id: 1, started_on: "2026-11-20", finished_on: null, done: 45, minutes: null }] });
   await open();
   const plus = button("Mark chapter 46 as read");
   plus.focus();
@@ -1266,7 +1286,7 @@ test("the buttons beside Done count every fast press, and stop at the ends witho
 });
 
 test("a press on + does not hide why the typed number was refused", async () => {
-  put({ media_type: "manga", status: "in_progress", total: 47, passes: [{ id: 1, started_on: "2026-11-20", finished_on: null, done: 45 }] });
+  put({ media_type: "manga", status: "in_progress", total: 47, passes: [{ id: 1, started_on: "2026-11-20", finished_on: null, done: 45, minutes: null }] });
   await open();
   await fireEvent.change(label(t.work.done), { target: { value: "-5" } });
   await press("Mark chapter 46 as read");
@@ -1276,7 +1296,7 @@ test("a press on + does not hide why the typed number was refused", async () => 
 });
 
 test("the_progress_line_says_left_all_or_no_total_yet_and_never_0_left", async () => {
-  const series = (done: number, total: number | null) => put({ media_type: "series", status: "in_progress", total, passes: [{ id: 1, started_on: "2026-11-20", finished_on: null, done }] });
+  const series = (done: number, total: number | null) => put({ media_type: "series", status: "in_progress", total, passes: [{ id: 1, started_on: "2026-11-20", finished_on: null, done, minutes: null }] });
   const count = () => document.querySelector(".line")!.textContent!;
   for (const [done, total, line] of [[40, 44, "4 episodes left"], [13, 13, "All 13 episodes"], [40, null, "40 episodes, no total yet"]] as const) {
     series(done, total);
@@ -1287,7 +1307,7 @@ test("the_progress_line_says_left_all_or_no_total_yet_and_never_0_left", async (
   }
 });
 
-const manga = () => put({ media_type: "manga", status: "in_progress", total: 120, passes: [{ id: 1, started_on: "2026-11-20", finished_on: null, done: 45 }] });
+const manga = () => put({ media_type: "manga", status: "in_progress", total: 120, passes: [{ id: 1, started_on: "2026-11-20", finished_on: null, done: 45, minutes: null }] });
 
 test("a blank Done changes nothing and an unreadable one is refused, Total too", async () => {
   manga();
@@ -1888,4 +1908,216 @@ test("the_focus_stays_in_the_row_of_people_when_a_check_makes_it_shorter", async
   put({ cast: null });
   await act(() => void app.checks++);
   await vi.waitFor(() => expect(document.activeElement).toBe(main));
+});
+
+// Time spent
+
+const RUN = { minutes: 0, estimated: 0 };
+
+test("the time a finished book took is written as people write it, and goes away when it is emptied", async () => {
+  put({ media_type: "book", spent: { minutes: 0, estimated: 330 } });
+  vi.mocked(api.setPassMinutes).mockImplementation(async (_, pass, minutes) => put({ spent: { ...RUN, minutes: minutes ?? 0 }, passes: stored.passes.map((p) => (p.id === pass ? { ...p, minutes } : p)) }));
+  await open();
+  expect(screen.getByText(t.work.timeSpent("about 4–7h"))).toBeTruthy();
+  const field = label(t.work.time);
+  await fireEvent.change(field, { target: { value: "390" } });
+  await vi.waitFor(() => expect(field.value).toBe("6h 30m"));
+  expect(api.setPassMinutes).toHaveBeenLastCalledWith(ID, 1, 390);
+  expect(document.querySelector(".mine")!.textContent).not.toContain("Time spent:"); // the field says it
+  await fireEvent.change(field, { target: { value: "a while" } });
+  expect(await screen.findByText(t.work.badTime)).toBeTruthy();
+  expect(field.value).toBe("a while");
+  expect(field.getAttribute("aria-invalid")).toBe("true");
+  await fireEvent.change(field, { target: { value: "" } });
+  await vi.waitFor(() => expect(api.setPassMinutes).toHaveBeenLastCalledWith(ID, 1, null));
+  expect(screen.queryByText(t.work.badTime)).toBeNull();
+});
+
+test("the time being typed is saved when the window closes, and what is no time holds it open", async () => {
+  vi.mocked(api.setPassMinutes).mockImplementation(async (_, pass, minutes) => put({ passes: stored.passes.map((p) => (p.id === pass ? { ...p, minutes } : p)) }));
+  await open();
+  const field = label(t.work.time);
+  field.focus();
+  await fireEvent.input(field, { target: { value: "2h" } });
+  expect(await saveAll()).toBe(false);
+  expect(api.setPassMinutes).toHaveBeenCalledWith(ID, 1, 120);
+  await fireEvent.input(field, { target: { value: "soon" } });
+  expect(await saveAll()).toBe(true);
+  // The window that closes takes the focus out of the field before it asks.
+  await fireEvent.change(field, { target: { value: "1:30" } });
+  field.blur();
+  expect(await saveAll()).toBe(true);
+  expect(field.value).toBe("1:30");
+});
+
+test("the time has an error of its own, Escape puts it back, and typing goes on while it is saved", async () => {
+  let answer = () => {};
+  vi.mocked(api.setPassMinutes).mockImplementation((_, pass, minutes) => new Promise((r) => (answer = () => r(put({ passes: stored.passes.map((p) => (p.id === pass ? { ...p, minutes } : p)) })))));
+  await open();
+  const field = label(t.work.time);
+  field.focus();
+  await fireEvent.change(field, { target: { value: "1:30" } });
+  await fireEvent.input(label(t.work.started), { target: { value: "1" } });
+  expect(screen.getByText(t.work.badTime)).toBeTruthy();
+  expect(field.getAttribute("aria-invalid")).toBe("true");
+  await fireEvent.keyDown(field, { key: "Escape" });
+  expect(field.value).toBe("");
+  expect(screen.queryByText(t.work.badTime)).toBeNull();
+  await fireEvent.change(field, { target: { value: "90" } });
+  await vi.waitFor(() => expect(api.setPassMinutes).toHaveBeenCalledWith(ID, 1, 90));
+  await fireEvent.input(field, { target: { value: "2h" } });
+  answer();
+  await settle();
+  expect(field.value).toBe("2h");
+  await fireEvent.keyDown(field, { key: "Escape" });
+  expect(field.value).toBe("1h 30m");
+  // Escape before the answer puts back what is no longer stored: the answer is written over it.
+  await fireEvent.change(field, { target: { value: "100" } });
+  await vi.waitFor(() => expect(api.setPassMinutes).toHaveBeenCalledWith(ID, 1, 100));
+  await fireEvent.keyDown(field, { key: "Escape" });
+  expect(field.value).toBe("1h 30m");
+  answer();
+  await vi.waitFor(() => expect(field.value).toBe("1h 40m"));
+  // More than Rust can hold goes as one it refuses in words.
+  await fireEvent.change(field, { target: { value: "99999999h" } });
+  await vi.waitFor(() => expect(api.setPassMinutes).toHaveBeenLastCalledWith(ID, 1, 600_001));
+  answer(); // what is not answered would hold the changes of the next test
+  await settle();
+});
+
+test("the error of the time goes away with its field", async () => {
+  put({ media_type: "book" });
+  await open();
+  await fireEvent.change(label(t.work.time), { target: { value: "1:30" } });
+  expect(screen.getByText(t.work.badTime)).toBeTruthy();
+  await fireEvent.change(label(t.work.status), { target: { value: "in_progress" } });
+  await vi.waitFor(() => expect(screen.queryByLabelText(t.work.time)).toBeNull());
+  expect(screen.queryByText(t.work.badTime)).toBeNull();
+});
+
+test("the time of a work that goes on again leaves the focus on the status once it is emptied", async () => {
+  put({ media_type: "book", status: "in_progress", passes: [{ id: 1, started_on: null, finished_on: null, done: 3, minutes: 90 }] });
+  vi.mocked(api.setPassMinutes).mockImplementation(async (_, pass, minutes) => put({ passes: stored.passes.map((p) => (p.id === pass ? { ...p, minutes } : p)) }));
+  await open();
+  label(t.work.time).focus();
+  await fireEvent.change(label(t.work.time), { target: { value: "" } });
+  await vi.waitFor(() => expect(screen.queryByLabelText(t.work.time)).toBeNull());
+  await vi.waitFor(() => expect(document.activeElement).toBe(label(t.work.status)));
+});
+
+test("a work in progress has no field for the time, and a game has only its hours", async () => {
+  put({ media_type: "book", status: "in_progress", passes: [{ id: 1, started_on: "2026-11-20", finished_on: null, done: 3, minutes: null }] });
+  const first = await open();
+  expect(screen.queryByLabelText(t.work.time)).toBeNull();
+  first.unmount();
+  put({ media_type: "game", status: "finished", spent: { minutes: 0, estimated: 600 } });
+  await open();
+  expect(screen.queryByLabelText(t.work.time)).toBeNull();
+  expect(document.querySelector(".mine")!.textContent).not.toContain("Time spent");
+});
+
+test("a play of a board game is logged as finished today, once for a double click", async () => {
+  put({ media_type: "board_game", passes: [{ id: 1, started_on: null, finished_on: "2026-11-21", done: 0, minutes: null }] });
+  await open();
+  expect(screen.queryByRole("button", { name: t.verbs.play.again })).toBeNull();
+  await fireEvent.click(button(t.work.logPlay), { detail: 1 });
+  await vi.waitFor(() => expect(app.toast?.text).toBe(t.work.playLogged("Hereditary")));
+  await fireEvent.click(button(t.work.logPlay), { detail: 2 });
+  await settle();
+  expect(api.startAgain).toHaveBeenCalledTimes(1);
+  expect(api.setStatus).toHaveBeenLastCalledWith(ID, "finished");
+  expect(screen.getByText(t.verbs.play.times(2))).toBeTruthy();
+  // Enter held down presses again and again, and no play can be taken away.
+  expect(await fireEvent.keyDown(button(t.work.logPlay), { key: "Enter", repeat: true })).toBe(false);
+  // Only the first of the two was saved: it is being played, and the button is gone.
+  vi.mocked(api.setStatus).mockRejectedValueOnce(SQL);
+  button(t.work.logPlay).focus();
+  await press(t.work.logPlay);
+  await vi.waitFor(() => expect(screen.queryByRole("button", { name: t.work.logPlay })).toBeNull());
+  await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText(/^Status/)));
+});
+
+// Related works
+
+test("of two works that read the same the second is linked too, and an Undo that is refused says why", async () => {
+  const x = t.work.related;
+  vi.mocked(api.listWorks).mockImplementation(async () => [card(stored.title, { id: ID }), card("Weezer", { id: 31 }), card("Weezer", { id: 32 })]);
+  vi.mocked(api.setLink).mockImplementation(async (_, other, linked) => put({ links: linked ? [...stored.links, other] : stored.links.filter((l) => l !== other) }));
+  put({ links: [31] });
+  await start();
+  go({ screen: "work", id: ID });
+  await open();
+  await press(x.link);
+  await fireEvent.input(label(x.field), { target: { value: "weezer" } });
+  await fireEvent.input(label(x.field), { target: { value: document.querySelector<HTMLOptionElement>("datalist option")!.value } });
+  await fireEvent.submit(label(x.field).closest("form")!);
+  await vi.waitFor(() => expect(api.setLink).toHaveBeenCalledWith(ID, 32, true));
+  await fireEvent.click((await screen.findAllByRole("button", { name: x.unlink("Weezer") }))[0]);
+  await vi.waitFor(() => expect(app.toast?.undo).toBeTruthy());
+  vi.mocked(api.setLink).mockRejectedValueOnce(SQL);
+  await app.toast!.undo!();
+  expect(app.toast).toMatchObject({ kind: "error", text: SQL });
+});
+
+test("a work is linked by its name, opens from its card, and unlinking can be undone", async () => {
+  const x = t.work.related;
+  const others = [card("Dune", { id: 21, media_type: "book", year: 1965 }), card("Dune", { id: 22, media_type: "movie", year: 2021 }), card("Midsommar", { id: 23, media_type: "movie", year: 2019 })];
+  vi.mocked(api.listWorks).mockImplementation(async () => [card(stored.title, { id: ID }), ...others]);
+  vi.mocked(api.setLink).mockImplementation(async (_, other, linked) => put({ links: linked ? [...stored.links, other] : stored.links.filter((l) => l !== other) }));
+  await start();
+  go({ screen: "work", id: ID });
+  await open();
+  await press(x.link);
+  const field = () => label(x.field);
+  await vi.waitFor(() => expect(document.activeElement).toBe(field()));
+  await fireEvent.input(field(), { target: { value: "dune" } });
+  expect([...document.querySelectorAll<HTMLOptionElement>("datalist option")].map((o) => o.value)).toEqual(["Dune (Book, 1965)", "Dune (Movie, 2021)"]);
+  await fireEvent.submit(field().closest("form")!); // two have this title: neither is guessed
+  expect(await screen.findByText(x.none)).toBeTruthy();
+  await fireEvent.input(field(), { target: { value: "Dune (Book, 1965)" } });
+  await fireEvent.submit(field().closest("form")!);
+  await vi.waitFor(() => expect(api.setLink).toHaveBeenCalledWith(ID, 21, true));
+  await vi.waitFor(() => expect(document.activeElement).toBe(button(x.link)));
+  const region = within(screen.getByRole("region", { name: t.work.sections.links }));
+  await fireEvent.click(region.getByRole("button", { name: x.unlink("Dune") }));
+  await vi.waitFor(() => expect(region.queryByRole("listitem")).toBeNull());
+  expect(document.activeElement).toBe(button(x.link));
+  await vi.waitFor(() => expect(app.toast?.text).toBe(x.unlinked("Dune")));
+  await app.toast!.undo!();
+  await fireEvent.click(await region.findByRole("button", { name: /^Dune/ }));
+  expect(app.route).toMatchObject({ screen: "work", id: 21 });
+});
+
+test("the names of episodes not seen yet are hidden when the person asks for it", async () => {
+  app.settings = { ...app.settings, hide_unseen: true };
+  put({ media_type: "series", status: "in_progress", total: 3, parts: EPISODES.map((p) => ({ ...p, score: null })), passes: [{ id: 1, started_on: null, finished_on: "2026-01-01", done: 2, minutes: null }, { id: 2, started_on: null, finished_on: null, done: 0, minutes: null }] });
+  await open();
+  await press(t.work.part.views.list);
+  const names = [...document.querySelectorAll(".row .name")].map((n) => n.textContent);
+  expect(names.slice(0, 2)).toEqual(["Pilot", "Fly"]); // seen in the time before
+  expect(names[2]).not.toContain("Grilled");
+  expect(document.body.innerHTML).not.toContain("Grilled");
+  cleanup();
+  put({ parts: EPISODES });
+  await open();
+  await press(t.work.part.views.list);
+  expect(document.body.innerHTML).toContain("Grilled"); // with a score, it was seen
+  cleanup();
+  put({ status: "finished", parts: EPISODES.map((p) => ({ ...p, score: null })), passes: [{ id: 1, started_on: null, finished_on: "2026-01-01", done: 0, minutes: null }] });
+  await open();
+  await press(t.work.part.views.list);
+  expect(document.body.innerHTML).toContain("Grilled"); // seen whole, though no number was written
+});
+
+test("the line under the fields says no time that the field already says, and nothing left of a finished work", async () => {
+  put({ media_type: "book", total: 312, spent: { minutes: 95, estimated: 0 }, passes: [{ id: 1, started_on: null, finished_on: "2026-11-21", done: 0, minutes: 95 }] });
+  const first = await open();
+  const line = () => document.querySelector(".line")!.textContent!;
+  expect(label(t.work.time).value).toBe("1h 35m");
+  expect(line()).toContain("0 of 312 pages");
+  expect(line()).not.toMatch(/Time spent|left/);
+  first.unmount();
+  put({ spent: { minutes: 95, estimated: 330 }, passes: [{ id: 1, started_on: null, finished_on: "2025-11-21", done: 312, minutes: null }, ...stored.passes.map((p) => ({ ...p, id: 2 }))] });
+  await open();
+  expect(line()).toContain("Time spent: about");
 });

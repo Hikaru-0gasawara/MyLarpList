@@ -9,7 +9,7 @@
 <ol>
   {#each ranks as r, i (r.key)}
     <li>
-      <button aria-expanded={more ? open === r.key : undefined} aria-pressed={current === undefined ? undefined : current === r.key} onclick={() => onpick(r)}>
+      <button aria-expanded={more ? open === r.key : undefined} aria-pressed={current === undefined ? undefined : current === r.key} title={[r.title, r.note].filter(Boolean).join(" · ")} onclick={() => onpick(r)}>
         <span class="n dim">{i + 1}</span>
         <span class="pic" class:round>{@render pic(r.item)}</span>
         <span class="text"><b>{r.title}</b>{#if r.note}<small class="dim">{r.note}</small>{/if}</span>

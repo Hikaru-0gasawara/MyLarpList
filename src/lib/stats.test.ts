@@ -4,7 +4,7 @@ import { card } from "./test-works";
 import type { Talent, WorkCard } from "./types";
 
 const film = (id: number, over: Partial<WorkCard> = {}) => card(`F${id}`, { id, score: null, topics: [], ...over });
-const entry = (work: WorkCard, over: Partial<Entry> = {}): Entry => ({ id: work.id, times: 1, days: 1, minutes: null, work, ...over });
+const entry = (work: WorkCard, over: Partial<Entry> = {}): Entry => ({ id: work.id, times: 1, days: 1, minutes: null, estimated: 0, done: 0, work, ...over });
 
 test("a month is told by what stood out in it", () => {
   const works = [film(1, { score: 90, topics: ["Horror"] }), film(2, { topics: ["Horror"] }), film(3, { topics: ["Horror"] }), film(4), film(5, { media_type: "book" }), film(6, { score: 40 })];

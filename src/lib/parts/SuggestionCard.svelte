@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick, type Snippet } from "svelte";
+  import { tick, untrack, type Snippet } from "svelte";
   import { addAs, bookmark, changeStatus, hide } from "../adding";
   import { fromCatalog, reasonOf, warningText } from "../discover.svelte";
   import { statusName, workMeta } from "../library";
@@ -15,6 +15,7 @@
   // A suggestion with why it is here. `big`: the one at the top of Discover. `work`: the work it became, when the person added it from here. `more`: buttons at the end of the others.
   let { suggestion, work, big = false, more }: { suggestion: Suggestion; work: WorkCard | null; big?: boolean; more?: Snippet } = $props();
   const found = $derived(suggestion.found);
+  const first = untrack(() => keyOf(found)); // it comes with its page, which does not move; only the next ones take its place
   const topics = $derived(highlights(found.topics ?? []).join(", "));
   const open = () => go(work ? { screen: "work", id: work.id } : { screen: "found", found: $state.snapshot(found) });
 
@@ -37,9 +38,11 @@
 <article class:big aria-label={found.title}>
   {#if big}<div class="blurback" style:--h={hueOf(found.title)} style:--img={picture && `url(${JSON.stringify(picture)})`}></div>{/if}
   <!-- For the mouse: the title is the button for everyone. -->
-  <button class="cv" tabindex="-1" aria-hidden="true" onclick={open}>
-    {#if work}<Cover {work} />{:else}<Thumb source={found.source} url={found.thumb} type={fromCatalog(found) ? found.media_type : undefined} code={found.code} cover onpicture={(src) => (picture = src)}><Cover work={found} /></Thumb>{/if}
-  </button>
+  {#key keyOf(found)}
+    <button class="cv" class:next={keyOf(found) !== first} tabindex="-1" aria-hidden="true" onclick={open}>
+      {#if work}<Cover {work} />{:else}<Thumb source={found.source} url={found.thumb} type={fromCatalog(found) ? found.media_type : undefined} code={found.code} cover onpicture={(src) => (picture = src)}><Cover work={found} /></Thumb>{/if}
+    </button>
+  {/key}
   <div class="tx">
     <div class="top">
       <h2><button class="tt" data-i data-found={keyOf(found)} data-work={work?.id} onclick={open}>{found.title}</button></h2>
@@ -76,6 +79,9 @@
   article{position:relative;isolation:isolate;overflow:hidden;height:100%;display:grid;grid-template-columns:92px minmax(0,1fr);gap:0 16px;align-items:start;padding:12px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r)}
   article:has(:global([role=menu])){z-index:10} /* over the cards that come after it */
   .cv{display:block;width:100%;aspect-ratio:2/3;padding:0;border:0;border-radius:calc(var(--r)*.6);overflow:hidden;background:var(--raise);box-shadow:var(--shade)}
+  .next{transition:opacity .167s var(--ease-out),transform .167s var(--ease-out)}
+  @starting-style{.next{opacity:0;transform:scale(.97)}}
+  article:has(:global(:focus-visible)) .cv{transition:none}
   .tx{min-width:0;display:grid;gap:6px;align-content:start}
   .top{display:flex;align-items:start;gap:8px}
   .top h2{flex:1;min-width:0;color:inherit}

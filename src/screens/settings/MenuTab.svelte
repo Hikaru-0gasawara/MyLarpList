@@ -29,6 +29,8 @@
   const offerText = (o: { info: SourceInfo; size: string }) =>
     t.sources.catalog.offered(o.info.catalogPart ?? o.info.types.filter(on).map((k) => t.types[k].many.toLowerCase()).join(" and "), o.info.name, o.size);
 
+  const answered = new Set<string>(); // here already, before Rust stored the answer: a second type may be read meanwhile
+
   async function typesChanged(menu_types: Slot[]) {
     const turned = menu_types.filter((x) => x.shown && !s.menu_types.find((o) => o.key === x.key)?.shown).map((x) => x.key);
     await set({ menu_types });
@@ -41,7 +43,7 @@
       const [states, live] = await Promise.all([api.catalogsState(), api.sourcesState()]);
       const fresh = SOURCE_CATALOG.filter((x) => x.types.some((k) => turned.includes(k)) && !offers.some((o) => o.info.id === x.id) && !app.settings.catalogs_offered.includes(x.id) && live.some((l) => l.id === x.id && l.on))
         .flatMap((info) => states.filter((c) => c.id === info.id && !c.installed && !c.job).map((c) => ({ info, size: sizeText(c.download_bytes) })));
-      offers = [...offers, ...fresh.filter((f) => f.info.types.some(on) && !offers.some((o) => o.info.id === f.info.id))];
+      offers = [...offers, ...fresh.filter((f) => f.info.types.some(on) && !answered.has(f.info.id) && !offers.some((o) => o.info.id === f.info.id))];
       const lacks = (id: string) => live.some((l) => l.id === id && l.on && l.needs_key && !l.key_saved);
       // The person may have turned the type off meanwhile, or off and on again.
       keys = [...keys, ...turned.filter((x) => on(x) && !keys.some((k) => k.type === x)).flatMap((x) => {
@@ -55,6 +57,7 @@
   }
 
   async function answer(id: string, download: boolean) {
+    answered.add(id);
     const at = offers.findIndex((o) => o.info.id === id);
     offers = offers.filter((o) => o.info.id !== id);
     await set({ catalogs_offered: [...app.settings.catalogs_offered, id] });

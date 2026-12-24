@@ -15,6 +15,7 @@
 <style>
   h2{margin:0}
   button{display:inline-flex;align-items:center;gap:.3em;margin:0 -8px;padding:4px 8px;border:0;border-radius:calc(var(--r)*.6);background:none;font:inherit;color:inherit;text-align:left}
-  button :global(svg.ic){width:1em;height:1em;stroke-width:2.2;color:var(--dim);transition:translate .16s ease-out,color .16s}
-  button:hover :global(svg.ic){translate:3px;color:var(--ink)}
+  button :global(svg.ic){width:1em;height:1em;stroke-width:2.2;color:var(--dim);transition:translate .16s var(--ease-out),color .16s}
+  button:hover :global(svg.ic){color:var(--ink)}
+  @media (hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference){button:hover :global(svg.ic){translate:3px}}
 </style>

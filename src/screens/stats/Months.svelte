@@ -75,7 +75,8 @@
   .stack{position:relative;display:flex;flex-direction:column-reverse;gap:2px;min-width:22px;min-height:calc(var(--max)*var(--block) + var(--max)*2px);justify-content:flex-start}
   .blk{display:block;width:22px;height:var(--block);padding:0;border:0;border-radius:3px;background:var(--c,transparent)}
   .blk.none{border:1px dashed var(--dim)}
+  @media (forced-colors:active){.blk:not(.none){forced-color-adjust:none;border:1px solid CanvasText;outline-color:CanvasText}}
   .lyw{position:absolute;left:-3px;right:-3px}
   .lyw :global(.ly){display:block;height:6px;border-top:2px solid var(--ink)}
-  .col :global(.lbl){font-size:.78em;text-align:center;line-height:1.25;white-space:pre;border-radius:4px;padding:0 3px} /* the year under the month: a year of columns fits half the page */
+  .col :global(.lbl){font-size:max(12px,.78em);text-align:center;line-height:1.25;white-space:pre;border-radius:4px;padding:0 3px} /* the year under the month: a year of columns fits half the page */
 </style>

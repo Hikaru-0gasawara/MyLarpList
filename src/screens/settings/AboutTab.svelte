@@ -1,5 +1,6 @@
 <script lang="ts">
   import * as api from "../../lib/api";
+  import Icon from "../../lib/parts/Icon.svelte";
   import { SOURCE_CATALOG } from "../../lib/sources";
   import { app, fail } from "../../lib/state.svelte";
   import { t } from "../../lib/strings";
@@ -16,7 +17,7 @@
 </script>
 
 <section class="panel">
-  <p><b>{t.appName}</b></p>
+  <p class="brand"><Icon name="logo" /><b>{t.appName}</b></p>
   <p class="dim">{t.settings.version(app.version)}</p>
   <h3>{t.settings.credits}</h3>
   <p>{t.settings.creditsText}</p>
@@ -37,5 +38,7 @@
 <style>
   h3{font:600 1.05em/1.2 var(--num);margin:20px 0 8px}
   p{max-width:60ch}
+  .brand{display:flex;align-items:center;gap:10px;margin-bottom:6px;font:600 1.4em/1 var(--num)}
+  .brand :global(.ic){width:1.6em;height:1.6em;color:var(--accent)}
   .logo{display:block;height:16px;width:auto;margin-bottom:6px}
 </style>

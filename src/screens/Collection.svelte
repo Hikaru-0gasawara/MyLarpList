@@ -1,5 +1,7 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
+  import { flip } from "svelte/animate";
+  import { quintOut } from "svelte/easing";
   import * as api from "../lib/api";
   import { autosave } from "../lib/autosave";
   import { dropIndex, moveIndex } from "../lib/collections";
@@ -26,6 +28,7 @@
   let taking = $state<number | null>(null); // the work whose Remove was pressed
   let sureTake = $state<Confirm>();
   let dragging = $state<number | null>(null);
+  let byMouse = $state(false); // only what the mouse moves is seen to move
   let gone = false;
   let left = false; // the page was closed
   let heading = $state<HTMLElement>();
@@ -183,6 +186,7 @@
     const here = e.target as HTMLButtonElement;
     const row = e.currentTarget as HTMLElement;
     if (up ? i === 0 : i === works.length - 1) return;
+    byMouse = false;
     await move(work, moveIndex(full, shownIds, work, up ? -1 : 1));
     await tick();
     (here.disabled ? row.querySelector<HTMLButtonElement>("[data-move]:not(:disabled)") : here)?.focus(); // a button that reached the end is disabled now
@@ -196,6 +200,7 @@
   async function take(work: number) {
     sureTake?.close();
     taking = null;
+    byMouse = false;
     const title = byId.get(work)?.title ?? "";
     const near = works[works.findIndex((w) => w.id === work) + 1] ?? works.at(-2);
     try {
@@ -212,6 +217,7 @@
   function drop(target: number) {
     const work = dragging;
     dragging = null;
+    byMouse = true;
     if (work !== null && work !== target) void move(work, dropIndex(full, shownIds, work, target));
   }
 
@@ -300,15 +306,16 @@
             e.preventDefault();
             drop(work.id);
           }}
-          ondragend={() => (dragging = null)}>
+          ondragend={() => (dragging = null)}
+          animate:flip={{ duration: byMouse && !matchMedia("(prefers-reduced-motion: reduce)").matches ? 167 : 0, easing: quintOut }}>
           <button class="open" data-work={work.id} onclick={() => go({ screen: "work", id: work.id })}>
             <span class="art"><Cover {work} thumb /></span>
             <b>{work.title}</b>
             <span class="state dim"><StateMark status={work.status} type={work.media_type} />{statusName(work.status, work.media_type)}</span>
           </button>
           <span class="acts">
-            <button class="mv" data-move="{work.id}-up" disabled={i === 0} aria-label={t.collections.moveUp(work.title)} title={t.collections.moveUpShort} onclick={() => move(work.id, moveIndex(full, shownIds, work.id, -1), "up")}><Icon name="up" /></button>
-            <button class="mv" data-move="{work.id}-down" disabled={i === works.length - 1} aria-label={t.collections.moveDown(work.title)} title={t.collections.moveDownShort} onclick={() => move(work.id, moveIndex(full, shownIds, work.id, 1), "down")}><Icon name="down" /></button>
+            <button class="mv" data-move="{work.id}-up" disabled={i === 0} aria-label={t.collections.moveUp(work.title)} title={t.collections.moveUpShort} onclick={(e) => ((byMouse = e.detail > 0), move(work.id, moveIndex(full, shownIds, work.id, -1), "up"))}><Icon name="up" /></button>
+            <button class="mv" data-move="{work.id}-down" disabled={i === works.length - 1} aria-label={t.collections.moveDown(work.title)} title={t.collections.moveDownShort} onclick={(e) => ((byMouse = e.detail > 0), move(work.id, moveIndex(full, shownIds, work.id, 1), "down"))}><Icon name="down" /></button>
             <button class="btn" data-take={work.id} aria-label={t.collections.removeFrom(work.title)} onclick={() => askTake(work.id)}>{t.collections.remove}</button>
           </span>
         </li>
@@ -369,6 +376,6 @@
   .quiet{border:0;background:none;padding:4px 8px;border-radius:calc(var(--r)*.5);font-size:.9em;color:var(--dim)}
   .quiet:hover{color:var(--ink);text-decoration:underline}
   .remove{margin:24px 0 0 -8px}
-  .remove:hover{color:#e5604f}
+  .remove:hover{color:var(--bad)}
   @media (max-width:720px){li{flex-wrap:wrap}.acts{justify-content:flex-start}}
 </style>

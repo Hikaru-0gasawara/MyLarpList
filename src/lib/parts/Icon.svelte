@@ -19,8 +19,8 @@
     collections: "M7 4h13v13H7zM4 7v13h13",
     home: "M4 11l8-7 8 7v9h-5v-6H9v6H4z",
     discover: "M12 3a9 9 0 100 18 9 9 0 000-18zM15.5 8.5l-2 5-5 2 2-5z",
-    // The ticket of the app icon, drawn as a stroke.
-    logo: "M4 7.5a1.5 1.5 0 011.5-1.5h13A1.5 1.5 0 0120 7.5v3a1.5 1.5 0 000 3v3a1.5 1.5 0 01-1.5 1.5h-13A1.5 1.5 0 014 16.5v-3a1.5 1.5 0 000-3zM15 8v8",
+    // The mask of the app icon (src-tauri/icons/icon.svg), the only one that is filled.
+    logo: "M3.3 2.9c5.5 1.9 11.9 1.9 17.4 0 .7-.2 1.3.2 1.3.95V11c0 5.9-4.1 10.2-10 11.7C6.1 21.2 2 16.9 2 11V3.85c0-.75.6-1.15 1.3-.95zM5.9 7.3v6.2l5.2-3.1zM13.4 11.5h5.1a2.55 2.55 0 0 0-5.1 0zM7.9 15.9c2.6 1.5 5.6 1.5 8.2 0-.7 2.5-2.2 3.7-4.1 3.7s-3.4-1.2-4.1-3.7z",
     settings: "M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5",
     search: "M11 4a7 7 0 100 14 7 7 0 000-14zM16 16l5 5",
     plus: "M12 5v14M5 12h14",
@@ -83,4 +83,8 @@
   let { name }: { name: IconName } = $props();
 </script>
 
-<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d={PATHS[name]} /></svg>
+<svg class="ic" class:filled={name === "logo"} viewBox="0 0 24 24" aria-hidden="true"><path d={PATHS[name]} /></svg>
+
+<style>
+  .filled{fill:currentColor;fill-rule:evenodd;stroke:none}
+</style>

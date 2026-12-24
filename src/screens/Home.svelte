@@ -63,7 +63,7 @@
 
 {#snippet covers(row: HomeRow)}
   <section>
-    <div class="head"><RowHead name={nameOf(row)} count={row.total} onopen={() => openRow(row.key, row.type)} /></div>
+    <div class="rowhead"><RowHead name={nameOf(row)} count={row.total} onopen={() => openRow(row.key, row.type)} /></div>
     <PosterRow label={nameOf(row)} items={row.works} key={(work) => work.id} all={{ count: row.total, onopen: () => openRow(row.key, row.type) }}>
       {#snippet item(work, i, tab)}
         <Poster {work} {i} {tab} badge={row.key === "highest"} progress={row.key === "in_progress"} rated={row.key === "planned"} />
@@ -75,7 +75,7 @@
 
 {#snippet coming(row: HomeRow)}
   <section>
-    <div class="head"><RowHead name={nameOf(row)} /></div>
+    <div class="rowhead"><RowHead name={nameOf(row)} /></div>
     <p class="wait dim">{t.discover.loading(nameOf(row))}</p>
   </section>
 {/snippet}
@@ -98,7 +98,7 @@
     {@const [row] = group}
     {#if row.key === "continue"}
       <section>
-        <div class="head"><RowHead name={nameOf(row)} count={row.total || undefined} onopen={row.total ? () => openRow(row.key) : undefined} /></div>
+        <div class="rowhead"><RowHead name={nameOf(row)} count={row.total || undefined} onopen={row.total ? () => openRow(row.key) : undefined} /></div>
         {#if row.works.length}
           <ul class="cards" aria-label={nameOf(row)}>
             {#each row.works as work (work.id)}<li><NowCard {work} /></li>{/each}
@@ -113,7 +113,7 @@
       {#if early}{@render coming(row)}
       {:else if popular.length}
         <section>
-          <div class="head"><RowHead name={nameOf(row)} onopen={() => openRow(row.key)} /></div>
+          <div class="rowhead"><RowHead name={nameOf(row)} onopen={() => openRow(row.key)} /></div>
           <PosterRow label={nameOf(row)} items={popular} key={keyOf} all={{ count: null, onopen: () => openRow(row.key) }}>
             {#snippet item(f, i, tab)}<DiscoverPoster found={f} catalog={catalogs.has(f.media_type)} {i} {tab} />{/snippet}
           </PosterRow>
@@ -122,7 +122,7 @@
     {:else if row.key === "news"}
       {#if news.length}
         <section>
-          <div class="head"><RowHead name={nameOf(row)} onopen={() => openRow(row.key)} /></div>
+          <div class="rowhead"><RowHead name={nameOf(row)} onopen={() => openRow(row.key)} /></div>
           <PosterRow label={nameOf(row)} items={news} key={(x) => x.news.id}>
             {#snippet item(x, i, tab)}<NewsPoster {...x} {i} {tab} />{/snippet}
           </PosterRow>
@@ -132,7 +132,7 @@
       {#if guessing}{@render coming(row)}
       {:else if suggested.length}
         <section>
-          <div class="head"><RowHead name={nameOf(row)} onopen={() => openRow(row.key)} /></div>
+          <div class="rowhead"><RowHead name={nameOf(row)} onopen={() => openRow(row.key)} /></div>
           <PosterRow label={nameOf(row)} items={suggested} key={(s) => keyOf(s.found)} all={{ count: null, onopen: () => openRow(row.key) }}>
             {#snippet item(s, i, tab)}<DiscoverPoster found={s.found} catalog={fromCatalog(s.found)} {i} {tab} why={reasonOf(s, app.settings, 1)} />{/snippet}
           </PosterRow>
@@ -145,8 +145,7 @@
 {/if}
 
 <style>
-  section{margin-bottom:30px}
-  .head{margin-bottom:12px}
+  section{margin-bottom:28px}
   /* What was marked last, all in view: low cards side by side, as many as fit a line. */
   .cards{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:12px}
   /* A row takes the width of its covers, two at least, and another one goes beside it when there is room. */

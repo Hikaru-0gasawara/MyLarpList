@@ -9,8 +9,9 @@
 </script>
 
 <!-- Hidden from screen readers: every mark already says the same thing in its own label. -->
-{#if tip.text}<div class="tip" aria-hidden="true" style:left="{tip.x}px" style:top="{tip.y}px">{tip.text}</div>{/if}
+{#if tip.text}<div class="tip" aria-hidden="true" style:--x="{tip.x}px" style:top="{tip.y}px">{tip.text}</div>{/if}
 
 <style>
-  .tip{position:fixed;z-index:20;transform:translate(-50%,calc(-100% - 8px));max-width:min(320px,90vw);padding:5px 10px;border-radius:calc(var(--r)*.6);background:var(--ink);color:var(--bg);font-size:.86em;pointer-events:none;overflow-wrap:anywhere;text-align:center}
+  /* Over the middle of its mark, but never past the sides of the window. */
+  .tip{position:fixed;z-index:20;left:var(--x);transform:translate(max(8px - var(--x),min(-50%,100vw - 8px - var(--x) - 100%)),calc(-100% - 8px));width:max-content;max-width:min(320px,90vw);padding:5px 10px;border-radius:calc(var(--r)*.6);background:var(--ink);color:var(--bg);font-size:.86em;pointer-events:none;overflow-wrap:anywhere;text-align:center}
 </style>

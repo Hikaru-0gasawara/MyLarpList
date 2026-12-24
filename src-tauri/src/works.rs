@@ -7,9 +7,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::found::{shows, Details, Extra, Fact, Person, Popularity, Release, Trailer, Volume, Watch};
 use crate::parts::{self, Part};
+use crate::settings::{self, Settings};
 use crate::sources::synopsis::THIN;
 use crate::sources::volumes::out;
-use crate::{settings, tags, topics};
+use crate::spent::{Clocked, Lengths, Spent, MOST};
+use crate::{tags, topics};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -112,6 +114,8 @@ pub struct Pass {
     pub started_on: Option<NaiveDate>,
     pub finished_on: Option<NaiveDate>,
     pub done: u32,
+    /// How long it took, when the person says so.
+    pub minutes: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -131,6 +135,8 @@ pub struct Work {
     pub topics: Vec<String>,
     pub tags: Vec<String>,
     pub passes: Vec<Pass>,
+    /// The time of all of them.
+    pub spent: Spent,
     pub added_on: NaiveDate,
     pub total: Option<u32>,
     /// How many volumes a manga has, or has so far.
@@ -163,6 +169,8 @@ pub struct Work {
     /// How many volumes of an edition are out, as the person says.
     pub volumes_out: Vec<(String, u32)>,
     pub parts: Vec<Part>,
+    /// The works that the person linked with this one, as the movie of a book.
+    pub links: Vec<i64>,
 }
 
 /// A section from a Source, with the Source that gave it and the day.
@@ -210,6 +218,8 @@ pub struct WorkCard {
     pub latest: Option<String>,
     /// Whose rating, and what it is out of 100.
     pub rated: Vec<(String, u8)>,
+    #[serde(flatten)]
+    pub lengths: Lengths,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -224,6 +234,8 @@ pub enum Error {
     DatesReversed,
     #[error("A date must be from 1900 to today.")]
     BadDate,
+    #[error("The time must be from 1 to 600,000 minutes.")]
+    BadTime,
     #[error("The score must be between 0 and 100.")]
     BadScore,
     #[error("This kind of work has no progress to count.")]
@@ -234,6 +246,8 @@ pub enum Error {
     DoneOverTotal,
     #[error("This work has no part like that.")]
     BadPart,
+    #[error("A work cannot be linked with itself.")]
+    BadLink,
     #[error("That note could not be found. It may have been deleted.")]
     NoNote,
     #[error("{0}")]
@@ -488,6 +502,12 @@ pub fn codes_in_list(conn: &Connection) -> Result<HashMap<(String, String), i64>
 }
 
 pub fn get(conn: &Connection, id: i64) -> Result<Work, Error> {
+    let settings = settings::load(conn).map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+    get_with(conn, id, &settings)
+}
+
+/// For who reads many works: the settings are loaded only once.
+pub(crate) fn get_with(conn: &Connection, id: i64, settings: &Settings) -> Result<Work, Error> {
     let mut work = conn
         .query_row(
             "SELECT id, media_type, title, year, creator, synopsis, cover, status, score, review, added_on, total, source, original_title, release, latest, substr(fetched_at, 1, 10), banner, volumes, (SELECT count(*) FROM note WHERE work_id = work.id), article, edition
@@ -509,6 +529,7 @@ pub fn get(conn: &Connection, id: i64) -> Result<Work, Error> {
                     topics: vec![],
                     tags: vec![],
                     passes: vec![],
+                    spent: Spent::default(),
                     added_on: date(r.get(10)?)?.unwrap_or_default(),
                     total: r.get(11)?,
                     volumes: r.get(18)?,
@@ -532,6 +553,7 @@ pub fn get(conn: &Connection, id: i64) -> Result<Work, Error> {
                     edition: r.get(21)?,
                     volumes_out: vec![],
                     parts: vec![],
+                    links: vec![],
                 })
             },
         )
@@ -547,8 +569,8 @@ pub fn get(conn: &Connection, id: i64) -> Result<Work, Error> {
         .collect::<rusqlite::Result<Vec<_>>>()?;
     work.tags.sort_by_cached_key(|t| t.to_lowercase());
     work.passes = conn
-        .prepare("SELECT id, started_on, finished_on, done FROM pass WHERE work_id = ?1 ORDER BY id")?
-        .query_map([id], |r| Ok(Pass { id: r.get(0)?, started_on: date(r.get(1)?)?, finished_on: date(r.get(2)?)?, done: r.get(3)? }))?
+        .prepare("SELECT id, started_on, finished_on, done, minutes FROM pass WHERE work_id = ?1 ORDER BY id")?
+        .query_map([id], |r| Ok(Pass { id: r.get(0)?, started_on: date(r.get(1)?)?, finished_on: date(r.get(2)?)?, done: r.get(3)?, minutes: r.get(4)? }))?
         .collect::<rusqlite::Result<_>>()?;
     work.codes = conn.prepare("SELECT source, code FROM work_code WHERE work_id = ?1 ORDER BY source")?.query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
     work.ratings = conn
@@ -568,6 +590,17 @@ pub fn get(conn: &Connection, id: i64) -> Result<Work, Error> {
     work.listed = shown(&extras, "volumes");
     work.volumes_out = conn.prepare("SELECT edition, count FROM volume_out WHERE work_id = ?1 ORDER BY edition")?.query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
     work.parts = parts::list(conn, id)?;
+    work.links = conn.prepare("SELECT iif(a = ?1, b, a) FROM work_link WHERE a = ?1 OR b = ?1 ORDER BY rowid")?.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+    let mut lengths = Lengths::default();
+    work.facts.iter().flat_map(|f| &f.data).for_each(|f| lengths.take(&f.key, &f.value));
+    let clocked = Clocked { media_type: work.media_type, total: work.total, lengths, settings };
+    let newest = work.passes.last().map(|p| p.id);
+    work.spent = work
+        .passes
+        .iter()
+        // An earlier time is over, also with no day: another one only begins after it.
+        .map(|p| if Some(p.id) != newest || p.finished_on.is_some() || work.status == Status::Finished { clocked.over(p.done, p.minutes) } else { clocked.part(p.done, p.minutes) })
+        .sum();
     Ok(work)
 }
 
@@ -578,6 +611,7 @@ fn shown<T: DeserializeOwned>(rows: &[(String, String, String, String)], kind: &
 }
 
 pub fn list(conn: &Connection) -> Result<Vec<WorkCard>, Error> {
+    let lengths = crate::spent::lengths(conn)?;
     let mut topics: HashMap<i64, Vec<String>> = HashMap::new();
     let mut stmt = conn.prepare("SELECT w.work_id, t.name FROM work_topic w JOIN topic t ON t.id = w.topic_id ORDER BY w.work_id, w.position")?;
     for row in stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))? {
@@ -625,6 +659,7 @@ pub fn list(conn: &Connection) -> Result<Vec<WorkCard>, Error> {
                 release: r.get::<_, Option<String>>(12)?.map(from_text).transpose()?,
                 latest: r.get(13)?,
                 rated: rated.remove(&id).unwrap_or_default(),
+                lengths: lengths.get(&id).copied().unwrap_or_default(),
             })
         })?
         .collect::<rusqlite::Result<_>>()?;
@@ -757,6 +792,35 @@ pub fn set_pass_dates(conn: &mut Connection, work_id: i64, pass_id: i64, started
         params![pass_id, started, finished, old == finished],
     )?;
     touch(&tx, work_id, now)?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// How long one time through it took, which wins over the length of a Source and over an Estimate.
+pub fn set_pass_minutes(conn: &mut Connection, work_id: i64, pass_id: i64, minutes: Option<u32>, now: NaiveDateTime) -> Result<(), Error> {
+    if minutes.is_some_and(|m| !(1..=MOST).contains(&m)) {
+        return Err(Error::BadTime);
+    }
+    let tx = conn.transaction()?;
+    // A pass of another work is as good as missing.
+    if tx.execute("UPDATE pass SET minutes = ?3 WHERE id = ?1 AND work_id = ?2", params![pass_id, work_id, minutes])? == 0 {
+        return Err(Error::NotFound);
+    }
+    touch(&tx, work_id, now)?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// Says that two works belong together, or no longer do. It holds both ways.
+pub fn set_link(conn: &mut Connection, id: i64, other: i64, linked: bool, now: NaiveDateTime) -> Result<(), Error> {
+    if id == other {
+        return Err(Error::BadLink);
+    }
+    let tx = conn.transaction()?;
+    touch(&tx, id, now)?;
+    media_type_of(&tx, other)?.ok_or(Error::NotFound)?;
+    let how = if linked { "INSERT OR IGNORE INTO work_link (a, b) VALUES (?1, ?2)" } else { "DELETE FROM work_link WHERE a = ?1 AND b = ?2" };
+    tx.execute(how, [id.min(other), id.max(other)])?;
     tx.commit()?;
     Ok(())
 }
@@ -1078,6 +1142,43 @@ mod tests {
         let all: Vec<_> = all_topics(&c).unwrap().into_iter().filter(|t| t.to_lowercase() == "ação").collect();
         assert_eq!(all, ["ação"]);
         assert_eq!(get(&c, id).unwrap().topics, ["ação"]);
+    }
+
+    #[test]
+    fn each_time_through_a_work_has_its_own_time() {
+        let (_d, mut c) = setup();
+        let id = create(&mut c, &NewWork { media_type: MediaType::Book, status: Status::Finished, ..new_work("A") }, now()).unwrap();
+        c.execute_batch("UPDATE work SET total = 320; UPDATE pass SET done = 320").unwrap();
+        c.execute("INSERT INTO pass (work_id, finished_on, done) VALUES (?1, '2026-01-02', 320)", [id]).unwrap();
+        let w = get(&c, id).unwrap();
+        assert_eq!(w.spent, Spent { minutes: 0, estimated: 704 }, "two times, both guessed");
+        set_pass_minutes(&mut c, id, w.passes[0].id, Some(500), now()).unwrap();
+        let w = get(&c, id).unwrap();
+        assert_eq!((w.passes[0].minutes, w.passes[1].minutes, w.spent), (Some(500), None, Spent { minutes: 500, estimated: 352 }));
+        let ask = |c: &mut Connection, work, pass, m| set_pass_minutes(c, work, pass, m, now());
+        assert!(matches!(ask(&mut c, id, w.passes[0].id, Some(0)), Err(Error::BadTime)));
+        assert!(matches!(ask(&mut c, id, w.passes[0].id, Some(600_001)), Err(Error::BadTime)));
+        let other = create(&mut c, &new_work("B"), now()).unwrap();
+        assert!(matches!(ask(&mut c, other, w.passes[0].id, Some(5)), Err(Error::NotFound)), "a pass of another work");
+        ask(&mut c, id, w.passes[0].id, None).unwrap();
+        assert_eq!(get(&c, id).unwrap().spent.estimated, 704);
+    }
+
+    #[test]
+    fn a_link_holds_both_ways_and_goes_with_either_work() {
+        let (_d, mut c) = setup();
+        let ids: Vec<i64> = ["Book", "Movie", "Game"].iter().map(|t| create(&mut c, &new_work(t), now()).unwrap()).collect();
+        let links = |c: &Connection, id| get(c, id).unwrap().links;
+        set_link(&mut c, ids[1], ids[0], true, now()).unwrap();
+        set_link(&mut c, ids[0], ids[1], true, now()).unwrap(); // said twice is said once
+        set_link(&mut c, ids[0], ids[2], true, now()).unwrap();
+        assert_eq!((links(&c, ids[0]), links(&c, ids[1])), (vec![ids[1], ids[2]], vec![ids[0]]));
+        assert!(matches!(set_link(&mut c, ids[0], ids[0], true, now()), Err(Error::BadLink)));
+        assert!(matches!(set_link(&mut c, ids[0], 99, true, now()), Err(Error::NotFound)));
+        set_link(&mut c, ids[2], ids[0], false, now()).unwrap();
+        assert_eq!(links(&c, ids[0]), [ids[1]]);
+        delete(&mut c, ids[1]).unwrap();
+        assert!(links(&c, ids[0]).is_empty());
     }
 
     #[test]

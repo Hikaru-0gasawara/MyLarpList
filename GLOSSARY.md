@@ -54,6 +54,10 @@ _Avoid_: Completion
 How long a Work took you. The time you typed always wins; without it, the length the Source gives; without that, an Estimate.
 _Avoid_: Watch time, playtime
 
+**Related Works**:
+Two Works that you linked because they belong together, such as a book and its movie. The link shows on both pages. The app never links two by itself.
+_Avoid_: Relation, franchise
+
 **Estimate**:
 Time Spent worked out from the size of a Work (pages, chapters, issues) when nothing better is known. Always shown as a range with "about".
 _Avoid_: Guess, average

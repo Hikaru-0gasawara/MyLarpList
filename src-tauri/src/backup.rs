@@ -258,8 +258,9 @@ fn stage(schema: usize, tables: &Map<String, Value>) -> Result<Map<String, Value
         if mem.prepare("PRAGMA foreign_key_check")?.query([])?.next()?.is_some() {
             return Err(BackupError::NotABackup);
         }
+        let settings = crate::settings::load(&mem).map_err(|_| BackupError::NotABackup)?;
         for card in works::list(&mem).map_err(|_| BackupError::NotABackup)? {
-            works::get(&mem, card.id).map_err(|_| BackupError::NotABackup)?;
+            works::get_with(&mem, card.id, &settings).map_err(|_| BackupError::NotABackup)?;
         }
         crate::calendar::list(&mem, None).map_err(|_| BackupError::NotABackup)?;
         journal::page(&mem, &works::MediaType::ALL, None, usize::MAX).map_err(|_| BackupError::NotABackup)?;

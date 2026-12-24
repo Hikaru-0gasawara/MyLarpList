@@ -5,6 +5,7 @@
   import { topContent, type ContentBy, type Entry } from "../../lib/stats";
   import { t } from "../../lib/strings";
   import { formatScore } from "../../lib/score";
+  import { spentText } from "../../lib/spent";
   import type { WorkCard } from "../../lib/types";
   import Panel from "./Panel.svelte";
   import Ranks from "./Ranks.svelte";
@@ -15,10 +16,10 @@
   const options = $derived((Object.entries(x.by) as [ContentBy, string][]).filter(([by]) => topContent(list, by, 1).length));
   let choice = $state<ContentBy>("score");
   const by = $derived(options.some(([key]) => key === choice) ? choice : options[0]?.[0] ?? "days");
-  const say = (v: number) => (by === "score" ? formatScore(v, app.settings.score_format) : by === "time" ? t.stats.time(v) : t.stats.numbers.days(v));
+  const say = (v: number, e: Entry) => (by === "score" ? formatScore(v, app.settings.score_format) : by === "time" ? spentText({ minutes: e.minutes ?? 0, estimated: e.estimated }, app.settings) : t.stats.numbers.days(v));
   const ranks = $derived.by(() => {
     const top = topContent(list, by);
-    return top.map(({ work, value }) => ({ key: String(work.id), title: work.title, note: workMeta(work), value: say(value), part: by === "score" ? value : (100 * value) / top[0].value, item: work }));
+    return top.map(({ work, value }) => ({ key: String(work.id), title: work.title, note: workMeta(work), value: say(value, list.find((e) => e.work === work)!), part: by === "score" ? value : (100 * value) / top[0].value, item: work }));
   });
 </script>
 

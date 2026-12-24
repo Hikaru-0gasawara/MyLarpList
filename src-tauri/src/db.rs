@@ -7,7 +7,7 @@ use crate::topics::STARTER;
 
 pub const FILE: &str = "mylarplist.db";
 
-pub(crate) const MIGRATIONS: &[&str] = &[include_str!("../migrations/001.sql"), include_str!("../migrations/002.sql"), include_str!("../migrations/003.sql"), include_str!("../migrations/004.sql"), include_str!("../migrations/005.sql"), include_str!("../migrations/006.sql"), include_str!("../migrations/007.sql"), include_str!("../migrations/008.sql"), include_str!("../migrations/009.sql"), include_str!("../migrations/010.sql"), include_str!("../migrations/011.sql"), include_str!("../migrations/012.sql"), include_str!("../migrations/013.sql"), include_str!("../migrations/014.sql"), include_str!("../migrations/015.sql")];
+pub(crate) const MIGRATIONS: &[&str] = &[include_str!("../migrations/001.sql"), include_str!("../migrations/002.sql"), include_str!("../migrations/003.sql"), include_str!("../migrations/004.sql"), include_str!("../migrations/005.sql"), include_str!("../migrations/006.sql"), include_str!("../migrations/007.sql"), include_str!("../migrations/008.sql"), include_str!("../migrations/009.sql"), include_str!("../migrations/010.sql"), include_str!("../migrations/011.sql"), include_str!("../migrations/012.sql"), include_str!("../migrations/013.sql"), include_str!("../migrations/014.sql"), include_str!("../migrations/015.sql"), include_str!("../migrations/016.sql")];
 pub const LATEST: usize = MIGRATIONS.len();
 
 #[derive(Debug, thiserror::Error)]
@@ -397,6 +397,21 @@ mod tests {
         assert_eq!(works, [(None, true), (None, false), (Some(117), true), (Some(117), true), (None, false), (None, true), (None, true)]);
         let done: Vec<u32> = conn.prepare("SELECT done FROM pass ORDER BY id").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
         assert_eq!(done, [27, 12, 117, 117, 117, 0, 0], "the hours stay, and only a time that is over is whole");
+    }
+
+    #[test]
+    fn migration_016_lets_a_pass_have_its_real_time() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = open_with(dir.path(), &MIGRATIONS[..15]).unwrap();
+        conn.execute_batch(
+            "INSERT INTO work (id, media_type, title, status, added_on, changed_at) VALUES (1, 'book', 'A', 'finished', '2026-01-01', '2026-01-01 10:00:00');
+             INSERT INTO pass (work_id, finished_on, done) VALUES (1, '2026-01-02', 320), (1, NULL, 12);",
+        )
+        .unwrap();
+        migrate(&mut conn, 16).unwrap();
+        let passes: Vec<(u32, Option<u32>)> = conn.prepare("SELECT done, minutes FROM pass ORDER BY id").unwrap().query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect();
+        assert_eq!(passes, [(320, None), (12, None)]);
+        assert!(conn.execute("UPDATE pass SET minutes = 0", []).is_err());
     }
 
     #[test]

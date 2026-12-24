@@ -134,7 +134,7 @@
 
 <style>
   .panel+.panel{margin-top:16px}
-  h2{font-size:17px;margin:0 0 16px}
+  h2{margin:0 0 16px}
   .folder{display:grid;gap:6px;min-width:0}
   .path{overflow-wrap:anywhere;font-weight:600}
   .acts{display:flex;flex-wrap:wrap;gap:8px}

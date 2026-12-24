@@ -16,6 +16,7 @@
   import { firstUnit, partsOf, partUnits } from "../lib/parts";
   import { numbersOf } from "../lib/progress";
   import { sourceName } from "../lib/sources";
+  import { spentText } from "../lib/spent";
   import { app, drafts, dropWork, fail, go, inOrder, notify, openTag, openTopic, refreshTags, refreshWorks, sentence, unsaved } from "../lib/state.svelte";
   import { t } from "../lib/strings";
   import type { CollectionCard, NewWork, PartUnit, Pass, Status, Work } from "../lib/types";
@@ -26,6 +27,7 @@
   import Frame from "./work/Frame.svelte";
   import Owned from "./work/Owned.svelte";
   import Parts from "./work/Parts.svelte";
+  import Related from "./work/Related.svelte";
   import Scores from "./work/Scores.svelte";
   import Yours from "./work/Yours.svelte";
   import Synopsis from "./work/Synopsis.svelte";
@@ -140,6 +142,7 @@
   let newName = $state("");
   let collectionError = $state("");
   let newField = $state<HTMLInputElement>();
+  let picker = $state<HTMLSelectElement>();
   let collectionsHeading = $state<HTMLElement>();
   const offered = $derived(every.filter((c) => !mine.some(([cid]) => cid === c.id)));
 
@@ -182,10 +185,17 @@
     e.preventDefault();
     const name = newName.trim();
     await inCollection(async () => api.addToCollection(await api.createCollection(name, ""), id), t.collections.added(name));
-    if (!collectionError) {
-      creating = false;
-      newName = "";
-    }
+    if (collectionError) return;
+    newName = "";
+    await closeNew();
+  }
+
+  /** The button that was used goes away with the form: the keyboard goes to the list that comes back. */
+  async function closeNew() {
+    creating = false;
+    collectionError = "";
+    await tick();
+    picker?.focus();
   }
 
   const tagNames = $derived(app.tags.map((x) => x.name));
@@ -225,6 +235,17 @@
       const { started_on, finished_on } = { ...work!.passes.find((p) => p.id === pass)!, ...dates };
       return api.setPassDates(id, pass, started_on, finished_on);
     });
+
+  // A game has its hours in place of it.
+  const setTime = (pass: number) =>
+    work!.media_type === "game"
+      ? undefined
+      : async (minutes: number | null) => {
+          const field = document.activeElement;
+          await change(() => api.setPassMinutes(id, pass, minutes));
+          await tick();
+          if (!field?.isConnected && document.activeElement === document.body) statusField?.focus(); // of a work that goes on again, the field goes away once it is empty
+        };
 
   // Each field saves when the person leaves it or presses Enter, which is when the browser fires `change`.
   // True when what is typed is stored, or was not a change.
@@ -304,6 +325,16 @@
     // By the second press of a double click the work is no longer finished.
     await tell(async () => (work!.status === "finished" ? api.startAgain(id) : work!));
     if (document.activeElement === document.body) statusField?.focus(); // the button went away
+  }
+
+  /** A play of a board game is over the day it happens. */
+  async function logPlay() {
+    await tell(async () => {
+      const now = await api.startAgain(id);
+      // With only the first of the two saved, the page shows the work as it is: being played.
+      return api.setStatus(id, "finished").then((done) => (notify(t.work.playLogged(done.title)), done), (e) => (fail(e), now));
+    });
+    if (document.activeElement === document.body) statusField?.focus(); // then the button went away
   }
 
   async function choosePicture(pick: (id: number) => Promise<Work | null>, button: () => HTMLElement | undefined) {
@@ -389,8 +420,8 @@
   const noPictures = (w: Work) => w.source === "imdb" && w.media_type === "movie" && !(w.cover && w.cast?.data.length);
   const lacks = (w: Work) => (w.media_type === "movie" || w.media_type === "series") && !noPictures(w);
 
-  // The sections below the ticket, each drawn by its snippet. `links` has nothing to draw yet.
-  const DRAWN: Partial<Record<SectionKey, Snippet<[Work]>>> = { scores: scoresSection, story: storySection, facts: factsSection, watch: watchSection, parts: partsSection, people: peopleSection, mine: mineSection };
+  // The sections below the ticket, each drawn by its snippet.
+  const DRAWN: Record<SectionKey, Snippet<[Work]>> = { scores: scoresSection, story: storySection, facts: factsSection, watch: watchSection, parts: partsSection, people: peopleSection, links: linksSection, mine: mineSection };
 </script>
 
 <svelte:document onvisibilitychange={() => void saver.flush()} />
@@ -458,7 +489,7 @@
               {#each earlier as pass, i (pass.id)}
                 <div class="pass" role="group" aria-label={t.work.nth(earlier.length - i)}>
                   <b>{t.work.nth(earlier.length - i)}</b>
-                  <PassDates {pass} started finished onsave={(dates) => setDates(pass.id, dates)} />
+                  <PassDates {pass} started finished onsave={(dates) => setDates(pass.id, dates)} ontime={setTime(pass.id)} />
                 </div>
               {/each}
             </div>
@@ -467,6 +498,10 @@
       </div>
     {/if}
   </div>
+{/snippet}
+
+{#snippet linksSection(w: Work)}
+  <Related work={w} onlink={(other, linked) => change(() => api.setLink(id, other, linked))} />
 {/snippet}
 
 {#snippet toNotes(name: string)}<button class="btn" data-notes onclick={() => go({ screen: "notes", id })}><Icon name="notes" />{name}</button>{/snippet}
@@ -498,10 +533,10 @@
           <form onsubmit={createCollection} aria-label={t.collections.new}>
             <input class="field" bind:this={newField} bind:value={newName} maxlength="80" required aria-label={t.collections.name} />
             <button class="btn">{t.collections.create}</button>
-            <button type="button" class="btn" onclick={() => ((creating = false), (collectionError = ""))}>{t.form.cancel}</button>
+            <button type="button" class="btn" onclick={closeNew}>{t.form.cancel}</button>
           </form>
         {:else}
-          <select aria-label={t.collections.addTo} bind:value={pick} onchange={onPick}>
+          <select aria-label={t.collections.addTo} bind:this={picker} bind:value={pick} onchange={onPick}>
             <!-- Only the name of the closed list: it is not one of the choices. -->
             <option value="" disabled hidden>{t.collections.addTo}</option>
             {#each offered as c (c.id)}<option value={String(c.id)}>{c.name}</option>{/each}
@@ -553,12 +588,18 @@
   <!-- While it is being played or watched, the button to finish it stands where the day it was finished will be: what is only written is always in one line. -->
   {@const ends = written && status === "in_progress"}
   {@const ended = hasEnd && !ends}
-  {@const fields = 1 + (hasStart ? 1 : 0) + (ended ? 1 : 0) + (amount ? 1 : 0) + (ends ? 1 : 0)}
+  <!-- How long it took is asked when it is over. -->
+  {@const timed = media_type !== "game" && !!current && (status === "finished" || status === "dropped" || (current.minutes !== null && !ends))}
+  {@const fields = [true, hasStart, ended, amount, ends, timed].filter(Boolean).length}
+  <!-- The hours of a game are already in its field: only several times are added up. -->
+  {@const spent = media_type === "game" ? { minutes: earlier.length ? w.spent.minutes : 0, estimated: 0 } : w.spent}
+  <!-- And what the field already says is not said again. -->
+  {@const total = spent.minutes + spent.estimated > 0 && !(timed && !spent.estimated && spent.minutes === current?.minutes)}
   <div class="mine">
     <div class="in">
       <!-- One row of fields of the same width. When it is too narrow, the progress goes to a row of its own. -->
       <div class="fields">
-        <div class="row" class:one={written} class:four={fields === 4} style:--n={fields}>
+        <div class="row" class:one={written} class:even={fields === 4} style:--n={fields}>
           <div class="item">
             <label for="{uid}-status">{[t.work.status, w.passes.length > 1 && t.work.nth(w.passes.length)].filter(Boolean).join(" · ")}</label>
             <select id="{uid}-status" bind:this={statusField} bind:value={() => wanted ?? status, setStatus} onkeydown={onStatusKey}>
@@ -566,7 +607,7 @@
             </select>
           </div>
           {#if current}
-            {#key current.id}<PassDates pass={current} started={hasStart} finished={ended} onsave={(dates) => setDates(current.id, ends && dates.started_on && current.finished_on && dates.started_on > current.finished_on ? { ...dates, finished_on: null } : dates)} />{/key}
+            {#key current.id}<PassDates pass={current} started={hasStart} finished={ended} onsave={(dates) => setDates(current.id, ends && dates.started_on && current.finished_on && dates.started_on > current.finished_on ? { ...dates, finished_on: null } : dates)} ontime={timed ? setTime(current.id) : undefined} />{/key}
             {#if amount}
               <div class="item">
                 <label for="{uid}-done">{media_type === "game" ? t.work.hours : t.work.stoppedAt}</label>
@@ -594,17 +635,18 @@
           </div>
         {/if}
       </div>
-      {#if unit && current}
+      {#if current && (unit || total)}
         {@const n = numbersOf({ ...w, done: current.done })}
-        {@const amount = t.units[unit]}
         <div class="line">
           <p class="err" role="alert">{progressError}</p>
-          {#if !n.unit || media_type === "game"}<!-- Nothing to measure it against. -->
-          {:else}
-          <div class="bar" aria-hidden="true"><i style:width="{n.percent ?? 0}%"></i></div>
-          {#if n.total}<p>{n.soFar ? t.progress.ofSoFar(n.done, n.total) : t.work.progressOf(n.done, amount(n.total))}</p>{/if}
-          <p>{n.left ? t.progress.left(amount(n.left)) : n.left === 0 ? t.work.all(amount(n.total!)) : t.work.noTotalYet(amount(n.done))}</p>
+          {#if n.unit && media_type !== "game"}<!-- Else there is nothing to measure it against. -->
+            {@const amount = t.units[n.unit]}
+            <div class="bar" aria-hidden="true"><i style:width="{n.caught ? 100 : (n.percent ?? 0)}%"></i></div>
+            {#if n.total}<p>{n.soFar ? t.progress.ofSoFar(n.done, n.total) : t.work.progressOf(n.done, amount(n.total))}</p>{/if}
+            <!-- A work marked as finished without its progress has nothing left. -->
+            <p>{n.caught ? t.progress.caughtUp : n.left ? (status === "finished" ? "" : t.progress.left(amount(n.left))) : n.left === 0 ? t.work.all(amount(n.total!)) : t.work.noTotalYet(amount(n.done))}</p>
           {/if}
+          {#if total}<p>{t.work.timeSpent(spentText(spent, app.settings))}</p>{/if}
         </div>
       {/if}
       <div class="score" bind:this={scoreBox}>
@@ -622,7 +664,11 @@
             {#if status === "finished" && earlier.length}<p>{verb.times(earlier.length + 1)}</p>{/if}
             {#if w.source}<p>{#if w.fetched_on}{t.work.lastSynced(formatDay(w.fetched_on, app.settings), sourceName(w.source))}{" "}{/if}{t.work.syncHint}</p>{/if}
           </div>
-          {#if status === "finished"}<button class="btn" onclick={again}>{verb.again}</button>{/if}
+          {#if status === "finished"}
+            <!-- Once for a double click, and for Enter held down. -->
+            {#if media_type === "board_game"}<button class="btn" onclick={(e) => e.detail < 2 && logPlay()} onkeydown={(e) => e.repeat && e.key === "Enter" && e.preventDefault()}>{t.work.logPlay}</button>
+            {:else}<button class="btn" onclick={again}>{verb.again}</button>{/if}
+          {/if}
           {#if w.source}
             <button class="btn" disabled={syncing} bind:this={syncButton} onclick={() => sync().catch(() => {})}>{syncing ? t.work.syncing : t.work.sync}</button>
             <!-- Empty, it stays for the screen reader without showing its box. -->
@@ -639,8 +685,7 @@
   <Frame {work} cover={work.cover && api.coverUrl(work.cover)} banner={work.banner && api.coverUrl(work.banner)} ontopic={openTopic} {side} {ticket} form={editing ? form : undefined}>
     <div class="secs">
       {#each sectionsOf(work, app.settings) as key (key)}
-        {@const draw = DRAWN[key]}
-        {#if draw}<section class="sec" aria-label={t.work.sections[key]}>{@render draw(work)}</section>{/if}
+        <section class="sec" aria-label={t.work.sections[key]}>{@render DRAWN[key](work)}</section>
       {/each}
 
       <button class="quiet remove" onclick={() => sure?.show()}>{t.work.remove}</button>
@@ -671,9 +716,9 @@
   .row{flex:var(--n) 1 calc(var(--n)*9.2em);display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,8.2em),1fr));gap:12px 14px;align-content:start;min-width:0}
   .row.one{flex:1 1 100%;grid-template-columns:repeat(var(--n),minmax(0,1fr))}
   /* Four stay in one line while a date fits in each, and then go two by two: never three and one. */
-  @container (max-width:38em){.row.four{grid-template-columns:repeat(2,minmax(0,1fr))}}
+  @container (max-width:38em){.row.even{grid-template-columns:repeat(2,minmax(0,1fr))}}
   @container (max-width:27em){.row.one{grid-template-columns:repeat(min(var(--n),2),minmax(0,1fr))}}
-  @container (max-width:17em){.row.one{grid-template-columns:minmax(0,1fr)}}
+  @container (max-width:17em){.row:is(.one,.even){grid-template-columns:minmax(0,1fr)}}
   .item{display:grid;gap:3px;align-content:start;min-width:0}
   .item label,.lab{font-size:.86em;color:var(--dim)}
   .item :is(select,input){width:100%;min-width:0}
@@ -719,13 +764,13 @@
   .mycollections form{display:flex;gap:8px;flex-wrap:wrap}
   .mycollections .err{margin:0}
   .stack{display:grid;grid-template-columns:minmax(0,1fr);gap:26px;align-content:start;min-width:0}
-  .passes{display:grid;gap:14px;padding:16px;max-width:424px}
+  .passes{display:grid;gap:14px;padding:16px;max-width:36em}
   .pass{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9.5em),1fr));gap:6px 12px}
   .pass+.pass{border-top:1px solid var(--line);padding-top:14px}
   .pass b{grid-column:1/-1}
 
   .remove{margin:30px 0 0 -8px}
-  .remove:hover{color:#e5604f}
+  .remove:hover{color:var(--bad)}
 
   @media (max-width:1100px){
     .mine{grid-column:1/-1}

@@ -228,14 +228,14 @@
                     {#if one.found.length}
                       <p class="sr">{t.found.count(one.found.length, name, one.catalog)}</p>
                     {:else}
-                      <p class="nothing"><Icon name={one.catalog ? "here" : "live"} />{one.in_list.length ? t.found.onlyListed(name, one.catalog) : one.more ? t.found.noneYet(name, one.catalog) : t.found.nothing(name, one.catalog)}</p>
+                      <p class="lack nothing"><Icon name={one.catalog ? "here" : "live"} />{one.in_list.length ? t.found.onlyListed(name, one.catalog) : one.more ? t.found.noneYet(name, one.catalog) : t.found.nothing(name, one.catalog)}</p>
                     {/if}
                   {/if}
                 </div>
                 {#if one.state === "error"}
                   <button class="btn" onclick={() => retry(section.type, at)}>{t.found.retry}</button>
                 {:else if one.state === "none"}
-                  <button class="btn" onclick={sourcesTab}>{t.found.openSources}</button>
+                  <button class="btn solid" onclick={sourcesTab}>{t.found.openSources}</button>
                 {:else if one.state === "found" && one.found.length}
                   {#if one.source === "imdb" && section.type === "movie"}<NoPictures />{/if}
                   <PosterRow label={one.catalog ? t.found.here(kind, name) : t.found.section(kind, name)} items={one.found} key={(f, i) => `${f.source}/${f.code}/${i}`}>
@@ -261,7 +261,7 @@
       {#if current && !sections.length}<p class="dim">{t.found.noneServed}</p>{/if}
     </div>
     {#if current && !sections.length}
-      <button class="btn" onclick={sourcesTab}>{t.found.openSources}</button>
+      <button class="btn solid" onclick={sourcesTab}>{t.found.openSources}</button>
     {/if}
   </section>
 {/if}
@@ -288,7 +288,7 @@
   .row + .row{margin-top:14px}
   .via{display:flex;align-items:center;gap:5px;font-size:.9em;color:var(--dim);margin-bottom:8px}
   .via :global(svg.ic){width:1.15em;height:1.15em}
-  .nothing{display:flex;align-items:center;gap:10px;padding:16px 18px;border:1px dashed var(--line);border-radius:var(--r);color:var(--dim);max-width:640px}
+  .nothing{flex-wrap:nowrap;align-items:center;gap:10px;color:var(--dim)}
   .found .btn,.after p{margin-top:8px}
   p{overflow-wrap:anywhere}
   .panel{container-type:inline-size;max-width:640px;margin-top:22px}
