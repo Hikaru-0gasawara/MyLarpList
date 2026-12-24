@@ -44,7 +44,7 @@ fn columns(line: &str) -> Option<(&str, &str, &str)> {
     Some((kind, key, json))
 }
 
-fn open(files: &HashMap<&'static str, PathBuf>, name: &'static str) -> Result<Lines, CatalogError> {
+fn open(files: &HashMap<&'static str, PathBuf>, name: &'static str) -> Result<Lines<'static>, CatalogError> {
     Lines::open(files.get(name).ok_or(CatalogError::BadFile(name))?, name, None)
 }
 

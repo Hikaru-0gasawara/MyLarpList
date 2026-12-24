@@ -48,7 +48,6 @@
     play: "M7 4.5v15l12-7.5z",
     trash: "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13M10.5 11v5M13.5 11v5",
     sync: "M20 11a8 8 0 00-14.3-4L4 9M4 4v5h5M4 13a8 8 0 0014.3 4L20 15M20 20v-5h-5",
-    filter: "M4 6h16M7 12h10M10 18h4",
     funnel: "M4 5h16l-6.2 7.4V19l-3.6-2v-4.6z",
     // Two of the ways to see the library; the third is `all`.
     wall: "M4 4h16v16H4zM9.3 4v16M14.7 4v16M4 12h16",

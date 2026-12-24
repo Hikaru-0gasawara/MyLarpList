@@ -26,6 +26,8 @@ export type SourceInfo = {
   credit?: { text: string; link?: string; logo?: string };
   /** It answers only from its downloaded Catalog, as order.rs says. */
   catalogOnly?: true;
+  /** What its Catalog has, when that is only a part of its type. */
+  catalogPart?: string;
   /** Its history can be imported: how to get the file. `server`: it gives none, and is read at its address. */
   file?: { steps: string[]; link?: string; server?: true };
   /** A Source the app cannot use itself, whose data arrives through this one: its credit shows while this one is on. */
@@ -173,7 +175,7 @@ export const SOURCE_CATALOG: SourceInfo[] = [
   data("anidb", "AniDB", "Anime titles from a daily file.", ["anime"], "none", { unavailable: "Its API requires a registered app name and bans misuse." }),
   data("mangabaka", "MangaBaka", "Manga, manhwa and manhua with synopses, covers, authors, volumes and an average score.", ["manga"], "none", {
     arrives: "C",
-    gives: { manga: [g("search"), g("details"), g("cover"), g("cast"), g("score")] },
+    gives: { manga: [g("search"), g("details"), g("cover"), g("cast"), g("score"), g("releases")] },
     credit: { text: "Manga data from MangaBaka, under the CC BY-NC-SA 4.0 license.", link: "https://creativecommons.org/licenses/by-nc-sa/4.0/" },
   }),
   data("neodb", "NeoDB", "Scores that people gave to books, albums, games and podcasts, and some synopses.", ["book", "music", "game", "podcast"], "none", {
@@ -224,10 +226,11 @@ export const SOURCE_CATALOG: SourceInfo[] = [
   }),
   data("vndb", "VNDB", "Visual novels with covers, characters, voices, crew, ratings and length.", ["game"], "none", {
     arrives: "C",
-    gives: { game: [g("search"), g("details"), g("cover"), g("cast"), g("score")] },
+    catalogPart: "visual novels",
+    gives: { game: [g("search"), g("details"), g("cover"), g("cast"), g("score"), g("releases")] },
     credit: { text: "Visual novel data from VNDB, under the Open Database License.", link: "https://vndb.org/" },
   }),
-  data("steamgriddb", "SteamGridDB", "Game logos, backdrops and grids.", ["game"], "key", { arrives: "F" }),
+  data("steamgriddb", "SteamGridDB", "Game logos, backdrops and grids.", ["game"], "key"),
   data("thegamesdb", "TheGamesDB", "Game logos and fan art.", ["game"], "key"),
   data("screenscraper", "ScreenScraper", "Retro game logos, fan art and screenshots.", ["game"], "account", {
     unavailable: "It needs a developer credential the app does not have.",
@@ -259,7 +262,7 @@ export const SOURCE_CATALOG: SourceInfo[] = [
     gives: { music: [g("search"), g("details"), g("cover"), g("cast"), g("score"), g("releases")] },
     credit: { text: "Album data from MusicBrainz. Its genres and scores are under the CC BY-NC-SA 3.0 license.", link: "https://musicbrainz.org" },
   }),
-  data("deezer", "Deezer", "Artist photos and album covers, with no guarantee of access.", ["music"], "none", { arrives: "F" }),
+  data("deezer", "Deezer", "Artist photos and album covers, with no guarantee of access.", ["music"], "none"),
   data("itunes", "Apple", "Albums with their tracks, podcasts with every episode of their feed, and audiobooks.", ["music", "podcast", "audiobook"], "none", {
     arrives: "C",
     gives: { music: [g("search"), g("details"), g("cover")], podcast: [g("search"), g("details"), g("cover"), g("releases")], audiobook: [g("search"), g("details"), g("cover")] },
@@ -269,24 +272,29 @@ export const SOURCE_CATALOG: SourceInfo[] = [
     creditVia: "musicbrainz",
     credit: { text: "Popular albums from ListenBrainz.", link: "https://listenbrainz.org" },
   }),
-  data("discogs", "Discogs", "Album community ratings and images.", ["music"], "key", { arrives: "F" }),
+  data("discogs", "Discogs", "Album community ratings and images.", ["music"], "key"),
   data("cover-art-archive", "Cover Art Archive", "Album covers. MusicBrainz uses it.", ["music"], "none", {
     creditVia: "musicbrainz",
     credit: { text: "Album covers from the Cover Art Archive.", link: "https://coverartarchive.org" },
   }),
-  data("steam-web-api", "Steam Web API", "Your Steam library, hours played and the full game list.", ["game"], "key", { arrives: "F" }),
+  data("steam-web-api", "Steam Web API", "Your Steam library, hours played and the full game list.", ["game"], "key"),
   data("lastfm", "Last.fm", "Artist biographies and listening history.", ["music"], "key"),
-  data("fanart", "fanart.tv", "Logos and backdrops for movies, series and music.", ["movie", "series", "music"], "key", { arrives: "F" }),
+  data("fanart", "fanart.tv", "Logos and backdrops for movies, series and music.", ["movie", "series", "music"], "key"),
   data("spotify", "Spotify", "Music catalog.", ["music"], "account", { unavailable: "It now requires a Premium owner and limits the app to five users." }),
   data("youtube-music", "YouTube Music", "Music through an unofficial client.", ["music"], "none", { unavailable: "No public API." }),
-  data("podcastindex", "Podcast Index", "Podcast search and a weekly archive.", ["podcast"], "optional", { arrives: "F" }),
+  data("podcastindex", "Podcast Index", "Podcasts from a copy of its whole index, made every week. Apple adds the covers and the episodes of the ones it has.", ["podcast"], "none", {
+    arrives: "F",
+    catalogOnly: true,
+    gives: { podcast: [g("search"), g("details")] },
+    credit: { text: "Podcast data from the Podcast Index.", link: "https://podcastindex.org" },
+  }),
   data("gpodder", "gPodder", "Podcast subscriptions.", ["podcast"], "none"),
   data("pocketcasts", "Pocket Casts", "Podcast subscriptions from your account.", ["podcast"], "account"),
   data("listennotes", "Listen Notes", "Podcast search.", ["podcast"], "key"),
   imp("audiobookshelf", "Audiobookshelf", "Import what you listened to from your own server.", ["audiobook", "podcast"], "account", {
     file: { steps: ["Get a key for your user. An administrator makes it in Audiobookshelf, under Settings, API Keys.", "Type the address of the server, as in the browser, and the key."], server: true },
   }),
-  data("audnexus", "Audnexus", "Audiobook data by Audible code; a community service.", ["audiobook"], "none", { arrives: "F" }),
+  data("audnexus", "Audnexus", "Audiobook data by Audible code; a community service.", ["audiobook"], "none"),
   data("audible", "Audible", "Audiobook search.", ["audiobook"], "none"),
   data("librivox", "LibriVox", "Public-domain audiobooks, with chapters and readers.", ["audiobook"], "none", {
     arrives: "C",

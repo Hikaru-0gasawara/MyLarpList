@@ -85,6 +85,13 @@ fn found_in(reply: &Value, t: MediaType, adult: bool) -> Result<(Vec<Found>, boo
     Ok((found, reply["more"] == true))
 }
 
+/// The small pictures of the novels with these codes, up to 100 in one call, but for the explicit ones.
+pub fn pictures(f: &dyn Fetch, _t: MediaType, codes: &[String]) -> Result<Vec<(String, String)>, NetError> {
+    let filters: Vec<Value> = std::iter::once(json!("or")).chain(codes.iter().map(|c| json!(["id", "=", c]))).collect();
+    let reply = ask(f, "vn", json!({ "filters": filters, "fields": "image{thumbnail,sexual,violence}", "results": 100 }))?;
+    Ok(rows(&reply).iter().filter(|vn| !explicit(&vn["image"])).filter_map(|vn| Some((vn["id"].as_str()?.to_string(), vn["image"]["thumbnail"].as_str()?.to_string()))).collect())
+}
+
 /// The people who flagged the picture found it explicit, from 0 to 2.
 fn explicit(image: &Value) -> bool {
     ["sexual", "violence"].iter().any(|k| image[*k].as_f64().is_some_and(|v| v > 1.0))
@@ -311,6 +318,14 @@ mod tests {
         assert_eq!((all[2].title.as_str(), all[2].year, &all[2].thumb, &all[3].thumb), ("Example Night", None, &None, &None));
         let (all, _) = search(&rec, None, Game, "a \"b\"", 2, true).unwrap();
         assert!(all[2].adult && all[2].thumb.is_some());
+    }
+
+    #[test]
+    fn many_pictures_come_in_one_call_without_the_explicit_ones() {
+        let asked = format!(r#"POST {API}/vn {{"fields":"image{{thumbnail,sexual,violence}}","filters":["or",["id","=","v17"],["id","=","v2"]],"results":100}}"#);
+        let all = pictures(&Recorded::new(&[(&asked, 200, Some("vndb-search-ever17.json"))]), Game, &["v17".into(), "v2".into()]).unwrap();
+        assert!(all.contains(&("v17".into(), "https://t.vndb.org/cv.t/12/79412.jpg".into())));
+        assert_eq!(all.len(), 2, "one is explicit, and one has no picture");
     }
 
     #[test]

@@ -26,7 +26,7 @@ const DIRECTORS: u32 = 3;
 const ACTORS: u32 = 5;
 const AKAS_MAX: u32 = 5;
 
-fn number(code: &str, prefix: &str) -> Option<i64> {
+pub(super) fn number(code: &str, prefix: &str) -> Option<i64> {
     let digits = code.strip_prefix(prefix)?;
     if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
         return None;
@@ -58,7 +58,7 @@ fn present(s: &str) -> Option<&str> {
     (s != "\\N" && !s.is_empty()).then_some(s)
 }
 
-fn open(files: &HashMap<&'static str, PathBuf>, name: &'static str, header: &str) -> Result<Lines, CatalogError> {
+fn open(files: &HashMap<&'static str, PathBuf>, name: &'static str, header: &str) -> Result<Lines<'static>, CatalogError> {
     Lines::open(files.get(name).ok_or(CatalogError::BadFile(name))?, name, Some(header))
 }
 

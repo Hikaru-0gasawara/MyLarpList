@@ -31,7 +31,7 @@ test("a_source_is_in_use_when_it_works_for_the_person_now", () => {
   expect(is({ types: ["book", "movie"] })).toBe(true);
   expect(is({}, { catalogOnly: true })).toBe(false);
   expect(is({}, { catalogOnly: true }, ["x"])).toBe(true);
-  expect(SOURCE_CATALOG.filter((x) => x.catalogOnly).map((x) => x.id)).toEqual(["imdb", "manami"]);
+  expect(SOURCE_CATALOG.filter((x) => x.catalogOnly).map((x) => x.id)).toEqual(["imdb", "manami", "podcastindex"]);
 });
 
 test("a_mark_follows_the_card_state", () => {
@@ -72,10 +72,10 @@ test("ids_are_unique_and_types_are_real", () => {
 test("every_source_the_app_uses_is_in_the_catalog", () => {
   const used = ["tmdb", "tvmaze", "imdb", "mdblist", "myanimelist", "kitsu", "manami", "mangadex", "mangaupdates", "openlibrary"];
   const since = ["wikipedia", "igdb", "steam", "vndb", "musicbrainz", "itunes", "librivox", "youtube", "comicvine", "gcd", "boardgamegeek", "neodb", "mangabaka"];
-  for (const id of [...used, ...since]) {
+  for (const id of [...used, ...since, "podcastindex"]) {
     const s = SOURCE_CATALOG.find((c) => c.id === id);
     expect(s, id).toBeDefined();
-    expect(s!.arrives, id).toBe(used.includes(id) ? "B" : "C");
+    expect(s!.arrives, id).toBe(used.includes(id) ? "B" : id === "podcastindex" ? "F" : "C");
     expect(s!.credit, id).toBeDefined();
     expect(s!.unavailable, id).toBeUndefined();
     for (const t of s!.types) expect(s!.gives?.[t]?.length, `${id} ${t}`).toBeGreaterThan(0);
@@ -106,8 +106,7 @@ test("what_can_be_imported_says_how", () => {
 test("arrives_follows_one_rule", () => {
   const arrives = (id: string) => SOURCE_CATALOG.find((c) => c.id === id)!.arrives;
   for (const id of ["plex", "kodi", "xbox", "kavita", "jellyfin", "wetrakr", "nuvio", "navidrome"]) expect(arrives(id), id).toBeNull();
-  for (const id of ["steamgriddb", "podcastindex", "discogs", "fanart"]) expect(arrives(id), id).toBe("F");
-  for (const id of ["shikimori", "thetvdb", "omdb", "google-books", "hardcover", "clz"]) expect(arrives(id), id).toBeNull();
-  for (const s of SOURCE_CATALOG) expect(s.arrives, "every stage up to E is here").not.toBe("E");
+  for (const id of ["steamgriddb", "discogs", "fanart", "shikimori", "thetvdb", "omdb", "google-books", "hardcover", "clz"]) expect(arrives(id), id).toBeNull();
+  for (const s of SOURCE_CATALOG) if (s.arrives) expect(s.gives, `${s.id}: every stage up to F is here`).toBeDefined();
   expect(SOURCE_CATALOG.some((c) => /verified|first version/.test(c.blurb))).toBe(false);
 });

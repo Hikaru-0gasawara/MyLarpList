@@ -46,7 +46,7 @@ export const DEFAULTS: Settings = {
     comic: [],
     music: [],
     game: [],
-    podcast: [],
+    podcast: ["itunes", "podcastindex"],
     audiobook: [],
     board_game: [],
     video: [],

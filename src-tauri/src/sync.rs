@@ -71,8 +71,8 @@ pub(crate) fn missing(data_dir: &Path, cover: Option<&str>) -> bool {
 
 /// The work's Source and its code there, asked the same way an add asks: the base, then who fills gaps, every call counted.
 /// `catalog` is what `plan_catalog` answered for the work's type (see `works::media_type_of`), worked out with no list lock.
-/// The Catalog is the base when it is downloaded, or when the Source only exists as a Catalog.
-pub fn plan_sync(conn: &Connection, vault: &dyn Vault, settings: &Settings, catalog: Option<&'static CatalogDef>, data_dir: &Path, work_id: i64, today: NaiveDate) -> Result<SyncPlan, SyncError> {
+/// The Catalog is the base when it is downloaded, or when the Source only exists as a Catalog. The Sources in `busy` complete nothing.
+pub fn plan_sync(conn: &Connection, vault: &dyn Vault, settings: &Settings, catalog: Option<&'static CatalogDef>, data_dir: &Path, work_id: i64, today: NaiveDate, busy: &[&str]) -> Result<SyncPlan, SyncError> {
     let (kind, source, cover, checked_at, small_cover): (String, Option<String>, Option<String>, Option<String>, bool) =
         conn.query_row("SELECT media_type, source, cover, checked_at, cover_small FROM work WHERE id = ?1", [work_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))).optional()?.ok_or(SyncError::Gone)?;
     let t: MediaType = works::from_text(kind)?;
@@ -89,7 +89,7 @@ pub fn plan_sync(conn: &Connection, vault: &dyn Vault, settings: &Settings, cata
     }
     // An answer worked out for another type would attach the wrong Catalog.
     let catalog = catalog.filter(|c| catalog::for_type(t).is_some_and(|own| own.id == c.id));
-    let mut plan = order::plan_fetch(conn, vault, settings, catalog, t, &source, &code, None, today)?;
+    let mut plan = order::plan_fetch(conn, vault, settings, catalog, t, &source, &code, None, today, busy)?;
     // Without its Catalog on disk, a manami work is still asked for by its Kitsu and MyAnimeList codes.
     plan.known = conn.prepare("SELECT source, code FROM work_code WHERE work_id = ?1 AND source <> ?2")?.query_map(params![work_id, source], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?;
     Ok(SyncPlan { work_id, plan, need_cover: missing(data_dir, cover.as_deref()), small_cover, checked_at })
@@ -288,7 +288,7 @@ mod tests {
     fn plan(conn: &Connection, dir: &Path, vault: &MemoryVault, cat: &Catalogs, id: i64) -> Result<SyncPlan, SyncError> {
         let s = crate::settings::load(conn).unwrap();
         let catalog = works::media_type_of(conn, id).unwrap().and_then(|t| order::plan_catalog(&s, cat, t));
-        plan_sync(conn, vault, &s, catalog, dir, id, today())
+        plan_sync(conn, vault, &s, catalog, dir, id, today(), &[])
     }
 
     fn sync(conn: &mut Connection, dir: &Path, vault: &MemoryVault, cat: &Catalogs, f: &dyn Fetch, id: i64) -> Result<Synced, SyncError> {

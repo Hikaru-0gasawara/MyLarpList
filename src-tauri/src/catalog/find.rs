@@ -4,7 +4,7 @@ use std::cmp::Reverse;
 
 use rusqlite::{params, Connection, OpenFlags, Row};
 
-use super::{imdb, openlibrary, site_name, CatalogDef, CatalogError, Catalogs};
+use super::{imdb, openlibrary, site_name, vndb, CatalogDef, CatalogError, Catalogs};
 use crate::found::{Details, Found};
 use crate::sources::lists::{word, Filter};
 use crate::sources::text::{fold, rating};
@@ -22,7 +22,7 @@ const WORD_LEN: usize = 64;
 #[derive(Debug)]
 pub struct Hit {
     pub found: Found,
-    /// The MyAnimeList and Kitsu codes of the Work, from the manami Catalog.
+    /// The codes of the Work at other Sources that the Catalog knows: MyAnimeList and Kitsu in the one of manami, Steam in the one of VNDB, Apple in the one of the Podcast Index.
     pub codes: Vec<(String, String)>,
 }
 
@@ -63,7 +63,7 @@ fn year_hint(text: &str) -> (&str, Option<i32>) {
 }
 
 fn codes_of(conn: &Connection, id: i64) -> rusqlite::Result<Vec<(String, String)>> {
-    conn.prepare_cached("SELECT source, code FROM code WHERE work = ?1 AND source IN ('myanimelist', 'kitsu') ORDER BY source")?
+    conn.prepare_cached("SELECT source, code FROM code WHERE work = ?1 AND source <> 'manami' ORDER BY source")?
         .query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect()
 }
@@ -72,6 +72,7 @@ fn code_for(def: &CatalogDef, id: i64) -> String {
     match def.id {
         "imdb" => imdb::code_of(id),
         "openlibrary" => openlibrary::code_of(id),
+        "vndb" => vndb::code_of(id),
         _ => id.to_string(),
     }
 }
@@ -80,6 +81,7 @@ fn id_for(def: &CatalogDef, code: &str) -> Option<i64> {
     match def.id {
         "imdb" => imdb::id_of(code),
         "openlibrary" => openlibrary::id_of(code),
+        "vndb" => vndb::id_of(code),
         _ => code.parse().ok(),
     }
 }
@@ -219,14 +221,13 @@ pub fn lookup(catalogs: &Catalogs, def: &CatalogDef, t: MediaType, codes: &[(Str
     let wanted: &[&str] = match def.id {
         "imdb" => &["imdb"],
         "openlibrary" => &["openlibrary"],
+        "vndb" => &["vndb", "steam"],
+        "podcastindex" => &["podcastindex", "itunes"],
         _ => &["myanimelist", "kitsu"],
     };
     read(catalogs, def, |conn| {
         for (source, code) in codes.iter().filter(|(s, _)| wanted.contains(&s.as_str())) {
-            let id = match def.id {
-                "manami" => conn.query_row("SELECT work FROM code WHERE source = ?1 AND code = ?2", [source, code], |r| r.get(0)).ok(),
-                _ => id_for(def, code),
-            };
+            let id = if source == def.id { id_for(def, code) } else { conn.query_row("SELECT work FROM code WHERE source = ?1 AND code = ?2", [source, code], |r| r.get(0)).ok() };
             if let Some(found) = id.map(|id| read_details(conn, def, t, id)).transpose()?.flatten() {
                 return Ok(Some(found));
             }
@@ -239,7 +240,7 @@ pub fn lookup(catalogs: &Catalogs, def: &CatalogDef, t: MediaType, codes: &[(Str
 #[cfg(test)]
 pub fn catalogs_with(ids: &[&str]) -> (tempfile::TempDir, Catalogs) {
     use super::build::{finish, gz_file, Build, Ctx};
-    use super::{manami, Step};
+    use super::{manami, podcastindex, Step};
     use std::collections::HashMap;
     use std::sync::atomic::AtomicBool;
 
@@ -258,7 +259,11 @@ pub fn catalogs_with(ids: &[&str]) -> (tempfile::TempDir, Catalogs) {
             .iter()
             .map(|f| {
                 let to = cat.make_downloads().unwrap().join(f.name);
-                let bytes = std::fs::read(src.join(f.name.replace("_latest.txt.gz", ".txt").trim_end_matches(".gz"))).unwrap();
+                let bytes = match *id {
+                    "vndb" => vndb::sample(),
+                    "podcastindex" => podcastindex::sample(),
+                    _ => std::fs::read(src.join(f.name.replace("_latest.txt.gz", ".txt").trim_end_matches(".gz"))).unwrap(),
+                };
                 if f.name.ends_with(".gz") {
                     gz_file(&to, &bytes);
                 } else {
@@ -271,6 +276,8 @@ pub fn catalogs_with(ids: &[&str]) -> (tempfile::TempDir, Catalogs) {
         match def.id {
             "imdb" => imdb::import(&build, &files, true, &ctx).unwrap(),
             "openlibrary" => openlibrary::import(&build, &files, &ctx).unwrap(),
+            "vndb" => vndb::import(&build, &files, &ctx).unwrap(),
+            "podcastindex" => podcastindex::import(&build, &files, &ctx).unwrap(),
             _ => manami::import(&build, &files, &ctx).unwrap(),
         }
         finish(build, &cat, &[("cast", if def.id == "imdb" { "1" } else { "0" })], now).unwrap();
@@ -539,6 +546,24 @@ mod tests {
         assert_eq!((op.title.as_str(), op.total, op.year, op.ratings.len()), ("One Piece", Some(1100), Some(1999), 0));
         assert_eq!(op.codes, [("kitsu".to_string(), "anime/12".to_string()), ("myanimelist".to_string(), "anime/21".to_string())]);
         assert_eq!(hit.codes, op.codes);
+    }
+
+    #[test]
+    fn a_novel_and_a_podcast_are_found_and_read_with_their_codes_elsewhere() {
+        let (_d, c) = catalogs_with(&["vndb", "podcastindex"]);
+        let codes = |s: &str, code: &str| vec![(s.to_string(), code.to_string())];
+        let hits = find(&c, "vndb", Game, "雪の港", false);
+        assert_eq!((titles(&hits), hits[0].found.code.as_str(), hits[0].found.year, &hits[0].codes), (vec!["Snow Harbor"], "v1", Some(2020), &codes("steam", "900100")));
+        assert!(find(&c, "vndb", Game, "red cellar", false).is_empty() && find(&c, "vndb", Game, "red cellar", true)[0].found.adult);
+        let novel = details(&c, def("vndb").unwrap(), Game, "v1").unwrap().unwrap();
+        assert_eq!((novel.original_title.as_deref(), novel.creator.as_str(), novel.codes), (Some("雪の港"), "Another Lantern, Toudai", codes("steam", "900100")));
+        assert_eq!((novel.ratings[0].origin.as_str(), novel.ratings[0].value, novel.ratings[0].out_of, novel.ratings[0].votes), ("vndb", 8.12, 10, Some(1200)));
+        // The best known first, and what it is known by is no rating.
+        let hits = find(&c, "podcastindex", Podcast, "night harbor", false);
+        assert_eq!((titles(&hits), hits[1].found.code.as_str(), &hits[1].codes), (vec!["Night Harbor Stories", "Night Harbor Radio"], "11", &codes("itunes", "700111")));
+        let show = details(&c, def("podcastindex").unwrap(), Podcast, "13").unwrap().unwrap();
+        assert_eq!((show.title.as_str(), show.total, show.genres.len(), show.ratings.len(), show.codes.len()), ("Field Notes", Some(40), 2, 0, 0));
+        assert_eq!(lookup(&c, def("podcastindex").unwrap(), Podcast, &codes("itunes", "700222")).unwrap().unwrap().code, "16");
     }
 
     #[test]

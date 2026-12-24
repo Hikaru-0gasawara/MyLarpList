@@ -470,8 +470,11 @@ impl Run<'_> {
         let maker = e.creator.split(',').next().unwrap_or_default().trim();
         let words = if by_maker(t) && t != MediaType::Podcast && !maker.is_empty() { format!("{} {maker}", e.title) } else { e.title.clone() };
         let with_year = e.year.map_or_else(|| words.clone(), |y| if by_maker(t) { words.clone() } else { format!("{words} {y}") });
-        if let CatalogTurn::Found(_, hits) = order::search_catalog(&self.s, self.ask.catalogs, t, &with_year, &[]) {
-            all.extend(hits.into_iter().map(|h| self.candidate(e, h.found, h.codes)));
+        // Not of a game: the Catalog has only the visual novels, and another game may have the name of one. Nor of a podcast with a feed: only its address says which one it is.
+        if t != MediaType::Game && e.feed.is_none() {
+            if let CatalogTurn::Found(_, hits) = order::search_catalog(&self.s, self.ask.catalogs, t, &with_year, &[]) {
+                all.extend(hits.into_iter().map(|h| self.candidate(e, h.found, h.codes)));
+            }
         }
         let mut looked = true;
         // One that is the only exact one here needs no one else.
@@ -795,6 +798,19 @@ pub(super) mod tests {
         let (_d, conn) = list(&[]);
         let (rows, problem, _) = look(&conn, &[(PODCAST, 400, Some("import-itunes-feeds-hand.json"))], false, &[], vec![podcast("The Harbor Podcast"), podcast("Another")]);
         assert!(rows.iter().all(|r| !r.looked && r.found.is_empty()) && problem.is_some());
+    }
+
+    #[test]
+    fn the_catalogs_do_not_say_which_podcast_a_feed_is_nor_which_game_a_title_is() {
+        let (_d, conn) = list(&[]);
+        let url = "https://itunes.apple.com/search?media=podcast&term=Field%20Notes&limit=50&country=BR&lang=en_us";
+        let mine = Entry { feed: Some(feed_key("https://private.example/secret")), ..entry(Podcast, "Field Notes", None, &[]) };
+        let (rows, ..) = look(&conn, &[(url, 200, Some("import-itunes-feeds-hand.json"))], false, &["podcastindex"], vec![mine]);
+        assert!(!rows[0].sure && rows[0].found.iter().all(|c| c.found.source == "itunes"));
+        // The Catalog has a novel with this title and this year.
+        let steam = "https://api.steampowered.com/IStoreQueryService/SearchSuggestions/v1/?input_json=%7B%22context%22%3A%7B%22country_code%22%3A%22BR%22%2C%22language%22%3A%22english%22%7D%2C%22data_request%22%3A%7B%22include_assets%22%3Atrue%2C%22include_basic_info%22%3Atrue%2C%22include_release%22%3Atrue%7D%2C%22filters%22%3A%7B%22content_descriptors_excluded%22%3A%5B3%2C4%5D%2C%22type_filters%22%3A%7B%22include_games%22%3Atrue%7D%7D%2C%22max_results%22%3A50%2C%22search_term%22%3A%22Snow%20Harbor%22%7D";
+        let (rows, ..) = look(&conn, &[(steam, 200, Some("steam-search-hades.json"))], false, &["vndb"], vec![entry(Game, "Snow Harbor", Some(2020), &[])]);
+        assert!(!rows[0].sure && !rows[0].found.is_empty() && rows[0].found.iter().all(|c| c.found.source == "steam"));
     }
 
     #[test]

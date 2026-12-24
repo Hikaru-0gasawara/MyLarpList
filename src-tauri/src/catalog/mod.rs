@@ -7,6 +7,9 @@ pub mod find;
 pub mod job;
 pub mod manami;
 pub mod openlibrary;
+pub mod podcastindex;
+pub mod tar;
+pub mod vndb;
 
 use std::path::PathBuf;
 use std::sync::{Mutex, RwLock};
@@ -23,6 +26,8 @@ use crate::works::MediaType::{self, *};
 const STAMP: &str = "%Y-%m-%d %H:%M:%S";
 const MB: u64 = 1_000_000;
 const GB: u64 = 1_000 * MB;
+/// The files of a build that did not finish, after the id: the new Catalog, its scratch tables, and what a download was unpacked to.
+const HALF: [&str; 3] = ["next.db", "scratch.db", "unpacked.db"];
 /// Kept free on top of what a Catalog needs.
 pub const SLACK: u64 = 500 * MB;
 
@@ -48,7 +53,7 @@ pub struct CatalogDef {
     pub scratch_approx: u64,
 }
 
-pub static CATALOGS: [CatalogDef; 3] = [
+pub static CATALOGS: [CatalogDef; 5] = [
     CatalogDef {
         id: "imdb",
         types: &[Movie, Series],
@@ -95,6 +100,28 @@ pub static CATALOGS: [CatalogDef; 3] = [
         built_approx: 40 * MB,
         cast_built_approx: 0,
         scratch_approx: 0,
+    },
+    // Only the visual novels among the games: see `order::plan_known`.
+    CatalogDef {
+        id: "vndb",
+        types: &[Game],
+        files: &[FileDef { name: "vndb-db-latest.tar.zst", url: "https://dl.vndb.org/dump/vndb-db-latest.tar.zst", approx: 196 * MB, cap: GB, cast: false }],
+        hosts: &["dl.vndb.org"],
+        refresh_days: Some(7),
+        built_approx: 50 * MB,
+        cast_built_approx: 0,
+        scratch_approx: 250 * MB,
+    },
+    CatalogDef {
+        id: "podcastindex",
+        types: &[Podcast],
+        files: &[FileDef { name: "podcastindex_feeds.db.tgz", url: "https://public.podcastindex.org/podcastindex_feeds.db.tgz", approx: 1_863 * MB, cap: 6 * GB, cast: false }],
+        hosts: &["public.podcastindex.org"],
+        refresh_days: Some(7),
+        built_approx: GB,
+        cast_built_approx: 0,
+        // Its database, unpacked.
+        scratch_approx: 5_300 * MB,
     },
 ];
 
@@ -213,6 +240,11 @@ fn ignore_missing(r: std::io::Result<()>) -> Result<(), CatalogError> {
     }
 }
 
+/// Tries every one of these files, and says the first that would not go.
+fn remove_all(files: impl Iterator<Item = PathBuf>) -> Result<(), CatalogError> {
+    files.map(|f| ignore_missing(std::fs::remove_file(f))).fold(Ok(()), Result::and)
+}
+
 impl Catalogs {
     /// Makes no folder: a list that could not be opened must leave the data folder as it was.
     /// The downloads folder is made when a Catalog is first downloaded (`make_downloads`).
@@ -236,7 +268,7 @@ impl Catalogs {
         let Ok(entries) = std::fs::read_dir(&self.dir) else { return };
         for e in entries.flatten() {
             let name = e.file_name().to_string_lossy().into_owned();
-            let half = [".next.db", ".scratch.db"].iter().any(|s| name.ends_with(s) || name.ends_with(&format!("{s}-journal")));
+            let half = HALF.iter().any(|s| name.ends_with(&format!(".{s}")) || name.ends_with(&format!(".{s}-journal")));
             if half {
                 let _ = std::fs::remove_file(e.path());
             }
@@ -271,16 +303,14 @@ impl Catalogs {
             return Err(CatalogError::Busy);
         }
         jobs.problems.remove(id);
-        for name in [".db", ".next.db", ".scratch.db"].iter().flat_map(|s| [format!("{id}{s}"), format!("{id}{s}-journal")]) {
-            ignore_missing(std::fs::remove_file(self.dir.join(name)))?;
-        }
-        def.files.iter().try_for_each(|f| self.clear_download(f, true))
+        let built = remove_all(std::iter::once("db").chain(HALF).flat_map(|s| [format!("{id}.{s}"), format!("{id}.{s}-journal")]).map(|name| self.dir.join(name)));
+        def.files.iter().map(|f| self.clear_download(f, true)).fold(built, Result::and)
     }
 
     /// Removes the part of a download and its validator, and the finished file when `whole`.
     pub(super) fn clear_download(&self, f: &FileDef, whole: bool) -> Result<(), CatalogError> {
         let names = [format!("{}.part", f.name), format!("{}.part.tag", f.name)].into_iter().chain(whole.then(|| f.name.to_string()));
-        names.into_iter().try_for_each(|name| ignore_missing(std::fs::remove_file(self.downloads().join(name))))
+        remove_all(names.map(|name| self.downloads().join(name)))
     }
 
     fn on_disk(&self, def: &CatalogDef) -> bool {
@@ -354,12 +384,13 @@ mod tests {
         let c = Catalogs::new(d.path().join("catalogs"));
         c.make_downloads().unwrap();
         let root = d.path().join("catalogs");
-        for n in ["imdb.next.db", "imdb.next.db-journal", "imdb.scratch.db", "imdb.scratch.db-journal", "imdb.db", "downloads/title.basics.tsv.gz.part"] {
+        for n in ["imdb.next.db", "imdb.next.db-journal", "imdb.scratch.db", "imdb.scratch.db-journal", "podcastindex.unpacked.db", "imdb.db", "downloads/title.basics.tsv.gz.part"] {
             std::fs::write(root.join(n), b"x").unwrap();
         }
         c.tidy();
         assert!(!root.join("imdb.next.db").exists() && !root.join("imdb.next.db-journal").exists());
         assert!(!root.join("imdb.scratch.db").exists() && !root.join("imdb.scratch.db-journal").exists());
+        assert!(!root.join("podcastindex.unpacked.db").exists());
         assert!(root.join("imdb.db").exists() && root.join("downloads/title.basics.tsv.gz.part").exists());
     }
 
@@ -398,7 +429,7 @@ mod tests {
         std::fs::write(c.path("manami"), b"not sqlite").unwrap();
         assert!(c.installed("manami").is_none());
         let s = c.state(false);
-        assert_eq!(s.iter().map(|s| s.id).collect::<Vec<_>>(), ["imdb", "openlibrary", "manami"]);
+        assert_eq!(s.iter().map(|s| s.id).collect::<Vec<_>>(), ["imdb", "openlibrary", "manami", "vndb", "podcastindex"]);
         assert_eq!(s[0].download_bytes, (232 + 9 + 56 + 528) * MB);
         assert_eq!(c.state(true)[0].download_bytes, (232 + 9 + 56 + 528 + 314 + 794) * MB);
     }

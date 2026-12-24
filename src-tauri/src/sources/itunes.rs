@@ -271,6 +271,13 @@ pub fn details(f: &dyn Fetch, _key: Option<&str>, t: MediaType, code: &str) -> R
     Ok(read.unwrap_or_else(|| empty(ID, code, t)))
 }
 
+/// The small pictures of the works with these codes, up to 200 in one call.
+pub fn pictures(f: &dyn Fetch, t: MediaType, codes: &[String]) -> Result<Vec<(String, String)>, NetError> {
+    let reply = get_json(f, &format!("{API}/lookup?id={}&{}", codes.iter().map(|c| encode(c)).collect::<Vec<_>>().join(","), store(t).1))?;
+    let all = reply["results"].as_array().ok_or(NetError::Unreadable)?;
+    Ok(all.iter().filter_map(|v| Some((v["collectionId"].as_i64()?.to_string(), picture(v, 300)?))).collect())
+}
+
 /// By its own code, when another Source gave it.
 pub fn lookup(f: &dyn Fetch, key: Option<&str>, t: MediaType, codes: &[(String, String)]) -> Result<Option<Details>, NetError> {
     let Some((_, code)) = codes.iter().find(|(source, _)| source == ID) else { return Ok(None) };
@@ -291,6 +298,14 @@ mod tests {
 
     fn made(d: &Details) -> Vec<String> {
         d.extras.iter().filter_map(|(_, e)| if let Extra::Crew(c) = e { Some(c) } else { None }).flatten().map(|p| format!("{}: {}", p.name, p.role)).collect()
+    }
+
+    #[test]
+    fn many_pictures_come_in_one_call() {
+        let rec = Recorded::new(&[("https://itunes.apple.com/lookup?id=381816509,7&country=BR&lang=en_us", 200, Some("itunes-search-podcast.json"))]);
+        let all = pictures(&rec, Podcast, &["381816509".into(), "7".into()]).unwrap();
+        assert_eq!(all.len(), 3);
+        assert!(all.iter().any(|(code, url)| code == "381816509" && url.ends_with("/300x300bb.jpg")));
     }
 
     #[test]

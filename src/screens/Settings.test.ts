@@ -898,6 +898,15 @@ test("turning_a_type_on_offers_its_catalog_once", async () => {
   expect(screen.queryByText(/can be searched on this computer/)).toBeNull();
 });
 
+test("the_offer_of_a_catalog_of_a_part_of_a_type_says_which_part", async () => {
+  vi.mocked(api.catalogsState).mockResolvedValue([catalog("vndb")]);
+  vi.mocked(api.sourcesState).mockResolvedValue([served("vndb")]);
+  offline("game");
+  open("menu");
+  await turnOn("game");
+  expect(await screen.findByText(offered("Visual novels", "VNDB"))).toBeTruthy();
+});
+
 /** One toggle, then waits until the offer was computed (both reads answered) before looking. */
 async function noOfferAfter(type: MediaType, refused = false) {
   vi.mocked(api.sourcesState).mockClear();

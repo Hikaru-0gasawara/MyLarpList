@@ -12,7 +12,7 @@ use flate2::read::MultiGzDecoder;
 use rusqlite::{Connection, InterruptHandle};
 
 use super::fetch::{sql_full, write_error};
-use super::{ignore_missing, CatalogError, Catalogs, Step, STAMP};
+use super::{remove_all, CatalogError, Catalogs, Step, HALF, STAMP};
 
 pub const SCHEMA: &str = "
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
@@ -29,7 +29,7 @@ CREATE VIRTUAL TABLE work_text USING fts5(title, original_title, creator, also,
 /// Written in `meta` as `schema`. A Catalog of any other version reads as not downloaded: raise it when `SCHEMA` changes, but not for an index, without which the older ones still read, only slower.
 pub const VERSION: &str = "1";
 
-const BUF: usize = 1 << 20;
+pub(super) const BUF: usize = 1 << 20;
 const MAX_LINE: usize = 4 << 20;
 const BATCH: u64 = 50_000;
 
@@ -46,7 +46,7 @@ impl From<rusqlite::Error> for CatalogError {
     }
 }
 
-/// A Catalog being built in `<id>.next.db`, with its scratch tables in `<id>.scratch.db`. Both go away unless `finish` worked.
+/// A Catalog being built in `<id>.next.db`, with its scratch tables in `<id>.scratch.db`. All that `HALF` names goes away unless `finish` worked.
 pub struct Build {
     pub conn: Connection,
     id: &'static str,
@@ -60,12 +60,12 @@ impl Build {
     }
 
     fn remove_files(dir: &Path, id: &str) -> Result<(), CatalogError> {
-        for ext in ["next.db", "scratch.db"] {
-            let p = Self::named(dir, id, ext);
-            ignore_missing(fs::remove_file(&p))?;
-            ignore_missing(fs::remove_file(format!("{}-journal", p.display())))?;
-        }
-        Ok(())
+        remove_all(HALF.iter().flat_map(|ext| [Self::named(dir, id, ext), Self::named(dir, id, &format!("{ext}-journal"))]))
+    }
+
+    /// Where an importer may unpack a download that can only be read from the disk. It removes the file when it is done with it.
+    pub fn unpacked(&self) -> PathBuf {
+        Self::named(&self.dir, self.id, "unpacked.db")
     }
 
     pub fn begin(dir: &Path, id: &'static str) -> Result<Build, CatalogError> {
@@ -125,9 +125,19 @@ impl Tally {
     }
 }
 
-struct Counted {
+/// A downloaded file that counts what was read of it.
+pub struct Counted {
     file: File,
-    read: Arc<AtomicU64>,
+    pub read: Arc<AtomicU64>,
+    pub total: u64,
+}
+
+impl Counted {
+    pub fn open(path: &Path) -> io::Result<Counted> {
+        let file = File::open(path)?;
+        let total = file.metadata()?.len();
+        Ok(Counted { file, read: Arc::default(), total })
+    }
 }
 
 impl Read for Counted {
@@ -139,8 +149,8 @@ impl Read for Counted {
 }
 
 /// The lines of a gzipped or plain text file.
-pub struct Lines {
-    reader: Box<dyn BufRead>,
+pub struct Lines<'a> {
+    reader: Box<dyn BufRead + 'a>,
     file: &'static str,
     read: Arc<AtomicU64>,
     total: u64,
@@ -149,24 +159,17 @@ pub struct Lines {
     tally: Tally,
 }
 
-impl Lines {
+impl<'a> Lines<'a> {
     /// With a `header`, the first line has to be that exact line.
-    pub fn open(path: &Path, file: &'static str, header: Option<&str>) -> Result<Lines, CatalogError> {
+    pub fn open(path: &Path, file: &'static str, header: Option<&str>) -> Result<Lines<'static>, CatalogError> {
         let bad = |_| CatalogError::BadFile(file);
-        let mut f = File::open(path).map_err(bad)?;
-        let total = f.metadata().map_err(bad)?.len();
+        let mut src = Counted::open(path).map_err(bad)?;
         let mut magic = [0u8; 2];
         // A server may send the file already unpacked, so look at the bytes, not the name.
-        let gzip = f.read_exact(&mut magic).is_ok() && magic == [0x1f, 0x8b];
-        f.seek(SeekFrom::Start(0)).map_err(bad)?;
-        let read = Arc::new(AtomicU64::new(0));
-        let src = Counted { file: f, read: read.clone() };
-        let reader: Box<dyn BufRead> = if gzip {
-            Box::new(BufReader::with_capacity(BUF, MultiGzDecoder::new(BufReader::with_capacity(BUF, src))))
-        } else {
-            Box::new(BufReader::with_capacity(BUF, src))
-        };
-        let mut lines = Lines { reader, file, read, total, buf: Vec::new(), line: String::new(), tally: Tally::default() };
+        let gzip = src.file.read_exact(&mut magic).is_ok() && magic == [0x1f, 0x8b];
+        src.file.seek(SeekFrom::Start(0)).map_err(bad)?;
+        let (read, total) = (src.read.clone(), src.total);
+        let mut lines = if gzip { Lines::over(MultiGzDecoder::new(BufReader::with_capacity(BUF, src)), file, read, total) } else { Lines::over(src, file, read, total) };
         if let Some(header) = header {
             if lines.next_line()? != Some(header) {
                 return Err(CatalogError::BadFile(file));
@@ -174,6 +177,11 @@ impl Lines {
             lines.tally = Tally::default();
         }
         Ok(lines)
+    }
+
+    /// The lines of what `reader` gives, a part of the download `file`, which has `total` bytes and counts the ones read in `read`.
+    pub fn over(reader: impl Read + 'a, file: &'static str, read: Arc<AtomicU64>, total: u64) -> Lines<'a> {
+        Lines { reader: Box::new(BufReader::with_capacity(BUF, reader)), file, read, total, buf: Vec::new(), line: String::new(), tally: Tally::default() }
     }
 
     /// Reads one line into `buf`: `None` at the end, `Some(false)` for a line over 4 MiB that was dropped.
@@ -428,6 +436,15 @@ mod tests {
         assert!(matches!(r, Err(CatalogError::DiskFull)), "{r:?}");
         drop(build);
         assert!(!d.path().join("imdb.next.db").exists() && !d.path().join("imdb.scratch.db").exists());
+    }
+
+    #[test]
+    fn a_file_that_will_not_go_does_not_keep_the_others() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir(d.path().join("imdb.next.db")).unwrap(); // no file, so it is not removed as one
+        std::fs::write(d.path().join("imdb.unpacked.db"), "large").unwrap();
+        assert!(Build::remove_files(d.path(), "imdb").is_err());
+        assert!(!d.path().join("imdb.unpacked.db").exists());
     }
 
     #[test]

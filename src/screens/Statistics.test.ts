@@ -4,6 +4,7 @@ import * as api from "../lib/api";
 import { formatDay } from "../lib/dates";
 import { app, start } from "../lib/state.svelte";
 import { t } from "../lib/strings";
+import { modals } from "../lib/test-dialog";
 import { LIBRARY } from "../lib/test-settings";
 import { card } from "../lib/test-works";
 import type { Stats } from "../lib/types";
@@ -47,6 +48,7 @@ const STATS: Stats = {
 
 // The fixture days are in December 2026: the squares are drawn only inside "this year" on the clock.
 beforeEach(async () => {
+  modals();
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(2026, 11, 5, 12, 0));
   vi.resetAllMocks();
@@ -59,10 +61,21 @@ beforeEach(async () => {
 });
 afterEach(() => vi.useRealTimers());
 
+const funnel = () => screen.getByRole("button", { name: new RegExp(`^${t.filter.title}`) });
+const filters = () => within(screen.getByRole("dialog", { name: t.filter.title }));
+/** Checks these in the window of filters. */
+async function check(...names: string[]) {
+  funnel().focus(); // as a real click does
+  await fireEvent.click(funnel());
+  for (const name of names) await fireEvent.click(filters().getByLabelText(name));
+}
+const showIt = () => fireEvent.click(filters().getByRole("button", { name: t.filter.apply }));
+
 test("it asks for the types that are on, this year, and without any hours opens with what was finished", async () => {
   render(Statistics);
   const opening = await screen.findByText((_, e) => e?.classList.contains("big") === true);
   expect(opening.textContent).toBe("You finished 12 movies, 5 anime and 3 books.");
+  expect(opening.nextElementSibling?.textContent?.trim()).toBe(t.stats.periods.this_year);
   expect(api.getStats).toHaveBeenCalledWith(["movie", "series", "anime", "manga", "book"], "this_year");
   expect(screen.getByRole("heading", { name: t.stats.days.title })).toBeTruthy();
   expect(screen.getByRole("heading", { name: t.stats.pile.title })).toBeTruthy();
@@ -71,6 +84,7 @@ test("it asks for the types that are on, this year, and without any hours opens 
 test("more than three types end with a count of the rest", () => {
   expect(t.stats.finished([["movie", 5], ["anime", 4], ["book", 3], ["game", 2], ["manga", 1]], t.types)).toBe("You finished 5 movies, 4 anime, 3 books and 3 more.");
   expect(t.stats.finished([["music", 2]], t.types)).toBe("You finished 2 albums.");
+  expect(t.stats.finished([["music", 2]], t.types, t.stats.whenLast12)).toBe("You finished 2 albums in the last 12 months.");
 });
 
 test("a time range with nothing says so, and shows no chart", async () => {
@@ -80,13 +94,32 @@ test("a time range with nothing says so, and shows no chart", async () => {
   expect(screen.queryByRole("heading", { name: t.stats.days.title })).toBeNull();
 });
 
-test("choosing another time range or type asks again", async () => {
+test("one button opens the time range and the type, and both are asked together only when they are used", async () => {
   render(Statistics);
   await screen.findByRole("heading", { name: t.stats.days.title });
-  await fireEvent.change(screen.getByLabelText(t.stats.range), { target: { value: "y:2025" } });
-  await vi.waitFor(() => expect(api.getStats).toHaveBeenLastCalledWith(expect.anything(), { year: 2025 }));
-  await fireEvent.change(screen.getByLabelText(t.stats.type), { target: { value: "book" } });
+  expect(funnel().getAttribute("aria-label")).toBe(t.filter.title);
+  vi.mocked(api.getStats).mockResolvedValue({ ...structuredClone(STATS), years: [2026], finished_by_type: [["book", 3]] });
+  await check("2025", "Books");
+  expect(api.getStats).toHaveBeenCalledTimes(1);
+  await fireEvent.click(filters().getByRole("button", { name: t.form.cancel }));
+  expect(api.getStats).toHaveBeenCalledTimes(1);
+  await check();
+  expect(filters().getByLabelText<HTMLInputElement>(t.stats.periods.this_year).checked, "Cancel leaves it as it was").toBe(true);
+  for (const name of ["2025", "Books"]) await fireEvent.click(filters().getByLabelText(name));
+  await showIt();
   await vi.waitFor(() => expect(api.getStats).toHaveBeenLastCalledWith(["book"], { year: 2025 }));
+  expect(api.getStats).toHaveBeenCalledTimes(2);
+  expect(funnel().getAttribute("aria-label")).toBe(t.filter.on(2));
+  expect(document.activeElement).toBe(funnel());
+  await vi.waitFor(() => expect(document.querySelector(".big")?.textContent).toBe("You finished 3 books."));
+  expect(screen.getByText("2025"), "the line under it says the time range").toBeTruthy();
+  // Books have nothing in 2025, but other types do: the year is still there. Clear goes back to the first choices.
+  await fireEvent.click(funnel());
+  expect(filters().getByLabelText<HTMLInputElement>("2025").checked).toBe(true);
+  await fireEvent.click(filters().getByRole("button", { name: t.filter.clear }));
+  await showIt();
+  await vi.waitFor(() => expect(api.getStats).toHaveBeenLastCalledWith(["movie", "series", "anime", "manga", "book"], "this_year"));
+  expect(funnel().getAttribute("aria-label")).toBe(t.filter.title);
 });
 
 test("a focused day square says the date and the number", async () => {
@@ -268,12 +301,13 @@ test("the top content is by score, time or days, and a line opens its work", asy
   render(Statistics);
   // The time first, and what was finished after it. A work without a length is not one of those the time was spent with.
   const opening = await screen.findByText((_, e) => e?.classList.contains("big") === true);
-  expect(opening.textContent).toBe("You spent 6 hours with 3 different works.");
+  expect(opening.textContent).toBe("You spent 6 hours with 3 different titles.");
   expect([...opening.querySelectorAll("em")].map((e) => e.textContent)).toEqual(["6", "3"]);
-  expect(opening.nextElementSibling?.textContent).toMatch(/^\s*You finished .*\.$/);
-  await fireEvent.change(screen.getByLabelText(t.stats.type), { target: { value: "movie" } });
+  expect(opening.nextElementSibling?.textContent).toMatch(/^\s*You finished .* in 2026\.$/);
+  await check("Movies");
+  await showIt();
   expect(screen.getByText((_, e) => e?.classList.contains("big") === true).textContent).toBe("You spent 6 hours with 3 different movies.");
-  expect(t.stats.spent(4000, 357, "all", t.types)).toBe("You spent 4,000 hours with 357 different works");
+  expect(t.stats.spent(4000, 357, "all", t.types)).toBe("You spent 4,000 hours with 357 different titles");
   expect(t.stats.spent(1, 1, "music", t.types)).toBe("You spent 1 hour with 1 album");
   const box = await region(t.stats.content.title);
   expect(lines(box)).toEqual(["Hereditary", "Dracula", "It", "Smile"]);

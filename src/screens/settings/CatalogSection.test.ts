@@ -82,6 +82,11 @@ test("installed_shows_size_date_update_and_delete", () => {
   expect(button(c.delete)).toBeTruthy();
 });
 
+test("a_catalog_of_a_part_of_a_type_says_which_part", () => {
+  show("vndb", base("vndb"));
+  expect(screen.getByText(c.offer("visual novels"))).toBeTruthy();
+});
+
 test("manami_has_no_update", () => {
   show("manami", base("manami", { installed: { bytes: 59_000_000, built_at: "2026-07-01T10:00:00", cast: false } }));
   expect(screen.queryByRole("button", { name: c.update })).toBeNull();

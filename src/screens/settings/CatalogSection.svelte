@@ -15,7 +15,7 @@
 
   const uid = $props.id();
   const c = t.sources.catalog;
-  const types = $derived(info.types.map((x) => t.types[x].many.toLowerCase()).join(" and "));
+  const types = $derived(info.catalogPart ?? info.types.map((x) => t.types[x].many.toLowerCase()).join(" and "));
   let card = $state<HTMLElement>();
   let sure = $state<Confirm>();
   let refused = $state("");

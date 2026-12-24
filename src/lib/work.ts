@@ -82,6 +82,7 @@ const PAGES: Record<string, (code: string, type: MediaType) => string> = {
   vndb: (c) => `https://vndb.org/${c}`,
   musicbrainz: (c) => `https://musicbrainz.org/release-group/${c}`,
   itunes: (c, type) => (type === "music" ? `https://music.apple.com/br/album/${c}` : type === "podcast" ? `https://podcasts.apple.com/podcast/id${c}` : `https://books.apple.com/us/audiobook/id${c}`),
+  podcastindex: (c) => `https://podcastindex.org/podcast/${c}`,
   youtube: (c) => `https://www.youtube.com/watch?v=${c}`,
   comicvine: (c) => `https://comicvine.gamespot.com/volume/4050-${c}/`,
   gcd: (c) => `https://www.comics.org/series/${c}/`,

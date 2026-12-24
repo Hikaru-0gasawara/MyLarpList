@@ -35,7 +35,7 @@ The outside service a Work's data comes from, such as TMDB, MyAnimeList or Open 
 _Avoid_: Provider, API, database
 
 **Catalog**:
-A downloaded copy of a Source's list of Works, kept on your computer, so searching it sends nothing out.
+A downloaded copy of a Source's list of Works, kept on your computer and searched there.
 _Avoid_: Dump, database, cache
 
 **Pass**:

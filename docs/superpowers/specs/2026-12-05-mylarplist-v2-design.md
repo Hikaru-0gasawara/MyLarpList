@@ -111,9 +111,9 @@ Substitui a tabela de fontes da versão 1. As escolhas mais novas, os termos lid
 | Mangá | **MangaDex**: capa, autores, últimos capítulos, nota. **MangaUpdates**: busca, nota, lançamentos. **MangaBaka**: busca, sinopse, volumes, nota | MyAnimeList: nota oficial e relações | nenhum; o MangaBaka tem um arquivo diário | MangaDex e MangaUpdates | MyAnimeList com chave; sem ela, a do MangaUpdates |
 | Livro | **Open Library**: busca, capa, autores com foto, nota. **BrasilAPI**: sinopse em português pelo ISBN. **NeoDB**: nota | Hardcover, opcional | Open Library | Open Library "em alta"; não existe lista de livros futuros | Open Library, depois NeoDB |
 | Quadrinho | **Grand Comics Database**: séries, edições, capas e criadores, cerca de dez obras por hora. Wikipedia: busca e sinopse | **Comic Vine**: sinopses, capas, personagens, criadores | nenhum | nenhuma lista | nenhuma |
-| Música | **MusicBrainz** e **Cover Art Archive**: álbum, faixas, gêneros, gravadora, capa. **ListenBrainz**: discos em alta. **Apple Music**: a segunda busca, com faixas e gravadora. Wikipedia: sinopse, produtores e Metacritic. **NeoDB**: nota | fanart.tv (logo do artista), Discogs (nota) | nenhum: o do MusicBrainz exige um banco de 7 GB | ListenBrainz | Metacritic, depois NeoDB e MusicBrainz |
-| Jogo | **Steam**: busca, texto em português, capa, avaliações e Metacritic. **VNDB** para visual novels. Wikipedia e Wikidata: jogos fora da Steam, direção, produção, Metacritic e OpenCritic. **NeoDB**: nota | **IGDB**: jogos de console e antigos, personagens, trailer, tempo para zerar. SteamGridDB: logos fora da Steam. Steam Web API: biblioteca e horas jogadas | VNDB | Steam: novos e "em breve"; IGDB com chave | Metacritic, depois OpenCritic, VNDB, IGDB, Steam e NeoDB |
-| Podcast | **Apple Podcasts** e o feed RSS do programa, com todos os episódios. **NeoDB**: nota | Podcast Index (opcional) | Podcast Index | o RSS de cada programa | NeoDB, quando tem |
+| Música | **MusicBrainz** e **Cover Art Archive**: álbum, faixas, gêneros, gravadora, capa. **ListenBrainz**: discos em alta. **Apple Music**: a segunda busca, com faixas e gravadora. Wikipedia: sinopse, produtores e Metacritic. **NeoDB**: nota | nenhuma; fanart.tv e Discogs não estão previstos | nenhum: o do MusicBrainz exige um banco de 7 GB | ListenBrainz | Metacritic, depois NeoDB e MusicBrainz |
+| Jogo | **Steam**: busca, texto em português, capa, avaliações e Metacritic. **VNDB** para visual novels. Wikipedia e Wikidata: jogos fora da Steam, direção, produção, Metacritic e OpenCritic. **NeoDB**: nota | **IGDB**: jogos de console e antigos, personagens, trailer, tempo para zerar. SteamGridDB e Steam Web API não estão previstos | VNDB | Steam: novos e "em breve"; IGDB com chave | Metacritic, depois OpenCritic, VNDB, IGDB, Steam e NeoDB |
+| Podcast | **Apple Podcasts** e o feed RSS do programa, com todos os episódios. **NeoDB**: nota | nenhuma | Podcast Index | o RSS de cada programa | NeoDB, quando tem |
 | Audiolivro | **LibriVox**: domínio público, com capítulos e leitores. **Apple Books**: os comerciais. Wikipedia: o livro que é lido, com sinopse, autor e personagens | nenhuma | nenhum | os mais ouvidos da Apple; os futuros não têm lista | nenhuma |
 | Jogo de tabuleiro | Wikipedia e Wikidata: os mais conhecidos | **BoardGameGeek** (token): tudo | nenhum | nenhuma lista | BoardGameGeek |
 | Vídeo | **YouTube**, colando o link na busca: título, canal, miniatura | YouTube Data API: duração e data | nenhum | não se aplica | nenhuma |
@@ -141,15 +141,15 @@ Um catálogo é a cópia de uma fonte guardada no computador. Com ele, a busca d
 |---|---|---|---|
 | IMDb | filme e série: títulos, episódios, notas | cerca de 825 MB, com os títulos do Brasil e de Portugal; o elenco por nome acrescenta cerca de 1,1 GB | todo dia |
 | Open Library | livro: obras, autores, notas | cerca de 3,4 GB | todo mês |
-| VNDB | visual novel | a medir | todo dia |
-| Podcast Index | podcast | cerca de 1,85 GB | toda semana |
+| VNDB | visual novel | cerca de 196 MB | todo dia |
+| Podcast Index | podcast | cerca de 1,9 GB, e cerca de 8,7 GB livres no disco durante a construção | toda semana |
 | manami | anime antigo | cerca de 60 MB | parado desde julho de 2026 |
 
 - **Nada é baixado sem a pessoa pedir.** O cartão da fonte mostra o tamanho e um botão de baixar. Ao ligar um tipo pela primeira vez, o app oferece o catálogo daquele tipo **(minha)**. O IMDb permite a cópia para uso pessoal; baixar só quando a pessoa pede é a leitura mais prudente dos termos dele.
 - O app guarda só os campos que usa, num arquivo SQLite próprio dentro da pasta de dados. Esse arquivo fica **fora da cópia de segurança**, porque dá para baixar de novo **(minha)**.
 - A busca olha primeiro o catálogo e depois cada fonte pronta, cada uma numa fileira própria **(2026-12-22)**. A fonte ao vivo também é chamada para os detalhes da obra escolhida (imagens, sinopse).
 - Renovação ao abrir o app, em segundo plano, com o andamento visível no cartão: no máximo uma vez por semana para IMDb, VNDB e Podcast Index, e uma vez por mês para a Open Library. A pessoa pode desligar a renovação **(minha)**.
-- Nada tirado de um catálogo sai do computador ou entra no repositório.
+- Do que um catálogo acha, só saem os códigos dos resultados, para a fonte ligada que dá a capa. Ao abrir ou adicionar um resultado, os códigos, o título e quem fez a obra vão às fontes ligadas que a completam, como em qualquer obra. Nada tirado dele entra no repositório.
 
 ### Manter em dia
 
@@ -194,7 +194,7 @@ Fica em Settings, na aba Sources, e se inspira na do Floppy, que a pessoa testou
   - **Needs attention**: a chave falhou;
   - **Not available**: não dá para usar, com o motivo, por exemplo "os termos proíbem apps de lista", "o serviço acabou" ou "sem API pública";
   - **Not yet supported**: o app ainda não fala com ela; o cartão diz em que etapa chega, ou que não está previsto.
-- No topo há busca e três filtros: tipo de mídia, papel (dados ou importação), e "In use now" **(você)**. Este mostra só as fontes que funcionam agora: ligadas, com a chave salva quando precisam de uma, com pelo menos um dos seus tipos ligado e, quando a fonte é só um catálogo (IMDb e manami), com ele baixado. Uma chave recusada continua na lista, com o aviso.
+- No topo há busca e três filtros: tipo de mídia, papel (dados ou importação), e "In use now" **(você)**. Este mostra só as fontes que funcionam agora: ligadas, com a chave salva quando precisam de uma, com pelo menos um dos seus tipos ligado e, quando a fonte é só um catálogo (IMDb, manami e Podcast Index), com ele baixado. Uma chave recusada continua na lista, com o aviso.
 - Ao abrir um cartão, aparece **o que a fonte dá para cada tipo**: busca, detalhes, capa, logo, fundo, elenco, nota, lançamentos. Cada item vem marcado como ativo ou como dependente da chave. A ideia vem do Floppy.
 - Ao abrir um cartão também aparece **a conexão**:
   - o campo da chave, mascarado;
@@ -482,7 +482,7 @@ Tudo vale na hora, sem botão de salvar, como na versão 1. Cada aba mostra só 
 - **Collections** **(você, 2026-12-24)**: cada coleção é um cartão largo, com o nome grande, a descrição e as primeiras capas em leque.
 - **Journal** continua como na versão 1.
 - **Statistics** ganha os blocos de tempo gasto: o total, por tipo e por tema, com o selo de estimativa, e quanto do total é medido e quanto é estimado. Os outros blocos da versão 1 continuam, aplicados aos tipos novos quando fizer sentido.
-- **A página Statistics de 2026-12-23 e 2026-12-24 (você):** abre com o número grande, "You spent 4,000 hours with 357 different works", que muda com o tipo filtrado ("…with 30 different movies"); "You finished…" vem abaixo, menor. As horas contam as obras terminadas pela duração das fontes, as em andamento até onde a pessoa foi e os jogos pelas horas escritas **(minha)**. À direita ficam os dois filtros, de tempo e de tipo, à direita, com ícone e só o valor escolhido. A palavra "period" saiu. Os números são quatro cartões iguais, com um símbolo cada; os da pilha ficam no painel dela. Logo abaixo vem o ano inteiro, um quadrado por dia. Depois vêm os destaques em capas, **Top content** e **Top interests**, a história de cada mês, os líderes de cada função com as obras deles, a atividade por mês, dia da semana e hora, a atividade por tipo, e todos os gráficos que já existiam. A referência é a página do Floppy, da qual só as ideias foram usadas.
+- **A página Statistics de 2026-12-23 e 2026-12-24 (você):** abre com o número grande, "You spent 4,000 hours with 357 different titles", que cabe em uma linha só e muda com o tipo filtrado ("…with 30 different movies"); "You finished…" vem abaixo, menor, e diz o período. As horas contam as obras terminadas pela duração das fontes, as em andamento até onde a pessoa foi e os jogos pelas horas escritas **(minha)**. À direita, um só botão de funil abre a janela de filtros, a mesma do Discover e das listas, com o tempo e o tipo. A palavra "period" saiu. Os números são quatro cartões iguais, com um símbolo cada; os da pilha ficam no painel dela. Logo abaixo vem o ano inteiro, um quadrado por dia. Depois vêm os destaques em capas, **Top content** e **Top interests**, a história de cada mês, os líderes de cada função com as obras deles, a atividade por mês, dia da semana e hora, a atividade por tipo, e todos os gráficos que já existiam. A referência é a página do Floppy, da qual só as ideias foram usadas.
 - As cores dos tipos num gráfico são oito, sempre as mesmas, conferidas para daltonismo sobre o painel claro e o escuro; os quatro tipos mais raros dividem um cinza **(minha)**.
 - Na etapa A, essas três páginas funcionam com o que o app já guarda: situação, nota, passadas e eventos. Os blocos que dependem de partes ou de fontes aparecem quando elas chegam.
 

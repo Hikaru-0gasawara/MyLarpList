@@ -169,3 +169,5 @@ export const syncWork = (id: number) => invoke<string | null>("sync_work", { id 
 export const searchThumb = (source: string, url: string) => invoke<string>("search_thumb", { source, url });
 /** The same for a Catalog result, which has no address: a ready Source is asked by its code. Null when none gives a picture. */
 export const catalogThumb = (mediaType: MediaType, source: string, code: string) => invoke<string | null>("catalog_thumb", { mediaType, source, code });
+/** The addresses of the pictures of these results of a Catalog, by code, when a Source gives them all in one call. The others come from `catalogThumb`. */
+export const catalogPictures = (mediaType: MediaType, source: string, codes: string[]) => invoke<Record<string, string>>("catalog_pictures", { mediaType, source, codes });

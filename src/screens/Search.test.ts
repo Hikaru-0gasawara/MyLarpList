@@ -408,6 +408,22 @@ test("a_catalog_hit_asks_for_its_picture_by_code_and_a_live_one_by_its_address",
   expect(vi.mocked(api.searchThumb).mock.calls).toEqual([["tvmaze", url]]);
 });
 
+test("the_covers_of_a_catalog_row_come_in_one_call_when_a_source_gives_them_so", async () => {
+  app.settings = { ...app.settings, menu_types: app.settings.menu_types.map((x) => (x.key === "game" ? { ...x, shown: true } : x)) };
+  const url = "https://t.vndb.org/cv.t/12/1.jpg";
+  vi.mocked(api.catalogPictures).mockResolvedValue({ "vndb-Snow Harbor": url });
+  vi.mocked(api.searchThumb).mockResolvedValue("vndb-1.jpg");
+  vi.mocked(api.thumbUrl).mockImplementation((name) => `asset://search/${name}`);
+  answer(() => here("vndb", found("game", "vndb", "Snow Harbor"), found("game", "vndb", "Red Cellar")));
+  app.search.type = "game";
+  await typeText("harbor");
+  await enter();
+  await vi.waitFor(async () => expect((await open("Snow Harbor", "Game, 2018")).querySelector("img")?.getAttribute("src")).toBe("asset://search/vndb-1.jpg"));
+  expect((await open("Red Cellar", "Game, 2018")).querySelector(".drawn")).toBeTruthy();
+  expect(vi.mocked(api.catalogPictures).mock.calls).toEqual([["game", "vndb", ["vndb-Snow Harbor", "vndb-Red Cellar"]]]);
+  expect(screen.getByText("Visual novels were searched on this computer.")).toBeTruthy();
+});
+
 // Each type asks every ready Source, one after the other, each in a row of its own.
 
 test("each_type_asks_the_next_ready_source_and_shows_its_own_row", async () => {

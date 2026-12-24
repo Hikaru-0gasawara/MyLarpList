@@ -30,9 +30,11 @@ type Popular = fn(&dyn Fetch, Option<&str>, MediaType, u32, bool) -> Result<(Vec
 type Read = fn(&dyn Fetch, Option<&str>, MediaType, &str) -> Result<Details, NetError>;
 /// The address of the small picture of the work with this code.
 type Picture = fn(&dyn Fetch, Option<&str>, MediaType, &str) -> Result<Option<String>, NetError>;
+/// The same for many works at once: the codes that have one, each with its address.
+type Pictures = fn(&dyn Fetch, MediaType, &[String]) -> Result<Vec<(String, String)>, NetError>;
 type Lookup = fn(&dyn Fetch, Option<&str>, MediaType, &[(String, String)]) -> Result<Option<Details>, NetError>;
 
-// The roles. `imdb` and `manami` are only Catalogs: neither answers live.
+// The roles. `imdb`, `manami` and `podcastindex` are only Catalogs: none of them answers live.
 /// The Sources that answer a search and read the whole record of a result.
 static ANSWER: [(&str, Search, Read); 19] = [
     ("tmdb", tmdb::search, tmdb::details),
@@ -104,6 +106,9 @@ static PICTURE: [(&str, &str, Picture); 5] = [
     (wikipedia::ID, "imdb", wikipedia::picture),
 ];
 
+/// The Sources that take few calls, and give the pictures of all the results of a Catalog in one: the Catalog, and the Source.
+static PICTURES: [(&str, &str, Pictures); 2] = [("vndb", "vndb", vndb::pictures), ("podcastindex", "itunes", itunes::pictures)];
+
 /// A Source of the type that only fills gaps in it: TMDB has the anime among its series, and does not tell them apart in a search.
 /// Its code is not the work's own either: the seasons of an anime are one series there, and each is a work here.
 fn only_fills(id: &str, t: MediaType) -> bool {
@@ -168,7 +173,7 @@ pub struct AddPlan {
     pub(crate) known: Vec<(String, String)>,
     /// Where to watch is kept for this country only (the settings' `watch_country`), so `merge` counts another as not sent.
     country: String,
-    /// A Source that fills gaps was left out, its daily cap spent.
+    /// A Source that fills gaps was left out: its daily cap is spent, or it asked to slow down.
     capped: bool,
 }
 
@@ -494,9 +499,9 @@ pub fn offer(conn: &Connection, vault: &dyn Vault, settings: &Settings, t: Media
     Ok(())
 }
 
-/// The Catalog of `plan_catalog`, when it counts votes: manami does not.
+/// The Catalog of `plan_catalog`, when it has a list of the best known works of the type: manami and the Podcast Index count no votes, and the one of VNDB has only a small part of the games.
 pub fn plan_known(settings: &Settings, catalogs: &Catalogs, t: MediaType) -> Option<&'static CatalogDef> {
-    plan_catalog(settings, catalogs, t).filter(|def| def.id != "manami")
+    plan_catalog(settings, catalogs, t).filter(|def| ["imdb", "openlibrary"].contains(&def.id))
 }
 
 /// The works with the most votes in the Catalog of the type. Reads the Catalog's own file: never with the list locked, never on the async thread.
@@ -562,28 +567,26 @@ pub fn finish_popular(conn: &Connection, mut reply: DiscoverReply, failed: Optio
 /// What an add asks. A work already listed under the result's own code is answered without a call.
 pub fn plan_add(conn: &Connection, vault: &dyn Vault, settings: &Settings, catalog: Option<&'static CatalogDef>, t: MediaType, source: &str, code: &str, today: NaiveDate) -> Result<AddPlan, SourceError> {
     let listed = conn.query_row("SELECT work_id FROM work_code WHERE source = ?1 AND code = ?2", [source, code], |r| r.get(0)).optional()?;
-    plan_fetch(conn, vault, settings, catalog, t, source, code, listed, today)
+    plan_fetch(conn, vault, settings, catalog, t, source, code, listed, today, &[])
 }
 
 /// The base of the result and who fills its gaps. `catalog` is what `plan_catalog` answered for the type.
-/// A live base is filled by every other ready Source of the type, in the order, and by the Catalog in its place; a Catalog base by every ready Source that fills gaps, its own included.
-/// Every call is counted; one over its daily cap is left out. With `existing`, nothing is asked or counted.
-pub(crate) fn plan_fetch(conn: &Connection, vault: &dyn Vault, settings: &Settings, catalog: Option<&'static CatalogDef>, t: MediaType, source: &str, code: &str, existing: Option<i64>, today: NaiveDate) -> Result<AddPlan, SourceError> {
+/// A live base is filled by every other ready Source of the type, in the order, and in its place by the Catalog of one that cannot be asked live. A Catalog base is filled by every ready Source that fills gaps, its own first: it knows best what its Catalog leaves out.
+/// Every call is counted; one over its daily cap is left out, and so is what a Source in `busy` would fill: it asked to slow down. With `existing`, nothing is asked or counted.
+pub(crate) fn plan_fetch(conn: &Connection, vault: &dyn Vault, settings: &Settings, catalog: Option<&'static CatalogDef>, t: MediaType, source: &str, code: &str, existing: Option<i64>, today: NaiveDate, busy: &[&str]) -> Result<AddPlan, SourceError> {
     let order = in_order(settings, t);
     let at = order.iter().position(|d| d.id == source).ok_or(SourceError::Said("That Source does not serve this type of work."))?;
     let def = order[at];
     let asked = still_ready(conn, vault, settings, def)?;
     let read = answering(source, t).map(|(_, read)| read);
-    // The Catalog is the base when it is downloaded, or when its Source reads nothing live (IMDb, manami).
+    // The Catalog is the base when it is downloaded, or when its Source reads nothing live (IMDb, manami, Podcast Index).
     let base = match (catalog.filter(|c| c.id == source).or_else(|| catalog::def(source).filter(|_| read.is_none())), read) {
         (Some(own), _) => Base::Catalog(own),
         (None, Some(read)) => Base::Live(asked, read),
         (None, None) => return Err(SourceError::Said("That Source does not search for works.")),
     };
-    let (fills, catalog) = match base {
-        Base::Live(..) => (&order[..], catalog),
-        Base::Catalog(_) => (&order[..], None),
-    };
+    let catalog = catalog.filter(|_| matches!(base, Base::Live(..)));
+    let (own, others): (Vec<_>, Vec<_>) = order.iter().copied().partition(|d| d.id == source);
     let mut plan = AddPlan { t, code: code.to_owned(), base, fill: vec![], existing, known: vec![], country: settings.watch_country.clone(), capped: false };
     if existing.is_some() {
         return Ok(plan);
@@ -591,17 +594,22 @@ pub(crate) fn plan_fetch(conn: &Connection, vault: &dyn Vault, settings: &Settin
     if let Base::Live(..) = plan.base {
         count_call(conn, def.id, today)?;
     }
-    for &def in fills {
+    for def in own.into_iter().chain(others) {
         // A live base never shares its id with the Catalog: that case is a Catalog base.
         if def.id == source && matches!(plan.base, Base::Live(..)) {
             continue;
         }
-        if let Some(c) = catalog.filter(|c| c.id == def.id) {
+        // A Source that is asked anyway says more than its Catalog.
+        if let Some(c) = catalog.filter(|c| c.id == def.id && completing(c.id).is_none()) {
             plan.fill.push(Fill::Catalog(c));
             continue;
         }
         let Some(lookup) = completing(def.id) else { continue };
         let Some(asked) = ready(conn, vault, settings, def)? else { continue };
+        if busy.contains(&def.id) {
+            plan.capped = true;
+            continue;
+        }
         match count_call(conn, def.id, today) {
             Ok(()) => plan.fill.push(Fill::Live(asked, lookup)),
             // Over its daily cap: left out, and not "missed", since it was never asked.
@@ -952,6 +960,44 @@ pub fn run_picture(f: &dyn Fetch, data_dir: &Path, plan: &PicturePlan, t: MediaT
     let Some(url) = (plan.picture)(f, plan.asked.key(), t, &plan.code)? else { return Ok(None) };
     let (bytes, ext) = fetch_image(f, plan.asked.def.id, &url)?;
     Ok(covers::save_thumb(data_dir, &picture_name(source, code), &bytes, ext).ok())
+}
+
+/// Who gives the pictures of many Catalog results in one call, and how each is called in the Catalog and there.
+pub struct PicturesPlan {
+    pictures: Pictures,
+    codes: Vec<(String, String)>,
+}
+
+/// How each of these Catalog results is called at the Source that gives all their pictures at once. Empty: no Source does, or it knows none of them. Reads the Catalog's own file: never with the list locked.
+pub fn pictures_codes(catalogs: &Catalogs, t: MediaType, source: &str, codes: Vec<String>) -> Vec<(String, String)> {
+    let Some((_, by, _)) = PICTURES.iter().find(|p| p.0 == source) else { return vec![] };
+    let there = |code: &String| {
+        if *by == source {
+            return Some(code.clone());
+        }
+        let known = find::details(catalogs, catalog::def(source)?, t, code).ok()??;
+        known.codes.into_iter().find(|(s, _)| s == by).map(|(_, code)| code)
+    };
+    // As many as a search gives, and as VNDB answers at once.
+    codes.into_iter().take(100).filter_map(|code| Some((there(&code)?, code))).map(|(there, code)| (code, there)).collect()
+}
+
+/// The Source of the pictures, when it is ready, with its call counted.
+pub fn plan_pictures(conn: &Connection, vault: &dyn Vault, settings: &Settings, source: &str, codes: Vec<(String, String)>, today: NaiveDate) -> Result<Option<PicturesPlan>, SourceError> {
+    let Some((_, by, pictures)) = PICTURES.iter().find(|p| p.0 == source && !codes.is_empty()) else { return Ok(None) };
+    let def = SOURCES.iter().find(|s| s.id == *by).expect("a Source gives them");
+    if ready(conn, vault, settings, def)?.is_none() {
+        return Ok(None);
+    }
+    count_call(conn, def.id, today)?;
+    Ok(Some(PicturesPlan { pictures: *pictures, codes }))
+}
+
+/// The address of each picture, by the code in the Catalog. Needs no lock.
+pub fn run_pictures(f: &dyn Fetch, plan: &PicturesPlan, t: MediaType) -> Result<HashMap<String, String>, NetError> {
+    let asked: Vec<String> = plan.codes.iter().map(|(_, there)| there.clone()).collect();
+    let came: HashMap<String, String> = (plan.pictures)(f, t, &asked)?.into_iter().collect();
+    Ok(plan.codes.iter().filter_map(|(code, there)| Some((code.clone(), came.get(there)?.clone()))).collect())
 }
 
 /// A failed picture says nothing on the screen, but a refused key is marked, so the next pictures do not send it again.
@@ -1735,6 +1781,84 @@ mod tests {
         assert!(picture(&conn, &vault, &cat, d.path(), &kitsu, Anime, "manami", code).is_some());
         change(&conn, |s| s.sources_off = vec!["tmdb".into()]);
         assert_eq!(picture(&conn, &vault, &cat, d.path(), &none, Movie, "imdb", "tt0000001"), None, "a Source that is off gets no code");
+    }
+
+    #[test]
+    fn the_pictures_of_novels_and_of_podcasts_come_in_one_call() {
+        let (d, conn, vault) = setup();
+        let (_c, cat) = catalogs_with(&["vndb", "podcastindex"]);
+        let ask = |f: &dyn Fetch, t, source: &str, codes: &[&str]| {
+            let codes = pictures_codes(&cat, t, source, names(codes));
+            let plan = plan_pictures(&conn, &vault, &settings(&conn), source, codes, today()).unwrap()?;
+            Some(run_pictures(f, &plan, t).unwrap_or_default())
+        };
+        let vndb = |codes: &str| format!(r#"POST https://api.vndb.org/kana/vn {{"fields":"image{{thumbnail,sexual,violence}}","filters":["or",{codes}],"results":100}}"#);
+        let novels = vndb(r#"["id","=","v17"],["id","=","v2"]"#);
+        let got = ask(&Recorded::new(&[(&novels, 200, Some("vndb-search-ever17.json"))]), Game, "vndb", &["v17", "v2"]).unwrap();
+        assert_eq!(got.into_iter().collect::<Vec<_>>(), [("v17".to_string(), "https://t.vndb.org/cv.t/12/79412.jpg".to_string())], "only what was asked, by its code");
+        assert_eq!(calls(&conn, "vndb"), 1);
+        // Apple is asked by its own numbers, and the answer goes back to the codes of the Catalog. One that Apple does not have is not asked for.
+        Connection::open(cat.path("podcastindex")).unwrap().execute("UPDATE code SET code = '381816509' WHERE work = 11", []).unwrap();
+        let shows = "https://itunes.apple.com/lookup?id=381816509,700222&country=BR&lang=en_us";
+        let got = ask(&Recorded::new(&[(shows, 200, Some("itunes-search-podcast.json"))]), Podcast, "podcastindex", &["11", "13", "16"]).unwrap();
+        assert!(got.len() == 1 && got["11"].ends_with("/300x300bb.jpg"));
+        let url = &got["11"];
+        let file = thumb(&Recorded::new(&[(url, 200, Some("image-example.png"))]), d.path(), &[], "podcastindex", url).unwrap();
+        assert!(d.path().join("search").join(file).is_file());
+        assert_eq!(thumb(&Recorded::new(&[]), d.path(), &names(&["itunes"]), "podcastindex", &format!("{url}?2")).unwrap_err(), "That Source is off.", "it is a picture of Apple");
+        // Nobody is asked when there is no code for it, when the pictures come one by one, or when the Source is off.
+        let none = Recorded::new(&[]); // panics on any call
+        assert!(ask(&none, Podcast, "podcastindex", &["13"]).is_none() && ask(&none, Movie, "imdb", &["tt0133093"]).is_none());
+        change(&conn, |s| s.sources_off = names(&["itunes"]));
+        assert!(ask(&none, Podcast, "podcastindex", &["11"]).is_none());
+    }
+
+    #[test]
+    fn a_podcast_of_the_catalog_is_added_with_what_apple_says() {
+        let (d, mut conn, vault) = setup();
+        let (_c, cat) = catalogs_with(&["podcastindex"]);
+        Connection::open(cat.path("podcastindex")).unwrap().execute("UPDATE code SET code = '381816509' WHERE work = 11", []).unwrap();
+        let show = "https://itunes.apple.com/lookup?id=381816509&entity=podcastEpisode&limit=200&country=BR&lang=en_us";
+        let rec = Recorded::new(&[(show, 200, Some("itunes-podcast.json")), ("https://feeds.megaphone.fm/JNPD6227286900", 200, Some("itunes-feed-hand.xml"))]);
+        let (source, catalog, found) = search_in(&conn, &vault, &cat, &Recorded::new(&[]), Podcast, "harbor radio").unwrap();
+        assert_eq!((source, catalog, found_codes(&found)), (Some("podcastindex"), true, vec![("podcastindex", "11")]));
+        change(&conn, |s| s.sources_off = names(&["wikipedia", "neodb"]));
+        let s = settings(&conn);
+        let plan = plan_add(&conn, &vault, &s, plan_catalog(&s, &cat, Podcast), Podcast, "podcastindex", "11", today()).unwrap();
+        let fetched = run_fetch(&rec, &cat, &plan, |_| false);
+        let gathered = gather(&conn, &plan, fetched, now()).unwrap();
+        let id = save(&mut conn, d.path(), gathered, now()).unwrap().id;
+        let (title, total, year): (String, Option<i64>, Option<i64>) = conn.query_row("SELECT title, total, year FROM work WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap();
+        assert_eq!((title.as_str(), total, year), ("Night Harbor Radio", Some(4), Some(2006)), "Apple gives what the Catalog leaves for it");
+        assert_eq!(codes_of(&conn, id), pairs(&[("itunes", "381816509"), ("podcastindex", "11")]));
+        // Then it is known by either code.
+        let reply = search_skipping(&conn, &vault, &cat, &Recorded::new(&[]), Podcast, "harbor radio", &[]).unwrap();
+        assert_eq!((reply.found.len(), reply.in_list), (0, vec![id]));
+    }
+
+    #[test]
+    fn the_catalogs_of_a_part_of_a_type_give_no_list_and_leave_the_live_source_its_turn() {
+        let (_d, conn, vault) = setup();
+        let (_c, cat) = catalogs_with(&["vndb", "podcastindex"]);
+        let s = settings(&conn);
+        for t in [Game, Podcast] {
+            assert!(plan_catalog(&s, &cat, t).is_some() && plan_known(&s, &cat, t).is_none());
+        }
+        // A game of Steam that may be a novel is still asked about at VNDB, which says more than its Catalog.
+        let plan = plan_add(&conn, &vault, &s, plan_catalog(&s, &cat, Game), Game, "steam", "900100", today()).unwrap();
+        assert!(plan.fill.iter().any(|f| matches!(f, Fill::Live(asked, _) if asked.source() == "vndb")) && !plan.fill.iter().any(|f| matches!(f, Fill::Catalog(_))));
+        let plan = plan_add(&conn, &vault, &s, plan_catalog(&s, &cat, Podcast), Podcast, "itunes", "7", today()).unwrap();
+        assert!(plan.fill.iter().any(|f| matches!(f, Fill::Catalog(c) if c.id == "podcastindex")));
+    }
+
+    #[test]
+    fn what_a_catalog_leaves_out_is_asked_first_of_its_own_source() {
+        let (_d, conn, vault) = setup();
+        let (_c, cat) = catalogs_with(&["vndb"]);
+        let s = settings(&conn);
+        // Steam comes before VNDB for games, but it only knows its own edition of a novel, which may not be out yet.
+        let plan = plan_add(&conn, &vault, &s, plan_catalog(&s, &cat, Game), Game, "vndb", "v17", today()).unwrap();
+        assert_eq!(plan.sources(), ["vndb", "vndb", "steam", "neodb", "wikipedia"]);
     }
 
     #[test]

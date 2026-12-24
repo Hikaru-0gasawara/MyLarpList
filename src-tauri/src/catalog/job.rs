@@ -11,7 +11,7 @@ use rusqlite::InterruptHandle;
 
 use super::build::{finish, Build, Ctx};
 use super::fetch::{check_room, fetch_file, free_bytes, room_needed};
-use super::{def, imdb, manami, openlibrary, CatalogDef, CatalogError, Catalogs, JobView, Step, CATALOGS};
+use super::{def, imdb, manami, openlibrary, podcastindex, vndb, CatalogDef, CatalogError, Catalogs, JobView, Step, CATALOGS};
 use crate::net::Fetch;
 use crate::settings::Settings;
 
@@ -42,6 +42,8 @@ pub fn run_job(
             "imdb" => imdb::import(&build, &files, cast, ctx)?,
             "openlibrary" => openlibrary::import(&build, &files, ctx)?,
             "manami" => manami::import(&build, &files, ctx)?,
+            "vndb" => vndb::import(&build, &files, ctx)?,
+            "podcastindex" => podcastindex::import(&build, &files, ctx)?,
             other => return Err(CatalogError::Unreadable(other)),
         }
         (ctx.progress)(Step::Index, 0, None);
@@ -409,6 +411,21 @@ mod tests {
     }
 
     #[test]
+    fn a_downloaded_archive_becomes_a_catalog_and_leaves_nothing_behind() {
+        for (id, bytes) in [("vndb", vndb::sample()), ("podcastindex", podcastindex::sample())] {
+            let (d, c) = setup();
+            // The real one, but for the room it needs, which the disk of the test machine may not have.
+            let def: &'static CatalogDef = Box::leak(Box::new(CatalogDef { built_approx: SMALL, scratch_approx: 0, ..*def(id).unwrap() }));
+            std::fs::write(c.downloads().join(def.files[0].name), bytes).unwrap();
+            run(&c, &Recorded::new(&[]), def, false).unwrap(); // already downloaded: no call
+            assert!(c.installed(id).is_some());
+            let mut left: Vec<String> = std::fs::read_dir(d.path().join("catalogs")).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+            left.sort();
+            assert_eq!((left, leftovers(&c).len()), (vec!["downloads".to_string(), format!("{id}.db")], 0));
+        }
+    }
+
+    #[test]
     fn a_bad_file_keeps_the_old_catalog_and_is_downloaded_again() {
         let (_d, c) = setup();
         run(&c, &serving(&TINY), &TINY, false).unwrap();
@@ -493,10 +510,15 @@ mod tests {
         install(&c, "imdb", at(30) - Duration::days(6), false);
         install(&c, "openlibrary", at(30) - Duration::days(29), false);
         install(&c, "manami", at(30) - Duration::days(900), false);
+        install(&c, "vndb", at(30) - Duration::days(6), false);
+        install(&c, "podcastindex", at(30) - Duration::days(6), false);
         assert!(ids(&c).is_empty());
         install(&c, "imdb", at(30) - Duration::days(7), false);
         install(&c, "openlibrary", at(30) - Duration::days(30), false);
         assert_eq!(ids(&c), ["imdb", "openlibrary"]);
+        install(&c, "vndb", at(30) - Duration::days(7), false);
+        install(&c, "podcastindex", at(30) - Duration::days(7), false);
+        assert_eq!(ids(&c), ["imdb", "openlibrary", "vndb", "podcastindex"]);
     }
 
     #[test]

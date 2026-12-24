@@ -96,17 +96,6 @@ button.poster:not(:disabled):hover .art{transform:translateY(-3px)}
 .chip:hover{color:var(--ink);border-color:var(--dim)}
 .chip[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
 @media (forced-colors:active){.seg button[aria-pressed=true],.chip[aria-pressed=true]{outline:2px solid;outline-offset:-2px}} /* Windows takes the backgrounds away in high contrast */
-/* A choice that says only what is chosen, with an icon for what it is about: the list opens in the colors of the theme. */
-.pick{position:relative;display:inline-flex;align-items:center}
-.pick>svg.ic{position:absolute;left:13px;color:var(--accent);pointer-events:none}
-.pick select{appearance:base-select;display:inline-flex;align-items:center;gap:10px;min-height:2.75em;padding:0 14px 0 40px;border:1px solid var(--line);border-radius:calc(var(--r)*1.1);background:var(--panel);font-weight:600;cursor:pointer;transition:border-color .14s}
-.pick select:hover{border-color:color-mix(in srgb,var(--dim) 60%,var(--line))}
-.pick select::picker-icon{color:var(--dim);font-size:.7em}
-.pick ::picker(select){appearance:base-select;margin-top:6px;padding:6px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);color:var(--ink);box-shadow:var(--shade)}
-.pick option{padding:7px 12px;border-radius:calc(var(--r)*.6);font-weight:400}
-.pick option:is(:hover,:focus-visible){background:var(--raise);outline:0}
-.pick option:checked{font-weight:600}
-.pick option::checkmark{color:var(--accent)}
 /* A box in place of what a screen cannot show, with what to do about it. */
 .lack{display:flex;flex-wrap:wrap;gap:8px;padding:16px 18px;border:1px dashed var(--line);border-radius:var(--r);max-width:640px}
 .lack p{flex:1 0 100%;margin-bottom:4px;overflow-wrap:anywhere}

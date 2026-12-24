@@ -97,10 +97,14 @@ fn written(source: &str, code: &str) -> String {
     if source == "comicvine" { format!("4050-{code}") } else { code.to_string() }
 }
 
-/// An answer of theirs. One that is too busy says so in the answer itself, with a status of 200.
+/// An answer of theirs. One that is too busy says so in the answer itself, with a status of 200; any other error is of this question alone.
 fn ask(f: &dyn Fetch, url: &str) -> Result<Value, NetError> {
     let reply = get_json(f, url)?;
-    if reply["error"].is_object() { Err(NetError::Busy) } else { Ok(reply) }
+    match reply["error"]["code"].as_str() {
+        Some("cirrussearch-too-busy-error" | "ratelimited" | "maxlag" | "readonly") => Err(NetError::Busy),
+        _ if reply["error"].is_object() => Err(NetError::Unreadable),
+        _ => Ok(reply),
+    }
 }
 
 /// The Wikidata item with this code, with its name, its pages and what it says. `None`: Wikidata does not know the code.
@@ -443,7 +447,14 @@ fn hits(f: &dyn Fetch, classes: &[&str], text: &str, page: u32) -> Result<(Vec<S
     if words.trim().is_empty() || class.is_empty() {
         return Ok((vec![], false));
     }
-    let reply = ask(f, &format!("{DATA}?action=query&list=search&srlimit={RESULTS}&sroffset={}&format=json&srsearch={}", offset(page, RESULTS), encode(&format!("{} haswbstatement:{class}", words.split_whitespace().collect::<Vec<_>>().join(" ")))))?;
+    let class = format!(" haswbstatement:{class}");
+    let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
+    // They refuse a search of more than 300 characters: the last words of a very long name stay out.
+    let mut asked: String = words.chars().take(300 - class.len()).collect();
+    if asked.len() < words.len() {
+        asked.truncate(asked.rfind(' ').unwrap_or(asked.len()));
+    }
+    let reply = ask(f, &format!("{DATA}?action=query&list=search&srlimit={RESULTS}&sroffset={}&format=json&srsearch={}", offset(page, RESULTS), encode(&(asked + &class))))?;
     let ids = reply["query"]["search"].as_array().ok_or(NetError::Unreadable)?.iter().filter_map(|h| h["title"].as_str()).map(str::to_string).collect();
     Ok((ids, !reply["continue"].is_null()))
 }
@@ -870,6 +881,16 @@ mod tests {
         // Too busy is not the same as not known.
         let busy = Recorded::new(&[(&format!("{SEARCH}P648%3DOL1W"), 200, Some("wikidata-busy-hand.json"))]);
         assert_eq!(lookup(&busy, None, Book, &by("openlibrary", "OL1W")), Err(NetError::Busy));
+        // Nor is a question that they refuse: the others are still answered.
+        let refused = Recorded::new(&[(&format!("{SEARCH}P648%3DOL1W"), 200, Some("wikidata-refused-hand.json"))]);
+        assert_eq!(lookup(&refused, None, Book, &by("openlibrary", "OL1W")), Err(NetError::Unreadable));
+    }
+
+    #[test]
+    fn a_very_long_name_is_cut_at_a_word_to_the_length_they_take() {
+        let words = ["wave"; 55].join("%20"); // with the class, 299 characters
+        let rec = Recorded::new(&[(&format!("https://www.wikidata.org/w/api.php?action=query&list=search&srlimit=20&sroffset=0&format=json&srsearch={words}%20haswbstatement%3AP31%3DQ7889"), 200, Some("wikidata-search-empty-hand.json"))]);
+        assert_eq!(search(&rec, None, Game, &"wave ".repeat(80), 1, false).unwrap(), (vec![], false));
     }
 
     #[test]

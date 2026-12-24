@@ -202,12 +202,12 @@
   <Season {now} />
 {:else}
   <div class="coming">
+    <label class="switch" title={x.releasesHint}><input type="checkbox" role="switch" checked={app.settings.releases} onchange={(e) => void set({ releases: e.currentTarget.checked })} />{x.releases}</label>
     <div class="chips" role="group" aria-label={x.types}>
       {#each types as key (key)}
         <button class="chip" aria-pressed={isOn(key)} onclick={() => void show(key, !isOn(key))}>{#if isOn(key)}<Icon name="check" />{/if}{t.types[key].many}</button>
       {/each}
     </div>
-    <label class="switch" title={x.releasesHint}><input type="checkbox" role="switch" checked={app.settings.releases} onchange={(e) => void set({ releases: e.currentTarget.checked })} />{x.releases}</label>
     {#if waiting && wanted.length}<span class="dim">{t.discover.asking}</span>{/if}
   </div>
 

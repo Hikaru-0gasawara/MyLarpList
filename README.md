@@ -52,12 +52,16 @@ A Catalog is a file of titles kept on your computer, so that a search is also an
 | IMDb | movies and series | about 825 MB, with the Brazilian and Portuguese titles (1.1 GB more for cast and crew names, if you choose them) |
 | Open Library | books | about 3.4 GB |
 | manami | anime | about 60 MB |
+| VNDB | visual novels, among the games | about 196 MB |
+| Podcast Index | podcasts | about 1.9 GB, and about 8.7 GB free on the disk while it is built |
 
 - Nothing is downloaded until you press Download on the Source's card in Settings, Sources (or on the offer that appears when you turn a type on). The IMDb files are for personal, non-commercial use only.
 - Catalogs are kept in the `catalogs` folder of the data folder. They are not in a backup or an export, and each one can be deleted on its card.
+- The files of VNDB and of the Podcast Index also have things about people, such as votes, lists, and the names of who owns a feed. The app does not keep them, nor the addresses of the feeds.
+- The Podcast Index marks which podcasts have strong language, not which are for adults, so the app marks none of them as adult.
 - With a Catalog, a search runs on your computer and the search text also goes to every ready Source of the type, in the order you set, each with a row of its own. A Source that fails says why, with a Try again button, and the ones after it are still asked. The screen says after each search where its text went.
 - A live Source with more results than its first page has a Show more button under its row. Each press asks only that Source for the next page of the same text.
-- A Catalog you downloaded renews itself when the app opens: IMDb at most once a week, Open Library once a month, and manami never (it no longer changes). Turn this off in Settings, Sources, "Refresh downloaded Catalogs when the app opens". A Source that is turned off is never renewed. An IMDb renewal downloads its files whole again, about 825 MB a week (more with cast and crew names). An IMDb Catalog downloaded before it had the Brazilian and Portuguese titles gets them at its next renewal, or when you press Update on its card.
+- A Catalog you downloaded renews itself when the app opens: IMDb, VNDB and the Podcast Index at most once a week, Open Library once a month, and manami never (it no longer changes). Turn this off in Settings, Sources, "Refresh downloaded Catalogs when the app opens". A Source that is turned off is never renewed. An IMDb renewal downloads its files whole again, about 825 MB a week (more with cast and crew names), and so does the Podcast Index, about 1.9 GB a week. An IMDb Catalog downloaded before it had the Brazilian and Portuguese titles gets them at its next renewal, or when you press Update on its card.
 
 ### Discover
 
@@ -102,7 +106,7 @@ Discover is a page to look through the Works of each Media Type you use, without
 
 What leaves your computer from stage B on:
 
-- Of what a Catalog finds, only the code of a result that shows on the screen leaves your computer, to bring its cover: one ready Source gets it (TMDB, TVmaze or Wikipedia an IMDb id, Kitsu its own id, Open Library its own id). With none ready, nothing is sent and the cover is drawn. Downloading a Catalog talks only to that Catalog's own site.
+- Of what a Catalog finds, only the code of a result that shows on the screen leaves your computer, to bring its cover: one ready Source gets it (TMDB, TVmaze or Wikipedia an IMDb id, Kitsu its own id, Open Library its own id). The covers of visual novels and of podcasts come in one call for each search, with the codes of all the results that the Catalog found: VNDB gets its own ids, and Apple gets the Apple ids that the Podcast Index knows. With none ready, nothing is sent and the cover is drawn. Downloading a Catalog talks only to the site that keeps its files: that of IMDb, VNDB or the Podcast Index, openlibrary.org and archive.org for Open Library, and GitHub for manami.
 - Only the search text (when you press Enter or a button of the search, such as Show more, or go back to a search that was still waiting), Work codes (such as an IMDb or TMDB id), and the address of a cover or of a result's thumbnail, and only to the Sources that are on. A Sync and the check at open send only Work codes, the address of a missing cover and what the next line tells; the TVmaze and TMDB lists of what changed are asked only for a span of days. Open Library covers come through archive.org. The topics of a Work are not sent, and the genres that Discover sends are told below. Your scores, reviews, statuses, dates, name and e-mail are never sent.
 - Some Sources have no code in common with the others. To complete a Work, they get its title, and NeoDB also who made it, as the first Source wrote them, never as you changed them: NeoDB (books, music, games and podcasts), Steam and IGDB (games), MangaDex (manga), and Wikidata (comics, books, audiobooks and music). A Work you added by hand is never sent.
 - When Sources give more than one synopsis, a Work keeps the one in Portuguese, unless it is under 500 characters and the one in English says at least twice as much.

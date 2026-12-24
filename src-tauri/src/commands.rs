@@ -1010,7 +1010,7 @@ async fn sync_steps(state: &AppState, id: i64) -> Result<String, String> {
     })
     .await
     .map_err(|_| FAILED.to_owned())?;
-    let plan = with(state, |c| sync::plan_sync(c, state.vault.as_ref(), &s, catalog, &state.data_dir, id, now().date()).map_err(text))?;
+    let plan = with(state, |c| sync::plan_sync(c, state.vault.as_ref(), &s, catalog, &state.data_dir, id, now().date(), &[]).map_err(text))?;
     let (fetch, catalogs) = (state.fetch.clone(), state.catalogs.clone());
     let (plan, fetched) = tauri::async_runtime::spawn_blocking(move || {
         let fetched = sync::run_sync(fetch.as_ref(), &catalogs, &plan);
@@ -1080,6 +1080,22 @@ pub async fn catalog_thumb(state: State<'_, AppState>, media_type: MediaType, so
             Ok(None)
         }),
     }
+}
+
+/// The addresses of the pictures of these Catalog results, by their codes, when a Source gives them all in one call. The ones left out have none, or are asked for one by one, by `catalog_thumb`.
+#[tauri::command]
+pub async fn catalog_pictures(state: State<'_, AppState>, media_type: MediaType, source: String, codes: Vec<String>) -> Result<HashMap<String, String>, String> {
+    const FAILED: &str = "The pictures could not be fetched.";
+    let (catalogs, from) = (state.catalogs.clone(), source.clone());
+    let codes = blocking(FAILED, move || order::pictures_codes(&catalogs, media_type, &from, codes)).await?;
+    let plan = with(&state, |c| {
+        let s = settings::load(c).map_err(text)?;
+        order::plan_pictures(c, state.vault.as_ref(), &s, &source, codes, now().date()).map_err(text)
+    })?;
+    let Some(plan) = plan else { return Ok(HashMap::new()) };
+    let fetch = state.fetch.clone();
+    // No Source here has a key that it could refuse, so a failure has nothing to mark: the drawn covers stay.
+    Ok(blocking(FAILED, move || order::run_pictures(fetch.as_ref(), &plan, media_type)).await?.unwrap_or_default())
 }
 
 #[tauri::command]

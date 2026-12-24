@@ -52,6 +52,7 @@ The fixtures below follow the official documentation of each keyed Source (TMDB:
 | `myanimelist-search-anime.json`, `myanimelist-search-manga.json`, `myanimelist-anime.json`, `myanimelist-manga.json` | Written by hand from the MyAnimeList API v2 documentation | 2026-12-07 |
 | `mdblist-imdb-movie.json` | Written by hand from the MDBList documentation (ratings by IMDb code) | 2026-12-07 |
 | `tmdb-tv-details-pt.json` | Written by hand from the TMDB documentation: a series with a Brazilian Portuguese overview, a title that differs from TVmaze's and votes, for the order tests | 2026-12-07 |
+| `wikidata-refused-hand.json` | Written by hand: a question that Wikidata refuses, here for its length. |
 | `openlibrary-editions-hand.json`, `wikidata-busy-hand.json` | Written by hand: the editions of a book in Portuguese, one with a prize at its end and one really in English, and an answer of Wikidata that is too busy | 2026-12-22 |
 
 The Sources of games, music, podcasts, audiobooks, videos, comics and board games, and what Wikipedia gives. No key was ever used.

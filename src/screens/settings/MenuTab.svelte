@@ -27,7 +27,7 @@
 
   const on = (key: string) => s.menu_types.some((x) => x.key === key && x.shown);
   const offerText = (o: { info: SourceInfo; size: string }) =>
-    t.sources.catalog.offered(o.info.types.filter(on).map((k, i) => (i ? t.types[k].many.toLowerCase() : t.types[k].many)).join(" and "), o.info.name, o.size);
+    t.sources.catalog.offered(o.info.catalogPart ?? o.info.types.filter(on).map((k) => t.types[k].many.toLowerCase()).join(" and "), o.info.name, o.size);
 
   async function typesChanged(menu_types: Slot[]) {
     const turned = menu_types.filter((x) => x.shown && !s.menu_types.find((o) => o.key === x.key)?.shown).map((x) => x.key);
@@ -105,4 +105,5 @@
 <style>
   .offer{grid-column:1/-1}
   .offer .btn{margin:4px 8px 0 0}
+  .offer .btn+p{margin-top:14px}
 </style>

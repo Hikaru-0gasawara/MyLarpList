@@ -99,6 +99,7 @@
       const reply = await api.searchSources(type, mine.ran!.text, skip);
       if (mine !== app.search.answers || one.id !== id) return;
       Object.assign(one, { source: reply.source, catalog: reply.catalog, found: reply.found, in_list: reply.in_list, more: reply.more, error: reply.problem ?? "", failed: !!reply.problem, asked: reply.asked, state: reply.problem ? "error" : reply.source === null ? "none" : "found" });
+      if (reply.catalog && reply.found.length) void pictures(type, one);
       // A Source answered, or failed: the next ready one is asked too, in a row of its own, until none is left or the text changed since. After a retry it was already.
       if (reply.source !== null && current && !section.rows[at + 1]) {
         section.rows[at + 1] = row([...skip, ...reply.asked]);
@@ -107,6 +108,17 @@
     } catch (error) {
       if (mine !== app.search.answers || one.id !== id) return;
       Object.assign(one, { state: "error", failed: true, error: sentence(error) });
+    }
+  }
+
+  /** Brings the covers of a Catalog's row, when a Source gives them all in one call. Without them each cover is asked for by itself, or stays drawn. */
+  async function pictures(type: MediaType, one: AnswerRow) {
+    const { source, found } = one; // a retry, or another search, shows others
+    try {
+      const all = await api.catalogPictures(type, source!, found.map((f) => f.code));
+      for (const f of found) f.thumb ??= all[f.code] ?? null;
+    } catch {
+      // the drawn covers say enough
     }
   }
 

@@ -185,6 +185,7 @@ pub fn run() {
             commands::sync_work,
             commands::search_thumb,
             commands::catalog_thumb,
+            commands::catalog_pictures,
             commands::remove_key,
             commands::open_link,
             commands::catalogs_state,

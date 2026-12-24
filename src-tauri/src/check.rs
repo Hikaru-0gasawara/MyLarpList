@@ -174,14 +174,18 @@ pub fn wanted(conn: &Mutex<Result<Connection, String>>, offline: bool) -> bool {
 }
 
 /// The steps of a Sync, as the button runs them: the type, its Catalog with no lock, the plan, the calls with no lock, the write.
-/// Answers whether it wrote into the work.
-fn sync_one(conn: &Mutex<Result<Connection, String>>, f: &dyn Fetch, vault: &dyn Vault, catalogs: &Catalogs, data_dir: &Path, id: i64, now: NaiveDateTime) -> Result<bool, String> {
+/// Answers whether it wrote into the work. The Sources in `busy` are not asked, and one that asks to slow down now joins them.
+fn sync_one(conn: &Mutex<Result<Connection, String>>, f: &dyn Fetch, vault: &dyn Vault, catalogs: &Catalogs, data_dir: &Path, id: i64, now: NaiveDateTime, busy: &mut Vec<&'static str>) -> Result<bool, String> {
     let (s, t) = locked(conn, |c| Ok((settings::load(c).map_err(text)?, works::media_type_of(c, id).map_err(text)?)))?;
     // Turned off while the check runs: the works left wait for an opening with it on.
     let Some(t) = t.filter(|_| s.check_at_open) else { return Ok(false) };
     let catalog = order::plan_catalog(&s, catalogs, t);
-    let plan = locked(conn, |c| sync::plan_sync(c, vault, &s, catalog, data_dir, id, now.date()).map_err(text))?;
+    let plan = locked(conn, |c| sync::plan_sync(c, vault, &s, catalog, data_dir, id, now.date(), busy).map_err(text))?;
     let fetched = sync::run_sync(f, catalogs, &plan);
+    busy.extend(fetched.failed.iter().filter(|(_, e)| matches!(e, NetError::Busy)).map(|(def, _)| def.id));
+    if matches!(fetched.details, Err(NetError::Busy)) {
+        busy.push(plan.plan.source().id);
+    }
     locked(conn, |c| sync::finish_sync(c, data_dir, &plan, fetched, now).map(|_| true).map_err(text))
 }
 
@@ -229,7 +233,7 @@ pub fn check_all(conn: &Mutex<Result<Connection, String>>, f: &dyn Fetch, vault:
         }
         tx.commit().map_err(text)
     })?;
-    let mut busy: Vec<&str> = vec![];
+    let mut busy: Vec<&'static str> = vec![];
     for id in fetch {
         let source = due.iter().find(|d| d.work_id == id).map_or("", |d| d.source.as_str());
         // A Source that asked to slow down is left alone until the next opening.
@@ -237,10 +241,8 @@ pub fn check_all(conn: &Mutex<Result<Connection, String>>, f: &dyn Fetch, vault:
             continue;
         }
         // One work that fails, or was deleted meanwhile, never stops the others: it is checked again at the next opening.
-        match sync_one(conn, f, vault, catalogs, data_dir, id, now) {
-            Ok(true) => wrote(),
-            Err(why) if why == NetError::Busy.to_string() => busy.push(source),
-            _ => {}
+        if sync_one(conn, f, vault, catalogs, data_dir, id, now, &mut busy) == Ok(true) {
+            wrote();
         }
     }
     Ok(())
@@ -864,6 +866,25 @@ mod tests {
         // The two others are not recorded: asking for them would panic.
         run(&conn, d.path(), &vault, &cat, &Recorded::new(&[(&format!("{SHOW}9101{EMBED}"), 429, Some("not-json-example.html"))]));
         assert_eq!(ids.map(|id| stamps(&conn, id).1), [None, None, None]);
+    }
+
+    #[test]
+    fn a_source_that_asked_to_slow_down_is_not_asked_to_complete_other_works_either() {
+        let (d, conn, vault, cat) = setup();
+        let ids = sql(&conn, |c| {
+            crate::settings::save(c, &crate::settings::Settings { sources_off: vec!["neodb".into(), "wikipedia".into()], ..Default::default() }).unwrap();
+            ["11", "12"].map(|code| {
+                let id = work(c, Podcast, "podcastindex", code, Some(Running), None);
+                c.execute("INSERT INTO work_code (work_id, source, code) VALUES (?1, 'itunes', ?2)", params![id, format!("70{code}")]).unwrap();
+                id
+            })
+        });
+        // The other one is not recorded: asking for it would panic.
+        run(&conn, d.path(), &vault, &cat, &Recorded::new(&[("https://itunes.apple.com/lookup?id=7011&entity=podcastEpisode&limit=200&country=BR&lang=en_us", 429, Some("not-json-example.html"))]));
+        assert_eq!(ids.map(|id| stamps(&conn, id).1), [None, None], "both wait for another day");
+        assert!(ids.iter().all(|id| stamps(&conn, *id).0.is_some()));
+        let calls: i64 = sql(&conn, |c| c.query_row("SELECT calls FROM source_status WHERE source = 'itunes'", [], |r| r.get(0)).unwrap());
+        assert_eq!(calls, 1, "a call that is not made does not count toward the cap of the day");
     }
 
     #[test]

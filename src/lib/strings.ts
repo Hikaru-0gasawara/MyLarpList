@@ -246,10 +246,10 @@ export const t = {
     unfinished: (when: string) => `Nothing finished ${when} yet.`,
     loading: "Reading your list…",
     failed: "The statistics could not be read. Try again in a moment.",
-    // "You finished 12 movies, 5 anime and 3 books."
-    finished: (byType: [string, number][], names: Record<string, { one: string; many: string }>) => `You finished ${counted(byType, names)}.`,
-    // "You spent 4,000 hours with 357 different works", or "with 30 different movies" when only they are shown.
-    spent: (hours: number, works: number, type: string, names: Record<string, { one: string; many: string }>) => `You spent ${hours.toLocaleString("en-US")} ${hours === 1 ? "hour" : "hours"} with ${works === 1 ? "1" : `${works.toLocaleString("en-US")} different`} ${type === "all" ? (works === 1 ? "work" : "works") : noun(type, works, names)}`,
+    // "You finished 12 movies, 5 anime and 3 books in 2026." `when` is one of the three below, or is left out.
+    finished: (byType: [string, number][], names: Record<string, { one: string; many: string }>, when = "") => `You finished ${counted(byType, names)}${when && ` ${when}`}.`,
+    // "You spent 4,000 hours with 357 different titles", or "with 30 different movies" when only they are shown.
+    spent: (hours: number, works: number, type: string, names: Record<string, { one: string; many: string }>) => `You spent ${hours.toLocaleString("en-US")} ${hours === 1 ? "hour" : "hours"} with ${works === 1 ? "1" : `${works.toLocaleString("en-US")} different`} ${type === "all" ? (works === 1 ? "title" : "titles") : noun(type, works, names)}`,
     time: (minutes: number) => (minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60).toLocaleString("en-US")} h${minutes % 60 && minutes < 600 ? ` ${minutes % 60} min` : ""}`),
     works: (n: number) => `${n.toLocaleString("en-US")} ${n === 1 ? "work" : "works"}`,
     more: (n: number) => `and ${n.toLocaleString("en-US")} more`,
@@ -1285,14 +1285,14 @@ export const t = {
     marks: { works: "Works now", key: "Needs a key", failed: "Key failed", off: "Off", none: "Not provided" },
     order: "Source order",
     adult: "Show adult works in search and in Discover",
-    adultHint: "Off by default. Applies to TMDB, MyAnimeList, Kitsu, MangaDex, MangaUpdates, MangaBaka, IGDB, Steam, VNDB and BoardGameGeek, and to the IMDb and manami Catalogs. Comic Vine and the Grand Comics Database do not mark adult works.",
+    adultHint: "Off by default. Applies to TMDB, MyAnimeList, Kitsu, MangaDex, MangaUpdates, MangaBaka, IGDB, Steam, VNDB and BoardGameGeek, and to the IMDb, manami and VNDB Catalogs. Comic Vine, the Grand Comics Database and Podcast Index do not mark adult works.",
     checkAtOpen: "Check for news when the app opens",
     checkAtOpenHint: "Works from a Source are checked in the background: shows and manga airing now every day, a series you finished every week, and what has ended every month.",
     watchCountry: "Country for where to watch",
     watchCountryHint: "Where to watch lists what streams, rents and sells there. A work gets the new country at its next Sync.",
     catalog: {
       refresh: "Refresh downloaded Catalogs when the app opens",
-      refreshHint: "IMDb at most once a week (about 825 MB, more with cast and crew names), Open Library once a month (about 3.4 GB). The manami database no longer changes.",
+      refreshHint: "At most once a week: IMDb (about 825 MB, more with cast and crew names), VNDB (about 196 MB) and Podcast Index (about 1.9 GB). Once a month: Open Library (about 3.4 GB). The manami database no longer changes.",
       line: { on: "On this computer", downloading: "Downloading", waiting: "Waiting", reading: "Reading", indexing: "Building the index", stopping: "Stopping", attention: "Needs attention" },
       percent: (n: number) => `Downloading ${n}%`,
       title: "Catalog",
@@ -1316,11 +1316,11 @@ export const t = {
       update: "Update",
       delete: "Delete",
       deleteTitle: (name: string) => `Delete the ${name} Catalog?`,
-      offered: (type: string, source: string, size: string) => `${type} can be searched on this computer as well, with the ${source} Catalog (about ${size}).`,
+      offered: (types: string, source: string, size: string) => `${types.charAt(0).toUpperCase()}${types.slice(1)} can be searched on this computer as well, with the ${source} Catalog (about ${size}).`,
       offerDownload: "Download",
       notNow: "Not now",
       started: "Downloading. Follow it in Settings › Sources.",
-      deleteText: (types: string) => `Search for ${types} goes back to the live Sources. You can download it again.`,
+      deleteText: (types: string) => `A search for ${types} then asks only the live Sources. You can download it again.`,
       deleteLeftovers: (name: string) => `This removes what was downloaded for the ${name} Catalog.`,
     },
     orderHint:
