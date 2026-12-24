@@ -48,7 +48,7 @@
   }
 </script>
 
-<Panel title={m.title} hint={stats.by_year ? m.hintYears : m.hint} summary={m.summary(name(best.start), best.works.length)}>
+<Panel icon="check" hue={6} title={m.title} hint={stats.by_year ? m.hintYears : m.hint} summary={m.summary(name(best.start), best.works.length)}>
   <div class="scroll">
     <div class="cols" role="group" aria-label={m.title} style:--block="{block}px" style:--max={max} use:rove={{ move: byStep(1, 0), set: (i) => (cur = i) }} use:levels>
       {#each stats.months as b, i (b.start)}

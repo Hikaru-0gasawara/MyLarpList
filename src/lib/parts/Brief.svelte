@@ -19,6 +19,8 @@
 </div>
 
 <style>
-  textarea{display:block;width:100%;height:10.5em;resize:none;padding:8px 10px;line-height:1.5}
+  /* Where its row gives it more height, the box takes it. */
+  .brief{display:grid;grid-template-rows:minmax(10.5em,1fr);align-content:stretch}
+  textarea{display:block;width:100%;height:100%;resize:none;padding:8px 10px;line-height:1.5}
   .foot{display:flex;justify-content:space-between;gap:12px;min-height:1.3em;margin-top:4px;font-size:.86em;color:var(--dim);font-variant-numeric:tabular-nums}
 </style>

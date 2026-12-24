@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { DEFAULTS } from "./test-settings";
 import { work } from "./test-works";
 import type { ExternalRating, Settings, Work } from "./types";
-import { factRows, hasRatings, pagesOf, photoPage, sectionsOf, type SectionKey } from "./work";
+import { factRows, gridOf, hasRatings, pagesOf, photoPage, sectionsOf, type SectionKey } from "./work";
 
 const ALL: SectionKey[] = ["scores", "story", "facts", "watch", "parts", "people", "links", "mine"];
 const order = (keys: SectionKey[], off: SectionKey[] = []): Settings => ({ ...DEFAULTS, work_sections: keys.map((key) => ({ key, shown: !off.includes(key) })) });
@@ -112,4 +112,22 @@ test("topics_past_three_go_to_details", () => {
   expect(rows(work({ title: "Dune", original_title: "Dyuna", topics: ["Sci-fi", "War", "Desert", "Religion"], facts: facts(["also_known_as", "Duna; Dyuna"]) }))).toEqual([
     "Original title: Dyuna", "Topics: Sci-fi, War, Desert, Religion", "Also known as: Duna; Dyuna",
   ]);
+});
+
+test("cards of the same width go in rows that end together", () => {
+  expect(gridOf(5, false, 6)).toEqual({ columns: 5, first: 1, last: 1 });
+  expect(gridOf(7, false, 6)).toEqual({ columns: 4, first: 2, last: 1 }); // four and four places, not six and one
+  expect(gridOf(6, true, 3)).toEqual({ columns: 3, first: 3, last: 2 });
+  expect(gridOf(3, false, 0)).toEqual({ columns: 1, first: 1, last: 1 }); // before its size is known
+  for (const pair of [false, true])
+    for (let cards = 2; cards <= 9; cards++)
+      for (let most = 0; most <= 10; most++) {
+        const { columns, first, last } = gridOf(cards, pair, most);
+        let at = 0; // the places taken in the row that is being filled
+        for (const wide of [first, ...Array<number>(cards - 2).fill(1), last]) {
+          expect(at + wide, `${cards} cards, ${pair}, ${most}`).toBeLessThanOrEqual(columns); // it fits in what is left of the row
+          at = (at + wide) % columns;
+        }
+        expect(at, `${cards} cards, ${pair}, ${most}`).toBe(0);
+      }
 });

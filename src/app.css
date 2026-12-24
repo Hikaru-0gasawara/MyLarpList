@@ -1,6 +1,6 @@
 :root{
   --side:#0f0e0c;--bg:#161512;--panel:#201e1a;--raise:#2c2a26;--line:#34312c;--ink:#f2f0eb;--dim:#9c9890;
-  --accent:#a7adff;--on-accent:#131428;--shade:0 1px 2px #0006,0 10px 28px -14px #000c;
+  --accent:#a7adff;--on-accent:#131428;--pop:#ffb020;--on-pop:#261a05;--shade:0 1px 2px #0006,0 10px 28px -14px #000c;
   --font:'Segoe UI Variable Text','Segoe UI',system-ui,sans-serif;
   --num:Bahnschrift,'Segoe UI Variable Display','Segoe UI',sans-serif;
   --fs:14px;--cover:148px;--r:12px;--top:calc(var(--fs)*2.6 + 17px);color-scheme:dark;
@@ -13,8 +13,10 @@
 /* The series of a chart, always in this order: checked for color blindness over the panel, dark and light. 0 is "the others". */
 :root{--s0:#8b8880;--s1:#338ced;--s2:#e76624;--s3:#00a888;--s4:#d28e05;--s5:#e24d8b;--s6:#0aac23;--s7:#9887ef;--s8:#eb6263}
 [data-theme=light]{--s0:#85817a;--s1:#257de0;--s2:#f47230;--s3:#00b894;--s4:#f2a600;--s5:#ee7fac;--s6:#008a17;--s7:#6a4ce2;--s8:#ec4647}
+/* The four statuses, the same in every theme: they stand over covers, and are learned by their color. */
+:root{--st-planned:#2b67d8;--st-in-progress:#f4ad0b;--st-finished:#127a45;--st-dropped:#5d6470}
 [data-density=compact]{--space:.75}
-[data-theme=light]{--ramp-1:color-mix(in srgb,var(--ink) 50%,var(--panel));--ramp-2:color-mix(in srgb,var(--ink) 67%,var(--panel));--ramp-3:color-mix(in srgb,var(--ink) 83%,var(--panel));color-scheme:light;--side:#fbfaf7;--bg:#f4f2ee;--panel:#fffefd;--raise:#e9e7e1;--line:#dcd9d2;--ink:#181611;--dim:#67635a;--accent:#4b48ce;--on-accent:#fff;--shade:0 1px 2px #1a1d2b14,0 10px 24px -16px #1a1d2b59}
+[data-theme=light]{--ramp-1:color-mix(in srgb,var(--ink) 50%,var(--panel));--ramp-2:color-mix(in srgb,var(--ink) 67%,var(--panel));--ramp-3:color-mix(in srgb,var(--ink) 83%,var(--panel));color-scheme:light;--side:#fbfaf7;--bg:#f4f2ee;--panel:#fffefd;--raise:#e9e7e1;--line:#dcd9d2;--ink:#181611;--dim:#67635a;--accent:#4b48ce;--on-accent:#fff;--pop:#c2410c;--on-pop:#fff;--shade:0 1px 2px #1a1d2b14,0 10px 24px -16px #1a1d2b59}
 *{box-sizing:border-box;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
 html,body,#app{height:100%;margin:0}
 body{background:var(--bg);color:var(--ink);font:var(--fs)/1.45 var(--font)}
@@ -76,8 +78,10 @@ button.poster:not(:disabled):hover .art{transform:translateY(-3px)}
 .btn[aria-pressed=true]{--tint:20%}
 .btn svg.ic{width:1.15em;height:1.15em;opacity:.8}
 .btn:is(:disabled,[aria-disabled=true]){opacity:.55;cursor:default}
-.btn.main:hover{background:color-mix(in srgb,var(--accent) 86%,var(--ink))}
-.btn.main{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
+.btn.main:hover{background:color-mix(in srgb,var(--pop) 86%,var(--ink))}
+/* What a screen is for wears the third color, which nothing calm has. */
+.btn.main{background:var(--pop);border-color:var(--pop);color:var(--on-pop);font-weight:600}
+.btn.main svg.ic{opacity:1}
 /* A square button with only an icon, as high as the controls beside it. */
 .btn.sq{position:relative;display:grid;place-items:center;width:2.57em;height:2.57em;padding:0;border-radius:calc(var(--r)*.75)}
 .link{border:0;background:none;padding:0;color:var(--ink);text-decoration:underline;text-underline-offset:3px}

@@ -4,6 +4,7 @@ import App from "../App.svelte";
 import * as api from "../lib/api";
 import { anyWork, app, back, blankPopular, dropWork, go, PAGE, refreshWorks } from "../lib/state.svelte";
 import { t } from "../lib/strings";
+import { modals } from "../lib/test-dialog";
 import { LIBRARY } from "../lib/test-settings";
 import { card, work } from "../lib/test-works";
 import type { CatalogState, DiscoverReply, Found, MediaType, SourceState, WorkCard } from "../lib/types";
@@ -28,7 +29,17 @@ const asks = (type: MediaType) => vi.mocked(api.discover).mock.calls.filter(([x]
 
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const press = (name: string | RegExp) => fireEvent.click(button(name));
-const chip = (name: string) => within(screen.getByRole("group", { name: t.discover.type })).getByRole("button", { name });
+/** The button of the filters, and their window. */
+const funnel = () => button(new RegExp(`^${t.filter.title}`));
+const filters = () => within(screen.getByRole("dialog", { name: t.filter.title }));
+/** Checks only these in the window of the filters, and applies them. None is every type. */
+async function pick(...names: string[]) {
+  await click(funnel());
+  await settle();
+  await fireEvent.click(filters().getByRole("button", { name: t.filter.clear }));
+  for (const name of names) await fireEvent.click(filters().getByLabelText(name));
+  await fireEvent.click(filters().getByRole("button", { name: t.filter.apply }));
+}
 const main = () => screen.getByRole("main");
 const grid = () => document.querySelector<HTMLElement>(".grid")!;
 /** The titles in the row or the grid of what is popular. */
@@ -41,6 +52,7 @@ const click = (e: HTMLElement) => (e.focus(), fireEvent.click(e));
 
 beforeEach(async () => {
   vi.resetAllMocks();
+  modals();
   vi.stubGlobal("matchMedia", () => Object.assign(new EventTarget(), { matches: false }));
   app.ready = false;
   vi.mocked(api.boot).mockResolvedValue({ problem: null, backup_problem: null, covers_dir: "C:\\covers", version: "0.1.0" });
@@ -71,14 +83,14 @@ const open = async () => {
 async function movies(answer: (page: number, source: string | null) => Answer) {
   answers({ movie: answer });
   await open();
-  await click(chip("Movies"));
+  await pick("Movies");
   await settle();
 }
 /** Movies with the IMDb Catalog on this computer, which has these titles, in A to Z. */
 async function ordered(...list: string[]) {
   vi.mocked(api.bestKnown).mockResolvedValue(found("movie", "imdb", ...list));
   await movies(() => reply("tmdb", found("movie", "tmdb", "Heat"), { titles: "imdb" }));
-  await click(button(t.discover.fromAToZ));
+  await pick("Movies", t.discover.fromAToZ);
   await settle();
 }
 /** The list holds this work, known by these codes. */
@@ -94,7 +106,8 @@ test("All has a row for each type that is on and served, each with who gave it, 
   answers({ movie: () => reply("tmdb", found("movie", "tmdb", ...names(35)), { more: true }), book: () => reply("openlibrary", found("book", "openlibrary", "Dune"), { catalog: true }) });
   await open();
   expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Popular movies", "Popular series", "Popular books"]);
-  expect(within(screen.getByRole("group", { name: "Media type" })).getAllByRole("button").map((b) => [b.textContent, b.getAttribute("aria-pressed")])).toEqual([["All", "true"], ["Movies", "false"], ["Series", "false"], ["Books", "false"]]);
+  await click(funnel());
+  expect(within(filters().getByRole("group", { name: "Media type" })).getAllByRole<HTMLInputElement>("checkbox").map((b) => [b.parentElement!.textContent!.trim(), b.checked])).toEqual([["Movies", false], ["Series", false], ["Books", false]]);
   expect(titles()).toEqual(names(30));
   expect(screen.getByText("via TMDB")).toBeTruthy();
   expect(screen.getByText("Open Library, on this computer")).toBeTruthy();
@@ -115,16 +128,16 @@ test("each row arrives on its own, and is read out loud once", async () => {
   await vi.waitFor(() => expect(titles(t.discover.popular("books"))).toEqual(["Dune"]));
 });
 
-test("a chip and the title of a row are places, and Back finds everything without another ask", async () => {
+test("a filter and the title of a row are places, and Back finds everything without another ask", async () => {
   await open();
   const asked = vi.mocked(api.discover).mock.calls.length;
   await press("Popular movies");
   expect(app.route).toEqual({ screen: "discover", type: "movie" });
-  expect(chip("Movies").getAttribute("aria-pressed")).toBe("true");
+  expect(button(t.filter.remove("Movies"))).toBeTruthy(); // the filter in use is in sight
   expect(titles()).toEqual(["Heat", "Alien"]);
-  await click(chip("Books"));
+  await pick("Books");
   expect(app.route).toEqual({ screen: "discover", type: "book" });
-  expect(document.activeElement).toBe(chip("Books"));
+  expect(document.activeElement).toBe(funnel());
   await act(back);
   expect(app.route).toEqual({ screen: "discover", type: "movie" });
   await act(back);
@@ -199,7 +212,7 @@ test("a window taller than the first page is filled without any scroll", async (
   // Without it every size is 0, and nothing is near the end.
   const sized = (height: number) => Object.defineProperties(main(), { clientHeight: { value: height, configurable: true }, scrollHeight: { get: () => 200 * document.querySelectorAll(".grid li").length, configurable: true } });
   sized(500);
-  await click(chip("Movies"));
+  await pick("Movies");
   await vi.waitFor(() => expect(titles()).toHaveLength(6)); // 1,200 high: a window more than what is in view
   await settle();
   expect(asks("movie")).toHaveLength(3);
@@ -277,15 +290,18 @@ test("a Catalog that finished downloading since gives its works on the next visi
   vi.mocked(api.catalogsState).mockResolvedValue([{ id: "imdb", installed: null } as CatalogState]);
   answers({ movie: () => reply(null) });
   await open();
-  const visit = async (name: string) => (await click(chip(name)), await settle());
+  const visit = async (name: string) => (await pick(...(name === "All" ? [] : [name])), await settle());
   await visit("Movies");
   await visit("All");
   expect([asks("movie").length, asks("anime").length]).toEqual([1, 1]);
   vi.mocked(api.catalogsState).mockResolvedValue([{ id: "imdb", installed: { bytes: 1, built_at: "2026-12-21T10:00:00", cast: false } } as CatalogState]);
   answers({ movie: () => reply("imdb", found("movie", "imdb", "Heat"), { catalog: true, titles: "imdb" }) });
   await visit("Movies");
-  expect([titles(), !!button(t.discover.fromAToZ)]).toEqual([["Heat"], true]);
-  expect(document.activeElement).toBe(chip("Movies"));
+  expect(titles()).toEqual(["Heat"]);
+  expect(document.activeElement).toBe(funnel());
+  await click(funnel());
+  expect(filters().getByLabelText(t.discover.fromAToZ)).toBeTruthy();
+  await fireEvent.click(filters().getByRole("button", { name: t.form.cancel }));
   await visit("All");
   expect(asks("movie").length).toBe(2);
 });
@@ -353,24 +369,25 @@ test("the works of one type in Popular now are read out loud when they come", as
 test("a command that is refused is told like a Source that failed", async () => {
   vi.mocked(api.discover).mockRejectedValue("The list of works could not be read.");
   await open();
-  await click(chip("Movies"));
+  await pick("Movies");
   expect(screen.getByText("The list of works could not be read. Your list is not affected.")).toBeTruthy();
 });
 
 test("while the Source fails, A to Z still works with the Catalog", async () => {
   vi.mocked(api.bestKnown).mockResolvedValue(found("movie", "imdb", "The Matrix"));
   await movies(() => reply("tmdb", [], { problem: "TMDB did not answer.", titles: "imdb" }));
-  await click(button(t.discover.fromAToZ));
+  await pick("Movies", t.discover.fromAToZ);
   await vi.waitFor(() => expect(order()).toEqual(["The Matrix"]));
-  await press(t.discover.byPopularity);
+  await pick("Movies");
   expect(screen.getByText("TMDB did not answer. Your list is not affected.")).toBeTruthy();
 });
 
 // From A to Z.
 
-test("the switch is only there when a Catalog knows the works by votes", async () => {
+test("the order is only offered when a Catalog knows the works by votes", async () => {
   await movies(() => reply("tmdb", found("movie", "tmdb", "Heat")));
-  expect(screen.queryByRole("group", { name: t.discover.order })).toBeNull();
+  await click(funnel());
+  expect(filters().queryByRole("group", { name: t.discover.order })).toBeNull();
 });
 
 test("A to Z reads the Catalog once, in order, with the letters that have works", async () => {
@@ -382,9 +399,9 @@ test("A to Z reads the Catalog once, in order, with the letters that have works"
   expect(letters).toHaveLength(27);
   expect(letters[0].getAttribute("aria-label")).toBe(t.discover.numbers);
   expect(letters.filter((b) => !b.disabled).map((b) => b.textContent)).toEqual(["#", "B", "E", "H", "M"]);
-  await press(t.discover.byPopularity);
+  await press(t.filter.remove(t.discover.fromAToZ)); // the order is a filter in use as any other
   expect(titles()).toEqual(["Heat"]);
-  await press(t.discover.fromAToZ);
+  await pick("Movies", t.discover.fromAToZ);
   await settle();
   expect(api.bestKnown).toHaveBeenCalledExactlyOnceWith("movie");
 });
@@ -419,8 +436,8 @@ test("Back from a work finds the order, the letter, the scroll and the cover, an
   expect(button("H").getAttribute("aria-pressed")).toBe("true");
   expect(document.activeElement).toBe(cover("Hunger"));
   expect(main().scrollTop).toBe(300);
-  await click(chip("All"));
-  await click(chip("Movies"));
+  await pick();
+  await pick("Movies");
   expect(titles()).toEqual(["Heat"]);
   expect(main().scrollTop).toBe(0);
   expect(api.bestKnown).toHaveBeenCalledTimes(1);
@@ -432,12 +449,12 @@ test("only what is on screen is read out loud, whichever order an answer is for"
   vi.mocked(api.bestKnown).mockReturnValue(best.reply);
   const first = reply("tmdb", found("movie", "tmdb", "Heat"), { more: true, titles: "imdb" });
   await movies((page) => (page === 1 ? first : next.reply));
-  await click(button(t.discover.fromAToZ));
+  await pick("Movies", t.discover.fromAToZ);
   app.said = "";
   next.come(reply("tmdb", found("movie", "tmdb", "Alien"), { titles: "imdb" }));
   await settle();
   expect(app.said).toBe(""); // of the popular ones, with A to Z on screen
-  await click(button(t.discover.byPopularity));
+  await pick("Movies");
   best.come(found("movie", "imdb", "Heat"));
   await settle();
   expect(app.said).toBe(""); // and the other way round
@@ -446,7 +463,7 @@ test("only what is on screen is read out loud, whichever order an answer is for"
 test("a Catalog that cannot be read says why, and Try again reads it", async () => {
   await movies(() => reply("tmdb", found("movie", "tmdb", "Heat"), { titles: "imdb" }));
   vi.mocked(api.bestKnown).mockRejectedValueOnce("The IMDb Catalog could not be read.").mockResolvedValue(found("movie", "imdb", "Alien"));
-  await click(button(t.discover.fromAToZ));
+  await pick("Movies", t.discover.fromAToZ);
   expect(await screen.findByText("The IMDb Catalog could not be read. Your list is not affected.")).toBeTruthy();
   await click(button(t.found.retry));
   await vi.waitFor(() => expect(order()).toEqual(["Alien"]));
@@ -462,7 +479,7 @@ test("a work of the list keeps its place, with its status, and opens its page", 
   await open();
   expect(titles()).toEqual(["Heat", "Alien"]);
   const heat = document.querySelector<HTMLElement>("[data-work='7']")!;
-  expect(heat.querySelector(".badge")?.textContent).toBe("Watched");
+  expect(heat.querySelector<HTMLElement>(".state")?.title).toBe("Watched");
   expect(screen.queryByRole("button", { name: t.found.bookmark("Heat") })).toBeNull();
   await click(heat);
   expect(app.route).toEqual({ screen: "work", id: 7 });
@@ -483,7 +500,7 @@ test("Bookmark adds, and Undo takes it out again, with the focus on the cover bo
   await listed(HEAT, "tmdb/Heat");
   await click(button(t.found.bookmark("Heat")));
   await vi.waitFor(() => expect(document.activeElement).toBe(button(t.found.changeOf("Heat"))));
-  expect(document.querySelector("[data-work='7'] .badge")?.textContent).toBe("Planned");
+  expect(document.querySelector<HTMLElement>("[data-work='7'] .state")?.title).toBe("Planned");
   expect(titles()).toEqual(["Heat", "Alien"]);
   vi.mocked(api.listWorks).mockResolvedValue([]);
   vi.mocked(api.listCodes).mockResolvedValue([]);
@@ -508,7 +525,7 @@ test("an add that ends on another type has no Undo", async () => {
   vi.mocked(api.addFromSource).mockReturnValue(added.reply);
   await movies(() => reply("tmdb", found("movie", "tmdb", "Heat")));
   await click(button(t.found.bookmark("Heat")));
-  await click(chip("Books"));
+  await pick("Books");
   await listed(HEAT, "tmdb/Heat");
   added.come({ id: 7, existing: false, missed: [] });
   await vi.waitFor(() => expect(app.toast?.text).toBe(t.found.bookmarked("Heat")));
@@ -577,7 +594,7 @@ test("movies of IMDb say why they have no picture, while TMDB waits for a key", 
   answers({ movie: () => reply("imdb", found("movie", "imdb", "Heat"), { catalog: true, titles: "imdb" }) });
   await open();
   expect(await screen.findByText(t.found.noPictures)).toBeTruthy();
-  await click(chip("Movies"));
+  await pick("Movies");
   expect(await screen.findByText(t.found.noPictures)).toBeTruthy();
   go({ screen: "home" });
 });

@@ -27,6 +27,7 @@
   import Owned from "./work/Owned.svelte";
   import Parts from "./work/Parts.svelte";
   import Scores from "./work/Scores.svelte";
+  import Yours from "./work/Yours.svelte";
   import Synopsis from "./work/Synopsis.svelte";
   import Trailer from "./work/Trailer.svelte";
   import Watch from "./work/Watch.svelte";
@@ -292,6 +293,8 @@
   let scoreBox = $state<HTMLElement>();
   /** "I finished it": then only the score is left to give. */
   async function finishIt() {
+    // It may keep the day it was finished once, before it was taken up again: now it is today.
+    if (current?.finished_on) await setDates(current.id, { finished_on: null }).catch(fail);
     await setStatus("finished");
     if (work?.status === "finished") scoreBox?.querySelector<HTMLElement>("input,button")?.focus({ preventScroll: true });
     else if (document.activeElement === document.body) statusField?.focus();
@@ -393,13 +396,16 @@
 <svelte:document onvisibilitychange={() => void saver.flush()} />
 
 {#snippet scoresSection(w: Work)}
-  <div class="cols" class:solo={!hasRatings(w)}>
-    {#if hasRatings(w)}<div><Scores work={w} score={shownScore} /></div>{/if}
-    <div>
+  {@const rated = hasRatings(w)}
+  <!-- What is yours first, the score as high as the review beside it; then what the others gave, in whole rows. -->
+  <div class="cols" class:solo={!rated}>
+    {#if rated}<div class="say"><h2>{t.work.scores.yours}</h2><Yours work={w} score={shownScore} /></div>{/if}
+    <div class="say">
       <h2><label for="{uid}-review">{t.work.review}</label></h2>
       <Brief id="{uid}-review" placeholder={t.work.reviewHint} bind:value={review} said={note} error={reviewError && `${reviewError} ${t.work.notSaved}`} oninput={onReview} onblur={() => void saver.flush()} />
     </div>
   </div>
+  {#if rated}<div class="others"><Scores work={w} /></div>{/if}
 {/snippet}
 
 {#snippet partsSection(w: Work)}
@@ -543,11 +549,16 @@
   {@const { media_type, status } = w}
   {@const unit = KINDS[media_type].unit}
   {@const verb = t.verbs[KINDS[media_type].verb]}
+  {@const amount = unit && current && written && (media_type === "game" ? status !== "planned" || !!current.done : status === "in_progress")}
+  <!-- While it is being played or watched, the button to finish it stands where the day it was finished will be: what is only written is always in one line. -->
+  {@const ends = written && status === "in_progress"}
+  {@const ended = hasEnd && !ends}
+  {@const fields = 1 + (hasStart ? 1 : 0) + (ended ? 1 : 0) + (amount ? 1 : 0) + (ends ? 1 : 0)}
   <div class="mine">
     <div class="in">
       <!-- One row of fields of the same width. When it is too narrow, the progress goes to a row of its own. -->
       <div class="fields">
-        <div class="row" style:--n={1 + (hasStart ? 1 : 0) + (hasEnd ? 1 : 0)}>
+        <div class="row" class:one={written} class:four={fields === 4} style:--n={fields}>
           <div class="item">
             <label for="{uid}-status">{[t.work.status, w.passes.length > 1 && t.work.nth(w.passes.length)].filter(Boolean).join(" · ")}</label>
             <select id="{uid}-status" bind:this={statusField} bind:value={() => wanted ?? status, setStatus} onkeydown={onStatusKey}>
@@ -555,20 +566,17 @@
             </select>
           </div>
           {#if current}
-            {#key current.id}<PassDates pass={current} started={hasStart} finished={hasEnd} onsave={(dates) => setDates(current.id, dates)} />{/key}
-          {/if}
-        </div>
-        {#if unit && current && written}
-          {#if media_type === "game" ? status !== "planned" || current.done : status === "in_progress"}
-            <div class="row" style:--n={2} role="group" aria-label={t.work.progress}>
+            {#key current.id}<PassDates pass={current} started={hasStart} finished={ended} onsave={(dates) => setDates(current.id, ends && dates.started_on && current.finished_on && dates.started_on > current.finished_on ? { ...dates, finished_on: null } : dates)} />{/key}
+            {#if amount}
               <div class="item">
                 <label for="{uid}-done">{media_type === "game" ? t.work.hours : t.work.stoppedAt}</label>
                 <input id="{uid}-done" class="field" type="number" min="0" max="1000000" step="1" placeholder={t.work.optional} value={current.done || ""} bind:this={doneField} onchange={(e) => saveNumber(e.currentTarget, false)} />
               </div>
-              {#if status !== "finished"}<button class="btn over" onclick={finishIt}><Icon name="check" />{t.work.finishedIt}</button>{/if}
-            </div>
+            {/if}
+            {#if ends}<button class="btn over" onclick={finishIt}><Icon name="check" />{t.work.finishedIt}</button>{/if}
           {/if}
-        {:else if unit && current}
+        </div>
+        {#if unit && current && !written}
           <div class="row" style:--n={2} role="group" aria-label={t.work.progress}>
             <div class="item">
               <label for="{uid}-done">{t.work.done}</label>
@@ -659,8 +667,13 @@
   .mine :global(.stub strong){font-size:3.57em}
   .mine :global(.stub span){font-size:.93em}
   .in{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-content:center;padding:18px 20px;min-width:0}
-  .fields{display:flex;flex-wrap:wrap;gap:12px 14px}
+  .fields{container-type:inline-size;display:flex;flex-wrap:wrap;gap:12px 14px}
   .row{flex:var(--n) 1 calc(var(--n)*9.2em);display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,8.2em),1fr));gap:12px 14px;align-content:start;min-width:0}
+  .row.one{flex:1 1 100%;grid-template-columns:repeat(var(--n),minmax(0,1fr))}
+  /* Four stay in one line while a date fits in each, and then go two by two: never three and one. */
+  @container (max-width:38em){.row.four{grid-template-columns:repeat(2,minmax(0,1fr))}}
+  @container (max-width:27em){.row.one{grid-template-columns:repeat(min(var(--n),2),minmax(0,1fr))}}
+  @container (max-width:17em){.row.one{grid-template-columns:minmax(0,1fr)}}
   .item{display:grid;gap:3px;align-content:start;min-width:0}
   .item label,.lab{font-size:.86em;color:var(--dim)}
   .item :is(select,input){width:100%;min-width:0}
@@ -689,15 +702,17 @@
   /* The sections the person hides and moves. */
   .sec{padding-top:4px}
   .sec+.sec{border-top:1px solid var(--line);padding-top:20px;margin-top:28px}
-  .cols{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:22px 34px}
+  .cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px 34px}
+  .say{display:grid;grid-template-rows:auto minmax(0,1fr)}
+  .others{margin-top:24px}
   /* One line of up to four, two lines of two, or one under the other: never three and one. */
   .four{display:grid;grid-template-columns:repeat(auto-fit,minmax(calc((100% - 72px)/4),1fr));gap:22px 24px}
   @media (max-width:1200px){.four{grid-template-columns:repeat(2,minmax(0,1fr))}}
   @media (max-width:720px){.four{grid-template-columns:minmax(0,1fr)}}
   .notes{display:grid;gap:12px;justify-items:start;padding:16px}
-  .over{align-self:end;min-height:2.57em}
+  .over{align-self:start;justify-content:center;margin-top:calc(1.2em + 3px);min-height:2.57em;padding-inline:8px}
   .solo{grid-template-columns:minmax(0,1fr)}
-  .solo :global(textarea){height:7.5em}
+  .solo :global(.brief){grid-template-rows:7.5em}
   .mycollections{display:grid;gap:10px;padding:16px}
   .mycollections ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}
   .mycollections li{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px}

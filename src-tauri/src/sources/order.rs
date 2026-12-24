@@ -1350,7 +1350,7 @@ mod tests {
         assert_eq!(r.found[0].code, "tt0100001");
         assert_eq!(best_known(&settings(&conn), &cat, Movie).unwrap(), r.found);
         // A live Source gives its list, and the Catalog is still named.
-        let rec = Recorded::new(&[("https://openlibrary.org/search.json?q=*%3A*&sort=readinglog&limit=50&page=1&fields=key%2Ctitle%2Cauthor_name%2Cfirst_publish_year%2Ccover_i", 200, Some("openlibrary-search-dune.json"))]);
+        let rec = Recorded::new(&[("https://openlibrary.org/search.json?q=readinglog_count%3A%5B100%20TO%20%2A%5D&sort=readinglog&limit=50&page=1&fields=key%2Ctitle%2Cauthor_name%2Cfirst_publish_year%2Ccover_i", 200, Some("openlibrary-search-dune.json"))]);
         let r = popular(&conn, &vault, &cat, &rec, Book, None, 1).unwrap();
         assert_eq!((r.source, r.catalog, r.found.len(), r.titles), (Some("openlibrary"), false, 3, Some("openlibrary")));
         // manami counts no votes, and a Source that is off gives neither its list nor its Catalog.

@@ -39,7 +39,7 @@
   };
 </script>
 
-<Panel title={x.title} hint={x.hint} summary={rows.length ? x.summary(rows.length, label(rows[0].name), fmt(rows[0].average)) : x.none}>
+<Panel icon="star" hue={4} title={x.title} hint={x.hint} summary={rows.length ? x.summary(rows.length, label(rows[0].name), fmt(rows[0].average)) : x.none}>
   <div class="tools">
     <label><span class="dim">{x.by}</span>
       <select bind:value={kind}>{#each KINDS as [key, name] (key)}<option value={key}>{name}</option>{/each}</select>

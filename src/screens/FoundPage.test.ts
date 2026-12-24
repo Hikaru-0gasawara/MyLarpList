@@ -163,8 +163,8 @@ test("without a score of yours the ratings stand alone, and no box is empty", as
   vi.mocked(api.previewFromSource).mockResolvedValue(seen({ work: work({ ...FULL, ratings: FULL.ratings!.slice(1) }) }));
   await open();
   expect(await screen.findByText("Metacritic")).toBeTruthy();
-  expect(document.querySelectorAll(".nums .tile")).toHaveLength(1);
-  expect(document.querySelector(".nums .yours")).toBeNull();
+  expect(document.querySelectorAll(".tiles .tile")).toHaveLength(1);
+  expect(document.querySelector(".yours")).toBeNull();
 });
 
 test("a failed add says why, stays here and gives the focus back to its button", async () => {

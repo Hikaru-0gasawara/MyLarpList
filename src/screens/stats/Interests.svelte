@@ -21,7 +21,7 @@
 {#snippet more(item: Interest)}<Covers works={item.works} />{/snippet}
 
 {#if options.length}
-  <Panel title={x.title} hint={x.hint}>
+  <Panel icon="pulse" hue={7} title={x.title} hint={x.hint}>
     {#snippet tools()}{#if options.length > 1}<Seg label={x.order} {options} bind:value={() => by, (v) => (choice = v)} />{/if}{/snippet}
     <Ranks {ranks} {pic} {more} {open} onpick={(r) => (open = open === r.key ? null : r.key)} />
   </Panel>

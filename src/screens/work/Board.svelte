@@ -3,6 +3,7 @@
   import { coverUrl } from "../../lib/api";
   import { boundsOf, boxOf, headOf, heightOf, isLine, isPhoto, isShape, isStroke, isWords, moved, nextId, PAINTS, pathOf, resized, tenth, thickness, touches, WIDTH, type Item, type Paint, type Size } from "../../lib/board";
   import Icon, { type IconName } from "../../lib/parts/Icon.svelte";
+  import { sized } from "../../lib/sized";
   import { fail } from "../../lib/state.svelte";
   import { t } from "../../lib/strings";
 
@@ -136,14 +137,6 @@
     const left = items.find((i) => i.id === id);
     if (left?.t === "text" && !left.text.trim()) put(items.filter((i) => i !== left)); // nothing to see, and nothing to take it by
   }
-
-  /** Runs with the element at first and at each change of its size. The tests have no layout, and no ResizeObserver: so not `bind:clientWidth`. */
-  const sized = (run: (el: HTMLElement) => void) => (el: HTMLElement) => {
-    if (typeof ResizeObserver === "undefined") return;
-    const see = new ResizeObserver(() => run(el));
-    see.observe(el);
-    return () => see.disconnect();
-  };
 
   /** The words tell how tall they are; a post-it is never shorter than it was pulled. */
   const measure = (id: number) =>

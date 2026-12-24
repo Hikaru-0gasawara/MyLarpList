@@ -48,7 +48,7 @@ async function open(dates: Partial<CalendarDates> = {}, settings: Settings = { .
   vi.mocked(api.saveSettings).mockImplementation(async (s) => s);
   await start();
   app.released = {};
-  app.calendar = { month: null, week: null, view: "month", type: "all", whole: false, open: [] };
+  app.calendar = { month: null, view: "month", whole: false, open: [] };
   app.route = { screen: "calendar" };
   render(Calendar);
   await screen.findByRole("heading", { name: x.yours });
@@ -110,12 +110,17 @@ test("the list of this month starts today, and the days before it are one click 
   expect(screen.queryByRole("button", { name: /earlier/ })).toBeNull();
 });
 
-test("a type shows only its works, and one that is off never shows", async () => {
+test("a type that is turned off hides its dates, and one that is off in the settings is not even there", async () => {
   await open({ schedules: [rule({ repeat: "once", starts_on: "2026-12-25" }), rule({ id: 2, title: "", work_id: ANIME.id, repeat: "once", starts_on: "2026-12-25" })], releases: [{ work_id: GAME.id, on: "2026-12-25", source: "igdb" }], parts: [part(1, "2026-12-26")] });
   expect(dated()).toEqual(["schedule-2-2026-12-25", "schedule-1-2026-12-25", `work-${SHOW.id}-episode-2-1`]);
-  expect(within(screen.getByLabelText(x.type)).queryByRole("option", { name: t.types.game.many })).toBeNull();
-  await fireEvent.change(screen.getByLabelText(x.type), { target: { value: "anime" } });
-  expect(dated()).toEqual(["schedule-2-2026-12-25"]);
+  const types = within(screen.getByRole("group", { name: x.types }));
+  expect(types.getByRole("button", { name: t.types.anime.many }).getAttribute("aria-pressed")).toBe("true");
+  await press(t.types.series.many);
+  // A schedule that is of no work has no type to turn off.
+  await waitFor(() => expect(dated()).toEqual(["schedule-2-2026-12-25", "schedule-1-2026-12-25"]));
+  expect(app.settings.releases_off).toEqual(["series"]);
+  await press(t.types.anime.many);
+  await waitFor(() => expect(dated()).toEqual(["schedule-1-2026-12-25"]));
   expect(document.querySelectorAll(".own")).toHaveLength(1);
 });
 
@@ -259,7 +264,7 @@ test("a deleted schedule can come back, and the focus does not fall off the page
 });
 
 test("Export saves the next 12 months of what shows, or says there is nothing", async () => {
-  await open({ schedules: [rule()] });
+  await open({ schedules: [rule({ title: "", work_id: ANIME.id })] });
   vi.mocked(api.saveCalendar).mockResolvedValue("C:\\dates.ics");
   await press(x.export);
   await waitFor(() => expect(app.toast?.text).toBe(x.exported(53, "C:\\dates.ics")));
@@ -267,7 +272,8 @@ test("Export saves the next 12 months of what shows, or says there is nothing", 
   const text = vi.mocked(api.saveCalendar).mock.lastCall![0];
   expect(text.match(/BEGIN:VEVENT/g)).toHaveLength(53);
   expect(text).toContain("DTSTART;VALUE=DATE:20261223");
-  await fireEvent.change(screen.getByLabelText(x.type), { target: { value: "movie" } });
+  await press(t.types.anime.many);
+  await waitFor(() => expect(dated()).toEqual([]));
   await press(x.export);
   await waitFor(() => expect(app.toast?.text).toBe(x.nothingToExport));
   expect(api.saveCalendar).toHaveBeenCalledTimes(1);
@@ -365,24 +371,23 @@ test("the settings may change what comes out, so it is read again after them", a
 });
 
 test("a day of the next month opens in the list when its releases arrive, unless the person went on", async () => {
-  const far = Array.from({ length: 9 }, (_, i) => comes(`Game ${i}`, { on: "2027-01-05" }));
+  const far = Array.from({ length: 9 }, (_, i) => comes(`Game ${i}`, { on: "2027-01-01" }));
   const scrolled = vi.fn();
-  const visit = async (dates: Partial<CalendarDates> = {}, fit = 7) => {
+  const visit = async (dates: Partial<CalendarDates> = {}, fit = 3) => {
     out = { game: far };
     await open(dates, WITH);
     HTMLElement.prototype.scrollIntoView = scrolled;
-    await press(x.views.weeks);
     await waitFor(() => expect(news()).toHaveLength(fit));
     let answer = () => {};
     vi.mocked(api.released).mockImplementation((type) => new Promise((done) => { const before = answer; answer = () => (before(), done({ asked_at: "2026-12-22T14:00:00", out: out[type] ?? [], problem: null })); }));
-    await press(x.moreOn(9 - fit, "5 Jan 2027"));
+    await press(x.moreOn(9 - fit, "1 Jan 2027"));
     await waitFor(() => expect(vi.mocked(api.released).mock.lastCall![2]).toBe("2027-02-06"));
     return () => answer();
   };
   const first = await visit();
   expect(document.activeElement?.tagName).toBe("H1");
   first();
-  await waitFor(() => expect(document.activeElement?.textContent).toBe("Tuesday, 5 Jan 2027"));
+  await waitFor(() => expect(document.activeElement?.textContent).toBe("Friday, 1 Jan 2027"));
   expect(scrolled).toHaveBeenCalled();
   expect(news()).toHaveLength(9);
   cleanup();
@@ -395,29 +400,13 @@ test("a day of the next month opens in the list when its releases arrive, unless
   cleanup();
   // A date of the list is there at once, and what arrives later must not push the day away.
   scrolled.mockClear();
-  const late = await visit({ schedules: [rule({ repeat: "once", weekdays: [], starts_on: "2027-01-05" })] }, 6);
+  const late = await visit({ schedules: [rule({ repeat: "once", weekdays: [], starts_on: "2027-01-01" })] }, 2);
   const before = scrolled.mock.calls.length;
   expect(before).toBeGreaterThan(0);
   late();
   await waitFor(() => expect(news()).toHaveLength(9));
   expect(scrolled.mock.calls.length).toBeGreaterThan(before);
   delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView;
-});
-
-test("the 3 weeks go from this week on, over the end of the month", async () => {
-  out = { game: [comes("Fable", { on: "2027-01-08" })] };
-  await open({}, WITH);
-  await press(x.views.weeks);
-  expect(screen.getByRole("heading", { name: x.fromTo("20 Dec 2026", "9 Jan 2027") })).toBeTruthy();
-  expect([document.querySelectorAll("tbody tr").length, document.querySelector(".num")!.textContent]).toEqual([3, "20 Dec"]);
-  await waitFor(() => expect(news()).toEqual(["Fable"]));
-  await press(x.afterWeeks);
-  expect(screen.getByRole("heading", { name: x.fromTo("10 Jan 2027", "30 Jan 2027") })).toBeTruthy();
-  await press(x.views.month);
-  expect(screen.getByRole("heading", { name: "January 2027" })).toBeTruthy();
-  await press(x.today);
-  await press(x.views.weeks);
-  expect(document.querySelector("[aria-current=date] .num")!.textContent).toBe("22");
 });
 
 test("the list says tomorrow, and a long day opens with a click", async () => {

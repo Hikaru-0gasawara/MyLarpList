@@ -25,7 +25,7 @@
 </script>
 
 {#if options.length}
-  <Panel title={x.title} hint={by === "hours" ? x.hintHours : last365 ? x.hint365 : x.hint} summary={x.summary(long(best[0]), best[1])}>
+  <Panel icon="statistics" hue={3} title={x.title} hint={by === "hours" ? x.hintHours : last365 ? x.hint365 : x.hint} summary={x.summary(long(best[0]), best[1])}>
     {#snippet tools()}{#if options.length > 1}<Seg label={x.order} {options} bind:value={() => by, (v) => (choice = v)} />{/if}{/snippet}
     <Columns label={x.title} cols={rows.map(([key, n]) => ({ key, label: short(key), tip: x.tip(long(key), n), parts: [{ key, n }] }))} />
   </Panel>

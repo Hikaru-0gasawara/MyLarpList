@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { checks, derive, PRESETS, readThemeFile, resolve, uniqueName, writeThemeFile, type Palette, type ThemeFile } from "./themes";
 import { DEFAULTS } from "./test-settings";
-import { contrast } from "./color";
+import { apart, contrast } from "./color";
 import { t } from "./strings";
 import css from "../app.css?raw";
 
@@ -10,6 +10,14 @@ const night: ThemeFile = { name: "Night", base: "dark", colors: { background: "#
 test("every_preset_passes", () => {
   expect(Object.keys(PRESETS)).toEqual(["dark", "light", "catppuccin_mocha", "catppuccin_latte", "dracula", "nord", "gruvbox_dark"]);
   for (const [key, preset] of Object.entries(PRESETS)) expect(checks(derive(preset)), key).toEqual([]);
+});
+
+test("the third color of each theme reads on it, and is far from its text and its accent", () => {
+  for (const [key, preset] of Object.entries(PRESETS)) {
+    const { background, panel, text, accent, pop, textOnPop } = derive(preset);
+    expect(Math.min(contrast(pop, background), contrast(pop, panel), contrast(textOnPop, pop)), key).toBeGreaterThanOrEqual(4.5);
+    expect(Math.min(apart(pop, accent), apart(pop, text)), key).toBeGreaterThan(0.1);
+  }
 });
 
 test("accent_text_is_checked_on_the_background", () => {

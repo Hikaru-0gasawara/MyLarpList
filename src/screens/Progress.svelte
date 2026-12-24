@@ -25,7 +25,7 @@
   const ORDERS = Object.entries(t.progress.orders) as [Order, string][];
 </script>
 
-<PageTitle name={t.pages.progress} count={lines.length || undefined} of={t.home.rows.in_progress.toLowerCase()} />
+<PageTitle name={t.pages.progress} />
 
 <div class="tools">
   <label>

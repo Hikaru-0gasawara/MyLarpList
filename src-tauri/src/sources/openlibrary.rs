@@ -26,9 +26,9 @@ pub fn search(f: &dyn Fetch, _key: Option<&str>, t: MediaType, text: &str, page:
     found_in(&get_json(f, &format!("{SITE}/search.json?q={}&limit={PAGE}&page={page}&fields={FOUND_FIELDS}", encode(text)))?, t, page)
 }
 
-/// The works most people have in their reading logs, best known first.
+/// The works most people have in their reading logs, best known first. Only those that a hundred people have, some nine thousand: to put all of its books in order takes it more than the ten seconds it gives itself, and it answers with a 503.
 pub fn popular(f: &dyn Fetch, _key: Option<&str>, t: MediaType, page: u32, _adult: bool) -> Result<(Vec<Found>, bool), NetError> {
-    found_in(&get_json(f, &format!("{SITE}/search.json?q=*%3A*&sort=readinglog&limit={PAGE}&page={page}&fields={FOUND_FIELDS}"))?, t, page)
+    found_in(&get_json(f, &format!("{SITE}/search.json?q={}&sort=readinglog&limit={PAGE}&page={page}&fields={FOUND_FIELDS}", encode("readinglog_count:[100 TO *]")))?, t, page)
 }
 
 /// Its subjects, by the topic each one is.
@@ -269,7 +269,7 @@ mod tests {
 
     #[test]
     fn openlibrary_popular_reads_works_as_a_search_does() {
-        let url = |page: u32| format!("https://openlibrary.org/search.json?q=*%3A*&sort=readinglog&limit=50&page={page}&fields={FIELDS}");
+        let url = |page: u32| format!("https://openlibrary.org/search.json?q=readinglog_count%3A%5B100%20TO%20%2A%5D&sort=readinglog&limit=50&page={page}&fields={FIELDS}");
         let rec = Recorded::new(&[(&url(1), 200, Some("openlibrary-search-dune.json")), (&url(2), 200, Some("search-more-hand.json")), (&url(3), 200, Some("search-more-hand.json"))]);
         let popular = |page| popular(&rec, None, Book, page, false).unwrap();
         let (found, _) = popular(1);

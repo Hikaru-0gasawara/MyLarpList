@@ -350,7 +350,7 @@ export interface Settings {
   catalogs_offered: string[];
   /** Whether works from a Source are checked in the background when the app opens. */
   check_at_open: boolean;
-  /** Whether the Calendar shows what comes out besides the works in the list, and the types it does not. */
+  /** Whether the Calendar shows what comes out besides the works in the list, and the types it shows nothing of. */
   releases: boolean;
   releases_off: MediaType[];
   /** Whether Discover and the Home suggest works, and whether those with a warning are among them. */

@@ -19,7 +19,7 @@
 
 {#if items.length}
   <div class="chips" role="group" aria-label={t.filter.used} bind:this={box}>
-    {#each items as { name, tag, off }, i (`${!!tag}/${name}`)}
+    {#each items as { name, tag, off }, i}
       <button class="chip" aria-label={t.filter.remove(name)} title={t.filter.remove(name)} onclick={() => release(off, i)}>{#if tag}<i class="dot" style:background={tag.color}></i>{/if}{name}<Icon name="close" /></button>
     {/each}
     {#if items.length > 1}<button class="clear" onclick={() => release(onclear, 0)}>{t.library.clear}</button>{/if}

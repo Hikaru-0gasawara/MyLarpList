@@ -9,6 +9,7 @@
   import { formatScore } from "../../lib/score";
   import type { Bucket, WorkCard } from "../../lib/types";
   import Covers from "./Covers.svelte";
+  import Head from "./Head.svelte";
 
   // What stood out in each month: the one chosen is told large, and the others wait under it.
   let { months, works, byYear }: { months: Bucket[]; works: WorkCard[]; byYear: boolean } = $props();
@@ -30,7 +31,7 @@
 
 {#if now}
   <section aria-labelledby={id}>
-    <h2 {id}>{byYear ? x.titleYears : x.title}</h2>
+    <Head {id} icon="journal" hue={3} title={byYear ? x.titleYears : x.title} hint={byYear ? x.hintYears : x.hint} />
     <div class="now">
       <span class="blurback" style:--h={hueOf(now.works[0].title)} style:--img={now.works[0].cover && `url(${JSON.stringify(coverUrl(now.works[0].cover))})`}></span>
       <button class="art" aria-label={now.works[0].title} onclick={() => go({ screen: "work", id: now.works[0].id })}><Cover work={now.works[0]} /></button>
@@ -57,7 +58,7 @@
 {/if}
 
 <style>
-  .now{position:relative;isolation:isolate;overflow:hidden;display:grid;grid-template-columns:clamp(8em,18vw,12.5em) minmax(0,1fr);gap:clamp(16px,3vw,32px);align-items:center;padding:clamp(14px,2.4vw,26px);border:1px solid var(--line);border-radius:var(--r);background:var(--panel)}
+  .now{margin-top:14px;position:relative;isolation:isolate;overflow:hidden;display:grid;grid-template-columns:clamp(8em,18vw,12.5em) minmax(0,1fr);gap:clamp(16px,3vw,32px);align-items:center;padding:clamp(14px,2.4vw,26px);border:1px solid var(--line);border-radius:var(--r);background:var(--panel)}
   .blurback{position:absolute;inset:0;z-index:-1;overflow:hidden;pointer-events:none}
   .art{display:block;aspect-ratio:2/3;padding:0;border:0;border-radius:calc(var(--r)*.8);overflow:hidden;background:var(--raise);box-shadow:var(--shade);transition:transform .16s ease-out}
   .art:hover{transform:translateY(-3px)}

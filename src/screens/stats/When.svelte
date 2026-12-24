@@ -20,7 +20,7 @@
   let cur = $state(0);
 </script>
 
-<Panel title={w.title} hint={w.hint} summary={w.summary(w.weekdays[top.day], top.hour, top.n)}>
+<Panel icon="clock" hue={7} title={w.title} hint={w.hint} summary={w.summary(w.weekdays[top.day], top.hour, top.n)}>
   <div class="scroll">
     <div class="grid" role="group" aria-label={w.title} use:rove={{ move: byStep(1, 24), set: (i) => (cur = i) }}>
       <span></span>

@@ -320,7 +320,7 @@ test("in_your_list_comes_first_with_status_badges", async () => {
   vi.mocked(api.listWorks).mockResolvedValue([card("Dune", { year: 2021 }), card("Dune", { media_type: "book", status: "planned", year: 1965 })]);
   await start();
   await typeText("dune");
-  expect(document.querySelector(".badge")).toBeNull(); // before Enter, the list is as it was
+  expect(document.querySelector(".state")).toBeNull(); // before Enter, the list is as it was
   await enter();
   expect(await screen.findByRole("heading", { level: 1, name: "Results for “dune”" })).toBeTruthy();
   const row = screen.getByRole("list", { name: t.search.inList });
@@ -329,8 +329,8 @@ test("in_your_list_comes_first_with_status_badges", async () => {
     `${t.card("Dune", "Movie, 2021", t.score.none)}. In your list: Watched.`,
     `${t.card("Dune", "Book, 1965", t.score.none)}. In your list: Planned.`,
   ]);
-  expect(listed.map((b) => b.querySelector(".badge")?.textContent)).toEqual(["Watched", "Planned"]);
-  expect(listed[0].querySelector(".badge")?.getAttribute("aria-hidden")).toBe("true");
+  expect(listed.map((b) => b.querySelector<HTMLElement>(".state")?.title)).toEqual(["Watched", "Planned"]);
+  expect(listed[0].querySelector(".state")?.getAttribute("aria-hidden")).toBe("true");
   expect(row.compareDocumentPosition(await region("movie")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
@@ -665,7 +665,7 @@ test("a_bookmarked_work_shows_once_with_its_status", async () => {
   const cover = covers(row)[0];
   expect(cover.dataset.work).toBe("7");
   expect(document.querySelectorAll("[data-work]").length).toBe(1);
-  expect(cover.querySelector(".badge")?.textContent).toBe("Planned");
+  expect(cover.querySelector<HTMLElement>(".state")?.title).toBe("Planned");
   await fireEvent.click(cover);
   expect(app.route).toEqual({ screen: "work", id: 7 });
   expect(api.addFromSource).toHaveBeenCalledTimes(1);
@@ -721,7 +721,7 @@ test("change_status_of_a_work_in_the_list_has_no_undo", async () => {
   expect(api.setStatus).toHaveBeenCalledWith(5, "finished");
   expect(api.addFromSource).not.toHaveBeenCalled();
   expect(document.activeElement).toBe(change);
-  await vi.waitFor(() => expect(covers(row)[0].querySelector(".badge")?.textContent).toBe("Watched"));
+  await vi.waitFor(() => expect(covers(row)[0].querySelector<HTMLElement>(".state")?.title).toBe("Watched"));
 });
 
 test("the_actions_follow_the_row_focus", async () => {
@@ -810,7 +810,7 @@ test("a status that could not be saved still shows the work that was added, as i
   await vi.waitFor(() => expect(app.toast).toEqual({ kind: "error", text: "The list could not be read or saved. Details: x." }));
   await vi.waitFor(() => expect(hereditary.change()).toBeTruthy());
   const row = screen.getByRole("list", { name: t.found.section(t.types.movie.many, "TMDB") });
-  expect(covers(row)[0].querySelector(".badge")?.textContent).toBe("Planned");
+  expect(covers(row)[0].querySelector<HTMLElement>(".state")?.title).toBe("Planned");
   expect(screen.queryByRole("button", { name: t.found.bookmark("Hereditary") })).toBeNull();
 });
 
@@ -875,7 +875,7 @@ test("a_list_work_a_source_found_joins_in_your_list", async () => {
   tmdb.come(knows(reply("tmdb"), obsession.id));
   const row = await screen.findByRole("list", { name: t.search.inList });
   expect(names(row)).toEqual(["Obsession"]);
-  expect(covers(row)[0].querySelector(".badge")?.textContent).toBe(statusName("in_progress", "movie"));
+  expect(covers(row)[0].querySelector<HTMLElement>(".state")?.title).toBe(statusName("in_progress", "movie"));
   expect(heading()).toBe("In your list 1");
   expect(app.said).toBe("1 in your list.");
   expect(screen.queryByText(t.search.none("Obsessão"))).toBeNull();

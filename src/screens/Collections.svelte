@@ -52,7 +52,7 @@
   }
 </script>
 
-<PageTitle name={t.pages.collections} count={cards?.length || undefined} />
+<PageTitle name={t.pages.collections} />
 {#if !adding}<button class="btn main new" bind:this={newButton} onclick={open}><Icon name="plus" />{t.collections.new}</button>{/if}
 
 {#if adding}

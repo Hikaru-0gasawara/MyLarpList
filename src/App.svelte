@@ -60,7 +60,7 @@
   });
 
   // The colors of the theme go on the root, over the two palettes of app.css. The base picks color-scheme and the shadow.
-  const VARS = { "--bg": "background", "--panel": "panel", "--ink": "text", "--accent": "accent", "--side": "sidebar", "--raise": "raised", "--line": "border", "--dim": "textMuted", "--on-accent": "textOnAccent" } as const;
+  const VARS = { "--bg": "background", "--panel": "panel", "--ink": "text", "--accent": "accent", "--side": "sidebar", "--raise": "raised", "--line": "border", "--dim": "textMuted", "--on-accent": "textOnAccent", "--pop": "pop", "--on-pop": "textOnPop" } as const;
   $effect(() => {
     if (!app.ready) return;
     const { base, palette } = app.preview ? { base: app.preview.base, palette: derive(app.preview) } : resolve(app.settings, app.prefersLight);
@@ -171,7 +171,9 @@
   function walk(e: Event, move?: () => void) {
     if (!move) return;
     e.preventDefault(); // WebView2 has a history of its own
-    move();
+    const dialog = document.querySelector<HTMLDialogElement>("dialog[open]");
+    if (!dialog) move();
+    else if (move === back) dialog.close(); // a window over the page is not a place: Back only takes it away, and Forward would lose what was typed in it
   }
   const onKey = (e: KeyboardEvent) => walk(e, { BrowserBack: back, BrowserForward: forward, ...(e.altKey && !e.ctrlKey && !e.shiftKey && { ArrowLeft: back, ArrowRight: forward }) }[e.key]);
   // On the release, as a browser does: the press takes the focus out of a field, which saves what was typed in it.

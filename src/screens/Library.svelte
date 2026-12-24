@@ -1,12 +1,13 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import { colorOf, filterWorks, STATUSES, statusCounts, statusName, tagChoices, topicChoices, workTopics, type Filters } from "../lib/library";
+  import { colorOf, filterWorks, flip, STATUSES, statusCounts, statusName, tagChoices, topicChoices, workTopics, type Filters } from "../lib/library";
   import Cover from "../lib/parts/Cover.svelte";
-  import FilterButton from "../lib/parts/FilterButton.svelte";
+  import FilterDialog, { type Group } from "../lib/parts/FilterDialog.svelte";
   import Icon, { type IconName } from "../lib/parts/Icon.svelte";
   import PageTitle from "../lib/parts/PageTitle.svelte";
   import Plate from "../lib/parts/Plate.svelte";
   import Poster from "../lib/parts/Poster.svelte";
+  import StateMark from "../lib/parts/StateMark.svelte";
   import TagBar from "../lib/parts/TagBar.svelte";
   import UsedFilters from "../lib/parts/UsedFilters.svelte";
   import { app, go, openAdd, PAGE, shownWorks } from "../lib/state.svelte";
@@ -17,8 +18,6 @@
   const shown = $derived(shownWorks());
   const works = $derived(filterWorks(shown, f, app.settings));
   const counts = $derived(statusCounts(shown, f, app.settings));
-  const topics = $derived(topicChoices(shown, f));
-  const tags = $derived(tagChoices(shown, f));
   const anyOfType = $derived(shown.some((w) => f.type === "all" || w.media_type === f.type));
 
   const tierName = $derived(app.settings.tiers.find((x) => x.key === f.tier)?.name ?? "");
@@ -33,16 +32,26 @@
     app.limit = PAGE;
   }
 
-  const toggle = (topic: string) => filter({ topics: f.topics.includes(topic) ? f.topics.filter((x) => x !== topic) : [...f.topics, topic] });
-  const toggleTag = (tag: string) => filter({ tags: f.tags.includes(tag) ? f.tags.filter((x) => x !== tag) : [...f.tags, tag] });
   const NONE = { topics: [], tags: [], tier: null };
+
+  // What is checked in the window of the filters. The list changes once it is applied, and its button says how many works there will be.
+  let draft = $state.raw<Pick<Filters, "sort" | "topics" | "tags" | "tier">>({ sort: "recent", ...NONE });
+  const next = $derived({ ...f, ...draft });
+  // Those of the filters in use, not of the draft: one that is unchecked does not go away from under the pointer.
+  const topics = $derived(topicChoices(shown, f));
+  const tags = $derived(tagChoices(shown, f));
+  const groups = $derived<Group[]>([
+    ...(topics.length ? [{ name: t.library.topics, items: topics.map((key) => ({ key, name: key })), picked: draft.topics, pick: (key: string) => (draft = { ...draft, topics: flip(draft.topics, key) }) }] : []),
+    ...(tags.length ? [{ name: t.library.tags, items: tags.map((key) => ({ key, name: key, color: tint(key) })), picked: draft.tags, pick: (key: string) => (draft = { ...draft, tags: flip(draft.tags, key) }) }] : []),
+    { name: t.library.sort, one: true, items: SORTS.map(([key, name]) => ({ key, name })), picked: [draft.sort], pick: (key) => (draft = { ...draft, sort: key as Filters["sort"] }) },
+  ]);
 
   const used = $derived([
     ...(f.tier ? [{ name: tierName, off: () => filter({ tier: null }) }] : []),
-    ...f.topics.map((name) => ({ name, off: () => toggle(name) })),
-    ...f.tags.map((name) => ({ name, tag: { color: tint(name) }, off: () => toggleTag(name) })),
+    ...f.topics.map((name) => ({ name, off: () => filter({ topics: flip(f.topics, name) }) })),
+    ...f.tags.map((name) => ({ name, tag: { color: tint(name) }, off: () => filter({ tags: flip(f.tags, name) }) })),
   ]);
-  let filters = $state<FilterButton>();
+  let filters = $state<FilterDialog>();
   /** The button goes away with its click, so the focus goes to the filters. */
   async function clear() {
     filter({ status: "all", ...NONE });
@@ -52,7 +61,7 @@
   const tint = (tag: string) => colorOf(app.tags.find((x) => x.name === tag)?.color);
 </script>
 
-<PageTitle name={t.types[f.type].many} count={anyOfType ? works.length : undefined} of={works.length === 1 ? t.library.work : t.library.works} />
+<PageTitle name={t.types[f.type].many} />
 
 {#if !anyOfType}
   <div class="empty">
@@ -71,34 +80,19 @@
     <div class="seg status" role="group" aria-label={t.library.status}>
       {#each ["all", ...STATUSES] as const as status (status)}
         <button aria-pressed={f.status === status} onclick={() => filter({ status })}>
-          {#if status === "all"}{t.status.all}{:else}{statusName(status, f.type)} <i>{counts[status]}</i>{/if}
+          {#if status !== "all"}<StateMark {status} type={f.type} />{/if}{status === "all" ? t.status.all : statusName(status, f.type)} <i>{counts[status].toLocaleString("en-US")}</i>
         </button>
       {/each}
     </div>
     <div class="right">
-      <FilterButton bind:this={filters} on={used.length}>
-        <div><b aria-hidden="true">{t.library.sort}</b>
-          <select aria-label={t.library.sort} bind:value={() => f.sort, (sort) => filter({ sort })}>
-            {#each SORTS as [sort, name] (sort)}<option value={sort}>{name}</option>{/each}
-          </select>
-        </div>
-        {#if topics.length}
-          <div role="group" aria-label={t.library.topics}>
-            <b aria-hidden="true">{t.library.topics}</b>
-            <div class="chips">
-              {#each topics as topic (topic)}<button class="chip" aria-pressed={f.topics.includes(topic)} onclick={() => toggle(topic)}>{topic}</button>{/each}
-            </div>
-          </div>
-        {/if}
-        {#if tags.length}
-          <div role="group" aria-label={t.library.tags}>
-            <b aria-hidden="true">{t.library.tags}</b>
-            <div class="chips">
-              {#each tags as tag (tag)}<button class="chip" aria-pressed={f.tags.includes(tag)} onclick={() => toggleTag(tag)}><i class="dot" style:background={tint(tag)}></i>{tag}</button>{/each}
-            </div>
-          </div>
-        {/if}
-      </FilterButton>
+      <FilterDialog
+        bind:this={filters}
+        on={used.length}
+        {groups}
+        main={t.filter.show(filterWorks(shown, next, app.settings).length)}
+        onopen={() => (draft = { sort: f.sort, topics: f.topics, tags: f.tags, tier: f.tier })}
+        onclear={draft.topics.length || draft.tags.length || draft.tier ? () => (draft = { ...draft, ...NONE }) : undefined}
+        onapply={() => filter(draft)} />
       <div class="seg view" role="group" aria-label={t.library.view}>
         {#each VIEWS as [view, name] (view)}
           <button aria-pressed={f.view === view} aria-label={name} title={name} onclick={() => filter({ view })}><Icon name={DRAWN[view]} /></button>
@@ -140,7 +134,7 @@
               <td class="type">{t.types[w.media_type].one}</td>
               <td class="year">{w.year}</td>
               <td class="topics">{workTopics(w)}</td>
-              <td>{statusName(w.status, w.media_type)}</td>
+              <td class="state"><StateMark status={w.status} type={w.media_type} /> {statusName(w.status, w.media_type)}</td>
               <td><Plate score={w.score} settings={app.settings} /><span class="sr">{tierOf(w.score, app.settings)?.name ?? t.score.none}</span></td>
             </tr>
           {/each}
@@ -149,7 +143,7 @@
     </div>
   {:else}
     <div class={f.view === "wall" ? "wall" : "posters"}>
-      {#each works.slice(0, app.limit) as work (work.id)}<Poster {work} wall={f.view === "wall"} />{/each}
+      {#each works.slice(0, app.limit) as work (work.id)}<Poster {work} wall={f.view === "wall"} badge={f.status === "all"} />{/each}
     </div>
   {/if}
 {/if}
@@ -159,6 +153,9 @@
   .tools{margin-bottom:18px}
   .right{margin-left:auto}
   .right :global(.seg button),.status button{min-height:calc(2.57em - 4px)}
+  .status button{display:inline-flex;align-items:center;gap:6px}
+  .status i{margin-left:0}
+  td.state{white-space:nowrap}
   .view button{display:grid;place-items:center;width:2.5em;padding:0}
   .view button[aria-pressed=true]{box-shadow:inset 0 0 0 1.5px var(--ramp-2)} /* a picture has no bold to say it */
   .add{height:2.57em;padding-block:0}
@@ -181,7 +178,7 @@
     .add{width:2.57em;padding:0}
     .add span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
   }
-  @media (max-width:640px){.status i{display:none}}
+  @media (max-width:640px){.status :is(i,:global(.state)){display:none}}
   @container (max-width:54em){.topics{display:none}}
   @container (max-width:40em){.year{display:none}}
   @container (max-width:30em){.type{display:none}}

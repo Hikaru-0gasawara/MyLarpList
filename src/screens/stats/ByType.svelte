@@ -19,7 +19,7 @@
   );
 </script>
 
-<Panel title={x.title} hint={by === "time" ? x.hintTime : x.hint} summary={by === "time" ? undefined : x.summary(rows[0].label, rows[0].value)}>
+<Panel icon="all" hue={3} title={x.title} hint={by === "time" ? x.hintTime : x.hint} summary={by === "time" ? undefined : x.summary(rows[0].label, rows[0].value)}>
   {#snippet tools()}{#if times.length}<Seg label={x.order} options={Object.entries(x.by) as ["works" | "time", string][]} bind:value={() => by, (v) => (choice = v)} />{/if}{/snippet}
   <Bars {rows} />
 </Panel>

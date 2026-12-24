@@ -95,7 +95,7 @@
   const DRAWN: Partial<Record<SectionKey, Snippet<[Work]>>> = { scores, story, facts, watch, people };
 </script>
 
-{#snippet scores(w: Work)}<Scores work={w} />{/snippet}
+{#snippet scores(w: Work)}<Scores work={w} alone />{/snippet}
 {#snippet story(w: Work)}<Synopsis text={w.synopsis} article={w.article} />{/snippet}
 {#snippet facts(w: Work)}<Facts work={w} />{/snippet}
 {#snippet watch(w: Work)}<Watch watch={w.watch!} />{/snippet}

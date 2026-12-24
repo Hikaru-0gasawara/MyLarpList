@@ -64,9 +64,9 @@
   const list = $derived(stats ? entriesOf(stats.seen, works) : []);
   const timed = $derived(list.filter((e) => e.minutes));
   const hours = $derived(Math.round(timed.reduce((sum, e) => sum + e.minutes!, 0) / 60));
-  const finished = $derived(!stats || empty || !stats.finished_by_type.length ? "" : t.stats.opening(stats.finished_by_type, when, t.types));
-  // The time comes first: it is the number that says the most. The two numbers of it are in color, and the year at the end is not.
-  const spent = $derived(hours ? t.stats.spent(hours, timed.length, chosen, t.types).split(/(\d[\d,]*)/) : []);
+  const finished = $derived(!stats || empty || !stats.finished_by_type.length ? "" : t.stats.finished(stats.finished_by_type, t.types));
+  // The time comes first: it is the number that says the most. The numbers have the third color of the theme. The time range is beside it, and is not said again.
+  const opening = $derived((hours ? `${t.stats.spent(hours, timed.length, chosen, t.types)}.` : finished).split(/(\d[\d,]*)/));
 </script>
 
 <PageTitle name={t.pages.statistics} />
@@ -74,12 +74,9 @@
 <header>
   <div class="opening">
     {#if stats}
-      {#if spent.length}
-        <p class="big">{#each spent as part, i (i)}{#if i % 2}<em>{part}</em>{:else}{part}{/if}{/each} {when}.</p>
-        {#if finished}<p class="then">{finished}</p>{/if}
-        <p class="how">{t.stats.hoursHint}</p>
-      {:else if finished}
-        <p class="big">{finished}</p>
+      {#if opening.length > 1}
+        <p class="big">{#each opening as part, i (i)}{#if i % 2}<em>{part}</em>{:else}{part}{/if}{/each}</p>
+        {#if hours && finished}<p class="then"><Icon name="sparkle" />{finished}</p>{/if}
       {:else}
         <p class="big">{empty ? t.stats.nothing(when) : t.stats.unfinished(when)}</p>
       {/if}
@@ -109,8 +106,9 @@
 
 {#if stats}
   <div class="blocks">
-    <Numbers {stats} {against} {empty} />
     {#if !empty}
+      <Numbers {stats} {against} />
+      {#if stats.days.length}<Days {stats} range={gridRange(choice, day)} last365={choice === "all"} />{/if}
       <Highlights {stats} {list} />
       {#if list.length}
         <div class="charts">
@@ -126,7 +124,6 @@
           <div class="charts">
             <div><Trends {stats} last365={choice === "all"} /></div>
             {#if stats.finished_by_type.length > 1}<div><Overview {stats} {works} /></div>{/if}
-            {#if stats.days.length}<div class="wide"><Days {stats} range={gridRange(choice, day)} last365={choice === "all"} /></div>{/if}
             {#if stats.months.some((b) => b.works.length)}<div><Months {stats} /></div>{/if}
             {#if stats.when.flat().some(Boolean)}<div><When {stats} /></div>{/if}
           </div>
@@ -160,11 +157,11 @@
   header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:16px 28px;margin-bottom:24px}
   .opening{flex:1 1 20em;min-width:0;display:grid;gap:8px}
   .big{font:600 clamp(1.86em,3.6vw,3.43em)/1.1 var(--num);letter-spacing:-.02em;text-wrap:balance;max-width:26ch}
-  .big em{font-style:normal;font-weight:700;color:var(--accent)}
-  .then{font-size:1.14em;color:var(--dim)}
-  .how{font-size:.86em;color:var(--dim)}
+  .big em{font-style:normal;font-weight:800;color:var(--pop)}
+  .then{display:flex;gap:9px;align-items:center;color:var(--dim)}
+  .then :global(svg.ic){flex:none;width:1.2em;height:1.2em;color:var(--pop)}
   .picks{display:flex;flex-wrap:wrap;gap:10px;margin-left:auto}
-  /* Quantities wear the accent here: this page is about them, and nothing else on it asks for the first look. */
+  /* The charts wear the accent; the third color is left for the hours, the works and the days. */
   .blocks{--ramp-1:color-mix(in srgb,var(--accent) 34%,var(--panel));--ramp-2:color-mix(in srgb,var(--accent) 56%,var(--panel));--ramp-3:color-mix(in srgb,var(--accent) 80%,var(--panel));--ramp-4:var(--accent);display:grid;grid-template-columns:minmax(0,1fr);gap:calc(32px*var(--space))}
   /* Two charts side by side while each has the room, and one with nobody beside it takes the whole row. */
   .charts{display:flex;flex-wrap:wrap;gap:12px}

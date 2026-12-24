@@ -98,21 +98,18 @@ export const t = {
     reopened: (title: string) => `${title} is in progress again.`,
   },
   calendar: {
-    type: "Type",
+    types: "Types to show",
     view: "View",
-    views: { month: "Month", weeks: "3 weeks", list: "List", season: "Season" },
+    views: { month: "Month", list: "List", season: "Season" },
     before: "Previous month",
     after: "Next month",
-    beforeWeeks: "Previous 3 weeks",
-    afterWeeks: "Next 3 weeks",
-    fromTo: (from: string, to: string) => `${from} to ${to}`,
     today: "Today",
     tomorrow: "Tomorrow",
     isToday: "today",
     new: "New schedule",
-    export: "Export",
-    exportHint: "Save the next 12 months of your list as a file for Google Calendar or Outlook, without the new releases",
-    exported: (n: number, path: string) => `${n.toLocaleString("en-US")} ${n === 1 ? "date" : "dates"} saved to ${path}`,
+    export: "Save for another calendar",
+    exportHint: "Saves the dates of your list, for the next 12 months, in a file that Google Calendar, Outlook or your phone can import. New releases are left out.",
+    exported: (n: number, path: string) => `${n.toLocaleString("en-US")} ${n === 1 ? "date" : "dates"} saved to ${path}. Import that file in your other calendar to see them there.`,
     nothingToExport: "Your list has no dates in the next 12 months.",
     loading: "Reading your calendar…",
     more: (n: number) => `${n} more`,
@@ -124,10 +121,8 @@ export const t = {
     // What comes out besides the works in the list.
     releases: "New releases",
     releasesHint: "Shows what comes out, also of works that are not in your list. Off, no Source is asked.",
-    releaseTypes: "Types to show the releases of",
     releasesLegend: "Without a frame: what comes out besides your list, the best known first. Only what has an exact day shows, and it can change.",
     allReleases: (day: string) => `New releases, ${day}`,
-    noneKnown: (kind: string) => `No Source tells the day new ${kind} come out.`,
     needs: {
       movie: "The releases of movies need a free TMDB key.",
       series: "The releases of series need TVmaze turned on, or a free TMDB key.",
@@ -216,6 +211,10 @@ export const t = {
     kinds: { tv: "Series", continuing: "Still on the air", movie: "Movies", ona: "Made for the web", other: "OVAs and specials", manga: "Manga", manhwa: "Manhwa, from Korea", manhua: "Manhua, from China" } as Record<string, string>,
     noDay: "No day yet",
     next: (day: string) => `Next episode ${day}`,
+    // How long is left, on the cover: "30h 05m 09s", or in days when nobody says the hour.
+    units: { d: "d", h: "h", m: "m", s: "s" },
+    days: (n: number) => (n > 1 ? `${n.toLocaleString("en-US")} days` : n === 1 ? "Tomorrow" : "Today"),
+    out: "Out now",
     loading: "Reading the season…",
     none: (kind: string, name: string) => `No ${kind} of ${name} yet.`,
     needs: {
@@ -247,12 +246,10 @@ export const t = {
     unfinished: (when: string) => `Nothing finished ${when} yet.`,
     loading: "Reading your list…",
     failed: "The statistics could not be read. Try again in a moment.",
-    // "You finished 12 movies, 5 anime and 3 books in 2026."
-    opening: (byType: [string, number][], when: string, names: Record<string, { one: string; many: string }>) => `You finished ${counted(byType, names)} ${when}${when && "."}`,
+    // "You finished 12 movies, 5 anime and 3 books."
     finished: (byType: [string, number][], names: Record<string, { one: string; many: string }>) => `You finished ${counted(byType, names)}.`,
     // "You spent 4,000 hours with 357 different works", or "with 30 different movies" when only they are shown.
     spent: (hours: number, works: number, type: string, names: Record<string, { one: string; many: string }>) => `You spent ${hours.toLocaleString("en-US")} ${hours === 1 ? "hour" : "hours"} with ${works === 1 ? "1" : `${works.toLocaleString("en-US")} different`} ${type === "all" ? (works === 1 ? "work" : "works") : noun(type, works, names)}`,
-    hoursHint: "By the lengths your Sources give and the hours you wrote for games. What has neither is not counted.",
     time: (minutes: number) => (minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60).toLocaleString("en-US")} h${minutes % 60 && minutes < 600 ? ` ${minutes % 60} min` : ""}`),
     works: (n: number) => `${n.toLocaleString("en-US")} ${n === 1 ? "work" : "works"}`,
     more: (n: number) => `and ${n.toLocaleString("en-US")} more`,
@@ -269,8 +266,8 @@ export const t = {
       average: "Average score",
       activeDays: "Active days",
       streak: "Current streak",
-      bestStreak: "Best streak",
-      busiest: "Busiest weekday",
+      best: (days: string) => `best: ${days}`,
+      mostOn: (weekday: string) => `most on ${weekday}s`,
       days: (n: number) => `${n} ${n === 1 ? "day" : "days"}`,
       change: (sign: number, amount: string, against: string) => (sign > 0 ? `+${amount} from ${against}` : sign < 0 ? `−${amount} from ${against}` : `same as ${against}`),
       yearBefore: "the year before",
@@ -283,6 +280,7 @@ export const t = {
     },
     highlights: {
       title: "Your highlights",
+      hint: "What stands out in this time range.",
       first: "First finished",
       last: "Latest finished",
       highest: "Highest score",
@@ -309,6 +307,8 @@ export const t = {
     story: {
       title: "Your story by month",
       titleYears: "Your story by year",
+      hint: "What stood out each month. Select one to read it.",
+      hintYears: "What stood out each year. Select one to read it.",
       months: "Months",
       years: "Years",
       heads: {
@@ -322,6 +322,7 @@ export const t = {
     },
     people: {
       title: "The people behind it",
+      about: "Who made what you finished, and who is in it.",
       leaders: "Role leaders",
       order: "Order the people by",
       by: { works: "Works", score: "Your score" },
@@ -358,6 +359,8 @@ export const t = {
       hintAll: "The last 365 days. One square for each day. The stronger the color, the more works. Select a day to open it in the Journal.",
       tip: (day: string, n: number) => `${day}: ${n} ${n === 1 ? "work" : "works"}`,
       none: (day: string) => `${day}: nothing`,
+      less: "Less",
+      more: "More",
       summary: (active: number, total: number) => `Activity on ${active} of the ${total} days shown.`,
     },
     months: {
@@ -405,7 +408,7 @@ export const t = {
     byType: {
       title: "By type",
       hint: "What you finished, for each type.",
-      hintTime: "How long it took, by the lengths your Sources give.",
+      hintTime: "How long it took, by the lengths your Sources give and the hours you wrote for games. What has neither is not counted.",
       order: "Count",
       by: { works: "Works", time: "Hours" },
       tipTime: (type: string, time: string) => `${type}: ${time}`,
@@ -506,15 +509,19 @@ export const t = {
     unaffected: "Your list is not affected.",
     view: "Part of Discover",
     views: { browse: "Browse", popular: "Popular now", suggestions: "Suggestions", new: "New releases" },
-    // One type, narrowed.
+    // The filters.
     byRating: "Best rated",
     genre: "Genre",
     decade: "Decade",
-    anyDecade: "Any decade",
     decadeOf: (year: number) => `${year}s`,
     // "Best rated horror movies from the 1990s"
     listName: (best: boolean, topic: string | null, kind: string, decade: number | null) => `${best ? "Best rated" : "Popular"} ${topic ? `${topic.toLowerCase()} ` : ""}${kind}${decade === null ? "" : ` from the ${decade}s`}`,
-    noneNarrow: "Nothing here. Try another genre or decade.",
+    noneNarrow: "Nothing here. Take a filter off, or try another.",
+    firsts: "These are the first works of each list. Choose one type and one genre to see more.",
+    // Under the filters, before they are used: not every type has a list by genre, or by decade.
+    only: (kinds: string) => `With these filters only ${kinds} show.`,
+    onlyNone: "None of these types has a list like this. Take a genre or a decade off.",
+    unrated: (kinds: string) => `By genre, ${kinds} come by popularity: no Source rates them that way.`,
     // Rows of All.
     becauseLiked: (title: string) => `Because you liked ${title}`,
     becauseTopic: (topic: string) => `Because you like ${topic.toLowerCase()}`,
@@ -596,6 +603,9 @@ export const t = {
     on: (n: number) => `Filters, ${n} in use`,
     remove: (name: string) => `Remove the filter: ${name}`,
     used: "Filters in use",
+    clear: "Clear",
+    apply: "Show",
+    show: (n: number) => `Show ${n.toLocaleString("en-US")} ${n === 1 ? "work" : "works"}`,
   },
   library: {
     status: "Status",
@@ -610,8 +620,6 @@ export const t = {
     turnOn: "Open the menu settings",
     emptyType: (type: string) => `No ${type.toLowerCase()} in your list yet.`,
     addFirst: "Add the first one",
-    work: "work",
-    works: "works",
     noMatch: "Nothing here with these filters.",
     clear: "Clear filters",
     columns: { cover: "Cover", title: "Title", type: "Type", year: "Year", topics: "Topics", status: "Status", score: "Score" },
@@ -648,7 +656,7 @@ export const t = {
   work: {
     via: (name: string) => `via ${name}`,
     scores: {
-      title: "Score and ratings",
+      title: "Ratings",
       yours: "Your score",
       popularity: "Popularity",
       number: (n: number) => n.toLocaleString("en-US"),

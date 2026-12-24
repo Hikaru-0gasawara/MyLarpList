@@ -146,7 +146,7 @@ test("the_review_sits_beside_the_ratings_and_still_saves_on_blur", async () => {
   put({ ratings: [IMDB] });
   const first = await open();
   const headings = (name: string) => within(screen.getByRole("region", { name })).getAllByRole("heading").map((h) => h.textContent);
-  expect(headings(t.work.sections.scores)).toEqual([t.work.scores.title, t.work.review]);
+  expect(headings(t.work.sections.scores)).toEqual([t.work.scores.yours, t.work.review, t.work.scores.title]);
   expect(headings(t.work.sections.story)).toEqual([t.form.synopsis]);
   await write("Beside it");
   await fireEvent.blur(review());
@@ -1125,6 +1125,23 @@ test("the hours of a game are only written, with no total, and finishing it leav
   expect(screen.queryByRole("button", { name: t.work.finishedIt })).toBeNull();
 });
 
+test("a game taken up again keeps its line, and the day it was finished once does not come back", async () => {
+  put({ media_type: "game", status: "in_progress", total: null, passes: [{ id: 1, started_on: "2026-01-02", finished_on: "2026-01-10", done: 12 }] });
+  await open();
+  expect([...document.querySelectorAll(".mine .row.four > :not(p)")].map((e) => e.querySelector("label")?.textContent ?? e.textContent!.trim())).toEqual([t.work.status, t.work.started, t.work.hours, t.work.finishedIt]);
+  // A start after that day is not refused for a date that nobody sees.
+  await typed(t.work.started, "1/3/2026");
+  await fireEvent.blur(label(t.work.started));
+  await vi.waitFor(() => expect(dates()).toEqual([[ID, 1, "2026-03-01", null]]));
+  cleanup();
+  vi.mocked(api.setPassDates).mockClear();
+  put({ passes: [{ id: 1, started_on: "2026-01-02", finished_on: "2026-01-10", done: 12 }] });
+  await open();
+  await press(t.work.finishedIt); // finished today: the stored day goes first
+  await vi.waitFor(() => expect(api.setStatus).toHaveBeenLastCalledWith(ID, "finished"));
+  expect(dates()).toEqual([[ID, 1, "2026-01-02", null]]);
+});
+
 test("a movie stopped midway says at which minute, and one that is not being watched has nothing to fill in", async () => {
   put({ media_type: "movie", status: "in_progress" });
   await open();
@@ -1314,14 +1331,14 @@ const popular = (source: string, rank: number | null, members: number | null) =>
 const NO_RT = "Rotten Tomatoes – Critics No score yet– Audience No score yet";
 const flat = (e: Element | null) => e!.textContent!.replace(/\s+/g, " ").trim();
 /** Your score, every rating and the popularity, in order. */
-const cards = () => [...document.querySelectorAll(".nums :is(.yours,.tile)")].map(flat);
+const cards = () => [...document.querySelectorAll(".yours .plated,.tiles .tile")].map(flat);
 
 test("the_scores_show_yours_the_public_rating_and_the_comparison", async () => {
   put({ source: "tmdb", ratings: [IMDB] });
   await open();
   const region = within(screen.getByRole("region", { name: t.work.sections.scores }));
-  expect(region.getAllByRole("heading", { level: 2 })[0].textContent).toBe(t.work.scores.title);
-  expect(cards()).toEqual(["Your score 9.2 Awesome", NO_RT, "IMDb 7.9/10 Audience", "Popularity 61,204 votes via IMDb"]);
+  expect(region.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([t.work.scores.yours, t.work.review, t.work.scores.title]);
+  expect(cards()).toEqual(["9.2 Awesome", NO_RT, "IMDb 7.9/10 Audience", "Popularity 61,204 votes via IMDb"]);
   expect(region.getByText("You loved it. Most people like it.")).toBeTruthy();
   expect(flat(document.querySelector(".key"))).toBe("You 9.2 IMDb 7.9/10, you gave 1.3 more");
   expect(document.querySelector(".track")!.getAttribute("aria-hidden")).toBe("true");
@@ -1330,7 +1347,7 @@ test("the_scores_show_yours_the_public_rating_and_the_comparison", async () => {
 test("without_a_score_the_comparison_invites_one", async () => {
   put({ score: null, ratings: [IMDB] });
   await open();
-  expect(cards()[0]).toBe(`Your score – ${t.score.none}`);
+  expect(cards()[0]).toBe(`– ${t.score.none}`);
   expect(screen.getByText("Give it a score to see how you compare with IMDb voters.")).toBeTruthy();
   expect(document.querySelector(".key")).toBeNull();
   cleanup();
@@ -1393,20 +1410,20 @@ test("with nothing but Rotten Tomatoes to show, its switch stays when it is turn
 test("popularity_shows_the_rank_and_members", async () => {
   put({ media_type: "anime", ratings: [MAL], popularity: popular("myanimelist", 1284, 241_530) });
   await open();
-  expect(cards()).toEqual(["Your score 9.2 Awesome", "MyAnimeList 7.5/10 Audience 98,412 votes", "Popularity #1,284 241,530 members via MyAnimeList"]);
+  expect(cards()).toEqual(["9.2 Awesome", "MyAnimeList 7.5/10 Audience 98,412 votes", "Popularity #1,284 241,530 members via MyAnimeList"]);
   cleanup();
   put({ media_type: "manga", ratings: [], popularity: popular("mangadex", null, 142_766) });
   await open();
-  expect(cards()).toEqual(["Your score 9.2 Awesome", "Popularity 142,766 follows via MangaDex"]);
+  expect(cards()).toEqual(["9.2 Awesome", "Popularity 142,766 follows via MangaDex"]);
   cleanup();
   put({ media_type: "anime", ratings: [], popularity: popular("myanimelist", 3, null) });
   await open();
-  expect(cards()).toEqual(["Your score 9.2 Awesome", "Popularity #3 via MyAnimeList"]);
+  expect(cards()).toEqual(["9.2 Awesome", "Popularity #3 via MyAnimeList"]);
   cleanup();
   // A popularity with neither number draws no card; on a movie, the IMDb votes then stay on the rating card.
   put({ media_type: "movie", ratings: [IMDB], popularity: popular("myanimelist", null, null) });
   await open();
-  expect(cards()).toEqual(["Your score 9.2 Awesome", "IMDb 7.9/10 Audience 61,204 votes"]);
+  expect(cards()).toEqual(["9.2 Awesome", "IMDb 7.9/10 Audience 61,204 votes"]);
 });
 
 test("a_count_of_one_is_singular", async () => {
@@ -1431,8 +1448,8 @@ test("a_work_with_popularity_and_no_ratings_shows_your_score_and_the_popularity"
   put({ media_type: "anime", popularity: popular("myanimelist", 1284, 241_530) });
   await open();
   expect(sections()).toContain(t.work.sections.scores);
-  expect(cards()).toEqual(["Your score 9.2 Awesome", "Popularity #1,284 241,530 members via MyAnimeList"]);
-  expect(document.querySelector(".versus")).toBeNull();
+  expect(cards()).toEqual(["9.2 Awesome", "Popularity #1,284 241,530 members via MyAnimeList"]);
+  expect(document.querySelector(".versus p")).toBeNull();
 });
 
 test("a_movie_without_popularity_shows_its_imdb_votes_there_and_not_in_the_rating_card", async () => {
@@ -1528,7 +1545,7 @@ test("a_live_score_moves_the_comparison", async () => {
   await fireEvent.input(label(t.score.label), { target: { value: "7" } });
   expect(screen.getByText("You thought it was fine. Most people like it.")).toBeTruthy();
   expect(flat(document.querySelector(".key"))).toBe("You 7.0 IMDb 7.9/10, you gave 0.9 less");
-  expect(cards()[0]).toBe("Your score 7.0 Good");
+  expect(cards()[0]).toBe("7.0 Good");
   expect(api.setScore).not.toHaveBeenCalled();
 });
 
@@ -1543,7 +1560,7 @@ test("external_ratings_show_in_their_own_format_with_via", async () => {
     ],
   });
   await open();
-  expect(cards()).toEqual(["Your score 9.2 Awesome", "Rotten Tomatoes 95% Critics Fresh – Audience No score yet", "IMDb 8.1/10 Audience", "Letterboxd 4.1/5 Audience", "Open Library 4.2/5 Readers 120 votes", "Popularity 2,000,000 votes via IMDb"]);
+  expect(cards()).toEqual(["9.2 Awesome", "Rotten Tomatoes 95% Critics Fresh – Audience No score yet", "IMDb 8.1/10 Audience", "Letterboxd 4.1/5 Audience", "Open Library 4.2/5 Readers 120 votes", "Popularity 2,000,000 votes via IMDb"]);
   expect(screen.getByText("via MDBList")).toBeTruthy();
 });
 

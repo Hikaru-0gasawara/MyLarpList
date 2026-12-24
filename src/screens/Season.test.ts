@@ -61,6 +61,31 @@ test("the season of today has its anime by format, with the next episode of each
   await waitFor(() => expect(document.querySelector(`[data-work="${MINE.id}"]`)).toBeTruthy()); // its own cover
 });
 
+test("each cover counts down to what is ahead of it: to the second with an hour, in days without one", async () => {
+  await open([
+    anime("Soon", { on: "2026-10-04", airs: "2026-10-04T00:30" }),
+    anime("New Year Film", { kind: "movie", on: "2026-12-31" }),
+    anime("Tomorrow Film", { kind: "movie", on: "2026-12-23" }),
+    anime("Over", { on: "2026-10-04", airs: "2026-10-04", until: "2026-12-20" }),
+  ]);
+  await screen.findAllByText("Soon");
+  const clock = (title: string) => [...document.querySelectorAll("li")].find((li) => li.querySelector("b")?.textContent === title)!.querySelector<HTMLElement>(".clock");
+  const said = (title: string) => clock(title)?.textContent!.replace(/\s+/g, " ").trim();
+  const left = Date.parse("2026-12-26T15:30:00Z") - Date.now();
+  const digits = () => clock("Soon")!.querySelectorAll("strong");
+  expect(clock("Soon")!.textContent!.trim()).toMatch(/^\d+d\s*\d\dh\s*\d\dm\s*\d\ds$/);
+  expect(digits()[0].textContent).toBe(String(Math.floor(left / 86_400_000)));
+  expect([said("New Year Film"), said("Tomorrow Film"), said("Over")]).toEqual(["9 days", "Tomorrow", undefined]);
+  // It ticks, and the last day has the color that calls.
+  const before = digits()[3].textContent;
+  vi.setSystemTime(Date.now() + 5000);
+  await waitFor(() => expect(digits()[3].textContent).not.toBe(before), { timeout: 2500 });
+  expect(clock("Soon")!.classList.contains("soon")).toBe(false);
+  vi.setSystemTime(Date.parse("2026-12-26T15:30:00Z") - 3_661_000);
+  await waitFor(() => expect(clock("Soon")!.classList.contains("soon")).toBe(true), { timeout: 2500 });
+  expect(clock("Soon")!.textContent!.trim()).toMatch(/^01h\s*01m\s*0\ds$/);
+});
+
 test("the seasons before and after are one click away by name, any other is in the list, and one button comes back", async () => {
   await open([anime("One")]);
   await press(`${x.after}: Winter 2027`);

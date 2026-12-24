@@ -63,5 +63,5 @@
 <style>
   div{display:grid;gap:3px;min-width:0}
   label{font-size:.86em;color:var(--dim)}
-  .err{grid-column:1/-1}
+  .err{grid-column:1/-1;order:1} /* under the whole line, also under what the page puts after the dates */
 </style>

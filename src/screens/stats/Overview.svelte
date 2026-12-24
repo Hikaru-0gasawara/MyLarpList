@@ -22,7 +22,7 @@
   const legend = $derived([...stats.finished_by_type].sort((a, b) => TYPES.indexOf(a[0]) - TYPES.indexOf(b[0])));
 </script>
 
-<Panel title={x.title} hint={stats.by_year ? x.hintYears : x.hint}>
+<Panel icon="table" hue={1} title={x.title} hint={stats.by_year ? x.hintYears : x.hint}>
   <Columns label={x.title} {cols} />
   <ul>{#each legend as [of, n] (of)}<li><i style:background={hueOfType(of)}></i>{t.types[of].many} <b>{n}</b></li>{/each}</ul>
 </Panel>

@@ -25,7 +25,7 @@
 {#snippet pic(work: WorkCard)}<Cover {work} thumb />{/snippet}
 
 {#if options.length}
-  <Panel title={x.title} hint={x.hint[by]}>
+  <Panel icon="trophy" hue={4} title={x.title} hint={x.hint[by]}>
     {#snippet tools()}{#if options.length > 1}<Seg label={x.order} {options} bind:value={() => by, (v) => (choice = v)} />{/if}{/snippet}
     <Ranks {ranks} {pic} onpick={(r) => go({ screen: "work", id: r.item.id })} />
   </Panel>

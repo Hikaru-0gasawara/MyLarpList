@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import { nextEpisode, otherMonth, seasonOf, seasonsOf } from "../lib/calendar";
+  import { nextOut, otherMonth, sayWhen, seasonOf, seasonsOf } from "../lib/calendar";
   import { formatDay } from "../lib/dates";
   import { fromCatalog, kindOf, visible } from "../lib/discover.svelte";
   import { collator, onTypes } from "../lib/library";
@@ -54,10 +54,13 @@
     heading?.focus(); // the button went away
   }
 
-  /** When it is on: the next episode of what has one a week, or the day it began. */
-  function whenOn(o: Out) {
-    const next = o.on && o.on <= now ? nextEpisode(o) : null;
-    return next ? x.next(formatDay(next.day, app.settings)) : o.on ? formatDay(o.on, app.settings) : x.noDay;
+  /** What is ahead of it, for its countdown, and the day in words: of its next episode, or the one it begins or began. */
+  function aheadOf(o: Out) {
+    void now;
+    const to = nextOut(o);
+    if (!to) return { note: o.on ? formatDay(o.on, app.settings) : x.noDay };
+    const say = (day: string) => (o.on && o.on < to.day ? x.next(day) : day);
+    return { note: say(formatDay(to.day, app.settings)), next: { to, text: say(sayWhen(to, app.settings)) } };
   }
 </script>
 
@@ -99,7 +102,7 @@
       <section aria-labelledby="season-{group.kind}">
         <div class="rowhead"><RowHead id="season-{group.kind}" name={x.kinds[group.kind]} count={group.works.length} /></div>
         <PosterGrid label={x.kinds[group.kind]} items={group.works} key={keyOf}>
-          {#snippet item(o, i, tab)}<DiscoverPoster found={o} catalog={fromCatalog(o)} {i} {tab} note={whenOn(o)} />{/snippet}
+          {#snippet item(o, i, tab)}<DiscoverPoster found={o} catalog={fromCatalog(o)} {i} {tab} {...aheadOf(o)} />{/snippet}
         </PosterGrid>
       </section>
     {:else}

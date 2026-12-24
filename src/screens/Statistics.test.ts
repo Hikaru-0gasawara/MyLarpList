@@ -62,15 +62,15 @@ afterEach(() => vi.useRealTimers());
 test("it asks for the types that are on, this year, and without any hours opens with what was finished", async () => {
   render(Statistics);
   const opening = await screen.findByText((_, e) => e?.classList.contains("big") === true);
-  expect(opening.textContent).toBe("You finished 12 movies, 5 anime and 3 books in 2026.");
+  expect(opening.textContent).toBe("You finished 12 movies, 5 anime and 3 books.");
   expect(api.getStats).toHaveBeenCalledWith(["movie", "series", "anime", "manga", "book"], "this_year");
   expect(screen.getByRole("heading", { name: t.stats.days.title })).toBeTruthy();
   expect(screen.getByRole("heading", { name: t.stats.pile.title })).toBeTruthy();
 });
 
 test("more than three types end with a count of the rest", () => {
-  expect(t.stats.opening([["movie", 5], ["anime", 4], ["book", 3], ["game", 2], ["manga", 1]], "so far", t.types)).toBe("You finished 5 movies, 4 anime, 3 books and 3 more so far.");
-  expect(t.stats.opening([["music", 2]], "so far", t.types)).toBe("You finished 2 albums so far.");
+  expect(t.stats.finished([["movie", 5], ["anime", 4], ["book", 3], ["game", 2], ["manga", 1]], t.types)).toBe("You finished 5 movies, 4 anime, 3 books and 3 more.");
+  expect(t.stats.finished([["music", 2]], t.types)).toBe("You finished 2 albums.");
 });
 
 test("a time range with nothing says so, and shows no chart", async () => {
@@ -133,15 +133,19 @@ test("Scores over time has a dot for each scored work, which opens it, and a lin
   expect(app.route).toEqual({ screen: "work", id: 2 });
 });
 
-test("each number is a card of its own, and a period with nothing keeps those of the pile", async () => {
+test("four numbers in cards of one shape, the days under them, and the pile has its own two", async () => {
   const { unmount } = render(Statistics);
   const cards = (await screen.findByRole("region", { name: t.stats.numbers.title })).querySelectorAll(".panel");
-  expect(cards).toHaveLength(8);
+  expect([...cards].map((c) => c.querySelector("dt")!.textContent)).toEqual([t.stats.numbers.finished, t.stats.numbers.average, t.stats.numbers.activeDays, t.stats.numbers.streak]);
+  const heads = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+  expect(heads.slice(0, 2)).toEqual([t.stats.numbers.title, t.stats.days.title]);
+  expect(screen.getByText(t.stats.numbers.clear)).toBeTruthy();
   unmount();
   vi.mocked(api.getStats).mockResolvedValue({ ...structuredClone(NOTHING), pile: STATS.pile });
   render(Statistics);
   await screen.findByText("Nothing finished or scored in 2026.");
-  expect([...screen.getByRole("region", { name: t.stats.numbers.title }).querySelectorAll("dt")].map((d) => d.textContent)).toEqual([t.stats.numbers.clear, t.stats.numbers.drop]);
+  expect(screen.queryByRole("region", { name: t.stats.numbers.title })).toBeNull();
+  for (const name of [t.stats.numbers.clear, t.stats.numbers.drop]) expect(within(screen.getByRole("region", { name: t.stats.pile.title })).getByText(name, { selector: "dt" })).toBeTruthy();
 });
 
 test("the numbers say how much they changed from the year before", async () => {
@@ -264,11 +268,11 @@ test("the top content is by score, time or days, and a line opens its work", asy
   render(Statistics);
   // The time first, and what was finished after it. A work without a length is not one of those the time was spent with.
   const opening = await screen.findByText((_, e) => e?.classList.contains("big") === true);
-  expect(opening.textContent).toBe("You spent 6 hours with 3 different works in 2026.");
-  expect([...opening.querySelectorAll("em")].map((e) => e.textContent)).toEqual(["6", "3"]); // not the year
-  expect(screen.getByText(/^You finished .* in 2026\.$/)).toBeTruthy();
+  expect(opening.textContent).toBe("You spent 6 hours with 3 different works.");
+  expect([...opening.querySelectorAll("em")].map((e) => e.textContent)).toEqual(["6", "3"]);
+  expect(opening.nextElementSibling?.textContent).toMatch(/^\s*You finished .*\.$/);
   await fireEvent.change(screen.getByLabelText(t.stats.type), { target: { value: "movie" } });
-  expect(screen.getByText((_, e) => e?.classList.contains("big") === true).textContent).toBe("You spent 6 hours with 3 different movies in 2026.");
+  expect(screen.getByText((_, e) => e?.classList.contains("big") === true).textContent).toBe("You spent 6 hours with 3 different movies.");
   expect(t.stats.spent(4000, 357, "all", t.types)).toBe("You spent 4,000 hours with 357 different works");
   expect(t.stats.spent(1, 1, "music", t.types)).toBe("You spent 1 hour with 1 album");
   const box = await region(t.stats.content.title);

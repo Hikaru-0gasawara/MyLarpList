@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { comingOf, daysOf, entriesOf, icsOf, isPaused, nextEpisode, nextOf, otherMonth, sayRule, sayWhat, sayWho, seasonOf, seasonsOf, weeksFrom, weeksOf } from "./calendar";
+import { comingOf, daysOf, entriesOf, icsOf, isPaused, nextOf, nextOut, otherMonth, sayRule, sayWhat, sayWho, seasonOf, seasonsOf, weeksOf } from "./calendar";
 import { DEFAULTS } from "./test-settings";
 import { card, comes } from "./test-works";
 import type { CalendarDates, Out, PartDate, Rule, Schedule } from "./types";
@@ -166,9 +166,8 @@ test("the next episodes of an anime come after everything else, from today on an
   const other = comes("Fable", { on: "2027-01-12" });
   // Half past midnight of Sunday in Tokyo is Saturday here.
   expect(told([[anime], [other]])).toEqual(["2026-12-05 12:30 Weekly: Anime premiere", "2027-01-12 - Fable: Game release", "2026-12-26 12:30 Weekly: New episode", "2027-01-02 12:30 Weekly: New episode"]);
-  expect(nextEpisode(anime, SP, NOW)).toMatchObject({ day: "2026-12-26", time: "12:30" });
-  expect(nextEpisode({ ...anime, until: "2026-12-20" }, SP, NOW)).toBeNull();
-  expect(nextEpisode(comes("Movie", { media_type: "anime" }), SP, NOW)).toBeNull();
+  expect(nextOut(anime, SP, NOW)).toMatchObject({ day: "2026-12-26", time: "12:30" });
+  expect(nextOut({ ...anime, until: "2026-12-20" }, SP, NOW)).toBeNull();
 });
 
 test("what the list already has on that day, or on the one beside it, is not said again", () => {
@@ -197,10 +196,19 @@ test("each kind of release has its words", () => {
   expect([volume("40"), volume("6 (Omnibus Edition)"), volume("Complete Edition")]).toEqual(["Volume 40 in English", "Volume 6 (Omnibus Edition) in English", "Complete Edition in English"]);
 });
 
-test("the 3 weeks start with the week of the day, and the seasons are the quarters of the year", () => {
-  const weeks = weeksFrom("2026-12-30", 3, 0);
-  expect([weeks.length, weeks[0][0], weeks[2][6]]).toEqual([3, "2026-12-27", "2027-01-16"]);
-  expect(weeksFrom("2026-12-27", 1, 1)[0][0]).toBe("2026-12-21");
+test("what is ahead of a work is the day it begins, then each of its episodes, and never an hour that is gone", () => {
+  const at = (time: string) => Temporal.Instant.from(`2026-12-26T${time}:00Z`);
+  const weekly = comes("Weekly", { media_type: "anime", source: "kitsu", kind: "tv", on: "2026-12-27", airs: "2026-12-27T00:30" }); // 12:30 of the day before, here
+  expect(nextOut(weekly, SP, NOW)).toMatchObject({ day: "2026-12-26", time: "12:30" }); // it has not begun
+  expect(nextOut(weekly, SP, at("15:29"))?.day).toBe("2026-12-26");
+  expect(nextOut(weekly, SP, at("15:31"))?.day).toBe("2027-01-02");
+  // Without an hour, the whole day is still ahead.
+  const film = comes("Movie", { media_type: "anime", on: "2026-12-22" });
+  expect(nextOut(film, SP, NOW)?.day).toBe("2026-12-22");
+  expect([nextOut({ ...film, on: "2026-12-21" }, SP, NOW), nextOut({ ...film, on: null }, SP, NOW)]).toEqual([null, null]);
+});
+
+test("the seasons are the quarters of the year", () => {
   expect([seasonOf("2026-12-23"), seasonOf("2027-01-01").key, seasonOf("2027-06-30").first]).toEqual([{ year: "2026", key: "fall", first: "2026-10-01" }, "winter", "2027-04-01"]);
   expect(seasonsOf("2027").map((s) => s.first)).toEqual(["2027-01-01", "2027-04-01", "2027-07-01", "2027-10-01"]);
 });

@@ -187,7 +187,7 @@ pub struct Settings {
     pub watch_country: String,
     /// Whether the Calendar shows what comes out besides the works in the list. Off: nobody is asked.
     pub releases: bool,
-    /// The types it does not show them of.
+    /// The types it shows nothing of, neither what comes out nor the dates of the list.
     pub releases_off: Vec<MediaType>,
 }
 

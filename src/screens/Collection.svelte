@@ -6,7 +6,8 @@
   import Confirm from "../lib/parts/Confirm.svelte";
   import Cover from "../lib/parts/Cover.svelte";
   import Icon from "../lib/parts/Icon.svelte";
-  import { fold, workMeta } from "../lib/library";
+  import StateMark from "../lib/parts/StateMark.svelte";
+  import { fold, statusName, workMeta } from "../lib/library";
   import { app, back, dropCollection, fail, go, inOrder, notify, say, sentence, shownWorks, unsaved } from "../lib/state.svelte";
   import { t } from "../lib/strings";
   import type { CollectionCard } from "../lib/types";
@@ -303,6 +304,7 @@
           <button class="open" data-work={work.id} onclick={() => go({ screen: "work", id: work.id })}>
             <span class="art"><Cover {work} thumb /></span>
             <b>{work.title}</b>
+            <span class="state dim"><StateMark status={work.status} type={work.media_type} />{statusName(work.status, work.media_type)}</span>
           </button>
           <span class="acts">
             <button class="mv" data-move="{work.id}-up" disabled={i === 0} aria-label={t.collections.moveUp(work.title)} title={t.collections.moveUpShort} onclick={() => move(work.id, moveIndex(full, shownIds, work.id, -1), "up")}><Icon name="up" /></button>
@@ -358,6 +360,7 @@
   .open:hover b{text-decoration:underline}
   .art{width:44px;flex:none;aspect-ratio:2/3;border-radius:calc(var(--r)*.5);overflow:hidden;background:var(--raise)}
   b{overflow-wrap:anywhere}
+  .state{display:inline-flex;align-items:center;gap:7px;flex:none;font-size:.86em}
   .mv{display:grid;place-items:center;width:28px;height:28px;padding:0;border:0;border-radius:calc(var(--r)*.5);background:none;color:var(--dim);cursor:pointer;opacity:0}
   li:hover .mv,li:focus-within .mv,:global([data-density=compact]) .mv{opacity:1}
   .mv:hover:not(:disabled){background:var(--raise);color:var(--ink)}

@@ -4,6 +4,7 @@ import App from "./App.svelte";
 import * as api from "./lib/api";
 import { app, back, dropWork, fail, forward, go, inOrder, notify, PAGE, refreshWorks, start } from "./lib/state.svelte";
 import { t } from "./lib/strings";
+import { modals } from "./lib/test-dialog";
 import { DEFAULTS, LIBRARY } from "./lib/test-settings";
 import { card, HEREDITARY, work, WORKS } from "./lib/test-works";
 import type { Found, SearchReply, Work } from "./lib/types";
@@ -20,6 +21,7 @@ const system = new (class extends EventTarget {
 })();
 
 beforeEach(() => {
+  modals();
   vi.stubGlobal("matchMedia", () => system);
   system.matches = false;
   app.ready = false;
@@ -54,10 +56,14 @@ const open = async () => {
 };
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const press = (name: string | RegExp) => fireEvent.click(button(name));
-/** A topic is chosen in the panel of the funnel, which stays open. */
-const narrow = async (topic: string) => {
-  if (!screen.queryByRole("group", { name: t.filter.title })) await press(new RegExp(`^${t.filter.title}`));
-  await press(topic);
+/** The window of the filters, once its button opened it. */
+const filters = () => within(screen.getByRole("dialog", { name: t.filter.title }));
+/** Checks these in the window of the filters, and applies them. */
+const narrow = async (...names: string[]) => {
+  button(new RegExp(`^${t.filter.title}`)).focus();
+  await press(new RegExp(`^${t.filter.title}`));
+  for (const name of names) await fireEvent.click(filters().getByLabelText(name));
+  await fireEvent.click(filters().getByRole("button", { name: /^Show / }));
 };
 const cards = () => [...document.querySelectorAll("[data-work]")].map((e) => e.getAttribute("aria-label")?.split(",")[0]);
 const field = () => screen.getByLabelText(t.search.label) as HTMLInputElement;
@@ -111,7 +117,7 @@ test("a score format chosen in Settings is the one the library shows", async () 
   await fireEvent.click(screen.getByRole("tab", { name: t.settings.tabs.scores }));
   await press(t.settings.formats.letters);
   await press(/^Everything/);
-  await vi.waitFor(() => expect(button("Hereditary, Movie, 2018. A-, Awesome")).toBeTruthy());
+  await vi.waitFor(() => expect(button("Hereditary, Movie, 2018. A-, Awesome. In your list: Watched.")).toBeTruthy());
 });
 
 test("closing the window waits for the tier name that is being typed to be stored", async () => {
@@ -136,37 +142,43 @@ test("closing the window waits for the tier name that is being typed to be store
 
 test("a card says title, type, year, and the score with the name of its tier", async () => {
   await open();
-  expect(button("Hereditary, Movie, 2018. 9.2, Awesome")).toBeTruthy();
-  expect(button("Dune, Book, 1965. No score yet")).toBeTruthy();
+  expect(button("Hereditary, Movie, 2018. 9.2, Awesome. In your list: Watched.")).toBeTruthy(); // with every status on screen, each cover has its ribbon
+  expect(document.querySelectorAll(".poster .ribbon")).toHaveLength(4);
+  expect(button(/^Dune, Book, 1965\. No score yet\. /)).toBeTruthy();
 });
 
 test("a work without a year does not leave a comma behind", async () => {
   vi.mocked(api.listWorks).mockResolvedValue([card("Loose")]);
   await open();
-  expect(button("Loose, Movie. No score yet").textContent).not.toContain("Movie,");
+  expect(button(/^Loose, Movie\. No score yet\. /).textContent).not.toContain("Movie,");
 });
 
 test("status and topics filter the list, and Clear filters brings it back", async () => {
   await open();
+  // Nothing changes until it is applied, and the button says how many works there will be.
+  await press(t.filter.title);
+  await fireEvent.click(filters().getByLabelText("Horror"));
+  expect(filters().getByRole("button", { name: t.filter.show(2) })).toBeTruthy();
+  expect(cards()).toHaveLength(4);
+  await fireEvent.click(filters().getByRole("button", { name: t.form.cancel }));
+  expect(cards()).toHaveLength(4);
+  await press(t.filter.title);
+  expect((filters().getByLabelText("Horror") as HTMLInputElement).checked).toBe(false); // what was not applied is gone
+  await fireEvent.click(filters().getByRole("button", { name: t.form.cancel }));
   await narrow("Horror");
-  expect(button("Horror").getAttribute("aria-pressed")).toBe("true");
   expect(cards()).toEqual(["Hereditary", "The Shining"]);
-  expect(button(t.filter.on(1)).getAttribute("aria-expanded")).toBe("true");
-  // Esc closes the panel, with the focus on its button. What is in use stays in sight, and one click takes it off.
-  await fireEvent.keyDown(button("Horror"), { key: "Escape" });
-  expect(screen.queryByRole("button", { name: "Horror" })).toBeNull();
+  // What is in use stays in sight, and one click takes it off.
   expect(document.activeElement).toBe(button(t.filter.on(1)));
   await press(t.filter.remove("Horror"));
   expect(cards()).toHaveLength(4);
   expect(document.activeElement).toBe(button(t.filter.title));
   await narrow("Horror");
-  expect(document.querySelector("main header p")!.textContent).toBe(`2${t.library.works}`); // the title says how many are on screen
   await press(/^Planned/);
   expect(screen.getByText(t.library.noMatch)).toBeTruthy();
   await press(t.library.clear);
   expect(cards()).toHaveLength(4);
   expect(document.activeElement).toBe(button(t.filter.title)); // the button that was pressed is gone
-  expect(button("Horror").getAttribute("aria-pressed")).toBe("false");
+  expect(screen.queryByRole("button", { name: t.filter.remove("Horror") })).toBeNull();
 });
 
 test("the table is a real one, opened by the title", async () => {
@@ -227,6 +239,26 @@ test("the side buttons of the mouse and Alt with the arrows go back and forward,
   await fireEvent.keyDown(document.body, { key: "BrowserForward" });
   expect(title()).toBe("Books");
   expect(await fireEvent.keyDown(document.body, { key: "ArrowRight" })).toBe(true);
+});
+
+test("Back only takes a window over the page away, and a topic that is unchecked in it can be checked again", async () => {
+  // More common topics than the window offers, so that Horror is there only because it is in use.
+  const common = Array.from({ length: 14 }, (_, i) => `Topic ${i}`);
+  vi.mocked(api.listWorks).mockResolvedValue([...WORKS, ...["One", "Two", "Three"].map((x) => card(x, { topics: common }))]);
+  await open();
+  app.filters = { ...app.filters, topics: ["Horror"] };
+  await act();
+  const page = app.route;
+  await press(t.filter.on(1));
+  await fireEvent.click(filters().getByLabelText("Horror"));
+  expect(filters().getByLabelText<HTMLInputElement>("Horror").checked).toBe(false);
+  const clear = filters().getByRole("button", { name: t.filter.clear });
+  expect([clear.getAttribute("aria-disabled"), clear.hasAttribute("disabled")]).toEqual(["true", false]); // off, and with the focus still on it
+  await fireEvent.keyDown(document.body, { key: "ArrowRight", altKey: true }); // Forward would lose what is checked
+  expect(screen.getByRole("dialog")).toBeTruthy();
+  await fireEvent.keyDown(document.body, { key: "ArrowLeft", altKey: true });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect([app.route, app.filters.topics]).toEqual([page, ["Horror"]]);
 });
 
 test("a tab of Settings with the focus gets its scroll back with Alt and the arrows", async () => {
@@ -314,7 +346,7 @@ test("another filter, type, order or view draws its list from the first page aga
   await press(t.library.views.table);
   expect(cards()).toHaveLength(PAGE);
   await deeper();
-  await fireEvent.change(screen.getByLabelText(t.library.sort), { target: { value: "title" } });
+  await narrow(t.library.sorts.title);
   expect(cards()).toHaveLength(PAGE);
 });
 
@@ -542,7 +574,7 @@ const NONE: SearchReply = { source: null, catalog: false, found: [], in_list: []
 const found = (title: string) => screen.findByRole("button", { name: new RegExp(`^${title}, Movie, 2025. Opens its page, without`) });
 /** Opens the page of a result, and there adds it as Planned. */
 const take = async (title: string) => (await click(await found(title)), press(/^Planned$/));
-const badge = (id: number) => document.querySelector(`.found [data-work="${id}"] .badge`)?.textContent;
+const badge = (id: number) => document.querySelector<HTMLElement>(`.found [data-work="${id}"] .state`)?.title;
 /** A click as a mouse does it: the focus goes to what was clicked. */
 const click = (e: HTMLElement) => (e.focus(), fireEvent.click(e));
 const asks = () => vi.mocked(api.searchSources).mock.calls.length;
@@ -1033,7 +1065,7 @@ test("the library is right when the person goes back to it", async () => {
   await fireEvent.change(screen.getByLabelText(t.score.label), { target: { value: "5" } });
   await press(t.back);
   await vi.waitFor(() => expect(cards()[0]).toBe("Hereditary"));
-  expect(button("Hereditary, Movie, 2018. 5.0, Bad")).toBeTruthy();
+  expect(button(/^Hereditary, Movie, 2018\. 5\.0, Bad\. /)).toBeTruthy();
 });
 
 test("the page of another work is another page", async () => {

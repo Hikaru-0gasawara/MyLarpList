@@ -39,7 +39,7 @@ export interface Entry {
   out: Out | null;
 }
 
-type When = Pick<Entry, "day" | "time" | "at">;
+export type When = Pick<Entry, "day" | "time" | "at">;
 
 function here(moment: Temporal.Instant, zone: string): When {
   const local = moment.toZonedDateTimeISO(zone);
@@ -167,11 +167,13 @@ export function comingOf(lists: Coming[][], mine: Entry[], from: string, to: str
   return [first, later].flatMap((all) => all.sort((a, b) => a[0] - b[0]).map(([, e]) => e));
 }
 
-/** The next episode of what has one a week, in the 7 days from now. */
-export const nextEpisode = (o: Out, zone = localZone(), now = rightNow()): When | null => {
+/** The next time that something of it comes out: the day it begins, or the next of its episodes when it has one a week. Null when nothing is ahead. */
+export function nextOut(o: Out, zone = localZone(), now = rightNow()): When | null {
   const today = here(now, zone).day;
-  return (o.airs && weekly(o.airs, o.until, today, plus(today, 6), zone, today)[0]) || null;
-};
+  const ahead = (w: When) => (w.at ? Temporal.Instant.compare(Temporal.Instant.from(w.at), now) > 0 : w.day >= today);
+  const first = dayOut(o, zone);
+  return first && ahead(first) ? first : ((o.airs && weekly(o.airs, o.until, today, plus(today, 7), zone, today).find(ahead)) || null);
+}
 
 /** The next date of a Schedule, or null when it has none left. */
 export function nextOf(r: Rule, zone = localZone(), now = rightNow()): When | null {
@@ -214,12 +216,6 @@ export function weeksOf(month: string, weekStart: number): string[][] {
   const first = Temporal.PlainDate.from(`${month}-01`);
   const lead = ((first.dayOfWeek % 7) - weekStart + 7) % 7;
   return Array.from({ length: Math.ceil((lead + first.daysInMonth) / 7) }, (_, week) => Array.from({ length: 7 }, (_, i) => first.add({ days: week * 7 + i - lead }).toString()));
-}
-
-/** This many weeks from the one that `day` is in. */
-export function weeksFrom(day: string, count: number, weekStart: number): string[][] {
-  const first = plus(day, -((weekdayOf(day) - weekStart + 7) % 7));
-  return Array.from({ length: count }, (_, week) => Array.from({ length: 7 }, (_, i) => plus(first, week * 7 + i)));
 }
 
 const SEASONS = ["winter", "spring", "summer", "fall"] as const;

@@ -124,10 +124,11 @@ check(healthy, "the library shows 3 works, the search shows 1 of them and Esc br
 check(healthy, "a work opens from a filtered library, and Alt+Left returns to the same filter", async (evaluate, _dir, send) => {
   await topic(evaluate, send, "Horror");
   if (!(await until(evaluate, `${shown}.length === 2`))) return false;
-  // A press on what takes no focus, as a name between the filters, leaves their panel open.
-  await click(evaluate, send, ".float b");
-  await sleep(100);
-  if (!(await evaluate("!!document.querySelector('.float')"))) throw new Error("the panel of the filters closed");
+  // Esc leaves the filters as they were, and what was checked meanwhile is dropped.
+  await click(evaluate, send, FUNNEL);
+  await click(evaluate, send, "dialog[open] label", "Adventure");
+  await press(send, "Escape", 27);
+  if (!(await until(evaluate, `!document.querySelector("dialog[open]") && document.activeElement?.matches("${FUNNEL}") && ${shown}.length === 2`))) throw new Error("Esc did not leave the filters as they were");
   await evaluate("document.querySelector('[data-work]').click()");
   if (!(await until(evaluate, "document.querySelector('h1').textContent === 'The Shining'"))) return false;
   await press(send, "ArrowLeft", 37, ALT);
@@ -165,12 +166,15 @@ const click = async (evaluate, send, selector, text = "") => {
   for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x, y, button: type === "mouseMoved" ? "none" : "left", clickCount: 1 });
 };
 const type = (send, text) => send("Input.insertText", { text });
-// A topic or a tag, in the panel of the funnel. The panel stays open until something outside of it is used.
-const topic = async (evaluate, send, name) => {
-  if (!(await evaluate("!!document.querySelector('.float .chip')"))) await click(evaluate, send, "main .btn.sq[aria-expanded]");
-  await until(evaluate, "!!document.querySelector('.float .chip')");
-  await sleep(200); // it opens in 167 ms
-  await click(evaluate, send, ".float .chip", name);
+const FUNNEL = "main .btn.sq[aria-haspopup=dialog]";
+// Checks these in the window of the filters, and applies them.
+const topic = async (evaluate, send, ...names) => {
+  await click(evaluate, send, FUNNEL);
+  for (const name of names) {
+    await until(evaluate, `[...document.querySelectorAll("dialog[open] label")].some((l) => l.textContent.trim().startsWith(${JSON.stringify(name)}))`);
+    await click(evaluate, send, "dialog[open] label", name);
+  }
+  await click(evaluate, send, "dialog[open] .btn.main");
 };
 const enter = async (send) => {
   await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", windowsVirtualKeyCode: 13, text: "\r" });
@@ -374,6 +378,13 @@ check(pages, "what comes out shows on the Calendar and by season, and the switch
   await until(evaluate, heading("Calendar"));
   await click(evaluate, send, "main .seg button", "Season");
   if (!(await until(evaluate, `document.querySelectorAll("main section .poster").length >= 10 && document.body.textContent.includes("Endless Harbor")`))) return false;
+  // The menu of a cover with a countdown opens at its button.
+  if (!(await until(evaluate, `!!document.querySelector("main li:has(.clock) .acts button[aria-haspopup=menu]")`))) return false;
+  await click(evaluate, send, "main li:nth-child(3):has(.clock) .acts button[aria-haspopup=menu]");
+  if (!(await until(evaluate, `!!document.querySelector(".menu[role=menu]")`))) return false;
+  const far = await evaluate(`(() => { const [m, b] = [".menu[role=menu]", "main li:nth-child(3) .acts button[aria-haspopup=menu]"].map((s) => document.querySelector(s).getBoundingClientRect()); return Math.max(Math.abs(m.left - b.left), Math.min(Math.abs(m.top - b.bottom), Math.abs(m.bottom - b.top))); })()`);
+  if (far > 200) throw new Error(`the menu of a cover opened ${far} px away from its button`);
+  await press(send, "Escape", 27);
   await click(evaluate, send, "main .seg button", "Month");
   if (!(await until(evaluate, `document.querySelectorAll("main .new").length > 5 && document.body.textContent.includes("Harbor Lights")`))) return false;
   await click(evaluate, send, ".coming .switch", "New releases");
@@ -486,9 +497,7 @@ check(pages, "Discover says why it has no covers, and shows the books of the Cat
   try {
     await click(evaluate, send, "nav button", "Discover");
     if (!(await until(evaluate, `${heading("Discover")} && document.querySelectorAll("main section").length === 5 && document.querySelectorAll("main .lack").length === 5 && document.querySelector("main").textContent.includes("Movies need a free TMDB key")`))) return false;
-    await click(evaluate, send, "main .chip", "Books");
-    await until(evaluate, "!!document.querySelector('main .tools .seg')");
-    await click(evaluate, send, "main .seg button", "A to Z");
+    await topic(evaluate, send, "Books", "A to Z");
     const covers = `[...document.querySelectorAll("main .grid b")].map((b) => b.textContent)`;
     if (!(await until(evaluate, `${covers}.length === ${INVENTED_BOOKS.length + 1} && ${covers}[0] === "Cinza em Órbita"`))) return false;
     await click(evaluate, send, "main .letters button", "H");
@@ -716,7 +725,7 @@ const letter = async (send, key, code) => {
   await send("Input.dispatchKeyEvent", { type: "keyDown", key, text: key, windowsVirtualKeyCode: code });
   await send("Input.dispatchKeyEvent", { type: "keyUp", key, windowsVirtualKeyCode: code });
 };
-const chip = `document.querySelector(".float .chip[aria-pressed=true]")?.textContent`;
+const used = `main .chips [aria-label="Remove the filter: Horror"]`;
 const big = [];
 
 check(big, "the first card is painted within 2 s of starting the program", async (evaluate, _dir, _send, _child, started) => {
@@ -727,13 +736,14 @@ check(big, "the first card is painted within 2 s of starting the program", async
 });
 
 check(big, "a topic filter", async (evaluate, _dir, send) => {
-  await click(evaluate, send, "main .btn.sq[aria-expanded]");
+  await click(evaluate, send, FUNNEL);
   await sleep(400);
-  return (await timed(evaluate, "click", () => click(evaluate, send, ".float .chip", "Horror"))) && until(evaluate, `${chip} === "Horror"`);
+  await click(evaluate, send, "dialog[open] label", "Horror");
+  return (await timed(evaluate, "click", () => click(evaluate, send, "dialog[open] .btn.main"))) && until(evaluate, `!!document.querySelector('${used}')`);
 });
 
 check(big, "the same topic off, back to every work", async (evaluate, _dir, send) =>
-  (await timed(evaluate, "click", () => click(evaluate, send, ".float .chip", "Horror"))) && until(evaluate, `${chip} === undefined`));
+  (await timed(evaluate, "click", () => click(evaluate, send, used))) && until(evaluate, `!document.querySelector('${used}')`));
 
 check(big, "the first letter in the search, which every work matches", async (evaluate, _dir, send) => {
   await press(send, "k", 75, CTRL);
@@ -1142,7 +1152,7 @@ async function shots(evaluate, send, out, dir) {
     await enter(send);
     const listed = `(() => {
       const mine = [...document.querySelectorAll('[aria-label="In your list"] [data-work]')];
-      return mine.length === 1 && mine[0].querySelector("b").textContent === "Orbit of Ash" && mine[0].querySelector(".badge").textContent === "Read"
+      return mine.length === 1 && mine[0].querySelector("b").textContent === "Orbit of Ash" && mine[0].querySelector(".state").title === "Read"
         && document.querySelector(".found [role=status]").textContent.trim() === "Everything found on Open Library, on this computer, was already in your list."
         && !document.querySelector(".found [aria-busy=true], .found [data-i]") && document.querySelector(".found").textContent.includes("could not be searched");
     })()`;
@@ -1221,9 +1231,11 @@ async function shots(evaluate, send, out, dir) {
       await snap("discover", label, "-480");
       await frame(1280, 800);
     }
-    await click(evaluate, send, "main .chip", "Books");
-    await until(evaluate, "!!document.querySelector('main .tools .seg')");
-    await click(evaluate, send, "main .seg button", "A to Z");
+    await click(evaluate, send, FUNNEL);
+    await sleep(250);
+    await snap("discover-filters", label);
+    await press(send, "Escape", 27);
+    await topic(evaluate, send, "Books", "A to Z");
     if (!(await until(evaluate, `document.querySelectorAll("main .grid li").length === ${INVENTED_BOOKS.length + 1}`))) throw new Error("the books from A to Z did not show");
     await snap("discover-az", label);
     rmSync(planted);
@@ -1247,8 +1259,6 @@ async function shots(evaluate, send, out, dir) {
     await evaluate("document.querySelector('main').scrollTop = 0");
     await click(evaluate, send, "main .seg button", "List");
     await snap("calendar-list", label);
-    await click(evaluate, send, "main .seg button", "3 weeks");
-    await snap("calendar-weeks", label);
     await click(evaluate, send, "main .seg button", "Month");
     await open("Collections");
     await mark("main button", "Midnight Marathon");

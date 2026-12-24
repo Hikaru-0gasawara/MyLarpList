@@ -18,6 +18,6 @@
   const ticks = $derived(at.ticks.map((d) => ({ x: at.of(d), text: `${MONTHS[Number(d.slice(5, 7)) - 1]} ${d.slice(2, 4)}` })).filter((k, i, list) => k.text !== list[i - 1]?.text));
 </script>
 
-<Panel title={x.title} hint={stats.by_year ? x.hintYears : x.hint} summary={x.summary(all.length, day(all[0].on), day(all[all.length - 1].on))}>
+<Panel icon="pulse" hue={1} title={x.title} hint={stats.by_year ? x.hintYears : x.hint} summary={x.summary(all.length, day(all[0].on), day(all[all.length - 1].on))}>
   <ScoreChart label={x.title} {dots} lines={line.length > 1 ? [line] : []} {ticks} onpick={(id) => go({ screen: "work", id: Number(id) })} />
 </Panel>

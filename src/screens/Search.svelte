@@ -160,7 +160,7 @@
 
 {#if text}
   {#if current}
-    <h1>{t.found.results(text)}</h1>
+    <PageTitle name={t.found.results(text)} />
     <p class="dim told">{whereSent(sent)}</p>
   {/if}
   <h2 id="in-list" tabindex="-1">{t.search.inList} <span class="n">{listed.toLocaleString("en-US")}</span></h2>
@@ -270,7 +270,6 @@
 {/if}
 
 <style>
-  h1{margin-bottom:8px;font:700 clamp(1.86em,3.1vw,2.86em)/1.08 var(--num);letter-spacing:-.02em;overflow-wrap:anywhere}
   .told{max-width:80ch;margin-bottom:22px}
   .found{margin-top:26px}
   .type{margin-top:22px}

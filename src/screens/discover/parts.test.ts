@@ -2,8 +2,9 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import App from "../../App.svelte";
 import * as api from "../../lib/api";
-import { app, back, go, refreshWorks } from "../../lib/state.svelte";
+import { anyWork, app, back, go, noPicks, refreshWorks } from "../../lib/state.svelte";
 import { t } from "../../lib/strings";
+import { modals } from "../../lib/test-dialog";
 import { LIBRARY } from "../../lib/test-settings";
 import { card, work } from "../../lib/test-works";
 import type { Candidate, DiscoverReply, Found, MediaType, Narrow, News, Releases, SourceState, WorkCard } from "../../lib/types";
@@ -33,6 +34,7 @@ const settle = () => act(() => new Promise((r) => setTimeout(r, 5)));
 
 beforeEach(() => {
   vi.resetAllMocks();
+  modals();
   vi.stubGlobal("matchMedia", () => Object.assign(new EventTarget(), { matches: false }));
   app.ready = false;
   works = [];
@@ -66,6 +68,20 @@ async function open(view?: "suggestions" | "new", type: MediaType | "all" = "all
   if (view || type !== "all") await act(() => go({ screen: "discover", type, view }));
   await settle();
 }
+/** The window of the filters: what it offers under a name, and what is checked in it. */
+const filters = () => within(screen.getByRole("dialog", { name: t.filter.title }));
+const group = (name: string) => within(filters().getByRole("group", { name }));
+const offered = (name: string) => group(name).getAllByRole("checkbox").map((b) => b.parentElement!.textContent!.trim());
+const openFilters = async () => (await press(new RegExp(`^${t.filter.title}`)), await settle());
+const check = (name: string) => fireEvent.click(filters().getByLabelText(name));
+const apply = async () => (await fireEvent.click(filters().getByRole("button", { name: t.filter.apply })), await settle());
+
+const wants = (over: Partial<Narrow>): Narrow => ({ ...anyWork(), ...over });
+/** The narrowed lists that were asked of a type. */
+const asked = (type: MediaType) => vi.mocked(api.discover).mock.calls.filter(([x, , , f]) => x === type && f && (f.topic || f.decade)).map(([, , , f]) => f);
+/** Movies of the IMDb Catalog, which crosses everything; books without any list but one; and live Sources for the others. */
+const narrowed: typeof api.discover = async (type, _source, _page, f) =>
+  f?.topic === "Western" ? reply([], { catalog: true, source: "imdb" }) : reply([one(`${f?.best ? "Best" : "Some"} ${f?.topic ?? type} ${f?.decade ?? ""}`.trim(), type)], { titles: type === "movie" ? "imdb" : null, topics: type === "book" ? [] : ["Horror", "Western"], best: type !== "book" });
 /** Three works with a score, all horror, the first a movie. */
 const horror = () => [card("Hereditary", { topics: ["Horror"], score: 95 }), card("Dracula", { media_type: "book", topics: ["Horror"], score: 90 }), card("It", { media_type: "book", topics: ["Horror"], score: 85 })];
 const many = (n: number, because: number[] = []) => Array.from({ length: n }, (_, i) => maybe(`Fright ${i}`, ["Horror"], because));
@@ -249,7 +265,8 @@ test("many suggestions are drawn a page at a time, and only the types that have 
   await fireEvent(window, new Event("resize"));
   await settle();
   expect([cards().length, app.limit]).toEqual([450, 600]);
-  expect(within(screen.getByRole("group", { name: t.discover.type })).getAllByRole("button").map((b) => b.textContent)).toEqual(["All", "Movies", "Series", "Books"]);
+  await openFilters();
+  expect(offered(t.discover.type)).toEqual(["Movies", "Series", "Books"]);
 });
 
 test("Because you liked is only of works the person liked", async () => {
@@ -311,7 +328,9 @@ test("New releases has a list for each kind, with the day of each work, and a ne
   expect(within(row("Series: premieres and new seasons")!).getByText("New season, 2 Jan 2027")).toBeTruthy();
   expect(screen.getByText(t.discover.noArtists)).toBeTruthy();
   expect(vi.mocked(api.releases).mock.calls.filter(([x]) => x === "movie")).toHaveLength(1); // the row of All had asked
-  await press("Movies");
+  await openFilters();
+  await check("Movies");
+  await apply();
   expect(app.route).toEqual({ screen: "discover", type: "movie", view: "new" });
   expect(row("Movies coming soon")!.className).toContain("grid");
 });
@@ -350,8 +369,9 @@ test("a type without a list of releases is left out of them, and leaving it open
   await press(t.discover.views.new);
   await settle();
   expect(app.route).toEqual({ screen: "discover", type: "all", view: "new" });
-  expect(within(screen.getByRole("group", { name: t.discover.type })).getAllByRole("button").map((b) => b.textContent)).toEqual(["All", "Movies"]);
   expect(screen.getByText(t.discover.noReleases)).toBeTruthy();
+  await openFilters();
+  expect(offered(t.discover.type)).toEqual(["Movies"]);
 });
 
 test("New for you opens the work or its sequel, and each can be taken away without that", async () => {
@@ -394,57 +414,165 @@ test("the next page keeps what the list may be narrowed to", async () => {
   await act(() => app.more!());
   await settle();
   expect(titles("Popular movies")).toEqual(["Page 1 of movie", "Page 2 of movie"]);
-  await press(t.filter.title);
-  expect(within(screen.getByRole("group", { name: t.discover.genre })).getByRole("button", { name: "Horror" })).toBeTruthy();
-  expect(button(t.discover.byRating)).toBeTruthy();
+  await openFilters();
+  expect(offered(t.discover.genre)).toEqual(["Horror"]);
+  expect(filters().getByLabelText(t.discover.byRating)).toBeTruthy();
 });
 
-test("one type is narrowed to the best rated, a genre or a decade, and Back finds the choice", async () => {
-  const asked = () => vi.mocked(api.discover).mock.calls.filter(([x, , , f]) => x === "movie" && f && Object.values(f).some(Boolean)).map(([, , , f]) => f);
-  const wants = (over: Partial<Narrow>): Narrow => ({ best: false, topic: null, decade: null, ...over });
-  vi.mocked(api.discover).mockImplementation(async (type, _source, _page, f) => (f?.topic === "Western" ? reply([], { catalog: true, source: "imdb" }) : reply([one(`${f?.best ? "Best" : "Some"} ${f?.topic ?? type} ${f?.decade ?? ""}`.trim(), type)], { titles: type === "movie" ? "imdb" : null, topics: ["Horror", "Western"], best: true })));
+test("genres, decades and the order are checked in one window, and Back finds the choice", async () => {
+  vi.mocked(api.discover).mockImplementation(narrowed);
   await open(undefined, "movie");
-  await press(t.discover.byRating);
-  await settle();
-  expect(titles("Best rated movies")).toEqual(["Best movie"]);
-  const genre = (name: string) => fireEvent.click(within(screen.getByRole("group", { name: t.discover.genre })).getByRole("button", { name }));
-  await press(t.filter.title);
-  await genre("Horror");
-  await fireEvent.change(screen.getByLabelText(t.discover.decade), { target: { value: "1990" } });
-  expect(button(t.filter.on(2)).getAttribute("aria-expanded")).toBe("true"); // the button says how many are in use, open or not
-  await settle();
+  await openFilters();
+  for (const name of ["Horror", "1990s", t.discover.byRating]) await check(name);
+  expect(asked("movie")).toEqual([]); // nothing is asked until it is applied
+  await apply();
   expect(titles("Best rated horror movies from the 1990s")).toEqual(["Best Horror 1990"]);
-  expect(asked()).toEqual([wants({ best: true }), wants({ best: true, topic: "Horror" }), wants({ best: true, topic: "Horror", decade: 1990 })]);
+  expect(asked("movie")).toEqual([wants({ best: true, topic: "Horror", decade: 1990 })]);
+  expect(button(t.filter.on(4))).toBeTruthy(); // the button says how many are in use
   await press(/^Best Horror 1990, /);
   await act(back);
   await settle();
   expect(titles("Best rated horror movies from the 1990s")).toHaveLength(1);
-  expect(asked()).toHaveLength(3);
-  // Both are in sight while the filters are closed, each with its own way out, and the focus never falls off the page.
-  expect(screen.queryByRole("group", { name: t.discover.genre })).toBeNull();
+  expect(asked("movie")).toHaveLength(1);
+  // Each is in sight with its own way out, and the focus never falls off the page.
   await press(t.filter.remove("1990s"));
-  expect(app.narrow).toEqual(wants({ best: true, topic: "Horror" }));
-  expect(document.activeElement).toBe(button(t.filter.remove("Horror")));
-  await press(t.filter.remove("Horror"));
-  expect(app.narrow).toEqual(wants({ best: true }));
+  expect(app.picks).toMatchObject({ topics: ["Horror"], decades: [], best: true });
+  expect(document.activeElement).toBe(button(t.filter.remove(t.discover.byRating)));
+  await press(t.library.clear);
+  expect([app.route, app.picks]).toEqual([{ screen: "discover", type: "all" }, noPicks()]);
   expect(document.activeElement).toBe(button(t.filter.title));
-  await press(t.filter.title);
-  await genre("Western");
-  await settle();
+  await openFilters();
+  for (const name of ["Movies", "Western"]) await check(name);
+  await apply();
   expect(screen.getAllByText(t.discover.noneNarrow)).toHaveLength(2); // on screen, and read out loud
-  // A live Source answers for a genre or for the best rated, not for both.
-  await press("Series");
+});
+
+test("several types, genres and decades show together, one of each in turn, and the window says who has no such list", async () => {
+  vi.mocked(api.discover).mockImplementation(narrowed);
+  await open();
+  await openFilters();
+  for (const name of ["Movies", "Series", "Books"]) await check(name);
+  expect(offered(t.discover.genre)).toEqual(["Horror", "Western"]);
+  const said = () => filters().getByRole("status").textContent;
+  expect(said()).toBe("");
+  await check("Horror");
+  expect(said()).toBe("With these filters only movies and series show.");
+  await check(t.discover.byRating); // a live Source answers for a genre or for the best rated, not for both
+  expect(said()).toContain("By genre, series come by popularity");
+  await check("1990s"); // the years are only known to a Catalog
+  expect(said()).toBe("With these filters only movies show.");
+  await check("1980s");
+  await apply();
+  expect(asked("movie")).toEqual([wants({ best: true, topic: "Horror", decade: 1990 }), wants({ best: true, topic: "Horror", decade: 1980 })]);
+  expect(asked("series").filter((f) => f!.topic)).toEqual([]);
+  expect(titles(t.discover.byRating)).toEqual(["Best Horror 1990", "Best Horror 1980"]);
+  await press(t.filter.remove("1990s"));
+  await press(t.filter.remove("1980s"));
   await settle();
-  expect(app.narrow).toEqual(wants({}));
-  await press(t.filter.title);
-  await genre("Horror");
-  await press(t.discover.byRating);
-  expect(app.narrow).toEqual(wants({ best: true }));
-  expect(screen.queryByRole("group", { name: t.discover.genre })).toBeNull(); // the focus left the panel, which closed
-  await press(t.filter.title);
-  await genre("Horror");
-  expect(app.narrow).toEqual(wants({ topic: "Horror" }));
-  expect(screen.queryByLabelText(t.discover.decade)).toBeNull();
+  expect(titles(t.discover.byRating)).toEqual(["Best Horror", "Some Horror"]);
+  // Only the types, and it is the rows again: of these.
+  await press(t.filter.remove("Horror"));
+  await press(t.filter.remove(t.discover.byRating));
+  await settle();
+  expect(screen.queryAllByRole("heading", { name: /^Popular / }).map((h) => h.textContent)).toEqual(["Popular movies", "Popular series", "Popular books"]);
+  expect(row("Popular music")).toBeNull();
+});
+
+test("what was checked goes with the type that had it, and Cancel keeps everything as it was", async () => {
+  vi.mocked(api.discover).mockImplementation(narrowed);
+  await open(undefined, "movie");
+  await openFilters();
+  await check("1990s");
+  await fireEvent.click(filters().getByRole("button", { name: t.form.cancel }));
+  expect([app.picks, asked("movie")]).toEqual([noPicks(), []]);
+  await openFilters();
+  for (const name of ["1990s", "Movies", "Books"]) await check(name);
+  expect(filters().queryByRole("group", { name: t.discover.decade })).toBeNull(); // no list of books by year here
+  await apply();
+  expect([app.route, app.picks]).toEqual([{ screen: "discover", type: "book" }, noPicks()]);
+});
+
+test("Best rated leaves out a type that has no such list, and the menu takes every filter off", async () => {
+  vi.mocked(api.discover).mockImplementation(narrowed);
+  await open();
+  await openFilters();
+  await check(t.discover.byRating);
+  expect(filters().getByRole("status").textContent).toMatch(/^With these filters only .*movies.* show\.$/);
+  expect(filters().getByRole("status").textContent).not.toContain("books");
+  await apply();
+  expect(titles(t.discover.byRating)).not.toContain("Some book");
+  expect(titles(t.discover.byRating)).toContain("Best movie");
+  // The same filters again are not another place, and neither is Discover without any.
+  await openFilters();
+  await apply();
+  await press(t.pages.discover);
+  expect([app.route, app.picks]).toEqual([{ screen: "discover", type: "all" }, noPicks()]);
+  await press(t.pages.discover);
+  await act(back);
+  expect(app.picks.best).toBe(true);
+  await act(back);
+  expect(app.picks).toEqual(noPicks());
+});
+
+test("one filter taken off and checked again is still the same place", async () => {
+  vi.mocked(api.discover).mockImplementation(narrowed);
+  await open();
+  await openFilters();
+  for (const name of ["Movies", "Series"]) await check(name);
+  await apply();
+  const before = app.picks.types;
+  await openFilters();
+  for (const name of ["Movies", "Movies"]) await check(name);
+  await apply();
+  expect(app.picks.types).toEqual(before);
+  await act(back);
+  expect(app.picks).toEqual(noPicks());
+});
+
+test("among several lists, the one that failed says why and can be asked again, and the first page of each says it is so", async () => {
+  let down = true;
+  vi.mocked(api.discover).mockImplementation(async (type, source, page, f) => {
+    if (type === "series" && f?.topic && down) return { ...reply(), problem: "TVmaze did not answer." };
+    const base = await narrowed(type, source, page, f);
+    return { ...base, more: true, ...(f?.topic ? { found: [one(`Horror ${type}`, type)] } : {}) };
+  });
+  await open();
+  await openFilters();
+  for (const name of ["Movies", "Series", "Horror"]) await check(name);
+  await apply();
+  expect(titles(t.discover.views.popular)).toEqual(["Horror movie"]);
+  expect(screen.getByText("TVmaze did not answer.")).toBeTruthy();
+  down = false;
+  await press(t.found.retry);
+  await settle();
+  expect(titles(t.discover.views.popular)).toEqual(["Horror movie", "Horror series"]);
+  expect(screen.getByText(t.discover.firsts)).toBeTruthy();
+});
+
+test("a decade still opens from the Catalog of this computer while the Source does not answer", async () => {
+  vi.mocked(api.discover).mockImplementation(async (type, _source, _page, f) => (f?.decade ? reply([one("Old Movie", type)], { catalog: true, source: "imdb", titles: "imdb" }) : { ...reply([], { titles: "imdb" }), problem: "TMDB did not answer." }));
+  await open(undefined, "movie");
+  await openFilters();
+  await check("1990s");
+  await apply();
+  expect(button(/^Old Movie/)).toBeTruthy();
+});
+
+test("a type that has no list opens the filters with nothing checked and no warning", async () => {
+  await open(undefined, "comic");
+  await openFilters();
+  expect(group(t.discover.type).getAllByRole<HTMLInputElement>("checkbox").some((b) => b.checked)).toBe(false);
+  expect(filters().getByRole("status").textContent).toBe("");
+});
+
+test("a type and a genre of the same name are two filters", async () => {
+  vi.mocked(api.discover).mockImplementation(async (type) => reply([one(`Some ${type}`, type)], { topics: ["Music"] }));
+  await open();
+  await openFilters();
+  await fireEvent.click(group(t.discover.type).getByLabelText("Music"));
+  await fireEvent.click(group(t.discover.genre).getByLabelText("Music"));
+  await apply();
+  expect(screen.getAllByRole("button", { name: t.filter.remove("Music") })).toHaveLength(2);
 });
 
 test("the best rated of every type are asked for once what is popular came, and stand in one row", async () => {

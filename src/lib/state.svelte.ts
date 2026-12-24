@@ -26,6 +26,9 @@ const blankSearch = (): Search => ({ text: "", type: "all", adding: false, form:
 /** What Discover read for the session: the types that a Source serves, null until that is known, the Sources and Catalogs that were ready then, and the lists of each type: the popular works, those narrowed (by `narrowKey`), what may be suggested, and what is new. */
 export const blankPopular = (): { types: MediaType[] | null; ready: string; of: Partial<Record<MediaType, Popular>>; narrowed: Record<string, Popular>; suggested: Partial<Record<MediaType, Answer<Suggested>>>; releases: Partial<Record<MediaType, Answer<Releases>>> } => ({ types: null, ready: "", of: {}, narrowed: {}, suggested: {}, releases: {} });
 export const anyWork = (): Narrow => ({ best: false, topic: null, decade: null });
+/** What Discover is filtered to: the types when they are several (one alone is in the route), the genres, the decades by their first year, and the best rated first. Nothing checked is everything. */
+export type Picks = { types: MediaType[]; topics: string[]; decades: number[]; best: boolean };
+export const noPicks = (): Picks => ({ types: [], topics: [], decades: [], best: false });
 // `undo`: what the Undo button of a notice runs.
 type Toast = { kind: "error" | "notice"; text: string; undo?: () => unknown };
 
@@ -65,8 +68,8 @@ class App {
   hidden = $state.raw<ReadonlySet<string>>(new Set());
   /** "New for you", as Rust sent it last. */
   news = $state.raw<News[]>([]);
-  /** Where the person left the Calendar: a month as `YYYY-MM`, none for the one of today, the first day of the 3 weeks, none for this week, and the view, none for the one that fits the window. `open`: the days whose releases all show in the list. */
-  calendar = $state<{ month: string | null; week: string | null; view: "month" | "weeks" | "list" | "season" | null; type: MediaType | "all"; whole: boolean; open: string[] }>({ month: null, week: null, view: null, type: "all", whole: false, open: [] });
+  /** Where the person left the Calendar: a month as `YYYY-MM`, none for the one of today, and the view, none for the one that fits the window. `open`: the days whose releases all show in the list. */
+  calendar = $state<{ month: string | null; view: "month" | "list" | "season" | null; whole: boolean; open: string[] }>({ month: null, view: null, whole: false, open: [] });
   /** Where the person left the seasons of the Calendar: its first day, none for the one of today. */
   season = $state<{ day: string | null; type: MediaType; sort: "popular" | "day" | "title" }>({ day: null, type: "anime", sort: "popular" });
   /** What comes out, by type and days (see `released.svelte.ts`). */
@@ -80,8 +83,8 @@ class App {
   limit = $state(PAGE);
   /** How Discover shows one type: null by popularity; from A to Z, the letter its grid starts at, "" until one is pressed. */
   letter = $state<string | null>(null);
-  /** What Discover narrows one type to. */
-  narrow = $state.raw(anyWork());
+  /** What is checked in the filters of Discover. */
+  picks = $state.raw(noPicks());
   /** How many times the person asked to search the Sources (Enter in the field): the search screen answers each. */
   asked = $state(0);
   /** How many times the check in the background said it wrote into works: the page of a work reads it again. */
@@ -113,7 +116,7 @@ function dropGone() {
 
 // The places the person left, as in a browser: `past` for Back and `future` for Forward, the nearest last in both.
 // The order and the view of the library are preferences, not places. What the person did is never undone by them.
-type Place = { route: Route; filters: Pick<Filters, "type" | "status" | "topics" | "tags" | "tier">; search: Search; scroll: number; limit: number; letter: string | null; narrow: Narrow };
+type Place = { route: Route; filters: Pick<Filters, "type" | "status" | "topics" | "tags" | "tier">; search: Search; scroll: number; limit: number; letter: string | null; picks: Picks };
 let past: Place[] = [];
 let future: Place[] = [];
 
@@ -189,7 +192,7 @@ export async function start() {
   app.scroll = 0;
   app.limit = PAGE;
   app.letter = null;
-  app.narrow = anyWork();
+  app.picks = noPicks();
   app.ready = true;
 }
 
@@ -212,7 +215,7 @@ export async function refreshTags() {
 
 function here(): Place {
   const { type, status, topics, tags, tier } = $state.snapshot(app.filters);
-  return { route: app.route, filters: { type, status, topics, tags, tier }, search: $state.snapshot(app.search), scroll: app.scroll, limit: app.limit, letter: app.letter, narrow: app.narrow };
+  return { route: app.route, filters: { type, status, topics, tags, tier }, search: $state.snapshot(app.search), scroll: app.scroll, limit: app.limit, letter: app.letter, picks: app.picks };
 }
 
 export function go(route: Route) {
@@ -247,7 +250,7 @@ function open(route: Route) {
   app.scroll = 0;
   app.limit = PAGE;
   app.letter = null;
-  app.narrow = anyWork();
+  app.picks = noPicks();
 }
 
 /** A work of a type that is off is hidden everywhere, so nothing lands on its page, nor on that type of Discover, nor on the page of a result that is in the list by now. */
@@ -275,7 +278,7 @@ function step(from: Place[], to: Place[]) {
   app.scroll = place.scroll;
   app.limit = place.limit; // the works above that scroll are drawn again, so it lands on the same place
   app.letter = place.letter;
-  app.narrow = place.narrow;
+  app.picks = place.picks;
   dropGone();
 }
 

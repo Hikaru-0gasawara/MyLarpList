@@ -97,6 +97,15 @@ export const castTitle = (type: MediaType) => (["manga", "comic", "book", "audio
 /** A video is itself what opens. */
 export const trailerTitle = (type: MediaType) => (type === "video" ? t.types.video.one : t.work.trailer);
 
+/** Cards in rows that end together, with at most `most` places in each. `pair`: the first card is of two places. What the last row would leave empty goes to the first card, and what does not fit in its row to the last. */
+export function gridOf(cards: number, pair: boolean, most: number) {
+  const places = cards + (pair ? 1 : 0);
+  const rows = Math.ceil(places / Math.max(1, most));
+  const columns = Math.max(1, Math.ceil(places / Math.max(1, rows)));
+  const first = (pair ? 2 : 1) + Math.max(0, rows * columns - places);
+  return { columns, first: Math.min(first, columns), last: Math.min(1 + Math.max(0, first - columns), columns) };
+}
+
 /** Whether anyone else told what they think of the work. */
 export const hasRatings = (w: Work) => w.ratings.length > 0 || !!w.popularity || (!!w.source && (w.media_type === "movie" || w.media_type === "series"));
 

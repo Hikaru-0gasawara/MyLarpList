@@ -12,6 +12,7 @@
   import { t } from "../../lib/strings";
   import { formatScore } from "../../lib/score";
   import type { Job, Talent } from "../../lib/types";
+  import Head from "./Head.svelte";
   import Panel from "./Panel.svelte";
   import Ranks from "./Ranks.svelte";
   import Seg from "./Seg.svelte";
@@ -41,7 +42,7 @@
 
 {#if who}
   <section aria-labelledby={id}>
-    <h2 {id}>{x.title}</h2>
+    <Head {id} icon="person" hue={1} title={x.title} hint={x.about} />
     <div class="pair">
       <div class="panel star">
         <span class="photo">
@@ -56,7 +57,7 @@
           <button class="btn" aria-haspopup="dialog" onclick={() => sheet.show({ name: who.name, role: x.one[who.job], source: who.source, photo: who.photo })}><Icon name="person" />{x.open}</button>
         </div>
       </div>
-      <Panel title={x.leaders} hint={x.hint[by]}>
+      <Panel icon="trophy" hue={4} title={x.leaders} hint={x.hint[by]}>
         {#snippet tools()}<Seg label={x.order} options={Object.entries(x.by) as [LeaderBy, string][]} bind:value={by} />{/snippet}
         {#if jobs.length > 1}<div class="jobs"><Seg label={x.job} options={jobs} bind:value={() => job, (v) => ((jobChoice = v), (choice = null))} /></div>{/if}
         {#if ranks.length}
@@ -75,7 +76,7 @@
 <PersonSheet bind:this={sheet!} />
 
 <style>
-  .pair{display:grid;grid-template-columns:minmax(260px,4fr) minmax(0,7fr);gap:12px}
+  .pair{margin-top:14px;display:grid;grid-template-columns:minmax(260px,4fr) minmax(0,7fr);gap:12px}
   .star{display:grid;align-content:start;gap:16px}
   .photo{position:relative;isolation:isolate;display:block;aspect-ratio:4/5;max-height:19em;width:100%;border-radius:calc(var(--r)*.8);overflow:hidden;background:var(--raise)}
   .photo :global(img){object-position:50% 22%} /* a tall photo keeps its face */

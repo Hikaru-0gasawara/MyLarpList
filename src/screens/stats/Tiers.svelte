@@ -14,7 +14,7 @@
   const biggest = $derived(rows.reduce((a, b) => (b.n > a.n ? b : a), rows[0]));
 </script>
 
-<Panel title={x.title} hint={x.hint} summary={x.summary(rows.reduce((a, r) => a + r.n, 0), biggest.tier.name)}>
+<Panel icon="trophy" hue={5} title={x.title} hint={x.hint} summary={x.summary(rows.reduce((a, r) => a + r.n, 0), biggest.tier.name)}>
   <ul>
     {#each rows as { tier, n } (tier.key)}
       {@const text = x.tip(tier.name, n)}

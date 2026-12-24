@@ -5,7 +5,7 @@ A private, local tracker for 12 kinds of media: movies, series, anime, manga, bo
 ## What Stage 1 does
 
 - Add a Work by hand: its Media Type, title, year, creator, synopsis, Topics and Status. Its cover is chosen on its page.
-- Browse your list by Media Type as covers, a wall or a table; filter it by Status, sort it or narrow it by Topic and Tag behind the funnel button, and search it with Ctrl+K.
+- Browse your list by Media Type as covers, a wall or a table, with a ribbon on each cover that shows its Status while all of them are on screen; filter it by Status, sort it or narrow it by Topic and Tag in the window of the funnel button, and search it with Ctrl+K.
 - On a Work's page, set its Status and the dates of each Pass, give it a Score and write a short Review (500 characters). Everything saves as you type.
 - Keep as many Notes as you want on each Work, on a page of their own that opens from its page: sheets with text, post-its, pen, highlighter, arrows, shapes and photos (chosen, pasted or dropped). The photos stay in the covers folder and go into the backups.
 - Mark the volumes of a manga that you own, and follow the edition you buy: the Japanese one, or the one of Brazil, of Portugal or in English. The shelf shows which volumes are already out there and when the next one comes, and Update asks again.
@@ -21,8 +21,8 @@ A private, local tracker for 12 kinds of media: movies, series, anime, manga, bo
 - Tags with colors, and Collections of Works in an order you choose.
 - A score and a short review for each episode, volume, act, chapter, issue or track (a manga switches between volumes and chapters, a book between acts and chapters), seen as a grid, wrapped, on a timeline or in a list.
 - A Journal of what you finished, dropped, scored and reviewed, day by day.
-- A Statistics page that opens with the hours you spent and with how many different Works, for this year, the last 12 months, any year or all time, of every type or of one: your highlights, top content and top interests, the story of each month, the people behind what you saw and read, when you are active, and your scores.
-- One panel with your Score and the ratings of each site, with the critics and the audience of Rotten Tomatoes apart and a picture for each: a tomato, a splat, a full or a tipped bucket of popcorn, and a seal when the site certified it. The pictures were drawn for this app. You choose which ratings you see, there or in Settings, Scores.
+- A Statistics page that opens with the hours you spent and with how many different Works, for this year, the last 12 months, any year or all time, of every type or of one: every day of the year at a glance, your highlights, top content and top interests, the story of each month, the people behind what you saw and read, when you are active, and your scores.
+- Your Score beside your review, and under them the ratings of each site, with the critics and the audience of Rotten Tomatoes apart and a picture for each: a tomato, a splat, a full or a tipped bucket of popcorn, and a seal when the site certified it. The pictures were drawn for this app. You choose which ratings you see, there or in Settings, Scores.
 - Everyone in the cast and the crew opens a window with their photo and the Works of your list they are in.
 - Settings in tabs, with themes: Dark, Light, Catppuccin, Dracula, Nord, Gruvbox, your own, and theme files to import and export.
 - Seven more types: comics, music, games, podcasts, audiobooks, board games and videos. They start turned off; turn them on in Settings, Menu. Each has its own Sources.
@@ -65,9 +65,10 @@ Discover is a page to look through the Works of each Media Type you use, without
 
 **Browse**
 
-- "All" opens with your queue: 12 Suggestions, seen one at a time. Next passes one over without hiding it: it stays out of the queues for about a month, and then may come back. At the end you can start another queue. One you do not finish is made again after 7 days, and a finished one on the next day.
+- With no filter, Browse opens with your queue: 12 Suggestions, seen one at a time. Next passes one over without hiding it: it stays out of the queues for about a month, and then may come back. At the end you can start another queue. One you do not finish is made again after 7 days, and a finished one on the next day.
 - Under it come rows of covers: New for you, more Suggestions, "Because you liked" a Work, new releases, what is popular of each type, the best rated, and up to two genres you like. A row with nothing to show is left out.
-- A type on its own is a large grid that grows as you go down, by Popular or by Best rated, and of one genre or, with the IMDb Catalog, one decade. Only the genres the Source has are offered. Comics and videos have no such lists.
+- The funnel button opens one window with everything Browse can be filtered by: check any media types, genres and decades, and choose the order. Decades need the IMDb Catalog. A line in the window says which of the types have such a list, and what is in use stays on the page, each with its own way out.
+- One type is a large grid that grows as you go down. Several types with a genre, a decade or Best rated share one grid, one Work of each in turn. Only the genres the Sources have are offered. Comics and videos have no such lists.
 - The best rated come from TMDB, MyAnimeList, Kitsu, Open Library, IGDB, Steam or the IMDb Catalog.
 - What is popular comes from the first ready Source that has such a list, in the order you set: TMDB (movies and series, with a key), Kitsu or MyAnimeList (anime and manga), Open Library (books, which takes a few seconds), IGDB, Steam or VNDB (games), MusicBrainz with ListenBrainz (music), Apple (music, podcasts and audiobooks) and BoardGameGeek (board games, with a key). While TMDB is not ready, the IMDb Catalog gives the movies and the series from your computer, with its most voted Works.
 - With the IMDb or the Open Library Catalog on your computer, movies, series and books can also be seen from A to Z: the 5,000 best known, with a bar of letters. "The" and "A" do not count, and a letter starts the list at it.
@@ -121,16 +122,16 @@ The credits of the Sources in use are in Settings, Data. The page of a Work link
 
 ## The Calendar
 
-- The Calendar page shows the dates of your list as a month, as 3 weeks from this one on, as a list, or by Season, for all types or for one. A click on a date opens the Work.
+- The Calendar page shows the dates of your list as a month, as a list, or by Season. The buttons of the types show or hide each one. A click on a date opens the Work.
 - A Schedule is a rule you make: some weekdays, every so many days, or one date, with an hour in any time zone, an end and a pause for a hiatus. It can belong to a Work or stand alone, such as a radio show. Its dates are worked out when they are shown, and daylight saving is respected in its zone and in yours.
 - Dates with a dashed outline come from your Sources and are only expected: the episodes of a series, the day and hour an anime airs in Japan (shown in your time), and releases. Your own Schedule for a Work takes their place.
 - The page of each Work says what comes next, and a Schedule can be made there too.
-- Export writes the dates of the next 12 months to an `.ics` file for Google Calendar or Outlook. It is a copy of that moment: the file does not change by itself later. Nothing is sent anywhere. New releases of Works outside your list are not in it.
+- "Save for another calendar" writes the dates of the next 12 months to an `.ics` file that Google Calendar, Outlook or a phone can open. It is a copy of that moment: the file does not change by itself later. Nothing is sent anywhere. New releases of Works outside your list are not in it.
 
 **New releases**
 
 - Besides your list, the Calendar shows what comes out on each day, in the months ahead and in the ones that went by: movies in theaters in your country, and those that open abroad and have no day here in the months on the screen, marked so (TMDB, with a key), premieres and new seasons of series (TVmaze, and TMDB with a key), premieres and weekly episodes of anime (Kitsu or MyAnimeList), new volumes of manga in English (MangaBaka), games (Steam, VNDB, and IGDB with its keys) and albums (ListenBrainz, through MusicBrainz).
-- "New releases" turns all of it on or off, and each type has a button of its own. What you choose is kept. Turned off, no Source is asked.
+- "New releases" turns all of it on or off, and a type that is turned off hides its releases too. What you choose is kept. Turned off, no Source is asked.
 - Your own dates come first, in a frame. The releases follow without one, the best known first, up to 60 of each type in a month (of games, what is out and what is to come in turn), plus those of Works and artists in your list. A Work you hid from Discover or dropped does not show.
 - Only what has an exact day shows: a game that is out "in 2027" is on no day. The episodes of an anime are a guess from today on, since a week may be skipped.
 - What cannot be shown for lack of an honest Source: books, comics, podcasts, audiobooks, board games and videos, volumes of manga in Portuguese, and the chapters of manga. TVmaze and MangaBaka only look ahead, so past volumes are the ones the app saw, and past premieres of series need the TMDB key.
@@ -139,7 +140,7 @@ The credits of the Sources in use are in Settings, Data. The page of a Work link
 **Season**
 
 - The Season view of the Calendar opens on the season of today, with the one before and the one after a click away. It shows the anime of the season (winter, spring, summer or fall) by format, with what goes on from the seasons before, and the manga that began in it: the best known of Japan, Korea and China. Any season can be opened, before or after this one, and sorted by popularity, day or title.
-- Under each cover is its next episode or the day it began. A Work without a known day says so.
+- Each cover counts down to its next episode, or to the day it begins: to the second when a Source gives the hour, and in days when it does not. Under it is the day in words. A Work without a known day says so.
 - Anime comes from Kitsu or MyAnimeList, and manga from MangaBaka. No other type comes out in seasons; the others are on the Calendar.
 
 ## Import

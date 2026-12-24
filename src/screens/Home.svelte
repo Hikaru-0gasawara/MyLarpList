@@ -1,7 +1,5 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { weekdayOf } from "../lib/calendar";
-  import { formatDay, today } from "../lib/dates";
   import { askFirst, askSuggested, askTypes, fromCatalog, newsShown, readCodes, readMarks, reasonOf, suggestionsOf, visible } from "../lib/discover.svelte";
   import { homeRows, mixed, ROW, type HomeRow } from "../lib/home";
   import { onTypes } from "../lib/library";
@@ -18,7 +16,6 @@
   import { canSuggest } from "../lib/suggest";
   import { t } from "../lib/strings";
 
-  let day = $state(today());
   const shown = $derived(shownWorks());
   const rows = $derived(homeRows(shown, app.settings));
   const nameOf = ({ key, type }: HomeRow) => (type ? t.home.inProgress(t.types[type].many) : t.home.rows[key]);
@@ -69,7 +66,7 @@
     <div class="head"><RowHead name={nameOf(row)} count={row.total} onopen={() => openRow(row.key, row.type)} /></div>
     <PosterRow label={nameOf(row)} items={row.works} key={(work) => work.id} all={{ count: row.total, onopen: () => openRow(row.key, row.type) }}>
       {#snippet item(work, i, tab)}
-        <Poster {work} {i} {tab} progress={row.key === "in_progress"} rated={row.key === "planned"} />
+        <Poster {work} {i} {tab} badge={row.key === "highest"} progress={row.key === "in_progress"} rated={row.key === "planned"} />
         {#if row.key === "in_progress"}<PlusOne {work} {tab} />{/if}
       {/snippet}
     </PosterRow>
@@ -83,8 +80,7 @@
   </section>
 {/snippet}
 
-<svelte:window onfocus={() => (day = today())} />
-<PageTitle name={t.pages.home} said={`${t.stats.when.weekdays[weekdayOf(day)]}, ${formatDay(day, app.settings)}`} />
+<PageTitle name={t.pages.home} />
 {#if !shown.length}
   <div class="empty">
     <Icon name="all" />

@@ -9,6 +9,7 @@
   import { app, go, openGroup } from "../../lib/state.svelte";
   import { featuredOf, topInterests, type Entry } from "../../lib/stats";
   import { t } from "../../lib/strings";
+  import Head from "./Head.svelte";
   import type { MediaType, Stats, WorkCard } from "../../lib/types";
 
   // The works, and what they have in common, that stand out: one tall cover for each, with what it is for.
@@ -50,7 +51,7 @@
 
 {#if cards.length}
   <section aria-labelledby={id}>
-    <h2 {id}>{h.title}</h2>
+    <Head {id} icon="sparkle" hue={5} title={h.title} hint={h.hint} />
     <PosterRow label={h.title} items={cards} key={(x) => x.key}>
       {#snippet item(x, i, tab)}
         <button data-i={i} tabindex={tab} onclick={x.open}>
@@ -69,7 +70,7 @@
 <PersonSheet bind:this={sheet!} />
 
 <style>
-  section{--cover:clamp(158px,15.4vw,190px)}
+  section{--cover:clamp(158px,15.4vw,190px);display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
   button{position:relative;display:block;width:100%;aspect-ratio:2/3;padding:0;border:0;border-radius:var(--r);overflow:hidden;background:var(--raise);box-shadow:var(--shade);text-align:left;transition:transform .16s ease-out}
   button:hover{transform:translateY(-3px)}
   /* White over a dark veil in every theme: the cover under it may be of any color. */

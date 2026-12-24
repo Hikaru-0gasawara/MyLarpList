@@ -71,6 +71,9 @@ const ORDER = {
   year: (a: WorkCard, b: WorkCard) => (b.year ?? 0) - (a.year ?? 0),
 };
 
+/** Puts one in the list, or takes it out. */
+export const flip = <T>(all: T[], one: T) => (all.includes(one) ? all.filter((x) => x !== one) : [...all, one]);
+
 export const ofType = (works: WorkCard[], type: Filters["type"]) => (type === "all" ? works : works.filter((w) => w.media_type === type));
 const withTopics = (works: WorkCard[], topics: string[]) => (topics.length ? works.filter((w) => topics.every((x) => w.topics.includes(x))) : works);
 const withTags = (works: WorkCard[], tags: string[]) => (tags.length ? works.filter((w) => tags.every((x) => w.tags.includes(x))) : works);

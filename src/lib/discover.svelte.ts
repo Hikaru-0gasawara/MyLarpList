@@ -5,7 +5,7 @@ import { sourceName } from "./sources";
 import { formatDay, today } from "./dates";
 import { formatScore } from "./score";
 import { canSuggest, likedTopics, likedWorks, suggest, tastes, type Suggestion, type Warning } from "./suggest";
-import { anyWork, app, blankPopular, fail, inOrder, keyOf, say, sentence, shownWorks } from "./state.svelte";
+import { anyWork, app, blankPopular, fail, inOrder, keyOf, say, sentence, shownWorks, type Picks } from "./state.svelte";
 import { t } from "./strings";
 import type { DiscoverReply, Found, MediaType, Narrow, Settings, Suggested } from "./types";
 
@@ -41,7 +41,7 @@ export const whyNone = (type: MediaType, { filter, reply: { source, catalog, pro
   problem ?? (narrowKey(type, filter) ? t.discover.noneNarrow : source === null ? (t.discover.needs[type] ?? t.found.noSource(kindOf(type))) : t.found.nothing(sourceName(source), catalog));
 
 /** Each work once: the lists of a Source move between two pages, so one may repeat what came before. */
-function once(found: Found[]) {
+export function once(found: Found[]) {
   const have = new Set<string>();
   return found.filter((f) => !have.has(keyOf(f)) && have.add(keyOf(f)));
 }
@@ -49,7 +49,8 @@ function once(found: Found[]) {
 /** Reads out loud what came for a type, if that is still on screen: All shows only the first page, and one type its popular works or the ones from A to Z. */
 function tell(type: MediaType, list: Popular, about: "first" | "next" | "titles", text: string) {
   const { route } = app;
-  if (listOf(type, route.screen === "discover" && route.type === type ? app.narrow : anyWork()) !== list || route.screen !== "discover" || (route.view && route.view !== "popular")) return;
+  if (route.screen !== "discover" || (route.view && route.view !== "popular") || (app.picks.types.length && !app.picks.types.includes(type))) return;
+  if (!narrowsOf(type, app.picks).some((narrow) => listOf(type, narrow) === list)) return;
   const ordered = app.letter !== null && !!list.reply.titles;
   if (route.type === "all" ? about === "first" : route.type === type && (about === "titles") === ordered) say(text);
 }
@@ -78,6 +79,20 @@ const narrowKey = (type: MediaType, { best, topic, decade }: Narrow) => (best ||
 export function listOf(type: MediaType, narrow: Narrow): Popular | undefined {
   const key = narrowKey(type, narrow);
   return key ? app.popular.narrowed[key] : app.popular.of[type];
+}
+/** Whether the first answer of a type came, which says what its list may be narrowed to. */
+export const isRead = (type: MediaType) => !!app.popular.of[type] && (!app.popular.of[type].busy || app.popular.of[type].page > 0);
+/** The lists of a type that these filters ask for: one for each genre in each decade. None when the type cannot be narrowed so: only a Catalog knows the years, and only that of IMDb crosses them, or the ratings, with a genre. */
+export function narrowsOf(type: MediaType, { topics, decades, best }: Picks): Narrow[] {
+  const base = app.popular.of[type]?.reply;
+  // What came of it is what there is to say, but the Catalog on this computer still answers for a decade.
+  if (!base || !isRead(type) || (base.problem && !base.found.length && !(base.titles && decades.length && !topics.length))) return [anyWork()];
+  if (best && !base.best && !topics.length && !decades.length) return []; // what is popular is not what is best rated
+  const crosses = base.titles === "imdb";
+  const known = topics.filter((x) => base.topics?.includes(x));
+  if ((topics.length && !known.length) || (decades.length && (!base.titles || (topics.length && !crosses)))) return [];
+  const rated = best && !!base.best && (crosses || !topics.length);
+  return (topics.length ? known : [null]).flatMap((topic) => (decades.length ? decades : [null]).map((decade) => ({ best: rated, topic, decade })));
 }
 /** What the list of a type is called: "Popular movies", "Best rated horror movies from the 1990s". */
 export const nameOf = (type: MediaType, { best, topic, decade }: Narrow) => t.discover.listName(best, topic, kindOf(type), decade);
