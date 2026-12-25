@@ -166,6 +166,13 @@ const click = async (evaluate, send, selector, text = "") => {
   for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x, y, button: type === "mouseMoved" ? "none" : "left", clickCount: 1 });
 };
 const type = (send, text) => send("Input.insertText", { text });
+/** One of the choices behind Options, on the Calendar. The panel is closed after it, to leave the page in sight. */
+const option = async (evaluate, send, selector, text) => {
+  await click(evaluate, send, ".tools .btn", "Options");
+  await until(evaluate, "!!document.querySelector('.tools .float')");
+  await click(evaluate, send, `.tools .float ${selector}`, text);
+  if (await evaluate("!!document.querySelector('.tools .float')")) await press(send, "Escape", 27);
+};
 const FUNNEL = "main .btn.sq[aria-haspopup=dialog]";
 // Checks these in the window of the filters, and applies them.
 const topic = async (evaluate, send, ...names) => {
@@ -353,7 +360,7 @@ check(pages, "typing in the search shows the hint and asks no Source", async (ev
 check(pages, "a schedule made on the Calendar shows its dates, survives a new start of the page and can be deleted", async (evaluate, _dir, send) => {
   await click(evaluate, send, "nav button", "Calendar");
   if (!(await until(evaluate, `${heading("Calendar")} && !!document.querySelector("main table")`))) return false;
-  await click(evaluate, send, "main button", "New schedule");
+  await option(evaluate, send, ".btn", "New schedule");
   if (!(await until(evaluate, "document.activeElement?.closest('dialog[open]') && document.activeElement.tagName === 'INPUT'"))) return false;
   await type(send, "Smoke Radio");
   for (const day of ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]) if (!(await evaluate(`[...document.querySelectorAll("dialog .chip")].find((c) => c.textContent === "${day}").ariaPressed === "true"`))) await click(evaluate, send, "dialog .chip", day);
@@ -376,7 +383,7 @@ check(pages, "what comes out shows on the Calendar and by season, and the switch
   await until(evaluate, "!!document.querySelector('nav')");
   await click(evaluate, send, "nav button", "Calendar");
   await until(evaluate, heading("Calendar"));
-  await click(evaluate, send, "main .seg button", "Season");
+  await option(evaluate, send, ".seg button", "Season");
   if (!(await until(evaluate, `document.querySelectorAll("main section .poster").length >= 10 && document.body.textContent.includes("Endless Harbor")`))) return false;
   // The menu of a cover with a countdown opens at its button.
   if (!(await until(evaluate, `!!document.querySelector("main li:has(.clock) .acts button[aria-haspopup=menu]")`))) return false;
@@ -385,15 +392,15 @@ check(pages, "what comes out shows on the Calendar and by season, and the switch
   const far = await evaluate(`(() => { const [m, b] = [".menu[role=menu]", "main li:nth-child(3) .acts button[aria-haspopup=menu]"].map((s) => document.querySelector(s).getBoundingClientRect()); return Math.max(Math.abs(m.left - b.left), Math.min(Math.abs(m.top - b.bottom), Math.abs(m.bottom - b.top))); })()`);
   if (far > 200) throw new Error(`the menu of a cover opened ${far} px away from its button`);
   await press(send, "Escape", 27);
-  await click(evaluate, send, "main .seg button", "Month");
+  await option(evaluate, send, ".seg button", "Month");
   if (!(await until(evaluate, `document.querySelectorAll("main .new").length > 5 && document.body.textContent.includes("Harbor Lights")`))) return false;
-  await click(evaluate, send, ".coming .switch", "New releases");
+  await option(evaluate, send, ".switch", "New releases");
   if (!(await until(evaluate, `!document.querySelector("main .new")`))) return false;
   await evaluate("location.reload()");
   await until(evaluate, "!!document.querySelector('nav')");
   await click(evaluate, send, "nav button", "Calendar");
-  const off = await until(evaluate, `!!document.querySelector("main table") && !document.querySelector("main .new") && !document.querySelector(".coming input").checked`);
-  await click(evaluate, send, ".coming .switch", "New releases");
+  const off = await until(evaluate, `!!document.querySelector("main table") && !document.querySelector("main .new") && document.querySelector(".tools .btn .count")?.textContent === "1"`);
+  await option(evaluate, send, ".switch", "New releases");
   return off && until(evaluate, `document.querySelectorAll("main .new").length > 5`);
 });
 
@@ -1176,6 +1183,13 @@ async function shots(evaluate, send, out, dir) {
     await evaluate("document.querySelector('main').scrollTop = 1e6");
     await snap("statistics-more", label);
     await frame(1280, 900);
+    for (const [key, name] of [["daily", "Daily average"], ["completion", "Completion"], ["average", "Average score"], ["streak", "Current streak"]]) {
+      await click(evaluate, send, ".tile", name);
+      if (!(await until(evaluate, "!!document.querySelector('dialog[open] .big')"))) throw new Error(`the window of ${name} did not open`);
+      if (key === "completion") await click(evaluate, send, "dialog .type");
+      await snap(`statistics-${key}`, label);
+      await press(send, "Escape", 27);
+    }
     await open("Everything");
     await click(evaluate, send, "[data-work]", "Paper Tide");
     if (!(await until(evaluate, heading("Paper Tide")))) throw new Error("the work with scored episodes did not open");
@@ -1319,11 +1333,14 @@ async function shots(evaluate, send, out, dir) {
       await open(page);
       await snap(page.toLowerCase(), label);
     }
-    await click(evaluate, send, "main .seg button", "Season");
+    await option(evaluate, send, ".seg button", "Season");
     await snap("season", label);
-    await click(evaluate, send, "main .seg button", "Month");
+    await option(evaluate, send, ".seg button", "Month");
     if (!(await until(evaluate, "document.querySelectorAll('main [data-date]').length > 4"))) throw new Error("the Calendar did not show its dates");
     await snap("calendar", label);
+    await click(evaluate, send, ".tools .btn", "Options");
+    await snap("calendar-options", label);
+    await press(send, "Escape", 27);
     await evaluate("document.querySelector('main').scrollTop = 1e6");
     await snap("calendar-more", label);
     await click(evaluate, send, "main button", "Edit");
@@ -1331,9 +1348,9 @@ async function shots(evaluate, send, out, dir) {
     await snap("calendar-form", label);
     await press(send, "Escape", 27);
     await evaluate("document.querySelector('main').scrollTop = 0");
-    await click(evaluate, send, "main .seg button", "List");
+    await option(evaluate, send, ".seg button", "List");
     await snap("calendar-list", label);
-    await click(evaluate, send, "main .seg button", "Month");
+    await option(evaluate, send, ".seg button", "Month");
     await open("Collections");
     await mark("main button", "Midnight Marathon");
     await click(evaluate, send, "[data-shot]");
@@ -1355,7 +1372,7 @@ async function shots(evaluate, send, out, dir) {
     await snap("home", label, "-narrow");
     await open("Calendar");
     await snap("calendar-list", label, "-narrow");
-    await click(evaluate, send, "main .seg button", "Month");
+    await option(evaluate, send, ".seg button", "Month");
     await snap("calendar", label, "-narrow");
     await open("Everything");
     await click(evaluate, send, "[data-work]", "Static River");

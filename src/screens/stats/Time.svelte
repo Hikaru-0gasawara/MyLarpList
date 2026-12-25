@@ -1,7 +1,7 @@
 <script lang="ts">
   import { spentText } from "../../lib/spent";
   import { app } from "../../lib/state.svelte";
-  import { timeBy, timeOf, type Entry, type TimeBy } from "../../lib/stats";
+  import { timeBy, timeOf, type Entry } from "../../lib/stats";
   import { t } from "../../lib/strings";
   import type { MediaType, Spent } from "../../lib/types";
   import Bars from "./Bars.svelte";
@@ -13,8 +13,8 @@
   const x = t.stats.time;
   const say = (s: Spent) => spentText(s, app.settings);
   const all = $derived(timeOf(list));
-  const options = $derived((Object.entries(x.by) as [TimeBy, string][]).filter(([by]) => timeBy(list, by, 1).length));
-  let choice = $state<TimeBy>("types");
+  const options = $derived((Object.entries(x.by) as [keyof typeof x.by, string][]).filter(([by]) => timeBy(list, by, 1).length));
+  let choice = $state<keyof typeof x.by>("types");
   const by = $derived(options.some(([key]) => key === choice) ? choice : "types");
   const rows = $derived(
     timeBy(list, by).map((r) => {

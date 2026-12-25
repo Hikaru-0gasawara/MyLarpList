@@ -1,14 +1,14 @@
 <script lang="ts">
   import Mark from "./Mark.svelte";
 
-  // A row for each value: its name, a bar, and the number written out, or `text` in its place. `guess`: more of the same that is an estimate, striped after what is known.
-  let { rows }: { rows: { key: string; label: string; value: number; guess?: number; text?: string; tip: string }[] } = $props();
+  // A row for each value: its name, a bar, and the number written out, or `text` in its place. `guess`: more of the same that is an estimate, striped after what is known. `color`: of its own, in place of the one of the charts.
+  let { rows }: { rows: { key: string; label: string; value: number; guess?: number; text?: string; tip: string; color?: string }[] } = $props();
   const max = $derived(Math.max(1, ...rows.map((r) => r.value + (r.guess ?? 0))));
 </script>
 
 <ul>
   {#each rows as r (r.key)}
-    <li>
+    <li style:--c={r.color}>
       <span class="name">{r.label}</span>
       <Mark label={r.tip} class="bar">{#if r.value}<i style:width="{(r.value / max) * 100}%"></i>{/if}{#if r.guess}<i class="guess" style:width="{(r.guess / max) * 100}%"></i>{/if}</Mark>
       <b>{r.text ?? r.value}</b>
@@ -23,6 +23,6 @@
   .name{overflow-wrap:anywhere}
   li :global(.bar){display:flex;gap:2px;height:14px;border-radius:4px;background:var(--raise)}
   li :global(.bar i){height:100%;min-width:2px;border-radius:4px}
-  li :global(.bar i:not(.guess)){background:var(--ramp-3)}
+  li :global(.bar i:not(.guess)){background:var(--c,var(--ramp-3))}
   b{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 </style>

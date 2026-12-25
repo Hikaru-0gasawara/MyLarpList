@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { featuredOf, leadersOf, storyOf, trendOf, type Entry } from "./stats";
+import { featuredOf, leadersOf, scoreBy, scoreSteps, storyOf, streakDays, timeBy, trendOf, type Entry } from "./stats";
 import { card } from "./test-works";
 import type { Talent, WorkCard } from "./types";
 
@@ -35,4 +35,26 @@ test("the trend by month tells the months between with nothing, across a year", 
   const days: [string, number][] = [["2025-11-30", 2], ["2026-01-01", 1], ["2026-01-31", 4]];
   expect(trendOf({ days, when }, "months")).toEqual([["2025-11", 2], ["2025-12", 0], ["2026-01", 5]]);
   expect(trendOf({ days, when }, "weekdays").filter(([, n]) => n)).toEqual([["0", 2], ["4", 1], ["6", 4]]);
+});
+
+test("the time of a group has the works that took it, the longest first, and the average of one leaves out what has too few scores", () => {
+  const works = [film(1, { score: 90, topics: ["Horror", "Grief"], creator: "Avery" }), film(2, { score: 60, topics: ["Horror"], creator: "Avery" }), film(3, { score: 75, topics: ["Horror"], creator: "Casey" }), film(4, { media_type: "book", score: 80, year: 1995 })];
+  const list = [entry(works[0], { minutes: 10 }), entry(works[1], { minutes: 30, estimated: 5 }), entry(works[3])];
+  expect(timeBy(list, "topics").map((r) => [r.name, r.minutes, r.estimated, r.works.map((w) => w.id)])).toEqual([["Horror", 40, 5, [2, 1]], ["Grief", 10, 0, [1]]]);
+  expect(scoreBy(works, "topics").map((r) => [r.name, r.mean, r.works.map((w) => w.id)])).toEqual([["Horror", 75, [1, 3, 2]]]);
+  expect(scoreBy(works, "makers").map((r) => r.name)).toEqual(["Avery"]);
+  expect(scoreBy(works, "types").map((r) => r.name)).toEqual(["book", "movie"]);
+  expect(scoreBy(works, "decades").map((r) => r.name)).toEqual(["1990"]);
+});
+
+test("each score is in one column, whatever the format", () => {
+  const scores = Array.from({ length: 101 }, () => 1);
+  for (const f of ["ten", "hundred", "percent", "letters", "stars"] as const) expect(scoreSteps(scores, f).reduce((sum, c) => sum + c.n, 0), f).toBe(101);
+  expect(scoreSteps(scores, "ten").slice(-2)).toEqual([{ from: 90, label: "9", name: "9.0–9.9", n: 10 }, { from: 100, label: "10", name: "10", n: 1 }]);
+  expect(scoreSteps(scores, "letters").at(-2)).toEqual({ from: 97, label: "A+", name: "A+", n: 3 });
+  expect(scoreSteps(scores, "stars").filter((c) => c.label).map((c) => c.label)).toEqual(["0★", "1★", "2★", "3★", "4★", "5★"]);
+});
+
+test("a streak counts its first and its last day, also across a change of the clocks", () => {
+  expect([streakDays(null), streakDays(["2026-12-05", "2026-12-05"]), streakDays(["2026-03-28", "2026-03-30"])]).toEqual([0, 1, 3]);
 });

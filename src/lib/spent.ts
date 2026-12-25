@@ -18,6 +18,12 @@ export function minutesOf(text: string): number | null | undefined {
   return m ? Number(m[1] ?? 0) * 60 + Number(m[2] ?? 0) : undefined;
 }
 
+/** The time of an average day, of as many as went by. */
+export function dailyText(all: Spent, days: number, s: Format): string {
+  const [minutes, estimated] = [all.minutes, all.estimated].map((n) => Math.round(n / Math.max(1, days)));
+  return minutes + estimated ? spentText({ minutes, estimated }, s) : t.time.little;
+}
+
 /** The time as it is, when nothing of it is guessed. Else "about 5–7h": 80% to 120% of the part that is an Estimate, and of nothing else. */
 export function spentText({ minutes, estimated }: Spent, s: Format): string {
   if (!estimated) return timeText(minutes, s);

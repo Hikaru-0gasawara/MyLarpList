@@ -28,11 +28,19 @@ pub struct Numbers {
     pub finished_before: Option<u32>,
     pub average: Option<f32>,
     pub average_before: Option<f32>,
+    /// The days of the stretch that went by, the quiet ones too: what a daily average is divided by. "All time" begins on the first day with something done.
+    pub days: u32,
     pub active_days: u32,
-    pub streak: u32,
-    pub best_streak: u32,
+    pub streak: Streak,
     /// 0 is Sunday.
     pub busiest_weekday: Option<u8>,
+}
+
+/// Days in a row with something done, by the first and the last of them. `current` is how things are now, whatever the stretch; `best` is the longest of the stretch.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct Streak {
+    pub current: Option<(NaiveDate, NaiveDate)>,
+    pub best: Option<(NaiveDate, NaiveDate)>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -128,6 +136,8 @@ pub struct Stats {
     pub years: Vec<i32>,
     pub finished_by_type: Vec<(MediaType, u32)>,
     pub numbers: Numbers,
+    /// The streak of each type that has one, the longest of now first.
+    pub streaks: Vec<(MediaType, Streak)>,
     pub highlights: Highlights,
     pub days: Vec<(NaiveDate, u32)>,
     pub months: Vec<Bucket>,
@@ -136,6 +146,8 @@ pub struct Stats {
     pub when: [[u32; 24]; 7],
     /// How many works got each score, from 0 to 100.
     pub scores: Vec<u32>,
+    /// The works of those scores.
+    pub scored: Vec<i64>,
     /// Each scored work with a day, oldest first.
     pub timeline: Vec<Dot>,
     pub groups: Groups,
@@ -179,6 +191,32 @@ fn span(period: Period, today: NaiveDate) -> Span {
         Period::Year(y) => Span { from: ymd(y, 1, 1), to: ymd(y, 12, 31) },
         Period::All => Span { from: None, to: None },
     }
+}
+
+/// How many days a run has.
+fn length((from, to): (NaiveDate, NaiveDate)) -> i64 {
+    (to - from).num_days() + 1
+}
+
+/// `days` go from the oldest, each one once.
+fn streak(days: impl Iterator<Item = NaiveDate>, now: Span, today: NaiveDate) -> Streak {
+    fn join(runs: &mut Vec<(NaiveDate, NaiveDate)>, on: NaiveDate) {
+        match runs.last_mut().filter(|(_, last)| *last + Duration::days(1) == on) {
+            Some(run) => run.1 = on,
+            None => runs.push((on, on)),
+        }
+    }
+    let (mut all, mut inside) = (vec![], vec![]);
+    for on in days {
+        if on <= today {
+            join(&mut all, on);
+        }
+        if now.has(on) {
+            join(&mut inside, on);
+        }
+    }
+    // It is not over until a whole day goes by with nothing.
+    Streak { current: all.last().copied().filter(|(_, last)| *last >= today - Duration::days(1)), best: inside.into_iter().max_by_key(|run| (length(*run), run.0)) }
 }
 
 /// One finished pass. A work marked finished with no date has one with no day.
@@ -301,20 +339,11 @@ pub fn compute(conn: &Connection, types: &[MediaType], period: Period, today: Na
             active.entry(on).or_default().push(f.w);
         }
     }
-    let mut run = 0;
-    let mut best_streak = 0;
-    let mut last: Option<NaiveDate> = None;
-    for &on in active.keys().filter(|d| now.has(**d)) {
-        run = if last.is_some_and(|l| l + Duration::days(1) == on) { run + 1 } else { 1 };
-        best_streak = best_streak.max(run);
-        last = Some(on);
-    }
-    let mut streak = 0;
-    let mut day = if active.contains_key(&today) { today } else { today - Duration::days(1) };
-    while active.contains_key(&day) {
-        streak += 1;
-        day -= Duration::days(1);
-    }
+    let streak_of = |of: Option<MediaType>| streak(active.iter().filter(|(_, ws)| of.is_none_or(|m| ws.iter().any(|w| cards[*w].media_type == m))).map(|(d, _)| *d), now, today);
+    let mut streaks: Vec<(MediaType, Streak)> = MediaType::ALL.iter().map(|m| (*m, streak_of(Some(*m)))).filter(|(_, s)| *s != Streak::default()).collect();
+    streaks.sort_by_key(|(_, s)| Reverse((s.current.map(length), s.best.map(length))));
+    let began = now.from.or_else(|| active.keys().next().copied());
+    let went_by = began.map_or(0, |from| length((from, now.to.map_or(today, |to| to.min(today)))).max(0) as u32);
     let mut weekdays = [0u32; 7];
     let mut active_days = 0;
     for &on in active.keys().filter(|d| now.has(**d)) {
@@ -499,13 +528,15 @@ pub fn compute(conn: &Connection, types: &[MediaType], period: Period, today: Na
     Ok(Stats {
         years: years.into_iter().rev().collect(),
         finished_by_type: by_type,
-        numbers: Numbers { finished, finished_before, average: mean(rows.iter().map(|r| r.1)), average_before, active_days, streak, best_streak, busiest_weekday },
+        numbers: Numbers { finished, finished_before, average: mean(rows.iter().map(|r| r.1)), average_before, days: went_by, active_days, streak: streak_of(None), busiest_weekday },
+        streaks,
         highlights,
         days,
         months,
         by_year,
         when,
         scores,
+        scored: rows.iter().map(|r| cards[r.0].id).collect(),
         timeline,
         groups,
         seen,
@@ -714,9 +745,42 @@ mod tests {
             days.iter().for_each(|day| event(&c, id, "progress", day, Some("10:00")));
             run(&c, Period::All).numbers.streak
         };
-        assert_eq!(streak(&["2026-12-03", "2026-12-04", "2026-12-05"]), 3);
-        assert_eq!(streak(&["2026-12-03", "2026-12-04"]), 2);
-        assert_eq!(streak(&["2026-12-01", "2026-12-02"]), 0);
+        let of = |from, to| Some((d(from), d(to)));
+        assert_eq!(streak(&["2026-12-03", "2026-12-04", "2026-12-05"]).current, of("2026-12-03", "2026-12-05"));
+        assert_eq!(streak(&["2026-12-03", "2026-12-04"]).current, of("2026-12-03", "2026-12-04"));
+        assert_eq!(streak(&["2026-12-01", "2026-12-02"]), Streak { current: None, best: of("2026-12-01", "2026-12-02") });
+        assert_eq!(streak(&["2026-12-05", "2026-12-06"]).current, of("2026-12-05", "2026-12-05"), "a day to come is not done yet");
+        assert_eq!(streak(&[]), Streak::default());
+        assert_eq!(streak(&["2026-01-01", "2026-01-02", "2026-03-01", "2026-03-02"]).best, of("2026-03-01", "2026-03-02"), "the newest of two as long");
+    }
+
+    #[test]
+    fn each_type_has_a_streak_of_its_own_and_the_longest_is_of_the_stretch() {
+        let (_d, mut c) = setup();
+        let book = finished(&mut c, MediaType::Book, "Book", None, None);
+        let show = finished(&mut c, MediaType::Series, "Show", None, None);
+        finished(&mut c, MediaType::Game, "No day", None, None);
+        for (id, on) in [(book, "2025-12-30"), (book, "2025-12-31"), (book, "2026-01-01"), (book, "2026-12-04"), (show, "2026-12-03"), (show, "2026-12-04"), (show, "2026-12-05")] {
+            event(&c, id, "progress", on, None);
+        }
+        let of = |from, to| Some((d(from), d(to)));
+        let s = run(&c, Period::ThisYear);
+        assert_eq!(s.streaks, [(MediaType::Series, Streak { current: of("2026-12-03", "2026-12-05"), best: of("2026-12-03", "2026-12-05") }), (MediaType::Book, Streak { current: of("2026-12-04", "2026-12-04"), best: of("2026-12-04", "2026-12-04") })]);
+        let old = run(&c, Period::Year(2025));
+        assert_eq!(old.numbers.streak, Streak { current: of("2026-12-03", "2026-12-05"), best: of("2025-12-30", "2025-12-31") }, "now is now in any stretch, and a year cuts the longest at its end");
+        assert_eq!(run(&c, Period::All).streaks[1].1.best, of("2025-12-30", "2026-01-01"));
+    }
+
+    #[test]
+    fn a_daily_average_counts_the_quiet_days_that_went_by() {
+        let (_d, mut c) = setup();
+        let days = |c: &Connection, p| run(c, p).numbers.days;
+        assert_eq!([Period::All, Period::ThisYear, Period::Year(2027)].map(|p| days(&c, p)), [0, 339, 0], "1 Jan to 5 Dec, and nothing of a year to come");
+        let id = finished(&mut c, MediaType::Book, "A", Some("2026-11-26"), Some(70));
+        event(&c, id, "progress", "2026-11-20", None);
+        assert_eq!([Period::All, Period::Last12, Period::Year(2025)].map(|p| days(&c, p)), [16, 366, 365]);
+        assert_eq!(run(&c, Period::ThisYear).scored, [id]);
+        assert!(run(&c, Period::Year(2025)).scored.is_empty());
     }
 
     #[test]

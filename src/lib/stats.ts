@@ -1,7 +1,8 @@
 import { tierOf } from "./tier";
 import { TYPES } from "./library";
 import { publicOf } from "./compare";
-import type { Bucket, Group, Job, MediaType, Period, Seen, Settings, Spent, Stats, Talent, Tier, WorkCard } from "./types";
+import { formatScore, stepsOf } from "./score";
+import type { Bucket, Group, Job, MediaType, Period, ScoreFormat, Seen, Settings, Spent, Stats, Streak, Talent, Tier, WorkCard } from "./types";
 
 /** The choice of the period control: "this_year", "last_12", "all", or "y:2025". */
 export const periodOf = (choice: string): Period => (choice.startsWith("y:") ? { year: Number(choice.slice(2)) } : (choice as Period));
@@ -92,14 +93,52 @@ export function topContent(list: Entry[], by: ContentBy, most = 6): { work: Work
 /** The time of all these works. */
 export const timeOf = (list: Entry[]): Spent => list.reduce((sum, e) => ({ minutes: sum.minutes + (e.minutes ?? 0), estimated: sum.estimated + e.estimated }), { minutes: 0, estimated: 0 });
 
-export type TimeBy = "types" | "topics";
-/** Where the time went, the most first. A work counts in full in each of its topics. */
-export function timeBy(list: Entry[], by: TimeBy, most = 12): (Spent & { name: string })[] {
-  const groups = new Map<string, Entry[]>();
-  for (const e of list) for (const name of by === "types" ? [e.work.media_type] : e.work.topics) groups.set(name, [...(groups.get(name) ?? []), e]);
-  const all = (x: Spent) => x.minutes + x.estimated;
-  return [...groups].map(([name, of]) => ({ name, ...timeOf(of) })).filter(all).sort((a, b) => all(b) - all(a) || a.name.localeCompare(b.name)).slice(0, most);
+export type InterestBy = "topics" | "makers" | "types" | "decades";
+/** What a work counts in: its topics, its maker, its type, or the first year of its decade. */
+function namesOf(w: WorkCard, by: InterestBy): string[] {
+  const names = by === "topics" ? w.topics : by === "makers" ? [w.creator.trim()] : by === "types" ? [w.media_type] : w.year ? [String(Math.floor(w.year / 10) * 10)] : [];
+  return [...new Set(names.filter(Boolean))];
 }
+function groupsOf<T>(list: T[], by: InterestBy, work: (x: T) => WorkCard): Map<string, T[]> {
+  const groups = new Map<string, T[]>();
+  for (const x of list) for (const name of namesOf(work(x), by)) groups.set(name, [...(groups.get(name) ?? []), x]);
+  return groups;
+}
+
+const allOf = (x: Spent) => x.minutes + x.estimated;
+/** Where the time went, the most first, with the works that took it, the longest first. A work counts in full in each of its topics. */
+export function timeBy(list: Entry[], by: InterestBy, most = 12): (Spent & { name: string; works: WorkCard[] })[] {
+  const took = (e: Entry) => (e.minutes ?? 0) + e.estimated;
+  return [...groupsOf(list.filter(took), by, (e) => e.work)]
+    .map(([name, of]) => ({ name, ...timeOf(of), works: of.sort((a, b) => took(b) - took(a)).map((e) => e.work) }))
+    .sort((a, b) => allOf(b) - allOf(a) || a.name.localeCompare(b.name))
+    .slice(0, most);
+}
+
+/** With fewer scores than this, an average is of those works and not of the group: the same as in `stats.rs`. */
+const LEAST: Record<InterestBy, number> = { topics: 3, makers: 2, types: 1, decades: 1 };
+/** The average score of each group, the highest first. `works` have a score, and the best comes first. */
+export function scoreBy(works: WorkCard[], by: InterestBy, most = 12): { name: string; works: WorkCard[]; mean: number }[] {
+  return [...groupsOf(works, by, (w) => w)]
+    .filter(([, of]) => of.length >= LEAST[by])
+    .map(([name, of]) => ({ name, works: of.sort(byScore), mean: meanOf(of)! }))
+    .sort((a, b) => b.mean - a.mean || b.works.length - a.works.length || a.name.localeCompare(b.name))
+    .slice(0, most);
+}
+
+/** The scores in columns, the lowest first: one for each letter or quarter of a star, and for each ten of the other formats. `scores` has 101 counts. `label` is short, for under the column. */
+export function scoreSteps(scores: number[], f: ScoreFormat): { from: number; label: string; name: string; n: number }[] {
+  const from = [...(stepsOf(f) ?? Array.from({ length: 11 }, (_, i) => 100 - i * 10))].reverse();
+  return from.map((low, i) => {
+    const high = (from[i + 1] ?? 101) - 1;
+    const [a, b] = [formatScore(low, f), formatScore(high, f)];
+    const label = f === "stars" ? (low % 20 ? "" : a) : f === "ten" ? String(low / 10) : a;
+    return { from: low, label, name: a === b ? a : `${a}–${b}`, n: scores.slice(low, high + 1).reduce((sum, n) => sum + n, 0) };
+  });
+}
+
+/** How many days a streak has, from its first to its last. */
+export const streakDays = (run: Streak["best"]): number => (run ? (Date.parse(run[1]) - Date.parse(run[0])) / 86_400_000 + 1 : 0);
 
 /** A score beside the public one, out of 100. */
 export type Beside = { work: WorkCard; they: number; gap: number };
@@ -123,16 +162,10 @@ export function pairsOf(links: [number, number][], works: WorkCard[], type: Medi
   });
 }
 
-export type InterestBy = "topics" | "makers" | "types" | "decades";
 /** `name`: a topic, a maker, the key of a type, or the first year of a decade. `works`: the best scored first. `share`: of the works of the stretch, from 0 to 100. */
 export type Interest = { name: string; works: WorkCard[]; share: number };
 export function topInterests(list: Entry[], by: InterestBy, most = 6): Interest[] {
-  const groups = new Map<string, WorkCard[]>();
-  for (const { work: w } of list) {
-    const names = by === "topics" ? w.topics : by === "makers" ? [w.creator.trim()] : by === "types" ? [w.media_type] : w.year ? [String(Math.floor(w.year / 10) * 10)] : [];
-    for (const name of new Set(names.filter(Boolean))) groups.set(name, [...(groups.get(name) ?? []), w]);
-  }
-  return [...groups]
+  return [...groupsOf(list.map((e) => e.work), by, (w) => w)]
     .map(([name, works]) => ({ name, works: works.sort(byScore), share: (100 * works.length) / list.length, mean: meanOf(works) ?? -1 }))
     .sort((a, b) => b.works.length - a.works.length || b.mean - a.mean || a.name.localeCompare(b.name))
     .slice(0, most)

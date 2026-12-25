@@ -1,7 +1,7 @@
 <script lang="ts">
   import * as api from "../lib/api";
   import { today } from "../lib/dates";
-  import { onTypes } from "../lib/library";
+  import { ofType, onTypes } from "../lib/library";
   import FilterDialog, { type Group } from "../lib/parts/FilterDialog.svelte";
   import Icon from "../lib/parts/Icon.svelte";
   import PageTitle from "../lib/parts/PageTitle.svelte";
@@ -64,6 +64,7 @@
     ...years.map((y) => ({ key: `y:${y}`, name: String(y) })),
     { key: "all", name: t.stats.periods.all },
   ]);
+  const rangeName = $derived(ranges.find((r) => r.key === choice)?.name ?? "");
   const groups = $derived<Group[]>([
     { name: t.stats.range, one: true, items: ranges, picked: [draft.choice], pick: (key) => (draft = { ...draft, choice: key }) },
     { name: t.stats.type, one: true, items: [{ key: "all", name: t.stats.allTypes }, ...types.map((key) => ({ key, name: t.types[key].many, icon: key }))], picked: [draft.type], pick: (key) => (draft = { ...draft, type: key as MediaType | "all" }) },
@@ -92,7 +93,7 @@
       <p class="big" style:--n={opening.join("").length}>{#each opening as part, i (i)}{#if i % 2}<em>{part}</em>{:else}{part}{/if}{/each}</p>
       <!-- The time range is only in the window of filters, so one of the two lines says it. -->
       {#if said}
-        <p class="then">{#if hours && done}<Icon name="sparkle" />{t.stats.finished(done, t.types, when)}{:else}<Icon name="calendar" />{ranges.find((r) => r.key === choice)?.name}{/if}</p>
+        <p class="then">{#if hours && done}<Icon name="sparkle" />{t.stats.finished(done, t.types, when)}{:else}<Icon name="calendar" />{rangeName}{/if}</p>
       {/if}
     {:else}
       <p class="dim" role="status">{failed ? t.stats.failed : t.stats.loading}</p>
@@ -110,7 +111,7 @@
 {#if stats}
   <div class="blocks">
     {#if !empty}
-      <Numbers {stats} {against} />
+      <Numbers {stats} {list} works={ofType(works, chosen)} range={rangeName} {when} {against} />
       {#if stats.days.length}<Days {stats} range={gridRange(choice, day)} last365={choice === "all"} />{/if}
       <Highlights {stats} {list} />
       {#if list.length}
@@ -177,5 +178,5 @@
   .charts>div:empty{display:none}
   .charts>.wide{flex-basis:100%}
   /* What is an Estimate, in every chart of time. */
-  .blocks :global(i.guess){background:repeating-linear-gradient(-45deg,var(--ramp-3) 0 2px,var(--ramp-1) 2px 5px)}
+  .blocks :global(i.guess){background:repeating-linear-gradient(-45deg,var(--c,var(--ramp-3)) 0 2px,color-mix(in srgb,var(--c,var(--accent)) 34%,var(--panel)) 2px 5px)}
 </style>

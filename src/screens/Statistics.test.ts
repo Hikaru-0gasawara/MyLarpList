@@ -16,13 +16,15 @@ vi.mock("../lib/api");
 const NOTHING: Stats = {
   years: [],
   finished_by_type: [],
-  numbers: { finished: 0, finished_before: null, average: null, average_before: null, active_days: 0, streak: 0, best_streak: 0, busiest_weekday: null },
+  numbers: { finished: 0, finished_before: null, average: null, average_before: null, days: 0, active_days: 0, streak: { current: null, best: null }, busiest_weekday: null },
+  streaks: [],
   highlights: { first: null, last: null, highest: null, lowest: null, year_ago: null, most_times: null },
   days: [],
   months: [],
   by_year: false,
   when: Array.from({ length: 7 }, () => Array(24).fill(0)),
   scores: Array(101).fill(0),
+  scored: [],
   timeline: [],
   groups: { topics: [], creators: [], types: [], decades: [] },
   pile: { planned: 0, in_progress: 0, finished: 0, dropped: 0, months_to_clear: null, drop_rate: null },
@@ -38,7 +40,8 @@ const STATS: Stats = {
   ...NOTHING,
   years: [2026, 2025],
   finished_by_type: [["movie", 12], ["anime", 5], ["book", 3]],
-  numbers: { ...NOTHING.numbers, finished: 20, finished_before: 17, average: 78, average_before: 70, active_days: 2, streak: 1, best_streak: 2, busiest_weekday: 5 },
+  numbers: { ...NOTHING.numbers, finished: 20, finished_before: 17, average: 78, average_before: 70, days: 339, active_days: 2, streak: { current: ["2026-12-04", "2026-12-05"], best: ["2026-03-01", "2026-03-09"] }, busiest_weekday: 5 },
+  streaks: [["movie", { current: ["2026-12-05", "2026-12-05"], best: ["2026-03-01", "2026-03-09"] }], ["book", { current: null, best: ["2026-05-01", "2026-05-02"] }]],
   days: [["2026-12-04", 1], ["2026-12-05", 3]],
   months: [{ start: "2026-12-01", works: [[1, "Heat", 92]], last_year: 0 }],
   when: NOTHING.when.map((row, day) => row.map((n, hour) => (day === 5 && hour === 21 ? 2 : n))),
@@ -168,10 +171,21 @@ test("Scores over time has a dot for each scored work, which opens it, and a lin
   expect(app.route).toEqual({ screen: "work", id: 2 });
 });
 
-test("four numbers in one line, the days under them, and the pile has its own two", async () => {
+/** The buttons of the numbers, and the window that one opens. */
+const numbers = () => screen.findByRole("region", { name: t.stats.numbers.title });
+const flat = (e: Element) => e.textContent!.replace(/\s+/g, " ").trim();
+async function openNumber(name: string) {
+  const button = within(await numbers()).getByRole("button", { name: new RegExp(`^${name}`) });
+  button.focus();
+  await fireEvent.click(button);
+  return screen.findByRole("dialog", { name });
+}
+
+test("five numbers, the days under them, and the pile has its own two", async () => {
   const { unmount } = render(Statistics);
-  const names = (await screen.findByRole("region", { name: t.stats.numbers.title })).querySelectorAll("dt");
-  expect([...names].map((n) => n.textContent)).toEqual([t.stats.numbers.finished, t.stats.numbers.average, t.stats.numbers.activeDays, t.stats.numbers.streak]);
+  expect([...(await numbers()).querySelectorAll("li")].map(flat)).toEqual(["Daily average –", "Completion 100%", "Average score 7.8, Good", "Busiest day Friday", "Current streak 2 days"]);
+  // Nothing has a time here, and a weekday says all it has: neither opens a window.
+  expect(within(await numbers()).getAllByRole("button").map((b) => flat(b).split(" ")[0])).toEqual(["Completion", "Average", "Current"]);
   const heads = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
   expect(heads.slice(0, 2)).toEqual([t.stats.numbers.title, t.stats.days.title]);
   expect(screen.getByText(t.stats.numbers.clear)).toBeTruthy();
@@ -183,11 +197,90 @@ test("four numbers in one line, the days under them, and the pile has its own tw
   for (const name of [t.stats.numbers.clear, t.stats.numbers.drop]) expect(within(screen.getByRole("region", { name: t.stats.pile.title })).getByText(name, { selector: "dt" })).toBeTruthy();
 });
 
-test("the numbers say how much they changed from the year before", async () => {
+test("the average score opens what is behind it: the change, the spread and the average of each topic and type", async () => {
+  full();
+  vi.mocked(api.getStats).mockResolvedValue({ ...(await api.getStats([], "this_year")), scored: [1, 2, 3, 4] });
   render(Statistics);
-  await screen.findByRole("heading", { name: t.stats.numbers.title });
-  expect(screen.getByText("+3 from 2025")).toBeTruthy();
-  expect(screen.getByText("+0.8 from 2025")).toBeTruthy();
+  const box = await openNumber(t.stats.numbers.average);
+  expect(flat(box)).toContain("The average of 4 scored works. +0.8 from 2025");
+  const spread = within(box).getByRole("group", { name: t.stats.average.spread });
+  expect(within(spread).getByRole("img", { name: "9.0–9.9: 2 works" })).toBeTruthy();
+  expect(spread.querySelectorAll("[tabindex='0']")).toHaveLength(1);
+  expect([...box.querySelectorAll("ol > li")].map(flat)).toEqual([expect.stringMatching(/Horror ?3 works ?7\.5/)]); // one vampire is not an average
+  await fireEvent.click(within(box).getByRole("button", { name: t.stats.interests.by.types }));
+  expect(lines(box)).toEqual(["Books", "Movies"]);
+  await fireEvent.click(within(box).getByRole("button", { name: /Movies/ }));
+  await fireEvent.click(box.querySelector("ol ul button")!);
+  expect(app.route).toEqual({ screen: "work", id: 1 });
+});
+
+test("the daily average opens where the time goes, and says what has no day", async () => {
+  full();
+  const old = await api.getStats([], "this_year");
+  vi.mocked(api.getStats).mockResolvedValue({ ...old, numbers: { ...old.numbers, days: 10 }, seen: old.seen.map((s) => (s.id === 4 ? { ...s, minutes: 100 } : s.id === 3 ? { ...s, days: 0 } : s)) });
+  render(Statistics);
+  expect(flat((await numbers()).querySelector("li")!)).toBe("Daily average 36 min"); // 362 minutes of ten days
+  const box = await openNumber(t.stats.numbers.daily);
+  expect(flat(box)).toContain("36 min a day In all, 6h 2m over 10 days, quiet days included. Most of it goes to Movies: 26 min a day.");
+  expect(flat(box)).toContain("1 work with no date is left out");
+  expect(within(box).getByRole("img", { name: "Books: 10 min a day" })).toBeTruthy();
+  expect(flat(box)).toContain("Movies 4h 22m · 72%");
+  expect([...box.querySelectorAll("ol > li")].map(flat)).toEqual([expect.stringContaining("Horror72% of your time · 26 min a day 4h 22m"), expect.stringContaining("Vampires28% of your time · 10 min a day 1h 40m")]);
+});
+
+test("completion opens every title of a type, with what is left of it, and what goes on comes first", async () => {
+  full();
+  app.works = [
+    ...app.works,
+    card("Dune", { id: 6, media_type: "book", status: "planned", total: 600 }),
+    card("Ulysses", { id: 7, media_type: "book", status: "in_progress", done: 100, total: 700 }),
+    card("Middlemarch", { id: 8, media_type: "book", status: "in_progress", done: 400, total: 800 }),
+    card("Solaris", { id: 9, media_type: "book", status: "dropped", done: 20, total: 200 }),
+  ];
+  render(Statistics);
+  expect(flat((await numbers()).querySelectorAll("li")[1])).toBe("Completion 55%");
+  const box = await openNumber(t.stats.numbers.completion);
+  expect(flat(box)).toContain("5 of 9 works finished 20 finished in 2026, +3 from 2025");
+  expect([...box.querySelectorAll(".legend li")].map(flat)).toEqual(["Planned 1", "In progress 2", "Finished 5", "Dropped 1"]);
+  const books = within(box).getByRole("button", { name: /^Books/ });
+  expect([books.getAttribute("aria-expanded"), flat(books)]).toEqual(["false", "Books2 of 6 works finished 33%"]);
+  await fireEvent.click(books);
+  expect([...box.querySelectorAll(".titles li")].map(flat)).toEqual([
+    "M Middlemarch Reading · 400 of 800 pages 400 pages left",
+    "U Ulysses Reading · 100 of 700 pages 600 pages left",
+    "D Dune Planned 600 pages left",
+    "D Dracula Read",
+    "E Emma Read",
+    "S Solaris Dropped · 20 of 200 pages",
+  ]);
+  await fireEvent.click(within(box).getByRole("button", { name: /Ulysses/ }));
+  expect(app.route).toEqual({ screen: "work", id: 7 });
+});
+
+test("completion of a single type has no type to open, and a long list comes in parts", async () => {
+  app.works = Array.from({ length: 120 }, (_, i) => card(`Movie ${i}`, { id: 1000 + i, status: i ? "planned" : "finished" }));
+  render(Statistics);
+  const box = await openNumber(t.stats.numbers.completion);
+  const rows = () => box.querySelectorAll(".titles li").length;
+  expect(rows()).toBe(50);
+  await fireEvent.click(within(box).getByRole("button", { name: t.stats.completion.more(50) }));
+  await fireEvent.click(within(box).getByRole("button", { name: t.stats.completion.more(20) }));
+  expect(rows()).toBe(120);
+  expect(document.activeElement, "the button went away with the last ones").toBe(box.querySelectorAll(".titles button")[100]);
+});
+
+test("the streak opens the days of it, the longest, and the one of each type", async () => {
+  render(Statistics);
+  const box = await openNumber(t.stats.numbers.streak);
+  const day = (d: string) => formatDay(d, app.settings);
+  expect(flat(box)).toContain(`Right now2 days${day("2026-12-04")} to ${day("2026-12-05")}`);
+  expect(flat(box)).toContain(`This year9 days${day("2026-03-01")} to ${day("2026-03-09")}`);
+  expect(flat(box)).toContain("2 of 339 days");
+  expect([...box.querySelectorAll("li")].map(flat)).toEqual(["Movies 1 day now longest: 9 days", "Books 0 days now longest: 2 days"]);
+  // It closes with its button, and the focus goes back to the number.
+  await fireEvent.click(within(box).getByRole("button", { name: t.stats.numbers.close }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(flat(document.activeElement!)).toContain("Current streak");
 });
 
 test("a failed load says so instead of staying on Reading", async () => {

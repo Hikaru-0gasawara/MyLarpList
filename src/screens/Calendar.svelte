@@ -7,6 +7,7 @@
   import { fold, onTypes } from "../lib/library";
   import AskedLine from "../lib/parts/AskedLine.svelte";
   import Cover from "../lib/parts/Cover.svelte";
+  import FilterButton from "../lib/parts/FilterButton.svelte";
   import Icon from "../lib/parts/Icon.svelte";
   import PageTitle from "../lib/parts/PageTitle.svelte";
   import ScheduleForm from "../lib/parts/ScheduleForm.svelte";
@@ -33,13 +34,14 @@
   let now = $state(today());
   let dates = $state.raw<CalendarDates | null>(null);
   let gen = 0; // each month asked for: an answer that comes late is dropped
-  let saving = $state(false);
+  let saving = false;
   let form = $state<ScheduleForm>();
   let heading = $state<HTMLElement>();
-  let exportButton = $state<HTMLButtonElement>();
+  let options = $state<FilterButton>();
 
   const month = $derived(app.calendar.month ?? now.slice(0, 7));
-  const view = $derived(app.calendar.view ?? (innerWidth < 760 ? "list" : "month"));
+  const usual = (): View => (innerWidth < 760 ? "list" : "month");
+  const view = $derived(app.calendar.view ?? usual());
   const byDate = $derived(view === "month" || view === "list"); // the others have what they need inside
   const weeks = $derived(weeksOf(month, app.settings.week_start));
   const [from, to] = $derived([weeks[0][0], weeks.at(-1)![6]]);
@@ -56,6 +58,8 @@
   // The types with a Source that tells their days, also one that is off in the menu, and any other that has a date of the person.
   const dateTypes = $derived(new Set(dates && Object.values(dates).flatMap((list: { work_id: number | null }[]) => list.map((d) => all.find((w) => w.id === d.work_id)?.media_type))));
   const types = $derived([...DATED, ...onTypes(app.settings).filter((key) => !DATED.includes(key) && dateTypes.has(key))]);
+  /** How much the options leave out of the days, for the button that hides them. */
+  const off = $derived(byDate ? Number(!app.settings.releases) + Number(!planned) + types.filter((key) => !isOn(key)).length : 0);
   const wanted = $derived(app.settings.releases && byDate ? DATED.filter(isOn) : []);
   const answers = $derived(wanted.map((key) => releasedOf(key, from, to)));
   const waiting = $derived(answers.some((a) => !a?.reply));
@@ -122,6 +126,13 @@
     heading?.focus();
   }
 
+  /** From Season and In theaters, whose own controls leave the switch of the views out of sight. */
+  async function toDays() {
+    app.calendar.view = usual();
+    await tick();
+    heading?.focus();
+  }
+
   const open = (e: Entry) => (e.work ? go({ screen: "work", id: e.work.id }) : e.out ? go({ screen: "found", found: $state.snapshot(e.out) }) : form?.show(e.schedule));
   /** A word or two under a title on a day of the month. */
   const brief = (e: Entry) => (e.time ? formatTime(e.time, app.settings) : e.kind === "airing" ? x.episode : e.kind === "theaters" ? x.lastDayShort : e.out ? x.comesShort(e.out.media_type === "music" ? x.album : t.types[e.out.media_type].one, e.out.kind, e.out.part) : "");
@@ -160,7 +171,13 @@
     titleOf(day)?.parentElement?.querySelectorAll<HTMLElement>(".new")[FIT_LIST]?.focus();
   }
 
+  function add() {
+    options?.close();
+    void form?.show(null);
+  }
+
   async function save() {
+    options?.close();
     if (saving) return;
     saving = true;
     try {
@@ -173,8 +190,6 @@
       fail(e);
     }
     saving = false;
-    await tick();
-    if (document.activeElement === document.body) exportButton?.focus(); // a button that is off loses the focus
   }
 </script>
 
@@ -189,9 +204,6 @@
 <PageTitle name={t.pages.calendar} bind:heading />
 
 <div class="tools">
-  <div class="seg" role="group" aria-label={x.view}>
-    {#each VIEWS as [key, text] (key)}<button aria-pressed={view === key} onclick={() => (app.calendar.view = key)}>{text}</button>{/each}
-  </div>
   {#if byDate}
     <div class="turn">
       <button class="btn round" aria-label={x.before} title={x.before} onclick={() => turn(otherMonth(month, -1))}><Icon name="earlier" /></button>
@@ -204,26 +216,40 @@
         <span class="sr" role="status">{waiting ? t.discover.asking : ""}</span>
       {/if}
     </div>
-    <button class="btn" title={x.exportHint} disabled={saving} bind:this={exportButton} onclick={save}>{x.export}</button>
-    <button class="btn main" onclick={() => form?.show(null)}><Icon name="plus" />{x.new}</button>
+    <input class="field" type="search" aria-label={x.find} placeholder={x.find} autocomplete="off" spellcheck="false" bind:value={app.calendar.find} />
+  {:else}
+    <button class="btn days" onclick={toDays}><Icon name="back" />{x.toDays}</button>
   {/if}
+  <FilterButton bind:this={options} icon="settings" text={x.options} title={off ? x.optionsOff(off) : x.options} on={off}>
+    <div>
+      <b>{x.view}</b>
+      <div class="seg" role="group" aria-label={x.view}>
+        {#each VIEWS as [key, text] (key)}<button aria-pressed={view === key} onclick={() => (app.calendar.view = key)}>{text}</button>{/each}
+      </div>
+    </div>
+    {#if byDate}
+      <div class="show">
+        <b>{x.show}</b>
+        <label class="switch" title={x.releasesHint}><input type="checkbox" role="switch" checked={app.settings.releases} onchange={(e) => void set({ releases: e.currentTarget.checked })} />{x.releases}</label>
+        <label class="switch" title={x.plannedHint}><input type="checkbox" role="switch" checked={planned} onchange={(e) => void set({ calendar_planned: e.currentTarget.checked })} />{x.planned}</label>
+        <div class="chips" role="group" aria-label={x.types}>
+          {#each types as key (key)}
+            <button class="chip" aria-pressed={isOn(key)} onclick={() => void show(key, !isOn(key))}>{#if isOn(key)}<Icon name="check" />{/if}{t.types[key].many}</button>
+          {/each}
+        </div>
+      </div>
+      <div class="acts">
+        <button class="btn" title={x.exportHint} onclick={save}>{x.export}</button>
+        <button class="btn main" onclick={add}><Icon name="plus" />{x.new}</button>
+      </div>
+    {/if}
+  </FilterButton>
 </div>
 {#if view === "season"}
   <Season {now} />
 {:else if view === "theaters"}
   <Theaters {now} />
 {:else}
-  <div class="coming">
-    <label class="switch" title={x.releasesHint}><input type="checkbox" role="switch" checked={app.settings.releases} onchange={(e) => void set({ releases: e.currentTarget.checked })} />{x.releases}</label>
-    <label class="switch" title={x.plannedHint}><input type="checkbox" role="switch" checked={planned} onchange={(e) => void set({ calendar_planned: e.currentTarget.checked })} />{x.planned}</label>
-    <div class="chips" role="group" aria-label={x.types}>
-      {#each types as key (key)}
-        <button class="chip" aria-pressed={isOn(key)} onclick={() => void show(key, !isOn(key))}>{#if isOn(key)}<Icon name="check" />{/if}{t.types[key].many}</button>
-      {/each}
-    </div>
-    <input class="field" type="search" aria-label={x.find} placeholder={x.find} autocomplete="off" spellcheck="false" bind:value={app.calendar.find} />
-  </div>
-
   {#if !dates}
     <!-- Keeps the height, so that Back can return to where this page was scrolled. -->
     <p class="sr">{x.loading}</p>
@@ -319,15 +345,20 @@
 <ScheduleForm bind:this={form} onchange={changed} />
 
 <style>
-  .tools{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:0 0 14px}
-  .turn{flex:1;display:flex;align-items:center;gap:6px}
+  /* The month, a title to look for, and one button with all the rest: one line, two only in the least window. */
+  .tools{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:10px;margin:0 0 14px}
+  .turn{flex:1 1 auto;display:flex;align-items:center;gap:6px}
+  .tools .field{flex:1 1 7em;max-width:12em}
+  .days{margin-right:auto}
   .turn h2{margin:0 8px 0 6px;min-width:8.6em}
   .round{padding:6px;border-radius:99px}
-  .coming{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:0 0 12px}
-  .coming .chip{display:inline-flex;align-items:center;gap:5px;font-size:.93em}
-  .coming .chip[aria-pressed=true]{background:var(--raise);border-color:var(--line);color:var(--ink)}
-  .coming .chip :global(svg.ic){width:1em;height:1em;stroke-width:2.4}
-  .coming .field{width:12em;margin-left:auto}
+  .show{display:grid;gap:9px}
+  .show b{margin:0}
+  .chips{margin-top:3px}
+  .chip{display:inline-flex;align-items:center;gap:5px;font-size:.93em}
+  .chip[aria-pressed=true]{background:var(--raise);border-color:var(--line);color:var(--ink)}
+  .chip :global(svg.ic){width:1em;height:1em;stroke-width:2.4}
+  .acts{display:flex;flex-wrap:wrap;gap:8px;padding-top:16px;border-top:1px solid var(--line)}
   .asking{flex:1;min-width:0;contain:inline-size;margin-left:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.9em}
   .still{visibility:hidden}
 
@@ -385,7 +416,5 @@
     .date{grid-template-columns:minmax(0,1fr);padding:3px 5px}
     .date .art{display:none}
     td{padding:3px}
-    .turn{flex-basis:100%}
-    .coming .field{margin-left:0}
   }
 </style>

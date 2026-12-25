@@ -449,6 +449,12 @@ export interface Talent {
   works: number[];
 }
 
+/** Days in a row with something done, by the first and the last of them. `current` is of now, `best` is the longest of the stretch. */
+export interface Streak {
+  current: [from: string, to: string] | null;
+  best: [from: string, to: string] | null;
+}
+
 export interface Stats {
   /** Newest first. */
   years: number[];
@@ -458,12 +464,15 @@ export interface Stats {
     finished_before: number | null;
     average: number | null;
     average_before: number | null;
+    /** The days of the stretch that went by, the quiet ones too. */
+    days: number;
     active_days: number;
-    streak: number;
-    best_streak: number;
+    streak: Streak;
     /** 0 is Sunday. */
     busiest_weekday: number | null;
   };
+  /** The types that have one, the longest of now first. */
+  streaks: [MediaType, Streak][];
   highlights: { first: Highlight | null; last: Highlight | null; highest: Highlight | null; lowest: Highlight | null; year_ago: Highlight | null; most_times: Highlight | null };
   days: [string, number][];
   months: Bucket[];
@@ -472,6 +481,8 @@ export interface Stats {
   when: number[][];
   /** 101 counts: how many works got each score. */
   scores: number[];
+  /** The works of those scores. */
+  scored: number[];
   /** Each scored work with a day, oldest first. */
   timeline: { id: number; title: string; score: number; on: string }[];
   groups: { topics: Group[]; creators: Group[]; types: Group[]; decades: { decade: number; scores: number[] }[] };

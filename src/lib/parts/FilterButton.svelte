@@ -3,7 +3,8 @@
   import Icon, { type IconName } from "./Icon.svelte";
 
   // Choices that are not always in sight, in a panel that grows from one square button. The filters of a page are in FilterDialog.
-  let { icon, title, children }: { icon: IconName; title: string; children: Snippet } = $props();
+  // `text`: a word on the button, for what its icon does not say alone. `on`: how many of the choices are in use, which the button wears.
+  let { icon, title, text, on = 0, children }: { icon: IconName; title: string; text?: string; on?: number; children: Snippet } = $props();
 
   const uid = $props.id();
   let open = $state(false);
@@ -17,11 +18,15 @@
     panel.scrollIntoView?.({ block: "nearest" });
   }
 
+  /** The focus goes back to the button, also for what a command of the panel opens next: a window gives it back there. */
+  export function close() {
+    open = false;
+    button?.focus();
+  }
   function keydown(e: KeyboardEvent) {
     if (e.key !== "Escape" || !open) return;
     e.stopPropagation();
-    open = false;
-    button?.focus();
+    close();
   }
   const outside = (at: EventTarget | null) => at instanceof Node && !box?.contains(at);
 </script>
@@ -30,8 +35,8 @@
 
 <!-- svelte-ignore a11y_no_static_element_interactions -- the key reaches the box from the controls inside it -->
 <div class="box" bind:this={box} onkeydown={keydown} onfocusout={(e) => open && outside(e.relatedTarget) && (open = false)}>
-  <button class="btn sq" bind:this={button} aria-label={title} {title} aria-expanded={open} aria-controls="{uid}-filters" onclick={() => (open = !open)}>
-    <Icon name={icon} />
+  <button class="btn" class:sq={!text} bind:this={button} aria-label={title} title={text ? undefined : title} aria-expanded={open} aria-controls="{uid}-filters" onclick={() => (open = !open)}>
+    <Icon name={icon} />{text}{#if on}<i class="count" aria-hidden="true">{on}</i>{/if}
   </button>
   <!-- It takes the focus of a press between its controls or on a label, which would leave the box and close it before the click. -->
   {#if open}<div class="float" id="{uid}-filters" role="group" aria-label={title} tabindex="-1" {@attach place}>{@render children()}</div>{/if}
@@ -39,6 +44,7 @@
 
 <style>
   .box{position:relative}
+  .btn{position:relative}
   .float{position:absolute;z-index:6;top:calc(100% + 8px);right:0;display:grid;gap:18px;width:min(24em,calc(100vw - 96px));max-height:min(30em,62vh);overflow-y:auto;overscroll-behavior:contain;padding:16px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);box-shadow:var(--shade);transform-origin:100% 0;outline:0;transition:opacity .167s var(--ease-out),transform .167s var(--ease-out)}
   @starting-style{.float{opacity:0;transform:scale(.97)}}
   .box:has(>.btn:focus-visible) .float{transition:none} /* what the keyboard opens is there at once */

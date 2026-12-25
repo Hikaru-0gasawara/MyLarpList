@@ -20,14 +20,6 @@
   const rows = $derived(homeRows(shown, app.settings));
   const nameOf = ({ key, type }: HomeRow) => (type ? t.home.inProgress(t.types[type].many) : t.home.rows[key]);
 
-  // The rows of one type stand side by side while they are short, so they are drawn in one box.
-  const groups = $derived.by(() => {
-    const out: HomeRow[][] = [];
-    for (const row of rows) if (row.type && out.at(-1)?.[0].type) out.at(-1)!.push(row);
-      else out.push([row]);
-    return out;
-  });
-
   // What is popular and what may be suggested come from Discover, which keeps them. Without an answer there is no row.
   const has = (key: string) => rows.some((row) => row.key === key) && shown.length > 0;
   const suggests = $derived(has("suggested") && app.settings.suggestions);
@@ -94,8 +86,7 @@
     {/if}
   </div>
 {:else}
-  {#each groups as group (group[0].key)}
-    {@const [row] = group}
+  {#each rows as row (row.type ?? row.key)}
     {#if row.key === "continue"}
       <section>
         <div class="rowhead"><RowHead name={nameOf(row)} count={row.total || undefined} onopen={row.total ? () => openRow(row.key) : undefined} /></div>
@@ -107,8 +98,6 @@
           <p class="dim">{t.home.nothingInProgress}</p>
         {/if}
       </section>
-    {:else if row.type}
-      <div class="types">{#each group as one (one.type)}{@render covers(one)}{/each}</div>
     {:else if row.key === "popular"}
       {#if early}{@render coming(row)}
       {:else if popular.length}
@@ -148,8 +137,5 @@
   section{margin-bottom:28px}
   /* What was marked last, all in view: low cards side by side, as many as fit a line. */
   .cards{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:12px}
-  /* A row takes the width of its covers, two at least, and another one goes beside it when there is room. */
-  .types{display:flex;flex-wrap:wrap;column-gap:calc(40px*var(--space))}
-  .types section{min-width:min(100%,calc(var(--cover)*2 + 16px*var(--space)));max-width:100%}
-  .types :global(li>.plus){position:absolute;top:8px;right:8px}
+  section :global(li>.plus){position:absolute;top:8px;right:8px}
 </style>

@@ -34,7 +34,7 @@
 </script>
 
 <button class="btn sq" bind:this={button} aria-label={on ? t.filter.on(on) : t.filter.title} title={t.filter.title} aria-haspopup="dialog" onclick={show}>
-  <Icon name="funnel" />{#if on}<i aria-hidden="true">{on}</i>{/if}
+  <Icon name="funnel" />{#if on}<i class="count" aria-hidden="true">{on}</i>{/if}
 </button>
 
 <dialog bind:this={dialog} aria-labelledby="{uid}-head" onclose={() => (open = false)}>
@@ -68,7 +68,6 @@
 </dialog>
 
 <style>
-  .sq i{position:absolute;top:-6px;right:-6px;display:grid;place-items:center;min-width:1.55em;height:1.55em;padding:0 .35em;border-radius:99px;background:var(--accent);color:var(--on-accent);font:600 .86em/1 var(--num);box-shadow:0 0 0 2px var(--bg)}
   dialog{width:min(47em,calc(100vw - 40px));max-height:calc(100dvh - 40px);padding:0;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);color:var(--ink);box-shadow:var(--shade)}
   /* The name and the buttons stay in sight, and what is between them scrolls. */
   form{display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;max-height:calc(100dvh - 42px)}

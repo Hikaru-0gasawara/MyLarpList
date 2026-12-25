@@ -50,6 +50,9 @@ _Avoid_: List, shelf, state
 How far you are into a Work, in its own unit: episodes, chapters, pages, issues, minutes, hours or plays. Units of different kinds are never added together.
 _Avoid_: Completion
 
+**Completion**:
+The part of your Works that is finished, in percent. It is of the whole list, or of one Media Type, and never of a single Work: that is its Progress.
+
 **Time Spent**:
 How long a Work took you. The time you typed always wins; without it, the length the Source gives; without that, an Estimate.
 _Avoid_: Watch time, playtime
