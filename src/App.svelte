@@ -11,6 +11,8 @@
   import { canCount } from "./lib/calendar";
   import { t } from "./lib/strings";
   import Calendar from "./screens/Calendar.svelte";
+  import Canvas from "./screens/Canvas.svelte";
+  import Canvases from "./screens/Canvases.svelte";
   import Collection from "./screens/Collection.svelte";
   import Collections from "./screens/Collections.svelte";
   import Discover from "./screens/Discover.svelte";
@@ -26,6 +28,7 @@
   import Search from "./screens/Search.svelte";
   import Settings from "./screens/Settings.svelte";
   import WorkPage from "./screens/WorkPage.svelte";
+  import { leaving } from "./screens/work/NoteEditor.svelte";
 
   const NOTICE_MS = 6000;
   const UNDO_MS = 8000; // a notice with Undo has something to do in it
@@ -47,7 +50,8 @@
     const insists = warned; // read now: a second click while this one waits has not seen the sentence yet
     (document.activeElement as HTMLElement | null)?.blur(); // the field in use saves as if the person had left it
     const answer = await Promise.race([saveAll(), new Promise<null>((end) => setTimeout(end, CLOSE_MS, null))]);
-    const refused = answer ?? drafts.size > 0; // a review still waiting would be lost in silence
+    // What is still waiting would be lost in silence: a review, or the photos on their way to a board.
+    const refused = answer ?? (drafts.size > 0 || leaving.size > 0 || app.route.screen === "notes" || app.route.screen === "canvas");
     warned = refused;
     if (refused && !insists) {
       if (answer === null) fail(t.notSavedYet);
@@ -90,13 +94,10 @@
     main.scrollTop = app.scroll;
     if (route === last) return;
     // The page of a work has the ones linked to it, also when the person goes on from one to the other: only Back returns to what was used.
-    const from = last.screen === "work" ? (route.screen !== "work" || cameBack(last) ? `[data-work="${last.id}"]` : "") : last.screen === "found" ? `[data-found=${JSON.stringify(keyOf(last.found))}]` : last.screen === "notes" ? "[data-notes]" : last.screen === "settings" && last.source ? `[data-source="${last.source}"]` : "";
-    // The Home has a work in progress in two rows: the one in view is the one that was used.
-    const all = from ? [...main.querySelectorAll<HTMLElement>(from)] : [];
-    const { top, bottom } = main.getBoundingClientRect();
-    const opened = all.map((x) => ({ x, at: x.getBoundingClientRect() })).find(({ at }) => at.bottom > top && at.top < bottom)?.x ?? all[0];
+    const from = last.screen === "work" ? (route.screen !== "work" || cameBack(last) ? `[data-work="${last.id}"]` : "") : last.screen === "found" ? `[data-found=${JSON.stringify(keyOf(last.found))}]` : last.screen === "notes" ? "[data-notes]" : last.screen === "canvas" && last.id ? `[data-canvas="${last.id}"]` : last.screen === "settings" && last.source ? `[data-source="${last.source}"]` : "";
+    const opened = used(from);
     last = route;
-    kept = route.screen === "work" ? { from, to: app.scroll } : null;
+    kept = route.screen === "work" || route.screen === "canvas" ? { from, to: app.scroll } : null;
     // When the control that was used went away with its screen, the keyboard would start over from the top.
     if (document.activeElement !== document.body && document.activeElement !== main) return;
     (opened ?? landing())?.focus({ preventScroll: true });
@@ -105,14 +106,21 @@
     main.scrollTop = app.scroll;
   });
 
-  /** The page of a work reads it first: only then is there what was used on it, and the height to scroll to. */
+  /** What was used on the page. The Home has a work in progress in two rows, and a Canvas may have it twice: the one in view. */
+  function used(from: string) {
+    const all = from ? [...main!.querySelectorAll<HTMLElement>(from)] : [];
+    const { top, bottom, left, right } = main!.getBoundingClientRect();
+    return all.map((x) => ({ x, at: x.getBoundingClientRect() })).find(({ at }) => at.bottom > top && at.top < bottom && (app.route.screen !== "canvas" || (at.right > left && at.left < right)))?.x ?? all[0];
+  }
+
+  /** The page of a work reads it first, and so do a Canvas and the list of them: only then is there what was used on it, and the height to scroll to. */
   let kept: { from: string; to: number } | null = null;
   function onread() {
     if (!kept || !main) return;
     const { from, to } = kept;
     kept = null;
     const { activeElement } = document;
-    if (from && (activeElement === document.body || activeElement === main || activeElement === landing())) main.querySelector<HTMLElement>(from)?.focus({ preventScroll: true });
+    if (from && (activeElement === document.body || activeElement === main || activeElement === landing())) used(from)?.focus({ preventScroll: true });
     main.scrollTop = to;
   }
 
@@ -182,8 +190,8 @@
 </script>
 
 <!-- A file dropped anywhere else would open in the window, in place of the program. -->
-<!-- What is typed after the warning is not what it was about: the next close warns again. -->
-<svelte:document oninput={() => (warned = false)} ondragover={(e) => e.dataTransfer?.types.includes("Files") && e.preventDefault()} ondrop={(e) => e.dataTransfer?.types.includes("Files") && e.preventDefault()} />
+<!-- What is typed or drawn after the warning is not what it was about: the next close warns again. The title bar is of Windows, so a second click on its X is not heard here. -->
+<svelte:document oninput={() => (warned = false)} onpointerdown={() => (warned = false)} ondragover={(e) => e.dataTransfer?.types.includes("Files") && e.preventDefault()} ondrop={(e) => e.dataTransfer?.types.includes("Files") && e.preventDefault()} />
 <svelte:window onkeydown={onKey} onmouseup={onMouse} />
 
 {#snippet dismiss(action: () => void)}
@@ -208,13 +216,15 @@
           {@render dismiss(() => ((app.backupProblem = null), landing()?.focus({ preventScroll: true })))}
         </div>
       {/if}
-      <main tabindex="-1" bind:this={main} onscroll={(e) => onScroll(e.currentTarget)} onfocusin={(e) => onScroll(e.currentTarget)}>
+      <main tabindex="-1" class:whole={app.route.screen === "canvas" && app.route.id} bind:this={main} onscroll={(e) => onScroll(e.currentTarget)} onfocusin={(e) => onScroll(e.currentTarget)}>
         {#if app.route.screen === "work"}
           {#key app.route.id}<WorkPage id={app.route.id} {onread} />{/key}
         {:else if app.route.screen === "found"}
           {#key app.route.found}<FoundPage found={app.route.found} />{/key}
         {:else if app.route.screen === "notes"}
           <div class="wide">{#key app.route.id}<NotesPage id={app.route.id} />{/key}</div>
+        {:else if app.route.screen === "canvas" && app.route.id}
+          {#key app.route.id}<Canvas id={app.route.id} {onread} />{/key}
         {:else if app.route.screen === "collection"}
           <div class="wrap">{#key app.route.id}<Collection id={app.route.id} />{/key}</div>
         {:else}
@@ -227,6 +237,8 @@
               <Library />
             {:else if app.route.screen === "progress"}
               <Progress />
+            {:else if app.route.screen === "canvas"}
+              <Canvases {onread} />
             {:else if app.route.screen === "calendar"}
               {#if canCount()}<Calendar />{:else}<PageTitle name={t.pages.calendar} /><p class="dim">{t.calendar.old}</p>{/if}
             {:else if app.route.screen === "statistics"}
@@ -283,6 +295,7 @@
   .app[data-side=right]{grid-template-columns:minmax(0,1fr) 216px}
   .col{display:flex;flex-direction:column;min-width:0;min-height:0}
   main{position:relative;flex:1;min-height:0;overflow:auto;scrollbar-gutter:stable;padding:26px 30px 70px;outline:0;scroll-padding-bottom:7em} /* what gets the focus stays above the notices */
+  .whole{padding:0!important;overflow:hidden;scrollbar-gutter:auto}
   .banner,.toast{display:flex;align-items:center;gap:12px;overflow-wrap:anywhere}
   .banner p,.toast p{flex:1;min-width:0}
   .banner{padding:9px 20px 9px 30px;border-bottom:1px solid var(--line);background:color-mix(in srgb,var(--accent) 12%,var(--bg))}

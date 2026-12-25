@@ -39,7 +39,7 @@
   let wanted: number | null = null;
   async function open(to: number) {
     wanted = to;
-    if (leaving.has(to)) await leaving.get(to);
+    if (leaving.has(`note ${to}`)) await leaving.get(`note ${to}`);
     if (wanted === to) picked = to;
   }
 

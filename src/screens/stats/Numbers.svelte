@@ -5,7 +5,7 @@
   import type { Stats } from "../../lib/types";
   import Icon, { type IconName } from "../../lib/parts/Icon.svelte";
 
-  // Four cards of the same shape, each with its number and a line about it. `against` names the year before: "2025".
+  // Four numbers in one quiet line, each with a word about it: they are read in passing, so they take no cards. `against` names the year before: "2025".
   let { stats, against }: { stats: Stats; against: string } = $props();
   const id = $props.id();
   const n = $derived(stats.numbers);
@@ -14,7 +14,7 @@
   const change = (now: number, before: number | null, amount = (d: number) => String(d)) => (before === null ? "" : s.change(Math.sign(now - before), amount(Math.abs(now - before)), against));
   // The average moves in points of 100; in tens it is written with a decimal.
   const points = (d: number) => (app.settings.score_format === "ten" ? (d / 10).toFixed(1) : String(d));
-  // `hue`: one of the colors of the charts, only to tell the cards apart at a glance.
+  // `hue`: one of the colors of the charts, only to tell them apart at a glance.
   type Tile = { icon: IconName; hue: number; name: string; value: string; note: string };
   const tiles = $derived<Tile[]>([
     { icon: "check", hue: 6, name: s.finished, value: n.finished.toLocaleString("en-US"), note: change(n.finished, n.finished_before) },
@@ -28,24 +28,19 @@
   <h2 {id} class="sr">{s.title}</h2>
   <dl>
     {#each tiles as x (x.name)}
-      <div class="panel" style:--h="var(--s{x.hue})">
-        <span class="badge" aria-hidden="true"><Icon name={x.icon} /></span>
+      <div style:--h="var(--s{x.hue})">
+        <Icon name={x.icon} />
         <dt class="dim">{x.name}</dt>
-        <dd>{x.value}<small class="dim">{x.note}</small></dd>
+        <dd>{x.value}{#if x.note}<small class="dim">{x.note}</small>{/if}</dd>
       </div>
     {/each}
   </dl>
 </section>
 
 <style>
-  section{container-type:inline-size}
-  /* All in one line, or two and two: never three and one. */
-  dl{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:0}
-  @container (max-width:52em){dl{grid-template-columns:repeat(2,minmax(0,1fr))}}
-  .panel{display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 14px;align-content:center;align-items:start;padding:16px}
-  .badge{grid-row:1/3;align-self:center;display:grid;place-items:center;width:3em;height:3em;border-radius:50%;color:color-mix(in srgb,var(--h) 84%,var(--ink));background:color-mix(in srgb,var(--h) 24%,transparent)}
-  .badge :global(svg.ic){width:1.45em;height:1.45em;stroke-width:2}
-  dt{font-size:.9em;overflow-wrap:anywhere}
-  dd{margin:0;font:700 1.72em/1.1 var(--num);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-  small{display:block;min-height:1.4em;margin-top:4px;font:400 .5em/1.4 var(--font)} /* its line stays when it has nothing to say: the four numbers are level */
+  dl{display:flex;flex-wrap:wrap;gap:6px 28px;margin:0}
+  div{display:flex;align-items:baseline;gap:7px}
+  div :global(svg.ic){align-self:center;flex:none;width:1.2em;height:1.2em;stroke-width:2;color:color-mix(in srgb,var(--h) 84%,var(--ink))}
+  dd{margin:0;font:700 1.2em/1.3 var(--num);font-variant-numeric:tabular-nums}
+  small{margin-left:7px;font:400 .75em/1 var(--font)}
 </style>

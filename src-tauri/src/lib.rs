@@ -1,7 +1,9 @@
 pub mod backup;
 pub mod calendar;
+pub mod canvas;
 pub mod catalog;
 pub mod check;
+pub mod cinemas;
 pub mod collections;
 pub mod commands;
 pub mod covers;
@@ -13,6 +15,7 @@ pub mod journal;
 pub mod net;
 pub mod news;
 pub mod notes;
+pub mod own_cinemas;
 pub mod parts;
 pub mod people;
 pub mod released;
@@ -116,6 +119,7 @@ pub fn run() {
             commands::follow_edition,
             commands::works_of_person,
             commands::get_calendar,
+            commands::set_theaters_until,
             commands::add_schedule,
             commands::save_schedule,
             commands::delete_schedule,
@@ -125,6 +129,11 @@ pub fn run() {
             commands::add_photo,
             commands::save_note,
             commands::delete_note,
+            commands::list_canvases,
+            commands::open_canvas,
+            commands::add_canvas,
+            commands::save_canvas,
+            commands::delete_canvas,
             commands::pick_picture,
             commands::remove_picture,
             commands::set_tags,
@@ -173,6 +182,12 @@ pub fn run() {
             commands::suggested,
             commands::releases,
             commands::released,
+            commands::cinemas,
+            commands::list_own_cinemas,
+            commands::add_own_cinema,
+            commands::rename_own_cinema,
+            commands::delete_own_cinema,
+            commands::show_in_own_cinema,
             commands::season,
             commands::hide_work,
             commands::get_queue,

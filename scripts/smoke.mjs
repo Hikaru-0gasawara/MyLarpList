@@ -470,6 +470,80 @@ check(pages, "a note is drawn and written on, gets a photo, and all of it is sto
   return until(evaluate, "document.querySelectorAll('.piece').length === 2 && !!document.querySelector('g.pen') && document.querySelector('.sticky textarea').value === 'The harbor chapter.'");
 });
 
+check(pages, "a canvas holds works tied by an arrow and a group that takes them along, zooms, opens a work and comes back to it, and has its card at the start", async (evaluate, _dir, send) => {
+  const ids = [];
+  for (const [type, title] of [["movie", "Canvas Harbor"], ["book", "Canvas Lantern"]]) ids.push((await call(evaluate, "create_work", fresh(type, title))).ok.id);
+  await evaluate("location.reload()");
+  if (!(await until(evaluate, "!!document.querySelector('nav button')"))) return false;
+  await click(evaluate, send, "nav button", "Canvas");
+  if (!(await until(evaluate, "!!document.querySelector('main .new')"))) return false;
+  await click(evaluate, send, "main .new");
+  if (!(await until(evaluate, "document.activeElement?.matches('.pop .field')"))) return false;
+  await type(send, "Harbors");
+  await press(send, "Enter", 13);
+  if (!(await until(evaluate, "document.activeElement?.matches('[data-name]')"))) return false;
+  await click(evaluate, send, ".tools .named", "Work");
+  for (const title of ["Canvas Harbor", "Canvas Lantern"]) {
+    await type(send, title);
+    if (!(await until(evaluate, `document.querySelectorAll(".pop li button").length === 1`))) return false;
+    await press(send, "Enter", 13);
+    await evaluate("document.querySelector('.pop input').select()");
+  }
+  await press(send, "Escape", 27);
+  const mid = (id) => evaluate(`(() => { const r = document.querySelector('.piece[data-work="${id}"]').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2, r.width]; })()`);
+  const [a, b] = [await mid(ids[0]), await mid(ids[1])];
+  // The pointer is held by the sheet, so only here is it known that the arrow finds the pieces.
+  await click(evaluate, send, '.tools [aria-label^="Arrow"]');
+  await drag(send, [a[0], a[1]], [(a[0] + b[0]) / 2, a[1] + 40], [b[0], b[1]]);
+  if (!(await until(evaluate, "document.activeElement?.matches('g.arrow')"))) return false;
+  await press(send, "Enter", 13);
+  await type(send, "inspired");
+  await press(send, "Escape", 27);
+  await click(evaluate, send, '.tools [aria-label^="Group"]');
+  await drag(send, [a[0] - 160, a[1] - 120], [a[0], a[1]], [b[0] + 160, b[1] + 110]);
+  await type(send, "Harbor towns");
+  await press(send, "Escape", 27);
+  // By its background, near its edge: both works come along, and the arrow with them.
+  await drag(send, [a[0] - 150, a[1] + 95], [a[0] - 130, a[1] + 105], [a[0] - 90, a[1] + 125]);
+  const moved = await mid(ids[1]);
+  if (Math.abs(moved[0] - b[0] - 60) > 2 || Math.abs(moved[1] - b[1] - 30) > 2) return false;
+  await send("Input.dispatchMouseEvent", { type: "mouseWheel", x: moved[0], y: moved[1], deltaX: 0, deltaY: 200 });
+  await sleep(200);
+  let small = await mid(ids[1]);
+  console.log(`     a work of ${Math.round(moved[2])} px is ${Math.round(small[2])} px after the wheel`);
+  if (small[2] >= moved[2] || Math.abs(small[0] - moved[0]) > 1) return false;
+  // A click and then a drag at once are two clicks for the browser, but not for the person.
+  const mouse = (type, x, y, clickCount) => send("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount });
+  await mouse("mousePressed", small[0], small[1], 1);
+  await mouse("mouseReleased", small[0], small[1], 1);
+  await mouse("mousePressed", small[0], small[1], 2);
+  await mouse("mouseMoved", small[0] + 20, small[1], 2);
+  await mouse("mouseReleased", small[0] + 20, small[1], 2);
+  await sleep(200);
+  const swept = await mid(ids[1]).catch(() => null);
+  if (!swept || Math.abs(swept[0] - small[0] - 20) > 1) return false;
+  small = swept;
+  await sleep(700);
+  const [sheet] = (await call(evaluate, "list_canvases")).ok;
+  const { items } = JSON.parse((await call(evaluate, "open_canvas", { id: sheet.id })).ok.body);
+  console.log(`     ${items.map((i) => i.t).join()}`);
+  const [one, two, line, group] = items;
+  if (items.map((i) => i.t).join() !== "work,work,arrow,group" || line.from !== one.id || line.to !== two.id || line.text !== "inspired" || group.text !== "Harbor towns") return false;
+  for (const clickCount of [1, 2]) for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x: small[0], y: small[1], button: "left", clickCount });
+  if (!(await until(evaluate, heading("Canvas Lantern")))) return false;
+  await press(send, "ArrowLeft", 37, ALT);
+  if (!(await until(evaluate, `document.activeElement?.matches('.piece[data-work="${ids[1]}"]')`))) return false;
+  const back = await mid(ids[1]);
+  if (Math.abs(back[0] - small[0]) > 1 || Math.abs(back[2] - small[2]) > 1) return false; // seen from where it was left
+  await click(evaluate, send, "nav button", "Canvas");
+  const card = "document.querySelector('main [data-canvas]')";
+  if (!(await until(evaluate, `${card}?.title === "Harbors" && ${card}.textContent.includes("2 works") && ${card}.querySelectorAll(".art").length === 2`))) return false;
+  await click(evaluate, send, "main [data-canvas]");
+  if (!(await until(evaluate, "document.querySelectorAll('.piece[data-work]').length === 2"))) return false;
+  await press(send, "ArrowLeft", 37, ALT);
+  return until(evaluate, `!!${card} && document.activeElement === ${card}`);
+});
+
 check(pages, "Settings › Sources shows every known source with its state, opens TMDB, and Alt+Left returns to its card", async (evaluate, _dir, send) => {
   if (!(await settings(evaluate, send, "Sources"))) return false;
   const card = (id) => `document.querySelector('[data-source="${id}"]')`;

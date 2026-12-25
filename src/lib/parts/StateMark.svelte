@@ -22,7 +22,7 @@
   .finished{--b:var(--st-finished);--f:#fff}
   .dropped{--b:var(--st-dropped);--f:#fff}
   /* The shadow is of the shape that is left, which a shadow of the cut one would not be. */
-  .ribbon{position:absolute;top:0;left:max(9px,calc(var(--r)*.8));filter:drop-shadow(0 1px 2px #000a)}
+  .ribbon{position:absolute;top:0;right:max(9px,calc(var(--r)*.8));filter:drop-shadow(0 1px 2px #000a)}
   .ribbon i{width:clamp(25px,calc(var(--cover)*.18),34px);height:auto;aspect-ratio:25/35;padding-bottom:18%;border-radius:0;clip-path:polygon(0 0,100% 0,100% 100%,50% 82%,0 100%)}
   .ribbon i :global(svg.ic){width:64%;height:auto}
 </style>

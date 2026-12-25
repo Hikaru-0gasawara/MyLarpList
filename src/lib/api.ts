@@ -1,7 +1,7 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import type { Added, Boot, CalendarDates, CatalogState, CollectionCard, Credit, DiscoverReply, Edition, Found, ImportLine, ImportOptions, ImportPick, ImportReport, ImportState, KeyRead, JournalDay, MediaType, Narrow, News, NewWork, Note, Period, Preview, Queue, Released, Releases, Rule, Saved, Schedule, SearchReply, Settings, PartUnit, SourceState, Stats, Status, Suggested, Tag, Work, WorkCard, WorkEdit } from "./types";
+import type { Added, Boot, CalendarDates, CatalogState, CollectionCard, Credit, DiscoverReply, Edition, Found, ImportLine, ImportOptions, ImportPick, ImportReport, ImportState, KeyRead, JournalDay, MediaType, Narrow, News, NewWork, Note, Period, Playing, Preview, Queue, Released, Releases, Rule, Saved, Schedule, SearchReply, Settings, OwnCinema, PartUnit, Sheet, SourceState, Stats, Status, Suggested, Tag, Work, WorkCard, WorkEdit } from "./types";
 
 let coversDir = "";
 
@@ -33,6 +33,7 @@ export const setLink = (id: number, other: number, linked: boolean) => invoke<Wo
 export const startAgain = (id: number) => invoke<Work>("start_again", { id });
 export const setProgress = (id: number, done: number) => invoke<Work>("set_progress", { id, done });
 export const setTotal = (id: number, total: number | null) => invoke<Work>("set_total", { id, total });
+export const setTheatersUntil = (id: number, until: string | null) => invoke<Work>("set_theaters_until", { id, until });
 export const setScore = (id: number, score: number | null) => invoke<Work>("set_score", { id, score });
 /** Where a part is: its unit, season and number. */
 type Place = { unit: PartUnit; season: number; number: number };
@@ -57,6 +58,13 @@ export const saveNote = (workId: number, id: number, title: string, body: string
 export const addPhoto = async (workId: number, photo: Blob) => invoke<string>("add_photo", await photo.arrayBuffer(), { headers: { work: String(workId) } });
 /** Answers the Note as it was, for Undo. */
 export const deleteNote = (workId: number, id: number) => invoke<Note>("delete_note", { workId, id });
+// A Canvas is a Note of no work: the work of its photos is 0.
+export const listCanvases = () => invoke<Sheet[]>("list_canvases");
+export const openCanvas = (id: number) => invoke<Note>("open_canvas", { id });
+export const addCanvas = (title: string, body: string) => invoke<Note>("add_canvas", { title, body });
+export const saveCanvas = (id: number, title: string, body: string) => invoke<Note>("save_canvas", { id, title, body });
+/** Answers it as it was, for Undo. */
+export const deleteCanvas = (id: number) => invoke<Note>("delete_canvas", { id });
 export const setReview = (id: number, review: string) => invoke<Work>("set_review", { id, review });
 
 // The ones that open a window of the system answer null when the person gives up.
@@ -150,6 +158,16 @@ export const suggested = (mediaType: MediaType, liked: number[], topics: string[
 export const releases = (mediaType: MediaType, again = false) => invoke<Releases>("releases", { mediaType, again });
 /** What comes out of a type from one day to another, in the list or not, asked once a day, or now with `again`. */
 export const released = (mediaType: MediaType, from: string, to: string, again = false) => invoke<Released>("released", { mediaType, from, to, again });
+/** What the cinemas of a city of Brazil showed lately, asked once a day, or now with `again`. Without a city, only which cities there are. */
+export const cinemas = (city: string | null, again = false) => invoke<Playing>("cinemas", { city, again });
+// The cinemas that the person writes. Each change answers with all of them.
+export const listOwnCinemas = () => invoke<OwnCinema[]>("list_own_cinemas");
+/** In the country and the city that are looked at. */
+export const addOwnCinema = (name: string) => invoke<OwnCinema[]>("add_own_cinema", { name });
+export const renameOwnCinema = (id: number, name: string) => invoke<OwnCinema[]>("rename_own_cinema", { id, name });
+export const deleteOwnCinema = (id: number) => invoke<OwnCinema[]>("delete_own_cinema", { id });
+/** A movie that comes back loses a last day that went by. */
+export const showInOwnCinema = (id: number, workId: number, on: boolean) => invoke<OwnCinema[]>("show_in_own_cinema", { id, workId, on });
 /** The works of the season that `day` is in. */
 export const season = (mediaType: MediaType, day: string, again = false) => invoke<Released>("season", { mediaType, day, again });
 export const hideWork = (found: Found) => invoke<void>("hide_work", { found });

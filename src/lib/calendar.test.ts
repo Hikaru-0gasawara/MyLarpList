@@ -9,7 +9,7 @@ const NOW = Temporal.Instant.from("2026-12-22T15:00:00Z");
 /** One Piece, every Sunday at midnight in Tokyo. */
 const rule = (over: Partial<Rule> = {}): Rule => ({ work_id: null, title: "One Piece", repeat: "weekly", weekdays: [0], every_days: null, time: "00:00", zone: "Asia/Tokyo", starts_on: "2026-12-01", ends_on: null, paused_on: null, paused_until: null, ...over });
 const schedule = (over: Partial<Rule> = {}): Schedule => ({ id: 1, ...rule(over) });
-const dates = (over: Partial<CalendarDates>): CalendarDates => ({ schedules: [], parts: [], releases: [], airing: [], ...over });
+const dates = (over: Partial<CalendarDates>): CalendarDates => ({ schedules: [], parts: [], releases: [], airing: [], theaters: [], ...over });
 const read = (c: Partial<CalendarDates>, works = [SHOW, ANIME], from = "2026-12-01", to = "2027-01-31", zone = SP) => entriesOf(dates(c), works, from, to, zone, NOW);
 const shown = (c: Partial<CalendarDates>, ...more: [works?: (typeof SHOW)[], from?: string, to?: string, zone?: string]) => read(c, ...more).map((e) => `${e.day} ${e.time ?? "-"}`);
 
@@ -89,6 +89,21 @@ test("a release shows its day, unless the first episode already says it", () => 
   const releases = [{ work_id: SHOW.id, on: "2027-01-07", source: "tvmaze" }];
   expect(read({ releases }).map((e) => [e.kind, e.day, sayWhat(e)])).toEqual([["release", "2027-01-07", "Release"]]);
   expect(read({ releases, parts: [part(1, { at: "2027-01-07T01:00:00Z" })] }).map((e) => [e.kind, e.day])).toEqual([["part", "2027-01-06"]]);
+});
+
+test("the last day in theaters shows beside the release, also in a pause, and goes to the file", () => {
+  const movie = card("Dune: Part Three", { media_type: "movie" });
+  const theaters = [{ work_id: movie.id, on: "2026-12-19" }, { work_id: 999, on: "2026-12-19" }];
+  const releases = [{ work_id: movie.id, on: "2026-12-18", source: "tmdb" }];
+  const own = schedule({ work_id: movie.id, time: null, paused_on: "2026-12-01", paused_until: "2027-01-10" });
+  const all = read({ theaters, releases }, [movie]);
+  expect(all.map((e) => [e.kind, e.day, sayWhat(e), sayWho(e, "2026-12-01")])).toEqual([["release", "2026-12-18", "Release", "expected, from TMDB"], ["theaters", "2026-12-19", "Last day in theaters", null]]);
+  expect(read({ theaters, schedules: [own] }, [movie], "2026-12-01", "2026-12-31").map((e) => e.kind)).toEqual(["theaters"]);
+  expect(read({ theaters }, [movie], "2027-01-01", "2027-01-31")).toEqual([]);
+  expect(icsOf(all, NOW)).toContain("SUMMARY:Dune: Part Three: Last day in theaters\r\n");
+  // A movie shown for one or two days still says that it comes out.
+  const out = comes(movie.title, { media_type: "movie", on: "2026-12-18" });
+  expect(comingOf([[{ out, work: movie }]], read({ theaters }, [movie]), "2026-12-01", "2026-12-31", SP, NOW)).toHaveLength(1);
 });
 
 test("the day an anime starts is the one of here, also after it has passed", () => {

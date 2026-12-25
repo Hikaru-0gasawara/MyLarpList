@@ -9,7 +9,8 @@ A private, local tracker for 12 kinds of media: movies, series, anime, manga, bo
 - Add a Work by hand: its Media Type, title, year, creator, synopsis, Topics and Status. Its cover is chosen on its page.
 - Browse your list by Media Type as covers, a wall or a table, with a ribbon on each cover that shows its Status while all of them are on screen; filter it by Status, sort it or narrow it by Topic and Tag in the window of the funnel button, and search it with Ctrl+K.
 - On a Work's page, set its Status and the dates of each Pass, give it a Score and write a short Review (500 characters). Everything saves as you type.
-- Keep as many Notes as you want on each Work, on a page of their own that opens from its page: sheets with text, post-its, pen, highlighter, arrows, shapes and photos (chosen, pasted or dropped). The photos stay in the covers folder and go into the backups.
+- Keep as many Notes as you want on each Work, on a page of their own that opens from its page: sheets with text, post-its, pen, highlighter, arrows, shapes and photos (chosen, pasted or dropped). The photos stay in the covers folder and go into the backups
+- Organize your thoughts on a Canvas, a sheet without edges that belongs to no Work: put Works from your list on it (their cover, title and Score stay up to date), tie them with arrows that follow them and take a word, gather them in named Groups, add Stickers, and write and draw as on a Note. Drag the background to move and turn the wheel to zoom. By the keyboard, Enter opens a Work, writes, or ties two pieces with the arrow tool; the arrow keys move a piece, and with Shift they change its size; C goes to its colors; +, - and 0 zoom. Keep as many as you want, each with a name and a card on the start of the Canvas page; they stay on your computer and go into the backups.
 - Mark the volumes of a manga that you own, and follow the edition you buy: the Japanese one, or the one of Brazil, of Portugal or in English. The shelf shows which volumes are already out there and when the next one comes, and Update asks again.
 - Link two Works of your list that belong together, such as a book and its movie. The link shows on both pages.
 - Mark the next episode, chapter or issue with the +1 that shows on a Work under the pointer, on Home and on Progress, or with − and + on its page. Choosing an episode there also marks everything up to it.
@@ -130,11 +131,21 @@ The credits of the Sources in use are in Settings, Data. The page of a Work link
 
 ## The Calendar
 
-- The Calendar page shows the dates of your list as a month, as a list, or by Season. The buttons of the types show or hide each one. A click on a date opens the Work.
+- The Calendar page shows the dates of your list as a month, as a list, or by Season, and the movies in theaters. The buttons of the types show or hide each one, "Planned" shows or hides the Works you have not started, and "Find a title" leaves only what has that text in its title, in the month on the screen. A click on a date opens the Work.
 - A Schedule is a rule you make: some weekdays, every so many days, or one date, with an hour in any time zone, an end and a pause for a hiatus. It can belong to a Work or stand alone, such as a radio show. Its dates are worked out when they are shown, and daylight saving is respected in its zone and in yours.
 - Dates with a dashed outline come from your Sources and are only expected: the episodes of a series, the day and hour an anime airs in Japan (shown in your time), and releases. Your own Schedule for a Work takes their place.
 - The page of each Work says what comes next, and a Schedule can be made there too.
+- No source tells until when a movie stays in theaters. "In theaters until", on the page of a movie and in the view "In theaters", takes the day your cinema gives, and the Calendar shows it as the last day.
 - "Save for another calendar" writes the dates of the next 12 months to an `.ics` file that Google Calendar, Outlook or a phone can open. It is a copy of that moment: the file does not change by itself later. Nothing is sent anywhere. New releases of Works outside your list are not in it.
+
+**In theaters**
+
+- This view has only movies: what is in theaters now, and until when. The ones of your list come first, by who leaves first, and each takes its last day right there. The others can be added with one button.
+- Without a city, it shows what opened in your country in the last 6 weeks (TMDB, with a key), and the movies whose last day you wrote.
+- In Brazil you can choose your city, and in it the cinemas you go to: chains such as Cinemark, Cinépolis or Cineflix, the public ones of Spcine, or single cinemas. The list then has what those cinemas showed in the last week they told of, in how many of them each movie is, and how many stopped showing it, which is the best sign that it is about to leave.
+- This comes from ANCINE, the film agency of Brazil, where the cinemas tell their sessions. It has no key. Nothing is asked before you press "Choose your city and cinemas"; then about 15 MB are read, and once a day the app looks for something new. Your city is not sent: what is read is the same for the whole country.
+- It is about the past: the newest day is often 2 to 7 days ago, and some public cinemas tell theirs two weeks late, which the list says. A movie that opened after that day has a part of its own. Museums, universities and cultural centers often tell ANCINE nothing, so they are not there.
+- Those you add yourself, in any country, with "Add a cinema": the auditorium of MASP, for example. You say which movies of your list are in it, there or on the page of a movie, and it can be chosen in the filters like any other. A movie leaves it when its last day goes by, or when you take it out.
 
 **New releases**
 

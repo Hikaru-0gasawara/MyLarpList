@@ -171,6 +171,8 @@ pub struct Work {
     pub parts: Vec<Part>,
     /// The works that the person linked with this one, as the movie of a book.
     pub links: Vec<i64>,
+    /// The last day of a movie in theaters, as the person writes it.
+    pub theaters_until: Option<NaiveDate>,
 }
 
 /// A section from a Source, with the Source that gave it and the day.
@@ -250,6 +252,8 @@ pub enum Error {
     BadLink,
     #[error("That note could not be found. It may have been deleted.")]
     NoNote,
+    #[error("That canvas could not be found. It may have been deleted.")]
+    NoCanvas,
     #[error("{0}")]
     BadSchedule(&'static str),
     #[error("That schedule could not be found. It may have been deleted.")]
@@ -510,7 +514,7 @@ pub fn get(conn: &Connection, id: i64) -> Result<Work, Error> {
 pub(crate) fn get_with(conn: &Connection, id: i64, settings: &Settings) -> Result<Work, Error> {
     let mut work = conn
         .query_row(
-            "SELECT id, media_type, title, year, creator, synopsis, cover, status, score, review, added_on, total, source, original_title, release, latest, substr(fetched_at, 1, 10), banner, volumes, (SELECT count(*) FROM note WHERE work_id = work.id), article, edition
+            "SELECT id, media_type, title, year, creator, synopsis, cover, status, score, review, added_on, total, source, original_title, release, latest, substr(fetched_at, 1, 10), banner, volumes, (SELECT count(*) FROM note WHERE work_id = work.id), article, edition, theaters_until
              FROM work WHERE id = ?1",
             [id],
             |r: &Row| {
@@ -554,6 +558,7 @@ pub(crate) fn get_with(conn: &Connection, id: i64, settings: &Settings) -> Resul
                     volumes_out: vec![],
                     parts: vec![],
                     links: vec![],
+                    theaters_until: date(r.get(22)?)?,
                 })
             },
         )

@@ -79,11 +79,14 @@ pub struct Out {
     /// Few people know it: only for those who have who made it, or the work itself, in the list.
     #[serde(default)]
     pub little_known: bool,
+    /// Its title where it is from, of a movie: a cinema may only know it by that one.
+    #[serde(default)]
+    pub original: Option<String>,
 }
 
 impl Out {
     pub fn new(found: Found, kind: &str) -> Out {
-        Out { found, kind: kind.into(), part: None, at: None, airs: None, until: None, little_known: false }
+        Out { found, kind: kind.into(), part: None, at: None, airs: None, until: None, little_known: false, original: None }
     }
 }
 

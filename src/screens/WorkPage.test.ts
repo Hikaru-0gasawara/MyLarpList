@@ -37,6 +37,7 @@ beforeEach(async () => {
   vi.mocked(api.sourcesState).mockResolvedValue([]);
   vi.mocked(api.worksOfPerson).mockResolvedValue([]);
   vi.mocked(api.listCollections).mockResolvedValue([]);
+  vi.mocked(api.listOwnCinemas).mockResolvedValue([]);
   vi.mocked(api.listTopics).mockResolvedValue(["Grief", "Horror", "War"]);
   vi.mocked(api.coverUrl).mockImplementation((name) => `asset://${name}`);
   vi.mocked(api.getWork).mockImplementation(async () => stored);
@@ -1175,7 +1176,7 @@ test("a movie stopped midway says at which minute, and one that is not being wat
 
 test("the page says when more comes out, and a schedule is set for this work", async () => {
   put({ media_type: "anime", status: "in_progress" });
-  const nothing = { schedules: [], parts: [], releases: [], airing: [] };
+  const nothing = { schedules: [], parts: [], releases: [], airing: [], theaters: [] };
   vi.mocked(api.getCalendar).mockResolvedValue({ ...nothing, releases: [{ work_id: ID, on: plus(today(), 3), source: "kitsu" }] });
   HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   HTMLDialogElement.prototype.close = function () { this.open = false; };
@@ -1191,12 +1192,82 @@ test("the page says when more comes out, and a schedule is set for this work", a
   expect(vi.mocked(api.addSchedule).mock.lastCall![0]).toMatchObject({ work_id: ID, title: "", repeat: "weekly", time: null });
 });
 
+test("the last day of a movie in theaters is written on its page, and only a movie has one", async () => {
+  const nothing = { schedules: [], parts: [], releases: [], airing: [], theaters: [] };
+  vi.mocked(api.getCalendar).mockImplementation(async () => ({ ...nothing, theaters: stored.theaters_until ? [{ work_id: ID, on: stored.theaters_until }] : [] }));
+  vi.mocked(api.setTheatersUntil).mockImplementation(async (_, until) => put({ theaters_until: until }));
+  const name = t.calendar.theatersUntil;
+  put({ media_type: "movie", status: "planned", theaters_until: null });
+  await open();
+  await screen.findByLabelText(name);
+  const error = () => document.getElementById(label(name).getAttribute("aria-describedby")!)!.textContent;
+  const write = async (text: string) => {
+    await typed(name, text);
+    await fireEvent.blur(label(name));
+  };
+  await write("31/02/2027");
+  expect(error()).toBe(t.calendar.form.badDay);
+  expect(api.setTheatersUntil).not.toHaveBeenCalled();
+  await write("31/1/2027");
+  await vi.waitFor(() => expect(label(name).value).toBe("31/01/2027"));
+  expect(vi.mocked(api.setTheatersUntil).mock.calls).toEqual([[ID, "2027-01-31"]]);
+  expect(error()).toBe("");
+  // The field already says it: it is not repeated as the next date.
+  expect(screen.queryByText(t.calendar.lastDay, { exact: false })).toBeNull();
+  vi.mocked(api.setTheatersUntil).mockRejectedValueOnce(SQL);
+  await write("1/2/2027");
+  await vi.waitFor(() => expect(error()).toBe(SQL));
+  expect(label(name).value).toBe("31/01/2027");
+  cleanup();
+  put({ media_type: "series" });
+  await open();
+  await screen.findByRole("heading", { name: t.calendar.ofWork });
+  expect(screen.queryByLabelText(name)).toBeNull();
+});
+
+test("the last day of a finished movie can be taken out, and the focus stays on the page", async () => {
+  put({ media_type: "movie", status: "finished", theaters_until: "2027-01-31" });
+  vi.mocked(api.getCalendar).mockResolvedValue({ schedules: [], parts: [], releases: [], airing: [], theaters: [] });
+  vi.mocked(api.setTheatersUntil).mockImplementation(async (_, until) => put({ theaters_until: until }));
+  const main = document.body.appendChild(document.createElement("main")); // the one of App
+  main.tabIndex = -1;
+  onTestFinished(() => main.remove());
+  await open();
+  const field = await screen.findByLabelText(t.calendar.theatersUntil);
+  field.focus();
+  await fireEvent.input(field, { target: { value: "" } });
+  await fireEvent.keyDown(field, { key: "Enter" });
+  await vi.waitFor(() => expect(screen.queryByRole("heading", { name: t.calendar.ofWork })).toBeNull());
+  expect(api.setTheatersUntil).toHaveBeenCalledWith(ID, null);
+  await vi.waitFor(() => expect(document.activeElement).toBe(main));
+});
+
+test("the page of a movie says in which cinemas of the person it is, and one that comes back loses its old last day", async () => {
+  vi.mocked(api.getCalendar).mockResolvedValue({ schedules: [], parts: [], releases: [], airing: [], theaters: [] });
+  vi.mocked(api.setTheatersUntil).mockImplementation(async (_, until) => put({ theaters_until: until }));
+  const cinemas = (works: number[]) => [{ id: 7, name: "MASP", country: "BR", city: null, works }, { id: 8, name: "Nimas", country: "PT", city: null, works: [] }];
+  vi.mocked(api.listOwnCinemas).mockResolvedValue(cinemas([]));
+  vi.mocked(api.showInOwnCinema).mockImplementation(async (_, work, on) => cinemas(on ? [work] : []));
+  put({ media_type: "movie", status: "planned", theaters_until: "2020-01-31" });
+  await open();
+  const masp = await screen.findByRole<HTMLInputElement>("checkbox", { name: "MASP" });
+  expect(within(screen.getByRole("group", { name: t.theaters.shownIn })).getAllByRole("checkbox")).toHaveLength(1);
+  await fireEvent.click(masp);
+  await vi.waitFor(() => expect(vi.mocked(api.showInOwnCinema).mock.calls).toEqual([[7, ID, true]]));
+  expect(vi.mocked(api.setTheatersUntil).mock.calls).toEqual([[ID, null]]);
+  await vi.waitFor(() => expect(label(t.calendar.theatersUntil).value).toBe(""));
+  vi.mocked(api.showInOwnCinema).mockRejectedValueOnce(SQL);
+  await fireEvent.click(masp);
+  await vi.waitFor(() => expect(app.toast?.text).toBe(SQL));
+  expect(masp.checked).toBe(true);
+});
+
 test("the next date is one that has not passed, and a Status that takes the dates away is seen", async () => {
   put({ media_type: "series", status: "in_progress" });
   const at = (ms: number) => new Date(Date.now() + ms);
   const episode = (number: number, when: Date) => ({ work_id: ID, unit: "episode" as const, season: 1, number, on: today(), at: when.toISOString(), source: "tvmaze" });
   let parts = [episode(5, at(-60_000)), episode(6, at(7 * 86_400_000))];
-  vi.mocked(api.getCalendar).mockImplementation(async () => ({ schedules: [], parts, releases: [], airing: [] }));
+  vi.mocked(api.getCalendar).mockImplementation(async () => ({ schedules: [], parts, releases: [], airing: [], theaters: [] }));
   await open();
   const box = (await screen.findByRole("heading", { name: t.calendar.ofWork })).parentElement!;
   expect(box.querySelector("p")!.textContent).toContain("episode 6,");
@@ -1209,7 +1280,7 @@ test("the next date is one that has not passed, and a Status that takes the date
 test("the last schedule of a finished work takes the calendar away with it, and the focus stays on the page", async () => {
   put({ status: "finished" });
   let schedules = [{ id: 3, work_id: ID, title: "", repeat: "weekly" as const, weekdays: [0], every_days: null, time: null, zone: "Asia/Tokyo", starts_on: "2026-12-01", ends_on: null, paused_on: null, paused_until: null }];
-  vi.mocked(api.getCalendar).mockImplementation(async () => ({ schedules, parts: [], releases: [], airing: [] }));
+  vi.mocked(api.getCalendar).mockImplementation(async () => ({ schedules, parts: [], releases: [], airing: [], theaters: [] }));
   vi.mocked(api.deleteSchedule).mockImplementation(async () => void (schedules = []));
   HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   HTMLDialogElement.prototype.close = function () { this.open = false; };
@@ -1227,7 +1298,7 @@ test("the last schedule of a finished work takes the calendar away with it, and 
 
 test("a finished work with nothing to come has no calendar on its page", async () => {
   put({ status: "finished" });
-  vi.mocked(api.getCalendar).mockResolvedValue({ schedules: [], parts: [], releases: [], airing: [] });
+  vi.mocked(api.getCalendar).mockResolvedValue({ schedules: [], parts: [], releases: [], airing: [], theaters: [] });
   await open();
   await vi.waitFor(() => expect(api.getCalendar).toHaveBeenCalled());
   expect(screen.queryByRole("heading", { name: t.calendar.ofWork })).toBeNull();

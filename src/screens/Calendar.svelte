@@ -4,7 +4,7 @@
   import { comingOf, entriesOf, icsOf, otherMonth, plus, sayWhat, sayWho, weekdayOf, weeksOf, type Entry } from "../lib/calendar";
   import { formatDay, formatTime, today } from "../lib/dates";
   import { readCodes, readMarks } from "../lib/discover.svelte";
-  import { onTypes } from "../lib/library";
+  import { fold, onTypes } from "../lib/library";
   import AskedLine from "../lib/parts/AskedLine.svelte";
   import Cover from "../lib/parts/Cover.svelte";
   import Icon from "../lib/parts/Icon.svelte";
@@ -18,6 +18,7 @@
   import type { CalendarDates, MediaType, Out } from "../lib/types";
   import Season from "./Season.svelte";
   import { set } from "./settings/set";
+  import Theaters from "./Theaters.svelte";
 
   const x = t.calendar;
   const WEEKDAYS = t.stats.when.weekdays;
@@ -39,6 +40,7 @@
 
   const month = $derived(app.calendar.month ?? now.slice(0, 7));
   const view = $derived(app.calendar.view ?? (innerWidth < 760 ? "list" : "month"));
+  const byDate = $derived(view === "month" || view === "list"); // the others have what they need inside
   const weeks = $derived(weeksOf(month, app.settings.week_start));
   const [from, to] = $derived([weeks[0][0], weeks.at(-1)![6]]);
   const name = $derived(MONTH.format(new Date(`${month}-01`)));
@@ -47,20 +49,23 @@
   const isOn = (key: MediaType) => !app.settings.releases_off.includes(key);
   const all = $derived(shownWorks());
   const works = $derived(all.filter((w) => isOn(w.media_type)));
-  // One of a Dropped work can still be changed, but gives no date.
-  const active = $derived(works.filter((w) => w.status !== "dropped"));
+  const planned = $derived(app.settings.calendar_planned);
+  // One of a Dropped work can still be changed, but gives no date, and so does a Planned one while those are off.
+  const active = $derived(works.filter((w) => w.status !== "dropped" && (planned || w.status !== "planned")));
 
   // The types with a Source that tells their days, also one that is off in the menu, and any other that has a date of the person.
   const dateTypes = $derived(new Set(dates && Object.values(dates).flatMap((list: { work_id: number | null }[]) => list.map((d) => all.find((w) => w.id === d.work_id)?.media_type))));
   const types = $derived([...DATED, ...onTypes(app.settings).filter((key) => !DATED.includes(key) && dateTypes.has(key))]);
-  const wanted = $derived(app.settings.releases && view !== "season" ? DATED.filter(isOn) : []);
+  const wanted = $derived(app.settings.releases && byDate ? DATED.filter(isOn) : []);
   const answers = $derived(wanted.map((key) => releasedOf(key, from, to)));
   const waiting = $derived(answers.some((a) => !a?.reply));
 
   const own = $derived(dates ? entriesOf(dates, active, from, to) : []);
+  const find = $derived(fold(app.calendar.find.trim()));
+  const found = (e: Entry) => !find || [e.title, all.find((w) => w.id === e.work?.id)?.original_title ?? ""].some((name) => fold(name).includes(find));
   const byDay = $derived.by(() => {
     const by = new Map<string, Entry[]>();
-    for (const e of [...own, ...comingOf(comingFrom(answers), own, from, to)]) by.set(e.day, [...(by.get(e.day) ?? []), e]);
+    for (const e of [...own, ...comingOf(comingFrom(answers), own, from, to)].filter(found)) by.set(e.day, [...(by.get(e.day) ?? []), e]);
     return by;
   });
   const days = $derived([...byDay].filter(([day]) => day.startsWith(month)).sort(([a], [b]) => a.localeCompare(b)));
@@ -119,7 +124,7 @@
 
   const open = (e: Entry) => (e.work ? go({ screen: "work", id: e.work.id }) : e.out ? go({ screen: "found", found: $state.snapshot(e.out) }) : form?.show(e.schedule));
   /** A word or two under a title on a day of the month. */
-  const brief = (e: Entry) => (e.time ? formatTime(e.time, app.settings) : e.kind === "airing" ? x.episode : e.out ? x.comesShort(e.out.media_type === "music" ? x.album : t.types[e.out.media_type].one, e.out.kind, e.out.part) : "");
+  const brief = (e: Entry) => (e.time ? formatTime(e.time, app.settings) : e.kind === "airing" ? x.episode : e.kind === "theaters" ? x.lastDayShort : e.out ? x.comesShort(e.out.media_type === "music" ? x.album : t.types[e.out.media_type].one, e.out.kind, e.out.part) : "");
 
   const titleOf = (day: string) => document.getElementById(`${uid}-${day}`);
   function toDay(title: HTMLElement) {
@@ -187,12 +192,17 @@
   <div class="seg" role="group" aria-label={x.view}>
     {#each VIEWS as [key, text] (key)}<button aria-pressed={view === key} onclick={() => (app.calendar.view = key)}>{text}</button>{/each}
   </div>
-  {#if view !== "season"}
+  {#if byDate}
     <div class="turn">
       <button class="btn round" aria-label={x.before} title={x.before} onclick={() => turn(otherMonth(month, -1))}><Icon name="earlier" /></button>
       <button class="btn round" aria-label={x.after} title={x.after} onclick={() => turn(otherMonth(month, 1))}><Icon name="right" /></button>
       <h2 id="{uid}-month" aria-live="polite">{name}</h2>
       {#if app.calendar.month}<button class="btn" onclick={toToday}>{x.today}</button>{/if}
+      {#if wanted.length}
+        <!-- It takes only what is left of the line: a word that came and went would push the days. -->
+        <span class="dim asking" class:still={!waiting} aria-hidden="true">{t.discover.asking}</span>
+        <span class="sr" role="status">{waiting ? t.discover.asking : ""}</span>
+      {/if}
     </div>
     <button class="btn" title={x.exportHint} disabled={saving} bind:this={exportButton} onclick={save}>{x.export}</button>
     <button class="btn main" onclick={() => form?.show(null)}><Icon name="plus" />{x.new}</button>
@@ -200,19 +210,18 @@
 </div>
 {#if view === "season"}
   <Season {now} />
+{:else if view === "theaters"}
+  <Theaters {now} />
 {:else}
   <div class="coming">
     <label class="switch" title={x.releasesHint}><input type="checkbox" role="switch" checked={app.settings.releases} onchange={(e) => void set({ releases: e.currentTarget.checked })} />{x.releases}</label>
+    <label class="switch" title={x.plannedHint}><input type="checkbox" role="switch" checked={planned} onchange={(e) => void set({ calendar_planned: e.currentTarget.checked })} />{x.planned}</label>
     <div class="chips" role="group" aria-label={x.types}>
       {#each types as key (key)}
         <button class="chip" aria-pressed={isOn(key)} onclick={() => void show(key, !isOn(key))}>{#if isOn(key)}<Icon name="check" />{/if}{t.types[key].many}</button>
       {/each}
     </div>
-    {#if wanted.length}
-      <!-- Its room is always there: a word that came and went would push the days. -->
-      <span class="dim" class:still={!waiting} aria-hidden="true">{t.discover.asking}</span>
-      <span class="sr" role="status">{waiting ? t.discover.asking : ""}</span>
-    {/if}
+    <input class="field" type="search" aria-label={x.find} placeholder={x.find} autocomplete="off" spellcheck="false" bind:value={app.calendar.find} />
   </div>
 
   {#if !dates}
@@ -234,7 +243,7 @@
                   <span class="num">{Number(day.slice(8))}</span>
                   {#each list.slice(0, FIT) as e (e.id)}
                     {@const what = [sayWhat(e), sayWho(e, now)].filter(Boolean).join(", ")}
-                    <button class="date" class:told={e.kind !== "schedule" && !e.out} class:new={e.out} data-date={e.id} title="{e.title}: {what}" onclick={() => open(e)}>
+                    <button class="date" class:told={e.source && !e.out} class:new={e.out} data-date={e.id} title="{e.title}: {what}" onclick={() => open(e)}>
                       {@render art(e.work, e.out)}
                       <span class="text"><b>{e.title}</b>{#if brief(e)}<i>{brief(e)}</i>{/if}<span class="sr">{what}</span></span>
                     </button>
@@ -256,7 +265,7 @@
           {#if mineOf.length}<ul>
             {#each mineOf as e (e.id)}
               <li>
-                <button class="line" class:told={e.kind !== "schedule"} data-date={e.id} onclick={() => open(e)}>
+                <button class="line" class:told={e.source} data-date={e.id} onclick={() => open(e)}>
                   {@render art(e.work)}
                   <span class="text"><b>{e.title}</b><span class="dim">{[sayWhat(e), sayWho(e, now)].filter(Boolean).join(", ")}</span></span>
                   {#if e.time}<i>{formatTime(e.time, app.settings)}</i>{/if}
@@ -280,7 +289,7 @@
         </section>
       {/each}
     {/if}
-    {#if days.length === passed && (view === "list" || !days.length) && !(waiting && wanted.length)}<p class="dim none">{passed ? x.emptyRest(name) : x.emptyMonth(name)}</p>{/if}
+    {#if days.length === passed && (view === "list" || !days.length) && !(waiting && wanted.length)}<p class="dim none">{passed ? x.emptyRest(name) : find ? x.emptyFind(app.calendar.find.trim(), name) : x.emptyMonth(name)}</p>{/if}
     {#if days.some(([, list]) => list.some((e) => e.source && !e.out))}<p class="dim legend">{x.legend}</p>{/if}
     {#if app.settings.releases}
       {#if days.some(([, list]) => list.some((e) => e.out))}<p class="dim legend">{x.releasesLegend}</p>{/if}
@@ -311,14 +320,15 @@
 
 <style>
   .tools{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:0 0 14px}
-  .turn{display:flex;align-items:center;gap:6px;margin-right:auto}
+  .turn{flex:1;display:flex;align-items:center;gap:6px}
   .turn h2{margin:0 8px 0 6px;min-width:8.6em}
   .round{padding:6px;border-radius:99px}
   .coming{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:0 0 12px}
   .coming .chip{display:inline-flex;align-items:center;gap:5px;font-size:.93em}
   .coming .chip[aria-pressed=true]{background:var(--raise);border-color:var(--line);color:var(--ink)}
   .coming .chip :global(svg.ic){width:1em;height:1em;stroke-width:2.4}
-  .coming .dim{margin-left:auto;font-size:.9em}
+  .coming .field{width:12em;margin-left:auto}
+  .asking{flex:1;min-width:0;contain:inline-size;margin-left:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.9em}
   .still{visibility:hidden}
 
   /* The month. Each day has the height of three dates, so that a week with nothing keeps the shape of the others. */
@@ -376,5 +386,6 @@
     .date .art{display:none}
     td{padding:3px}
     .turn{flex-basis:100%}
+    .coming .field{margin-left:0}
   }
 </style>

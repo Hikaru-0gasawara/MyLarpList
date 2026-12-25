@@ -72,6 +72,11 @@
     oval: "M12 6c5 0 9 2.7 9 6s-4 6-9 6-9-2.7-9-6 4-6 9-6z",
     eraser: "M4 15L14 5l6 6-9 9H8zM9 10l6 6M11 20h9",
     photo: "M4 5h16v14H4zM8.5 8.5a1.5 1.5 0 100 3 1.5 1.5 0 000-3zM4 17l5-4 3 2.5L16 11l4 4",
+    // Of the Canvas.
+    canvas: "M3 5h8v6H3zM13 14h8v6h-8zM7 11v3a3 3 0 003 3h3",
+    group: "M4 4h7M4 8h16v12H4z",
+    sticker: "M20 12a8 8 0 10-8 8zM12 20v-4a4 4 0 014-4h4",
+    fit: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5",
     // Where a search went: a screen for a Catalog on this computer, a globe for a live Source.
     here: "M4 5h16v11H4zM9 20h6M12 16v4",
     live: "M12 3a9 9 0 100 18 9 9 0 000-18zM3 12h18M12 3c2.5 2.5 3.8 5.5 3.8 9s-1.3 6.5-3.8 9c-2.5-2.5-3.8-5.5-3.8-9s1.3-6.5 3.8-9z",

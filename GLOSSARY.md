@@ -80,6 +80,10 @@ _Avoid_: Launch, drop, premiere (only for series and anime)
 In the Season view of the Calendar, a quarter of the year by which anime and manga come out: winter, spring, summer or fall. A season of a series is a part of that Work.
 _Avoid_: Cour, quarter
 
+**Cinema**:
+A place that shows movies. In Brazil they come from ANCINE, with what they show; one that tells nobody, such as that of a museum, you add yourself, and you say which movies are in it.
+_Avoid_: Theater (only in "In theaters", which is about the movie), venue
+
 **Sync**:
 Asking a Work's Source, when you press the button, what came out since. It never changes your Status, Progress, Score or Review.
 _Avoid_: Refresh, update, reload
@@ -116,7 +120,19 @@ _Avoid_: Note, comment, briefing
 
 **Note**:
 A sheet of a Work that you fill as you like, with text, post-its, drawings, arrows and photos. A Work has as many as you want.
-_Avoid_: Review, board, canvas, page
+_Avoid_: Review, board, Canvas, page
+
+**Canvas**:
+A sheet without edges that belongs to no Work, to organize your thoughts about many: Works from your list, arrows between them, Groups, Stickers, and all that a Note takes. You have as many as you want, each with a name. What is joined on it is joined only there, and does not become Related Works.
+_Avoid_: Note, board, map, whiteboard
+
+**Group**:
+A named area of a Canvas. What has its middle inside goes along when you move it.
+_Avoid_: Collection, frame, folder
+
+**Sticker**:
+One of the small drawings of the app that you put on a Canvas.
+_Avoid_: emoji, icon, Tag
 
 **Owned**:
 A mark on a volume of a manga that you have at home. It says nothing about having read it.

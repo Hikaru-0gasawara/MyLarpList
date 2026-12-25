@@ -106,6 +106,8 @@ export interface Work {
   volumes_out: [Edition, number][];
   /** The works that the person linked to it. */
   links: number[];
+  /** The last day of a movie in theaters, as the person writes it. */
+  theaters_until: string | null;
 }
 
 /** The first one, in the country of the work, and those of Brazil, of Portugal and in English. */
@@ -181,6 +183,8 @@ export interface CalendarDates {
   releases: { work_id: number; on: string; source: string }[];
   /** The anime on the air: one episode a week after `airs` ("2026-10-04" or "2026-10-04T00:30", in Japan), until `until` when it is known. */
   airing: { work_id: number; airs: string; until: string | null; source: string }[];
+  /** The last day of a movie in theaters, as the person wrote it. */
+  theaters: { work_id: number; on: string }[];
 }
 
 export interface Note {
@@ -190,6 +194,13 @@ export interface Note {
   body: string;
   /** `YYYY-MM-DDTHH:MM:SS`. */
   changed_at: string;
+}
+
+/** A Canvas in the list of them, which has the one opened last first. Opened, it is read as a Note is. */
+export interface Sheet {
+  id: number;
+  title: string;
+  work_ids: number[];
 }
 
 /** A section from a Source, with the Source that gave it and the day. */
@@ -376,6 +387,11 @@ export interface Settings {
   /** Whether the Calendar shows what comes out besides the works in the list, and the types it shows nothing of. */
   releases: boolean;
   releases_off: MediaType[];
+  /** Whether it shows the dates of the works that are planned. */
+  calendar_planned: boolean;
+  /** The city whose cinemas are looked at, like "São Paulo, SP", and the chains (by name) and cinemas (by code) the person goes to: none is every one of the city. */
+  cinema_city: string | null;
+  cinemas: string[];
   /** Whether Discover and the Home suggest works, and whether those with a warning are among them. */
   suggestions: boolean;
   warned: boolean;
@@ -640,11 +656,40 @@ export type Out = Found & {
   /** Of an anime with an episode a week, and until when, as in its facts. */
   airs: string | null;
   until: string | null;
+  /** The title of a movie where it is from. */
+  original: string | null;
 };
 /** What Rust keeps of some days, or of a season. `asked_at`: null when no Source could be asked yet. */
 export interface Released {
   asked_at: string | null;
   out: Out[];
+  problem: string | null;
+}
+
+/** A cinema of Brazil. `chain`: none of one that stands alone. `told`: the last day it told of. */
+export interface Cinema {
+  id: string;
+  name: string;
+  chain: string | null;
+  city: string;
+  district: string;
+  told: string;
+}
+/** A cinema that the person writes, as it tells nobody what it shows. `city`: null when it is there in every one. `works`: the movies that the person says are in it. */
+export interface OwnCinema {
+  id: number;
+  name: string;
+  country: string;
+  city: string | null;
+  works: number[];
+}
+/** What the cinemas of a city showed in the last week that each told of. `left`: a week before it, and no more. `year`: no movie is newer than it. `until`: the last day that most cinemas told of; null before the first read. */
+export interface Playing {
+  asked_at: string | null;
+  until: string | null;
+  cities: string[];
+  cinemas: Cinema[];
+  movies: { title: string; original: string | null; year: number | null; at: { cinema: string; last: string; left: boolean }[] }[];
   problem: string | null;
 }
 

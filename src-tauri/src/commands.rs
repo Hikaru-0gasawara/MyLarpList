@@ -19,7 +19,9 @@ use crate::settings::{self, Settings};
 use crate::journal::{self, Day};
 use crate::stats::{self, Period, Stats};
 use crate::works::{self, MediaType, NewWork, Picture, Status, Work, WorkCard, WorkEdit};
+use crate::cinemas::{self, Playing};
 use crate::collections::{self, CollectionCard};
+use crate::own_cinemas::{self, OwnCinema};
 use crate::tags::{self, Tag};
 use std::sync::Arc;
 
@@ -28,6 +30,7 @@ use tauri_plugin_opener::OpenerExt;
 use crate::catalog::{self, CatalogError, CatalogState, Catalogs, CATALOGS};
 use crate::import::job::ImportState;
 use crate::net::{Fetch, NetError};
+use crate::canvas::{self, Sheet};
 use crate::notes::{self, Note};
 use crate::parts::{self, PartUnit, Place};
 use crate::found::Found;
@@ -379,6 +382,14 @@ pub async fn get_calendar(state: State<'_, AppState>, from: NaiveDate, to: Naive
 }
 
 #[tauri::command]
+pub async fn set_theaters_until(state: State<'_, AppState>, id: i64, until: Option<NaiveDate>) -> Result<Work, String> {
+    with(&state, |c| {
+        let r = calendar::set_theaters_until(c, id, until, now());
+        changed(c, id, r)
+    })
+}
+
+#[tauri::command]
 pub async fn add_schedule(state: State<'_, AppState>, rule: Rule) -> Result<Schedule, String> {
     with(&state, |c| calendar::add(c, &rule, now()).map_err(text))
 }
@@ -403,7 +414,7 @@ pub async fn add_note(state: State<'_, AppState>, work_id: i64, title: String, b
     with(&state, |c| notes::add(c, work_id, &title, &body, now()).map_err(text))
 }
 
-/// Saves a photo for a Note, sent as its bytes with the work in a header, and answers the name of its file.
+/// Saves a photo for a Note, or for a Canvas with 0 for the work, sent as its bytes with the work in a header, and answers the name of its file.
 #[tauri::command]
 pub async fn add_photo(state: State<'_, AppState>, request: tauri::ipc::Request<'_>) -> Result<String, String> {
     let work = request.headers().get("work").and_then(|h| h.to_str().ok()).and_then(|h| h.parse::<i64>().ok());
@@ -419,6 +430,31 @@ pub async fn save_note(state: State<'_, AppState>, work_id: i64, id: i64, title:
 #[tauri::command]
 pub async fn delete_note(state: State<'_, AppState>, work_id: i64, id: i64) -> Result<Note, String> {
     with(&state, |c| notes::delete(c, work_id, id, now()).map_err(text))
+}
+
+#[tauri::command]
+pub async fn list_canvases(state: State<'_, AppState>) -> Result<Vec<Sheet>, String> {
+    with(&state, |c| canvas::list(c).map_err(text))
+}
+
+#[tauri::command]
+pub async fn open_canvas(state: State<'_, AppState>, id: i64) -> Result<Note, String> {
+    with(&state, |c| canvas::open(c, id).map_err(text))
+}
+
+#[tauri::command]
+pub async fn add_canvas(state: State<'_, AppState>, title: String, body: String) -> Result<Note, String> {
+    with(&state, |c| canvas::add(c, &title, &body, now()).map_err(text))
+}
+
+#[tauri::command]
+pub async fn save_canvas(state: State<'_, AppState>, id: i64, title: String, body: String) -> Result<Note, String> {
+    with(&state, |c| canvas::save(c, id, &title, &body, now()).map_err(text))
+}
+
+#[tauri::command]
+pub async fn delete_canvas(state: State<'_, AppState>, id: i64) -> Result<Note, String> {
+    with(&state, |c| canvas::delete(c, id).map_err(text))
 }
 
 #[tauri::command]
@@ -845,6 +881,49 @@ pub async fn released(state: State<'_, AppState>, media_type: MediaType, from: N
     // A day more on each side, as the moment of a thing may fall on another day here.
     let (Some(from), Some(to), true) = (from.pred_opt(), to.succ_opt(), from <= to && (to - from).num_days() <= 62) else { return Err("Those days cannot be shown at once.".into()) };
     what_comes_out(state, media_type, dated::spans(media_type, from, to), Some((from, to)), again).await
+}
+
+/// What the cinemas of a city showed lately, which only Brazil tells: asked once a day at most, or now with `again`. Without a city, only which ones there are.
+#[tauri::command]
+pub async fn cinemas(state: State<'_, AppState>, city: Option<String>, again: bool) -> Result<Playing, String> {
+    // Who comes after waits, and finds the answer kept.
+    static ALONE: tauri::async_runtime::Mutex<()> = tauri::async_runtime::Mutex::const_new(());
+    let _alone = ALONE.lock().await;
+    let (fetch, dir) = (state.fetch.clone(), state.data_dir.clone());
+    blocking("The cinemas could not be read.", move || cinemas::playing(fetch.as_ref(), &dir, city.as_deref(), again, now())).await
+}
+
+#[tauri::command]
+pub async fn list_own_cinemas(state: State<'_, AppState>) -> Result<Vec<OwnCinema>, String> {
+    own_cinemas_after(&state, |_| Ok(()))
+}
+
+/// Every change of the cinemas that the person writes answers with all of them as they are now.
+fn own_cinemas_after(state: &AppState, change: impl FnOnce(&mut Connection) -> Result<(), own_cinemas::Error>) -> Result<Vec<OwnCinema>, String> {
+    with(state, |c| change(c).and_then(|()| own_cinemas::list(c, now().date())).map_err(text))
+}
+
+/// In the country and the city that are looked at.
+#[tauri::command]
+pub async fn add_own_cinema(state: State<'_, AppState>, name: String) -> Result<Vec<OwnCinema>, String> {
+    let s = with(&state, |c| settings::load(c).map_err(text))?;
+    let city = s.cinema_city.as_deref().filter(|_| s.watch_country == "BR"); // the only country with cities to choose
+    own_cinemas_after(&state, |c| own_cinemas::add(c, &name, &s.watch_country, city))
+}
+
+#[tauri::command]
+pub async fn rename_own_cinema(state: State<'_, AppState>, id: i64, name: String) -> Result<Vec<OwnCinema>, String> {
+    own_cinemas_after(&state, |c| own_cinemas::rename(c, id, &name))
+}
+
+#[tauri::command]
+pub async fn delete_own_cinema(state: State<'_, AppState>, id: i64) -> Result<Vec<OwnCinema>, String> {
+    own_cinemas_after(&state, |c| own_cinemas::delete(c, id))
+}
+
+#[tauri::command]
+pub async fn show_in_own_cinema(state: State<'_, AppState>, id: i64, work_id: i64, on: bool) -> Result<Vec<OwnCinema>, String> {
+    own_cinemas_after(&state, |c| own_cinemas::show(c, id, work_id, on, now()))
 }
 
 /// The works of the season this day is in.

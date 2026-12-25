@@ -35,7 +35,7 @@ async function open(dates: Partial<CalendarDates> = {}, settings: Settings = { .
   vi.resetAllMocks();
   HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   HTMLDialogElement.prototype.close = function () { this.open = false; this.dispatchEvent(new Event("close")); };
-  stored = { schedules: [], parts: [], releases: [], airing: [], ...dates };
+  stored = { schedules: [], parts: [], releases: [], airing: [], theaters: [], ...dates };
   vi.mocked(api.boot).mockResolvedValue({ problem: null, backup_problem: null, covers_dir: "C:\\covers", version: "0.1.0" });
   vi.mocked(api.getSettings).mockResolvedValue(settings);
   vi.mocked(api.listTags).mockResolvedValue([]);
@@ -48,7 +48,7 @@ async function open(dates: Partial<CalendarDates> = {}, settings: Settings = { .
   vi.mocked(api.saveSettings).mockImplementation(async (s) => s);
   await start();
   app.released = {};
-  app.calendar = { month: null, view: "month", whole: false, open: [] };
+  app.calendar = { month: null, view: "month", whole: false, open: [], find: "" };
   app.route = { screen: "calendar" };
   render(Calendar);
   await screen.findByRole("heading", { name: x.yours });
@@ -279,8 +279,8 @@ test("Export saves the next 12 months of what shows, or says there is nothing", 
   expect(api.saveCalendar).toHaveBeenCalledTimes(1);
 });
 
-test("the page is in the menu after Progress", () => {
-  expect(DEFAULTS.menu_top.map((p) => t.pages[p.key])).toEqual(["Home", "Discover", "Progress", "Calendar", "Statistics", "Journal", "Collections"]);
+test("the page is in the menu after Canvas", () => {
+  expect(DEFAULTS.menu_top.map((p) => t.pages[p.key])).toEqual(["Home", "Discover", "Progress", "Canvas", "Calendar", "Statistics", "Journal", "Collections"]);
 });
 
 const news = () => [...document.querySelectorAll<HTMLElement>(".new b")].map((e) => e.textContent);
@@ -302,12 +302,12 @@ test("what comes out shows after the dates of the list, opens its page, and says
 
 test("the word that the Sources are being asked has its room before and after", async () => {
   await open({}, WITH);
-  const word = () => screen.getByText(t.discover.asking, { selector: ".coming [aria-hidden]" });
+  const word = () => screen.getByText(t.discover.asking, { selector: ".tools [aria-hidden]" });
   await waitFor(() => expect(word().classList.contains("still")).toBe(true));
   vi.mocked(api.released).mockReturnValue(new Promise(() => {}));
   await press(x.after);
   await waitFor(() => expect(word().classList.contains("still")).toBe(false));
-  expect(document.querySelector(".coming [role=status]")!.textContent).toBe(t.discover.asking);
+  expect(document.querySelector(".tools [role=status]")!.textContent).toBe(t.discover.asking);
 });
 
 test("the releases are turned off, all of them or of one type, and then nobody is asked", async () => {
@@ -359,6 +359,37 @@ test("one of a type that is off in the menu stands as any other release", async 
   await waitFor(() => expect(news()).toEqual(["Dune"]));
   await fireEvent.click(within(cell(24)).getAllByRole("button")[0]);
   expect(app.route.screen).toBe("found");
+});
+
+test("what is planned is turned off, its dates and its release, and the rest stays", async () => {
+  const plan = card("Dune: Part Three", { media_type: "movie", status: "planned" });
+  out = { movie: [comes("Dune: Part Three", { media_type: "movie", source: "tmdb", on: "2026-12-15", year: plan.year }), comes("Coward", { media_type: "movie", source: "tmdb", on: "2026-12-17" })] };
+  await open({ releases: [{ work_id: plan.id, on: "2026-12-15", source: "tmdb" }], parts: [part(5, "2026-12-24")] }, WITH);
+  app.works = [...app.works, plan];
+  await waitFor(() => expect(news()).toEqual(["Coward"]));
+  expect(within(cell(15)).getByRole("button").title).toBe("Dune: Part Three: Release, from TMDB");
+  await fireEvent.click(screen.getByRole("switch", { name: x.planned }));
+  await waitFor(() => expect(within(cell(15)).queryByRole("button")).toBeNull());
+  expect(app.settings.calendar_planned).toBe(false);
+  expect(news()).toEqual(["Coward"]);
+  expect(within(cell(24)).getByRole("button").title).toContain("Severance");
+});
+
+test("a title is found among the dates of the list and the releases, and the text stays for the next month", async () => {
+  out = { game: [comes("Pokémon Snap", { on: "2026-12-10" }), comes("Fable", { on: "2026-12-10" })] };
+  await open({ parts: [part(5, "2026-12-24")] }, WITH);
+  await waitFor(() => expect(dated()).toHaveLength(3));
+  const box = screen.getByRole("searchbox", { name: x.find });
+  await fireEvent.input(box, { target: { value: " pokemon" } });
+  expect(news()).toEqual(["Pokémon Snap"]);
+  expect(dated()).toHaveLength(1);
+  await fireEvent.input(box, { target: { value: "sever" } });
+  expect(within(cell(24)).getByRole("button").title).toContain("Severance");
+  expect(dated()).toHaveLength(1);
+  await fireEvent.input(box, { target: { value: "Dune" } });
+  await screen.findByText(x.emptyFind("Dune", "December 2026"));
+  await press(x.after);
+  expect((box as HTMLInputElement).value).toBe("Dune");
 });
 
 test("an album of the same name by another artist is another album", async () => {
@@ -417,6 +448,16 @@ test("a day of the next month opens in the list when its releases arrive, unless
   await waitFor(() => expect(news()).toHaveLength(9));
   expect(scrolled.mock.calls.length).toBeGreaterThan(before);
   delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView;
+});
+
+test("the last day in theaters says so, without the dashed line of a date from a source", async () => {
+  await open({ theaters: [{ work_id: SHOW.id, on: "2026-12-24" }] });
+  const date = within(cell(24)).getByRole("button");
+  expect([date.title, date.querySelector("i")!.textContent, date.classList.contains("told")]).toEqual([`Severance: ${x.lastDay}`, x.lastDayShort, false]);
+  expect(screen.queryByText(x.legend)).toBeNull();
+  await press(x.views.list);
+  expect(document.querySelector(".line .dim")!.textContent).toBe(x.lastDay);
+  expect(document.querySelector(".line")!.classList.contains("told")).toBe(false);
 });
 
 test("the list says tomorrow, and a long day opens with a click", async () => {

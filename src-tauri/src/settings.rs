@@ -27,7 +27,7 @@ pub struct Slot {
 
 // The origin of each list: every key it may hold, in its original order, with its default visibility.
 // Later tasks append their pages here.
-const PAGES: &[(&str, bool)] = &[("home", true), ("discover", true), ("progress", true), ("calendar", true), ("statistics", true), ("journal", true), ("collections", true)];
+const PAGES: &[(&str, bool)] = &[("home", true), ("discover", true), ("progress", true), ("canvas", true), ("calendar", true), ("statistics", true), ("journal", true), ("collections", true)];
 const TYPE_SLOTS: &[(&str, bool)] = &[
     ("all", true), ("movie", true), ("series", true), ("anime", true), ("manga", true), ("book", true),
     ("comic", false), ("music", false), ("game", false), ("podcast", false), ("audiobook", false), ("board_game", false), ("video", false),
@@ -206,6 +206,12 @@ pub struct Settings {
     pub releases: bool,
     /// The types it shows nothing of, neither what comes out nor the dates of the list.
     pub releases_off: Vec<MediaType>,
+    /// Whether it shows the dates of the works that are planned.
+    pub calendar_planned: bool,
+    /// The city whose cinemas are looked at, like "São Paulo, SP". None until the person chooses one: nobody is asked before.
+    pub cinema_city: Option<String>,
+    /// The chains, by name, and the cinemas, by code, that the person goes to. Empty: every one of the city.
+    pub cinemas: Vec<String>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -317,6 +323,9 @@ impl Default for Settings {
             watch_country: "BR".into(),
             releases: true,
             releases_off: vec![],
+            calendar_planned: true,
+            cinema_city: None,
+            cinemas: vec![],
         }
     }
 }
@@ -654,7 +663,7 @@ mod tests {
     fn a_menu_saved_with_only_home_gets_the_others_after_it() {
         let (_d, conn) = setup();
         put(&conn, r#"{"menu_top":[{"key":"home","shown":false}]}"#);
-        assert_eq!(load(&conn).unwrap().menu_top, [Slot { key: "home".into(), shown: false }, Slot { key: "discover".into(), shown: true }, Slot { key: "progress".into(), shown: true }, Slot { key: "calendar".into(), shown: true }, Slot { key: "statistics".into(), shown: true }, Slot { key: "journal".into(), shown: true }, Slot { key: "collections".into(), shown: true }]);
+        assert_eq!(load(&conn).unwrap().menu_top, [Slot { key: "home".into(), shown: false }, Slot { key: "discover".into(), shown: true }, Slot { key: "progress".into(), shown: true }, Slot { key: "canvas".into(), shown: true }, Slot { key: "calendar".into(), shown: true }, Slot { key: "statistics".into(), shown: true }, Slot { key: "journal".into(), shown: true }, Slot { key: "collections".into(), shown: true }]);
     }
 
     #[test]
@@ -662,7 +671,7 @@ mod tests {
         let (_d, conn) = setup();
         put(&conn, r#"{"menu_top":[{"key":"collections","shown":true},{"key":"home","shown":true},{"key":"journal","shown":false},{"key":"progress","shown":true},{"key":"statistics","shown":true}]}"#);
         let top = load(&conn).unwrap().menu_top;
-        assert_eq!(names(&top), ["collections", "home", "discover", "journal", "progress", "calendar", "statistics"]);
+        assert_eq!(names(&top), ["collections", "home", "discover", "journal", "progress", "canvas", "calendar", "statistics"]);
         assert!(top[2].shown && !top[3].shown);
     }
 
@@ -678,7 +687,7 @@ mod tests {
         let (_d, conn) = setup();
         put(&conn, r#"{"menu_top":[{"key":"collections","shown":true},{"key":"progress","shown":false},{"key":"home","shown":true}]}"#);
         let keys: Vec<_> = load(&conn).unwrap().menu_top.into_iter().map(|s| s.key).collect();
-        assert_eq!(keys, ["collections", "progress", "calendar", "statistics", "journal", "home", "discover"]);
+        assert_eq!(keys, ["collections", "progress", "canvas", "calendar", "statistics", "journal", "home", "discover"]);
     }
 
     #[test]
@@ -696,8 +705,8 @@ mod tests {
         put(&conn, r#"{"menu_top":[{"key":"collections","shown":true},{"key":"journal","shown":false},{"key":"progress","shown":true},{"key":"home","shown":true}]}"#);
         let top = load(&conn).unwrap().menu_top;
         let keys: Vec<_> = top.iter().map(|s| s.key.as_str()).collect();
-        assert_eq!(keys, ["collections", "journal", "progress", "calendar", "statistics", "home", "discover"]);
-        assert!(top[4].shown);
+        assert_eq!(keys, ["collections", "journal", "progress", "canvas", "calendar", "statistics", "home", "discover"]);
+        assert!(top[5].shown);
     }
 
     #[test]

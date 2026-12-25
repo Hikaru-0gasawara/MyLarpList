@@ -61,13 +61,15 @@ pub fn delete(conn: &mut Connection, work_id: i64, id: i64, now: NaiveDateTime) 
     Ok(note)
 }
 
-/// Tells the photos that no Note shows from every other file of `covers`.
+/// Tells the photos that no Note and no Canvas shows from every other file of `covers`.
 pub fn unshown(conn: &Connection) -> rusqlite::Result<impl Fn(&str) -> bool> {
-    // The copy made before an update is of a list that may have no such table yet.
-    let bodies: Vec<String> = match conn.query_row("SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'note')", [], |r| r.get(0))? {
-        true => conn.prepare("SELECT body FROM note WHERE instr(body, 'own-')")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?,
-        false => vec![],
-    };
+    let mut bodies: Vec<String> = vec![];
+    for table in ["note", "canvas"] {
+        // The copy made before an update is of a list that may have no such table yet.
+        if conn.query_row("SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE name = ?1)", [table], |r| r.get(0))? {
+            bodies.extend(conn.prepare(&format!("SELECT body FROM {table} WHERE instr(body, 'own-')"))?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<Vec<_>>>()?);
+        }
+    }
     Ok(move |name: &str| covers::is_photo(name) && !bodies.iter().any(|b| b.contains(name)))
 }
 

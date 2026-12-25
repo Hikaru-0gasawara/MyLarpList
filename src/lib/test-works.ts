@@ -13,9 +13,9 @@ export const DUNE = card("Dune", { media_type: "book", creator: "Frank Herbert",
 export const WORKS = [POKEMON, HEREDITARY, SHINING, DUNE];
 
 /** What a Source says that comes out: a game, on 12 January 2027. */
-export const comes = (title: string, over: Partial<Out> = {}): Out => ({ source: "steam", code: title.toLowerCase(), media_type: "game", title, year: null, creator: "", thumb: null, adult: false, anime_like: false, on: "2027-01-12", kind: "work", part: null, at: null, airs: null, until: null, ...over });
+export const comes = (title: string, over: Partial<Out> = {}): Out => ({ source: "steam", code: title.toLowerCase(), media_type: "game", title, year: null, creator: "", thumb: null, adult: false, anime_like: false, on: "2027-01-12", kind: "work", part: null, at: null, airs: null, until: null, original: null, ...over });
 
 /** The whole work, as its page reads it. */
 export const work = (over: Partial<Work> = {}): Work => ({
-  id: 1, media_type: "movie", title: "Dune", year: null, creator: "", synopsis: "", cover: null, banner: null, status: "planned", score: null, review: "", topics: [], tags: [], total: null, volumes: null, article: null, notes: 0, passes: [{ id: 1, started_on: null, finished_on: null, done: 0, minutes: null }], spent: { minutes: 0, estimated: 0 }, added_on: "2026-12-04", source: null, codes: [], original_title: null, release: null, latest: null, ratings: [], fetched_on: null, cast: null, crew: null, watch: null, trailer: null, facts: null, popularity: null, parts: [], listed: null, edition: null, volumes_out: [], links: [], ...over,
+  id: 1, media_type: "movie", title: "Dune", year: null, creator: "", synopsis: "", cover: null, banner: null, status: "planned", score: null, review: "", topics: [], tags: [], total: null, volumes: null, article: null, notes: 0, passes: [{ id: 1, started_on: null, finished_on: null, done: 0, minutes: null }], spent: { minutes: 0, estimated: 0 }, added_on: "2026-12-04", source: null, codes: [], original_title: null, release: null, latest: null, ratings: [], fetched_on: null, cast: null, crew: null, watch: null, trailer: null, facts: null, popularity: null, parts: [], listed: null, edition: null, volumes_out: [], links: [], theaters_until: null, ...over,
 });

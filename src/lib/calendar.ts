@@ -14,6 +14,8 @@ const cmpTitle = new Intl.Collator("en", { sensitivity: "base", numeric: true })
 const rightNow = () => Temporal.Instant.fromEpochMilliseconds(Date.now());
 export const localZone = () => Temporal.Now.timeZoneId();
 export const plus = (day: string, days: number) => Temporal.PlainDate.from(day).add({ days }).toString();
+/** How many days from one to another. */
+export const daysBetween = (from: string, to: string) => Temporal.PlainDate.from(from).until(to, { largestUnit: "days" }).days;
 /** "Buenos Aires" of "America/Argentina/Buenos_Aires". */
 export const zoneName = (zone: string) => zone.split("/").at(-1)!.replaceAll("_", " ");
 
@@ -23,7 +25,7 @@ type Known = Pick<WorkCard, "id" | "media_type" | "title" | "cover">;
 export interface Entry {
   /** The same each time for the same date, so that a file imported again repeats nothing. */
   id: string;
-  kind: "schedule" | "part" | "release" | "airing" | "out";
+  kind: "schedule" | "part" | "release" | "airing" | "theaters" | "out";
   title: string;
   work: Known | null;
   schedule: Schedule | null;
@@ -132,7 +134,12 @@ export function entriesOf(c: CalendarDates, works: Known[], from: string, to: st
     if (!work || !inside(at) || ruled(work_id, at.day) || known.some((e) => e.work === work && e.day >= plus(at.day, -1) && e.day <= plus(at.day, 1))) continue;
     told.set(`release-${work_id}`, { id: `work-${work_id}-release`, kind: "release", title: work.title, work, schedule: null, ...at, source, parts: [], out: null });
   }
-  return [...mine, ...told.values()].sort((a, b) => (a.day + (a.time ?? "")).localeCompare(b.day + (b.time ?? "")) || cmpTitle(a.title, b.title));
+  // The person wrote it, so it takes the place of nothing and nothing takes its place.
+  const last = c.theaters.flatMap(({ work_id, on }): Entry[] => {
+    const work = byId.get(work_id);
+    return work && on >= from && on <= to ? [{ id: `work-${work_id}-theaters`, kind: "theaters", title: work.title, work, schedule: null, day: on, time: null, at: null, source: null, parts: [], out: null }] : [];
+  });
+  return [...mine, ...told.values(), ...last].sort((a, b) => (a.day + (a.time ?? "")).localeCompare(b.day + (b.time ?? "")) || cmpTitle(a.title, b.title));
 }
 
 /** One thing that comes out, and the work of the list that it is. */
@@ -158,7 +165,7 @@ export function comingOf(lists: Coming[][], mine: Entry[], from: string, to: str
       const known = { title: out.title, work, schedule: null, source: out.source, parts: [], out };
       const day = dayOut(out, zone);
       // The list already says it, maybe on the day before. A Schedule says when there is more, not which volume.
-      const said = !!day && !!work && mine.some((e) => e.work?.id === work.id && !(out.kind === "volume" && e.kind === "schedule") && e.day >= plus(day.day, -1) && e.day <= plus(day.day, 1));
+      const said = !!day && !!work && mine.some((e) => e.work?.id === work.id && e.kind !== "theaters" && !(out.kind === "volume" && e.kind === "schedule") && e.day >= plus(day.day, -1) && e.day <= plus(day.day, 1));
       if (day && day.day >= from && day.day <= to && !said) first.push([rank, { id, kind: "out", ...known, ...day }]);
       if (!out.airs || work) continue; // those of a work in the list are its own matter
       for (const { on, ...at } of weekly(out.airs, out.until, from, to, zone, today)) if (at.day !== day?.day) later.push([rank, { id: `${id}-${on}`, kind: "airing", ...known, ...at }]);
@@ -201,7 +208,7 @@ export function sayRule(r: Rule, s: Settings, zone = localZone()): string {
 export function sayWhat(e: Entry): string {
   const x = t.calendar;
   if (e.kind === "out") return x.comes(e.out!.media_type, e.out!.kind, e.out!.part);
-  if (!e.parts.length) return { schedule: x.mine, release: x.release, airing: x.episode, part: "" }[e.kind];
+  if (!e.parts.length) return { schedule: x.mine, release: x.release, airing: x.episode, theaters: x.lastDay, part: "" }[e.kind];
   const [first, last] = [e.parts[0], e.parts.at(-1)!];
   const words = t.work.part;
   const seasons = e.work?.media_type === "series" || first.season > 1;

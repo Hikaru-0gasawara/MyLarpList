@@ -10,11 +10,11 @@
   const shown = $derived(shownWorks());
   const count = (type: MediaType) => shown.filter((w) => w.media_type === type).length;
 
-  /** The page that is open is not another place, but one type, one part or a filter of Discover leads to all of it. */
+  /** The page that is open is not another place, but one type, one part or a filter of Discover leads to all of it, and one Canvas to all of them. */
   function open(key: string) {
     const { route, picks } = app;
     const narrowed = picks.best || picks.types.length + picks.topics.length + picks.decades.length > 0;
-    if (route.screen !== pageRoute(key).screen || (route.screen === "discover" && (route.type !== "all" || route.view || narrowed))) go(pageRoute(key));
+    if (route.screen !== pageRoute(key).screen || (route.screen === "canvas" && route.id) || (route.screen === "discover" && (route.type !== "all" || route.view || narrowed))) go(pageRoute(key));
   }
 </script>
 

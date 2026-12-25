@@ -123,12 +123,14 @@ pub fn month(f: &dyn Fetch, key: Option<&str>, t: MediaType, a: &Asking) -> Resu
     let mut out: Vec<Out> = vec![];
     for (kind, only) in lists {
         for page in 1..=2 {
-            let (found, more) = found_in(&get(f, key, &format!("discover/{}?sort_by=popularity.desc&{only}&language=en-US&page={page}", self::kind(t)))?, t, page, a.adult)?;
+            let reply = get(f, key, &format!("discover/{}?sort_by=popularity.desc&{only}&language=en-US&page={page}", self::kind(t)))?;
+            let (found, more) = found_in(&reply, t, page, a.adult)?;
+            let original = |code: &str| list(&reply["results"]).iter().find(|h| code.strip_prefix("movie/") == Some(&h["id"].to_string())).and_then(|h| str_at(h, "original_title")).map(str::to_owned);
             // A film of which only the year is known is often written as of its first day.
             let real = |f: &Found| f.on.as_ref().is_some_and(|on| kind != "abroad" || !on.ends_with("-01-01"));
             for f in found.into_iter().filter(real) {
                 if !out.iter().any(|o| o.found.code == f.code) {
-                    out.push(Out::new(f, kind));
+                    out.push(Out { original: original(&f.code), ..Out::new(f, kind) });
                 }
             }
             if !more {
@@ -670,5 +672,6 @@ mod tests {
         // The one of the first of January is a movie whose day nobody knows.
         assert_eq!(told(&month(&rec, Some(V3), Movie, &january).unwrap()), [("Here in January", "work", None, Some("2027-01-14")), ("Not Here Yet", "abroad", None, Some("2027-01-22"))]);
         assert_eq!(told(&month(&rec, Some(V3), Series, &january).unwrap()), [("Neuromancer", "work", None, Some("2027-01-22"))]);
+        assert_eq!(month(&rec, Some(V3), Movie, &january).unwrap()[0].original.as_deref(), Some("Aqui em Janeiro"));
     }
 }

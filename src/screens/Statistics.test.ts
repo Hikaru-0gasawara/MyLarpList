@@ -168,10 +168,10 @@ test("Scores over time has a dot for each scored work, which opens it, and a lin
   expect(app.route).toEqual({ screen: "work", id: 2 });
 });
 
-test("four numbers in cards of one shape, the days under them, and the pile has its own two", async () => {
+test("four numbers in one line, the days under them, and the pile has its own two", async () => {
   const { unmount } = render(Statistics);
-  const cards = (await screen.findByRole("region", { name: t.stats.numbers.title })).querySelectorAll(".panel");
-  expect([...cards].map((c) => c.querySelector("dt")!.textContent)).toEqual([t.stats.numbers.finished, t.stats.numbers.average, t.stats.numbers.activeDays, t.stats.numbers.streak]);
+  const names = (await screen.findByRole("region", { name: t.stats.numbers.title })).querySelectorAll("dt");
+  expect([...names].map((n) => n.textContent)).toEqual([t.stats.numbers.finished, t.stats.numbers.average, t.stats.numbers.activeDays, t.stats.numbers.streak]);
   const heads = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
   expect(heads.slice(0, 2)).toEqual([t.stats.numbers.title, t.stats.days.title]);
   expect(screen.getByText(t.stats.numbers.clear)).toBeTruthy();

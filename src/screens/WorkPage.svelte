@@ -75,7 +75,7 @@
       by = firstUnit(found, app.settings);
       review = drafts.get(id) ?? found.review;
       if (drafts.has(id)) onReview(); // it could not be saved the last time
-      if (onread) void tick().then(onread);
+      void tick().then(() => left || onread?.()); // not for the page that the person went back to meanwhile
     },
     (e) => {
       if (!left) fail(e);
@@ -553,7 +553,7 @@
         {@render toNotes(w.notes ? t.notes.open : t.notes.first)}
       </div>
     </div>
-    <Dates work={w} />
+    <Dates work={w} onuntil={(day) => change(() => api.setTheatersUntil(id, day))} />
   </div>
 {/snippet}
 

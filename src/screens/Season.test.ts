@@ -29,7 +29,7 @@ async function open(out: Out[] | null, settings: Settings = LIBRARY) {
   vi.mocked(api.listHidden).mockResolvedValue([anime("Hidden")]);
   vi.mocked(api.listNews).mockResolvedValue([]);
   vi.mocked(api.season).mockResolvedValue({ asked_at: out && "2026-12-22T14:00:00", out: out ?? [], problem: null });
-  vi.mocked(api.getCalendar).mockResolvedValue({ schedules: [], parts: [], releases: [], airing: [] });
+  vi.mocked(api.getCalendar).mockResolvedValue({ schedules: [], parts: [], releases: [], airing: [], theaters: [] });
   vi.mocked(api.released).mockResolvedValue({ asked_at: "2026-12-22T14:00:00", out: [], problem: null });
   await start();
   app.released = {};

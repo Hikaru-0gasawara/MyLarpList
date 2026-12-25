@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::found::Fact;
 use crate::parts::PartUnit;
-use crate::works::{date, from_text, media_type_of, to_text, Error, MediaType};
+use crate::works::{date, from_text, media_type_of, to_text, touch, Error, MediaType};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -75,12 +75,20 @@ pub struct Airing {
     pub source: String,
 }
 
+/// The last day of a movie in theaters, as the person wrote it.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct LastDay {
+    pub work_id: i64,
+    pub on: NaiveDate,
+}
+
 #[derive(Debug, PartialEq, Serialize)]
 pub struct Calendar {
     pub schedules: Vec<Schedule>,
     pub parts: Vec<PartDate>,
     pub releases: Vec<ReleaseDate>,
     pub airing: Vec<Airing>,
+    pub theaters: Vec<LastDay>,
 }
 
 fn schedule(r: &Row) -> rusqlite::Result<Schedule> {
@@ -106,6 +114,14 @@ pub fn list(conn: &Connection, work_id: Option<i64>) -> rusqlite::Result<Vec<Sch
     conn.prepare("SELECT * FROM schedule WHERE ?1 IS NULL OR work_id = ?1 ORDER BY id")?.query_map([work_id], schedule)?.collect()
 }
 
+fn check_days(days: &[Option<NaiveDate>]) -> Result<(), Error> {
+    let (first, last) = (NaiveDate::from_ymd_opt(1900, 1, 1).unwrap(), NaiveDate::from_ymd_opt(2999, 12, 31).unwrap());
+    if days.iter().flatten().any(|d| !(first..=last).contains(d)) {
+        return Err(Error::BadSchedule("The dates must be from 1900 to 2999."));
+    }
+    Ok(())
+}
+
 /// The rule as it is stored: without what its way to repeat does not use.
 fn checked(conn: &Connection, r: &Rule, now: NaiveDateTime) -> Result<Rule, Error> {
     let title = match r.work_id {
@@ -128,10 +144,7 @@ fn checked(conn: &Connection, r: &Rule, now: NaiveDateTime) -> Result<Rule, Erro
         return Err(Error::BadSchedule("That time zone is not known."));
     }
     let (ends_on, paused_until) = if r.repeat == Repeat::Once { (None, None) } else { (r.ends_on, r.paused_until) };
-    let (first, last) = (NaiveDate::from_ymd_opt(1900, 1, 1).unwrap(), NaiveDate::from_ymd_opt(2999, 12, 31).unwrap());
-    if [Some(r.starts_on), ends_on, paused_until].iter().flatten().any(|d| !(first..=last).contains(d)) {
-        return Err(Error::BadSchedule("The dates must be from 1900 to 2999."));
-    }
+    check_days(&[Some(r.starts_on), ends_on, paused_until])?;
     if ends_on.is_some_and(|end| end < r.starts_on) {
         return Err(Error::DatesReversed);
     }
@@ -170,6 +183,18 @@ pub fn delete(conn: &Connection, id: i64) -> Result<(), Error> {
     Ok(())
 }
 
+/// Sets or clears the last day of a movie in theaters. Nothing else has one.
+pub fn set_theaters_until(conn: &mut Connection, id: i64, until: Option<NaiveDate>, now: NaiveDateTime) -> Result<(), Error> {
+    check_days(&[until])?;
+    let tx = conn.transaction()?;
+    if tx.execute("UPDATE work SET theaters_until = ?2 WHERE id = ?1 AND media_type = 'movie'", params![id, until.map(|d| d.to_string())])? == 0 {
+        return Err(Error::NotFound);
+    }
+    touch(&tx, id, now)?;
+    tx.commit()?;
+    Ok(())
+}
+
 /// Every Schedule, and the dates the Sources gave from one day to another, of every work or of one. A Dropped work has none, and the screen leaves out its Schedules too.
 pub fn read(conn: &Connection, from: NaiveDate, to: NaiveDate, work_id: Option<i64>) -> Result<Calendar, Error> {
     // Two days more on each side: the moment of an episode may fall on another day here than where it airs. The screen keeps the days it asked for.
@@ -205,7 +230,11 @@ pub fn read(conn: &Connection, from: NaiveDate, to: NaiveDate, work_id: Option<i
             airing.push(Airing { work_id, airs: airs.to_owned(), until: fact("until").and_then(|d| d.parse().ok()), source });
         }
     }
-    Ok(Calendar { schedules: list(conn, work_id)?, parts, releases, airing })
+    let theaters = conn
+        .prepare("SELECT id, theaters_until FROM work WHERE theaters_until BETWEEN ?1 AND ?2 AND status <> 'dropped' AND (?3 IS NULL OR id = ?3) ORDER BY theaters_until, id")?
+        .query_map(params![from.to_string(), to.to_string(), work_id], |r| Ok(LastDay { work_id: r.get(0)?, on: from_text(r.get(1)?)? }))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(Calendar { schedules: list(conn, work_id)?, parts, releases, airing, theaters })
 }
 
 #[cfg(test)]
@@ -329,6 +358,25 @@ mod tests {
         }
         assert_eq!(january(&c, Some(comic)).parts.iter().map(|p| p.number).collect::<Vec<_>>(), [2]);
         assert_eq!(january(&c, Some(series)).parts.len(), 2);
+    }
+
+    #[test]
+    fn the_last_day_in_theaters_is_of_a_movie_and_shows_on_its_day() {
+        let (_d, mut c) = setup();
+        let (movie, dropped, series) = (work(&mut c, MediaType::Movie, Status::Planned), work(&mut c, MediaType::Movie, Status::Dropped), work(&mut c, MediaType::Series, Status::Planned));
+        let last = day("2027-01-31");
+        for id in [movie, dropped] {
+            set_theaters_until(&mut c, id, Some(last), now()).unwrap();
+        }
+        assert_eq!(works::get(&c, movie).unwrap().theaters_until, Some(last));
+        let theaters = |c: &Connection, to, id| read(c, day("2027-01-01"), day(to), id).unwrap().theaters;
+        assert_eq!(theaters(&c, "2027-01-31", None), [LastDay { work_id: movie, on: last }]);
+        assert!(theaters(&c, "2027-01-30", None).is_empty());
+        assert!(theaters(&c, "2027-01-31", Some(series)).is_empty());
+        assert!(matches!(set_theaters_until(&mut c, series, Some(last), now()), Err(Error::NotFound)));
+        assert_eq!(set_theaters_until(&mut c, movie, Some(day("0027-01-31")), now()).unwrap_err().to_string(), "The dates must be from 1900 to 2999.");
+        set_theaters_until(&mut c, movie, None, now()).unwrap();
+        assert_eq!(works::get(&c, movie).unwrap().theaters_until, None);
     }
 
     #[test]
