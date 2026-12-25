@@ -3,6 +3,7 @@
   import * as api from "../lib/api";
   import Cover from "../lib/parts/Cover.svelte";
   import Icon from "../lib/parts/Icon.svelte";
+  import { fold, unfold } from "../lib/motion";
   import PageTitle from "../lib/parts/PageTitle.svelte";
   import { app, fail, go, inOrder, sentence, shownWorks } from "../lib/state.svelte";
   import { t } from "../lib/strings";
@@ -56,7 +57,7 @@
 {#if !adding}<button class="btn main new" bind:this={newButton} onclick={open}><Icon name="plus" />{t.collections.new}</button>{/if}
 
 {#if adding}
-  <form class="panel" onsubmit={create} aria-label={t.collections.new}>
+  <form class="panel" in:unfold out:fold onsubmit={create} aria-label={t.collections.new}>
     <label>
       <span>{t.collections.name}</span>
       <input id="{uid}-name" class="field" bind:value={name} maxlength="80" required aria-invalid={error ? "true" : undefined} aria-describedby="{uid}-error" />
@@ -115,6 +116,6 @@
   /* The first covers, one over the other as books held in a hand. They run out of the card at its foot. */
   .covers{position:relative}
   .art{position:absolute;top:18px;left:calc(var(--i)*2.7em);z-index:calc(4 - var(--i));width:8.6em;aspect-ratio:2/3;border-radius:calc(var(--r)*.6);overflow:hidden;background:var(--raise);box-shadow:0 0 0 1px var(--panel),0 10px 22px -10px #000a;transform:translateY(calc(var(--i)*.5em));transition:transform .2s var(--ease-out)}
-  @media (hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference){li button:hover .art{transform:translateX(calc(var(--i)*.34em)) translateY(calc(var(--i)*.3em))}}
+  @media (hover:hover) and (pointer:fine){:global([data-motion=on]) li button:hover .art{transform:translateX(calc(var(--i)*.34em)) translateY(calc(var(--i)*.3em))}}
   @media (max-width:560px){li button{grid-template-columns:minmax(0,1fr) 10em}.art{left:calc(var(--i)*1.5em)}}
 </style>

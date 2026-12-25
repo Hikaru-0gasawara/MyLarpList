@@ -1,5 +1,6 @@
 <script lang="ts" generics="T">
   import type { Snippet } from "svelte";
+  import { arrive, glide, leave } from "../motion";
   import { byStep, rove } from "../roving";
 
   // Covers in lines that fill the page: one Tab stop, and the arrow keys between them. `item` is as in PosterRow.
@@ -12,7 +13,7 @@
 </script>
 
 <ul class="grid" style:--under="{under}px" aria-label={label} bind:this={grid} use:rove={{ move: (k, i, n) => byStep(1, columns())(k, i, n), set: (i) => (cur = key(items[i])) }}>
-  {#each items as x, i (key(x))}<li>{@render item(x, i, i === at ? 0 : -1)}</li>{/each}
+  {#each items as x, i (key(x))}<li in:arrive out:leave animate:glide>{@render item(x, i, i === at ? 0 : -1)}</li>{/each}
 </ul>
 
 <style>

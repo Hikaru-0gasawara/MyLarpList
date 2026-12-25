@@ -41,6 +41,6 @@
   label:hover{background:color-mix(in srgb,var(--ink) 8%,transparent)}
   label:has(:checked){background:color-mix(in srgb,var(--pop) 16%,transparent)}
   label>span{min-width:0;overflow-wrap:anywhere;line-height:1.2}
-  input[type=checkbox]{flex:none;accent-color:var(--pop)}
+  input[type=checkbox]{flex:none;--check:var(--pop);--check-on:var(--on-pop)}
   .none{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:4px 8px}
 </style>

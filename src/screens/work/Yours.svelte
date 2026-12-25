@@ -52,7 +52,7 @@
   .says{font-weight:600;font-size:1.05em}
   .track{position:relative;height:22px;margin:0 8px}
   .track::before{content:"";position:absolute;left:0;right:0;top:9px;height:4px;border-radius:9px;background:var(--raise)}
-  .track i{position:absolute;top:3px;width:16px;height:16px;border-radius:50%;transform:translateX(-50%);border:2px solid var(--panel);background:var(--t,var(--dim))}
+  .track i{position:absolute;top:3px;width:16px;height:16px;border-radius:50%;transform:translateX(-50%);border:2px solid var(--panel);background:var(--t,var(--dim));transition:left .5s var(--spring),right .5s var(--spring),background-color .3s}
   .track .gap{top:9px;height:4px;width:auto;border:0;border-radius:0;transform:none;background:var(--dim)}
   .key{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:.86em}
   .key span::before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;background:var(--t,var(--dim))}

@@ -42,7 +42,6 @@
   /* Always there: without it the only way to be rid of the news would be to open it. */
   .away{position:absolute;top:8px;right:8px;display:grid;place-items:center;width:2.1em;height:2.1em;padding:0;border:1px solid var(--line);border-radius:50%;background:var(--panel);box-shadow:var(--shade);transition:background .12s,transform .16s var(--ease-out)}
   .away:hover{background:var(--raise)}
-  @media (prefers-reduced-motion:no-preference){.away:active{transform:scale(.94)}}
   .away:focus-visible{outline-offset:-2px}
   .away :global(svg.ic){width:1em;height:1em}
 </style>

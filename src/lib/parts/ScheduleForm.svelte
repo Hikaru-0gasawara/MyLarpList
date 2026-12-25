@@ -4,6 +4,7 @@
   import { localZone, nextOf, zoneName } from "../calendar";
   import { formatTime, parseTime, today } from "../dates";
   import { optionOf, workNamed } from "../library";
+  import { afterClose } from "../motion";
   import { app, inOrder, notify, sentence, shownWorks } from "../state.svelte";
   import { t } from "../strings";
   import type { Rule, Schedule, WorkCard } from "../types";
@@ -137,7 +138,7 @@
   const toggle = (day: number) => (weekdays = weekdays.includes(day) ? weekdays.filter((d) => d !== day) : [...weekdays, day]);
 </script>
 
-<dialog bind:this={dialog} aria-labelledby="{uid}-head" onclose={() => (open = false)}>
+<dialog bind:this={dialog} aria-labelledby="{uid}-head" onclose={(e) => afterClose(e, () => (open = false))}>
   {#if open}
     <form onsubmit={save} novalidate>
       <h2 id="{uid}-head">{old ? x.edit : x.new}</h2>

@@ -223,7 +223,8 @@
   /* As wide as its five stars, and not more: the range takes the pointer over that width. */
   .stars{position:relative;flex:0 1 13.5em;min-width:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border-radius:3px}
   .stars:has(:focus-visible){outline:2px solid var(--accent);outline-offset:3px}
-  .stars i{aspect-ratio:1;clip-path:polygon(50% 2.5%,61.2% 37%,97.6% 37%,68.2% 58.4%,79.4% 93%,50% 71.6%,20.6% 93%,31.8% 58.4%,2.4% 37%,38.8% 37%);background:linear-gradient(90deg,var(--ink) var(--f),color-mix(in srgb,var(--dim) 75%,var(--panel)) 0)}
+  .stars i{aspect-ratio:1;clip-path:polygon(50% 2.5%,61.2% 37%,97.6% 37%,68.2% 58.4%,79.4% 93%,50% 71.6%,20.6% 93%,31.8% 58.4%,2.4% 37%,38.8% 37%);background:linear-gradient(90deg,var(--ink) var(--f),color-mix(in srgb,var(--dim) 75%,var(--panel)) 0);transition:--f .2s var(--ease-out),scale .2s}
+  .stars:active i{scale:.94}
   @media (forced-colors:active){.stars i{forced-color-adjust:none;background:linear-gradient(90deg,CanvasText var(--f),color-mix(in srgb,CanvasText 50%,Canvas) 0)}}
   /* Half a quarter to the left, and the same room at the right end: a range gives the nearest step, and here the quarter under the pointer must be the one given. */
   .stars input{position:absolute;inset:0 auto 0 -2.5%;width:102.5%;height:100%;margin:0;padding:0 2.5% 0 0;opacity:0;appearance:none;cursor:pointer}

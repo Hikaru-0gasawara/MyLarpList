@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import { leave, restOf } from "../motion";
   import Icon, { type IconName } from "./Icon.svelte";
 
   // Choices that are not always in sight, in a panel that grows from one square button. The filters of a page are in FilterDialog.
@@ -14,7 +15,7 @@
 
   /** Under the button, by its right edge, never past the left edge of the page, and all of it in sight. */
   function place(panel: HTMLElement) {
-    const over = 12 - panel.getBoundingClientRect().left + (panel.closest("main")?.getBoundingClientRect().left ?? 0);
+    const over = 12 - restOf(panel).left + (panel.closest("main")?.getBoundingClientRect().left ?? 0);
     if (over > 0) panel.style.right = `${-over}px`;
     panel.scrollIntoView?.({ block: "nearest" });
   }
@@ -40,14 +41,12 @@
     {#if face}{@render face()}{:else if icon}<Icon name={icon} />{text}{/if}{#if on}<i class="count" aria-hidden="true">{on}</i>{/if}
   </button>
   <!-- It takes the focus of a press between its controls or on a label, which would leave the box and close it before the click. -->
-  {#if open}<div class="float" id="{uid}-filters" role="group" aria-label={title} tabindex="-1" {@attach place}>{@render children()}</div>{/if}
+  {#if open}<div class="float" id="{uid}-filters" role="group" aria-label={title} tabindex="-1" out:leave {@attach place}>{@render children()}</div>{/if}
 </div>
 
 <style>
   .box{position:relative}
   .btn{position:relative}
-  .float{position:absolute;z-index:6;top:calc(100% + 8px);right:0;display:grid;gap:18px;width:min(24em,calc(100vw - 96px));max-height:min(30em,62vh);overflow-y:auto;overscroll-behavior:contain;padding:16px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);box-shadow:var(--shade);transform-origin:100% 0;outline:0;transition:opacity .167s var(--ease-out),transform .167s var(--ease-out)}
-  @starting-style{.float{opacity:0;transform:scale(.97)}}
-  .box:has(>.btn:focus-visible) .float{transition:none} /* what the keyboard opens is there at once */
+  .float{position:absolute;z-index:6;top:calc(100% + 8px);right:0;display:grid;gap:18px;width:min(24em,calc(100vw - 96px));max-height:min(30em,62vh);overflow-y:auto;overscroll-behavior:contain;padding:16px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);box-shadow:var(--shade);transform-origin:100% 0;outline:0;animation:arrive .34s var(--spring)}
   .float :global(b){display:block;margin:0 0 8px;font-weight:600}
 </style>

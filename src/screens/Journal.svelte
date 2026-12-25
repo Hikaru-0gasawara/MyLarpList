@@ -3,6 +3,7 @@
   import * as api from "../lib/api";
   import { dayBefore, formatDay, formatTime } from "../lib/dates";
   import { KINDS, onTypes } from "../lib/library";
+  import { arrive, glide, leave } from "../lib/motion";
   import Confirm from "../lib/parts/Confirm.svelte";
   import Cover from "../lib/parts/Cover.svelte";
   import Icon from "../lib/parts/Icon.svelte";
@@ -118,7 +119,7 @@
     </h2>
     <ul>
       {#each d.entries as e (e.work_id)}
-        <li class:ticket={e.ticket}>
+        <li class:ticket={e.ticket} in:arrive out:leave animate:glide>
           <div class="main">
             <span class="art"><Cover work={e} thumb /></span>
             <div class="text">

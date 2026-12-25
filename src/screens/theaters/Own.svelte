@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick } from "svelte";
   import * as api from "../../lib/api";
+  import { afterClose } from "../../lib/motion";
   import Confirm from "../../lib/parts/Confirm.svelte";
   import { ownCinemas, ownHere } from "../../lib/released.svelte";
   import { sentence, setSearch } from "../../lib/state.svelte";
@@ -60,7 +61,7 @@
 
 <button class="btn" title={x.ownHint} aria-haspopup="dialog" onclick={show}>{cinemas.length ? x.own : x.addOwn}</button>
 
-<dialog bind:this={dialog} aria-labelledby="{uid}-head" aria-describedby="{uid}-hint" onclose={() => ((open = false), (error = { at: 0, text: "" }))}>
+<dialog bind:this={dialog} aria-labelledby="{uid}-head" aria-describedby="{uid}-hint" onclose={(e) => afterClose(e, () => ((open = false), (error = { at: 0, text: "" })))}>
   {#if open}
     <div class="in">
       <h2 id="{uid}-head">{x.own}</h2>

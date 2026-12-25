@@ -1,6 +1,7 @@
 <script lang="ts" generics="T">
   import type { Snippet } from "svelte";
   import { drag } from "../drag";
+  import { arrive, glide, leave, still } from "../motion";
   import { byStep, rove } from "../roving";
   import { sized } from "../sized";
   import { t } from "../strings";
@@ -34,8 +35,7 @@
 
   function scroll(dir: 1 | -1) {
     if (!list) return;
-    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    list.scrollBy({ left: dir * list.clientWidth * 0.9, behavior: still ? "auto" : "smooth" });
+    list.scrollBy({ left: dir * list.clientWidth * 0.9, behavior: still() ? "auto" : "smooth" });
   }
   // The arrows are for the mouse, as the arrow keys do the same: a press leaves the focus where it was.
   const keep = (e: MouseEvent) => e.preventDefault();
@@ -45,7 +45,7 @@
 
 <div class="box">
   <ul class:low aria-label={label} bind:this={list} onscroll={check} {@attach sized(check)} use:drag use:rove={{ move: byStep(1, 0), set: (i) => (cur = i < items.length ? key(items[i], i) : END) }}>
-    {#each items as x, i (key(x, i))}<li>{@render item(x, i, i === at ? 0 : -1)}</li>{/each}
+    {#each items as x, i (key(x, i))}<li in:arrive out:leave animate:glide>{@render item(x, i, i === at ? 0 : -1)}</li>{/each}
     {#if all && ends}
       <li>
         <button class="poster all" data-i={items.length} tabindex={at === items.length ? 0 : -1} onclick={all.onopen}>
@@ -54,8 +54,8 @@
       </li>
     {/if}
   </ul>
-  {#if back}<button class="go prev" tabindex="-1" aria-hidden="true" onmousedown={keep} onclick={() => scroll(-1)}><Icon name="earlier" /></button>{/if}
-  {#if more}<button class="go next" tabindex="-1" aria-hidden="true" onmousedown={keep} onclick={() => scroll(1)}><Icon name="right" /></button>{/if}
+  {#if back}<button class="go prev" out:leave tabindex="-1" aria-hidden="true" onmousedown={keep} onclick={() => scroll(-1)}><Icon name="earlier" /></button>{/if}
+  {#if more}<button class="go next" out:leave tabindex="-1" aria-hidden="true" onmousedown={keep} onclick={() => scroll(1)}><Icon name="right" /></button>{/if}
 </div>
 
 <style>
@@ -67,7 +67,7 @@
   .low li:has(>.all){flex-basis:11em}
   li{position:relative;min-width:0} /* the box of what goes over a cover (PosterActions) */
   /* As high as the covers, over the one that the edge cuts, which fades into the page. */
-  .go{position:absolute;top:-6px;height:calc(var(--cover)*1.5 + 12px);width:64px;display:grid;align-items:center;padding:0 2px;border:0;color:var(--ink);transition:opacity .083s var(--ease-out)}
+  .go{position:absolute;top:-6px;height:calc(var(--cover)*1.5 + 12px);width:64px;display:grid;align-items:center;padding:0 2px;border:0;color:var(--ink);transition:opacity .2s var(--ease-out)}
   /* At the end of the title line above, not over the cards: there they would cover a +1. */
   .low~.go{top:calc(-2.3em - 2px);width:2.3em;height:2.3em;padding:0;justify-items:center;border-radius:calc(var(--r)*.6);background:none}
   .low~.go:hover{background:color-mix(in srgb,var(--ink) 10%,transparent)}
@@ -75,13 +75,14 @@
   .low~.next{right:0}
   .low~.prev{left:auto;right:2.5em}
   @starting-style{.go{opacity:0}}
-  .go :global(svg.ic){width:2em;height:2em;opacity:.75;transition:translate .16s var(--ease-out),opacity .16s}
+  .go:active :global(svg.ic){scale:.8}
+  .go :global(svg.ic){width:2em;height:2em;opacity:.75;transition:translate .3s var(--spring),scale .16s,opacity .16s}
   .go:hover :global(svg.ic){opacity:1}
   .prev{left:-6px;justify-items:start;background:linear-gradient(to left,transparent,var(--bg) 78%)}
   .next{right:-6px;justify-items:end;background:linear-gradient(to right,transparent,var(--bg) 78%)}
-  @media (hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference){
-    .prev:hover :global(svg.ic){translate:-3px}
-    .next:hover :global(svg.ic){translate:3px}
+  @media (hover:hover) and (pointer:fine){
+    :global([data-motion=on]) .prev:hover :global(svg.ic){translate:-3px}
+    :global([data-motion=on]) .next:hover :global(svg.ic){translate:3px}
   }
   .all .art{display:grid;place-content:center;justify-items:center;gap:4px;background:color-mix(in srgb,var(--ink) 6%,transparent);box-shadow:none;font-weight:600;transition:transform .16s var(--ease-out),background .16s}
   .low .all,.low .all .art{height:100%;aspect-ratio:auto}

@@ -50,6 +50,8 @@ class App {
   /** Every tag with its color: a work card only carries the names. */
   tags = $state.raw<Tag[]>([]);
   route = $state.raw<Route>({ screen: "library" });
+  /** Which way the person went to get here: a page that Back brings comes in from the other side. */
+  way = $state<"on" | "back">("on");
   /** The tab of the settings the person was last on: the menu opens it again. */
   settingsTab = $state<SettingsTab>("appearance");
   /** The version of the program, from Rust. */
@@ -251,6 +253,7 @@ function show(route: Route) {
 /** A new place: there is nothing to go forward to any more. */
 function open(route: Route) {
   future = [];
+  app.way = "on";
   show(route);
   app.search.text = "";
   app.search.adding = false;
@@ -276,6 +279,7 @@ function step(from: Place[], to: Place[]) {
   while (place && isGone(place)) place = from.pop();
   if (!place) return;
   to.push(here());
+  app.way = from === past ? "back" : "on";
   show(place.route);
   app.filters = { ...app.filters, ...place.filters };
   app.search.text = place.search.text;

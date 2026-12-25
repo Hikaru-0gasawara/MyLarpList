@@ -15,6 +15,7 @@ export const DEFAULTS: Settings = {
   corners: 12,
   cover_size: 148,
   card_topics: 3,
+  motion: "off", // jsdom animates nothing
   menu_side: "right",
   menu_hidden: false,
   brand: "both",

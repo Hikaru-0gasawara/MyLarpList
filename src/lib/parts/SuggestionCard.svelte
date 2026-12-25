@@ -3,6 +3,7 @@
   import { addAs, bookmark, changeStatus, hide } from "../adding";
   import { fromCatalog, reasonOf, warningText } from "../discover.svelte";
   import { statusName, workMeta } from "../library";
+  import { leave } from "../motion";
   import { app, go, keyOf } from "../state.svelte";
   import { t } from "../strings";
   import { highlights, type Suggestion } from "../suggest";
@@ -39,7 +40,7 @@
   {#if big}<div class="blurback" style:--h={hueOf(found.title)} style:--img={picture && `url(${JSON.stringify(picture)})`}></div>{/if}
   <!-- For the mouse: the title is the button for everyone. -->
   {#key keyOf(found)}
-    <button class="cv" class:next={keyOf(found) !== first} tabindex="-1" aria-hidden="true" onclick={open}>
+    <button class="cv" out:leave={{ opacity: 0, translate: "-70px 0", rotate: "-6deg" }} class:next={keyOf(found) !== first} tabindex="-1" aria-hidden="true" onclick={open}>
       {#if work}<Cover {work} />{:else}<Thumb source={found.source} url={found.thumb} type={fromCatalog(found) ? found.media_type : undefined} code={found.code} cover onpicture={(src) => (picture = src)}><Cover work={found} /></Thumb>{/if}
     </button>
   {/key}
@@ -79,9 +80,8 @@
   article{position:relative;isolation:isolate;overflow:hidden;height:100%;display:grid;grid-template-columns:92px minmax(0,1fr);gap:0 16px;align-items:start;padding:12px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r)}
   article:has(:global([role=menu])){z-index:10} /* over the cards that come after it */
   .cv{display:block;width:100%;aspect-ratio:2/3;padding:0;border:0;border-radius:calc(var(--r)*.6);overflow:hidden;background:var(--raise);box-shadow:var(--shade)}
-  .next{transition:opacity .167s var(--ease-out),transform .167s var(--ease-out)}
-  @starting-style{.next{opacity:0;transform:scale(.97)}}
-  article:has(:global(:focus-visible)) .cv{transition:none}
+  .next{animation:next .42s var(--spring)}
+  @keyframes next{from{opacity:0;translate:60px 0;rotate:5deg}} /* dealt from the right, as the one before goes to the left */
   .tx{min-width:0;display:grid;gap:6px;align-content:start}
   .top{display:flex;align-items:start;gap:8px}
   .top h2{flex:1;min-width:0;color:inherit}

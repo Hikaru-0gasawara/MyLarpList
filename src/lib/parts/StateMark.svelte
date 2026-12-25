@@ -14,7 +14,7 @@
 
 <style>
   .state{display:inline-block;flex:none;vertical-align:-.3em}
-  i{display:grid;place-items:center;width:1.45em;height:1.45em;border-radius:calc(var(--r)*.35);background:var(--b);color:var(--f)}
+  i{display:grid;place-items:center;width:1.45em;height:1.45em;border-radius:calc(var(--r)*.35);background:var(--b);color:var(--f);transition:background-color .3s,color .3s}
   i :global(svg.ic){width:1.05em;height:1.05em;stroke-width:2.4}
   .planned{--b:var(--st-planned);--f:#fff}
   .in_progress{--b:var(--st-in-progress);--f:#1d1300}

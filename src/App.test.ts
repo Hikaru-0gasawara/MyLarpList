@@ -86,6 +86,18 @@ test("nothing is drawn until everything was read", async () => {
   await vi.waitFor(() => expect(cards()).toHaveLength(4));
 });
 
+test("the open list of a select keeps its keys from the page around it, but not Back", async () => {
+  render(App);
+  const option = (await screen.findByRole("combobox", { name: t.search.type })).querySelector("option")!;
+  const heard = vi.fn();
+  document.body.addEventListener("keydown", heard, { once: true });
+  onTestFinished(() => document.body.removeEventListener("keydown", heard));
+  await fireEvent.keyDown(option, { key: "Escape" });
+  expect(heard).not.toHaveBeenCalled();
+  await fireEvent.keyDown(option, { key: "ArrowLeft", altKey: true });
+  expect(heard).toHaveBeenCalled();
+});
+
 test("the menu shows every type with its count, and marks the one that is open", async () => {
   await open();
   const menu = within(screen.getByRole("navigation"));

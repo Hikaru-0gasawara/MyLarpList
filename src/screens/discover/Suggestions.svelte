@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { arrive, glide, leave } from "../../lib/motion";
   import { askSuggested, kindOf, suggestionsOf, workOf } from "../../lib/discover.svelte";
   import AskedLine from "../../lib/parts/AskedLine.svelte";
   import SuggestionCard from "../../lib/parts/SuggestionCard.svelte";
@@ -32,7 +33,7 @@
   <AskedLine {answers} onagain={() => askSuggested(types, true)} />
   {#if list.length}
     <ul aria-label={t.discover.views.suggestions}>
-      {#each list.slice(0, app.limit) as s (keyOf(s.found))}<li><SuggestionCard suggestion={s} work={workOf(s.found)} /></li>{/each}
+      {#each list.slice(0, app.limit) as s (keyOf(s.found))}<li in:arrive out:leave animate:glide><SuggestionCard suggestion={s} work={workOf(s.found)} /></li>{/each}
     </ul>
   {:else if !waiting}
     <p class="none">{t.discover.noSuggestions(kind)}</p>

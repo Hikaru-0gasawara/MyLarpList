@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { tick } from "svelte";
+  import { tick, untrack } from "svelte";
   import { colorOf, filterWorks, flip, STATUSES, statusCounts, statusName, tagChoices, topicChoices, workTopics, type Filters } from "../lib/library";
+  import { arrive, glideAll, leave } from "../lib/motion";
   import Cover from "../lib/parts/Cover.svelte";
   import FilterButton from "../lib/parts/FilterButton.svelte";
   import FilterDialog, { type Group } from "../lib/parts/FilterDialog.svelte";
@@ -18,6 +19,12 @@
   const f = $derived(app.filters);
   const shown = $derived(shownWorks());
   const works = $derived(filterWorks(shown, f, app.settings));
+  const drawn = $derived(works.slice(0, app.limit));
+  let list = $state<HTMLElement>(); // where they are drawn
+  $effect.pre(() => {
+    void drawn;
+    glideAll(untrack(() => list));
+  });
   const counts = $derived(statusCounts(shown, f, app.settings));
   const anyOfType = $derived(shown.some((w) => f.type === "all" || w.media_type === f.type));
 
@@ -140,9 +147,9 @@
             <th scope="col">{columns.score}</th>
           </tr>
         </thead>
-        <tbody>
-          {#each works.slice(0, app.limit) as w (w.id)}
-            <tr>
+        <tbody bind:this={list}>
+          {#each drawn as w (w.id)}
+            <tr in:arrive={{ opacity: 0, translate: "0 10px" }}>
               <td><span class="thumb"><Cover work={w} thumb /></span></td>
               <th scope="row"><button data-work={w.id} onclick={() => go({ screen: "work", id: w.id })}>{w.title}</button></th>
               <td class="type">{t.types[w.media_type].one}</td>
@@ -156,8 +163,8 @@
       </table>
     </div>
   {:else}
-    <div class={f.view === "wall" ? "wall" : "posters"}>
-      {#each works.slice(0, app.limit) as work (work.id)}<Poster {work} wall={f.view === "wall"} badge={f.status === "all"} />{/each}
+    <div class={f.view === "wall" ? "wall" : "posters"} bind:this={list}>
+      {#each drawn as work (work.id)}<div out:leave><Poster {work} wall={f.view === "wall"} badge={f.status === "all"} /></div>{/each}
     </div>
   {/if}
 {/if}

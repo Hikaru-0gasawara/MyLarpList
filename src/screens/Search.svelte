@@ -3,6 +3,7 @@
   import { addAs, bookmark, changeStatus } from "../lib/adding";
   import * as api from "../lib/api";
   import { ofType, onTypes, searchWorks } from "../lib/library";
+  import { glideAll, leave } from "../lib/motion";
   import { whereSent } from "../lib/search";
   import { sourceName } from "../lib/sources";
   import FoundPoster from "../lib/parts/FoundPoster.svelte";
@@ -32,6 +33,12 @@
     return ofType(shownWorks(), app.search.type).filter((w) => ids.has(w.id) && !byText.includes(w) && !elsewhere(w));
   });
   const found = $derived([...byText, ...bySource]);
+  const drawn = $derived(found.slice(0, app.limit));
+  let list = $state<HTMLElement>(); // where they are drawn
+  $effect.pre(() => {
+    void drawn;
+    glideAll(untrack(() => list));
+  });
   const listed = $derived(found.length + shownWorks().filter(elsewhere).length); // with those that show in the rows below
   const byId = $derived(new Map(app.works.map((w) => [w.id, w]))); // for the covers of the works added, read once per change of the list
   const ROW = 20; // with the results, what is in the list is a row: Show all turns it into the grid
@@ -187,8 +194,8 @@
       {/snippet}
     </PosterRow>
   {:else}
-    <div class="posters">
-      {#each found.slice(0, app.limit) as work (work.id)}<Poster {work} badge={current} />{/each}
+    <div class="posters" bind:this={list}>
+      {#each drawn as work (work.id)}<div out:leave><Poster {work} badge={current} /></div>{/each}
     </div>
   {/if}
 {:else}

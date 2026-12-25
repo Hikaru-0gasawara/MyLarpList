@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { onTypes } from "../lib/library";
+  import { arrive, glide, leave, roll, when } from "../lib/motion";
   import Cover from "../lib/parts/Cover.svelte";
   import Icon from "../lib/parts/Icon.svelte";
   import PageTitle from "../lib/parts/PageTitle.svelte";
@@ -55,17 +56,17 @@
   <ul>
     {#each lines as line (line.work.id)}
       {@const { work, unit, done, total, soFar, caught, percent, left } = line}
-      <li>
+      <li in:arrive out:leave animate:glide>
         <button class="row" data-work={work.id} onclick={() => go({ screen: "work", id: work.id })}>
           <span class="art"><Cover {work} thumb /></span>
           <b>{work.title}</b>
           {#if total !== null && percent !== null && left !== null}
-            <span class="nums">{soFar ? t.progress.ofSoFar(done, total) : t.progress.of(done, total)}</span>
-            <span class="pct">{t.progress.percent(percent)}</span>
+            <span class="nums" {@attach when(done, roll)}>{soFar ? t.progress.ofSoFar(done, total) : t.progress.of(done, total)}</span>
+            <span class="pct" {@attach when(percent, roll)}>{t.progress.percent(percent)}</span>
             <span class="bar" aria-hidden="true"><i style:width="{percent}%"></i></span>
             <span class="dim">{unit ? leftOf(line) : ""}</span>
           {:else}
-            <span class="nums">{soFar && total !== null ? t.progress.ofSoFar(done, total) : unit ? t.units[unit](done) : ""}</span>
+            <span class="nums" {@attach when(done, roll)}>{soFar && total !== null ? t.progress.ofSoFar(done, total) : unit ? t.units[unit](done) : ""}</span>
             <span class="dim">{caught ? t.progress.caughtUp : unit && work.media_type !== "game" ? t.progress.noTotal : ""}</span>
           {/if}
         </button>

@@ -25,7 +25,7 @@
   <button class="btn ghost" onclick={back}><Icon name="back" />{t.back}</button>
   <div class="top">
     <div class="side">
-      <div class="art" class:square={["music", "podcast", "audiobook"].includes(work.media_type)}><Cover {work} src={cover} /></div>
+      <div class="art" data-cover class:square={["music", "podcast", "audiobook"].includes(work.media_type)}><Cover {work} src={cover} /></div>
       {@render side?.()}
     </div>
 

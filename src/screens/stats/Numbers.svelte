@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick } from "svelte";
+  import { afterClose, roll, when as follow } from "../../lib/motion";
   import { percentOf } from "../../lib/progress";
   import { dailyText } from "../../lib/spent";
   import { app } from "../../lib/state.svelte";
@@ -45,7 +46,7 @@
 
 {#snippet inside(x: Tile)}
   <span class="badge" aria-hidden="true"><Icon name={x.icon} /></span>
-  <span class="text"><span class="name dim">{x.name}{#if x.hint}<Icon name="right" />{/if}</span> <b>{x.value}</b></span>
+  <span class="text"><span class="name dim">{x.name}{#if x.hint}<Icon name="right" />{/if}</span> <b {@attach follow(x.value, roll)}>{x.value}</b></span>
 {/snippet}
 
 <section aria-labelledby={id}>
@@ -58,7 +59,7 @@
     {/each}
   </ul>
 
-  <dialog bind:this={dialog} aria-labelledby="{id}-t" onclose={() => (open = null)} onclick={(e) => e.target === dialog && dialog?.close()}>
+  <dialog bind:this={dialog} aria-labelledby="{id}-t" onclose={(e) => afterClose(e, () => (open = null))} onclick={(e) => e.target === dialog && dialog?.close()}>
     {#if tile}
       <div class="in">
         <div class="top"><Head id="{id}-t" icon={tile.icon} hue={tile.hue} title={tile.name} hint={tile.hint ?? ""} /></div>

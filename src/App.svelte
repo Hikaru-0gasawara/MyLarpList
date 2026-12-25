@@ -2,6 +2,7 @@
   import { MediaQuery } from "svelte/reactivity";
   import * as api from "./lib/api";
   import { FONTS } from "./lib/fonts";
+  import { answer, appear, fold, land, leave, leavePage, lift, pop, still, unfold, when } from "./lib/motion";
   import Icon from "./lib/parts/Icon.svelte";
   import PageTitle from "./lib/parts/PageTitle.svelte";
   import SideMenu from "./lib/parts/SideMenu.svelte";
@@ -33,8 +34,10 @@
 
   const NOTICE_MS = 6000;
   const UNDO_MS = 8000; // a notice with Undo has something to do in it
+  const AWAY = { opacity: 0, translate: "0 28px", scale: 0.94 };
   const CLOSE_MS = 2000; // a save that never answers keeps the window open no longer than this
   const light = new MediaQuery("prefers-color-scheme: light");
+  const calm = new MediaQuery("prefers-reduced-motion: reduce");
   let main = $state<HTMLElement>();
   let last: Route = app.route;
 
@@ -64,6 +67,9 @@
     app.prefersLight = light.current;
   });
 
+  // One theme melts into the next. Not the first one, which the program opens with.
+  let painted = false;
+  let repaint: ReturnType<typeof setTimeout> | undefined;
   // The colors of the theme go on the root, over the two palettes of app.css. The base picks color-scheme and the shadow.
   const VARS = { "--bg": "background", "--panel": "panel", "--ink": "text", "--accent": "accent", "--side": "sidebar", "--raise": "raised", "--line": "border", "--dim": "textMuted", "--on-accent": "textOnAccent", "--pop": "pop", "--on-pop": "textOnPop" } as const;
   $effect(() => {
@@ -71,8 +77,26 @@
     const { base, palette } = app.preview ? { base: app.preview.base, palette: derive(app.preview) } : resolve(app.settings, app.prefersLight);
     const root = document.documentElement;
     root.dataset.theme = base;
+    if (repaint) clearTimeout(repaint);
+    if (painted) root.dataset.repaint = "";
+    repaint = setTimeout(() => delete root.dataset.repaint, 400);
+    painted = true;
     for (const [property, key] of Object.entries(VARS)) root.style.setProperty(property, palette[key]);
   });
+
+  // Whether anything moves, for app.css and lib/motion.ts.
+  $effect.pre(() => {
+    if (!app.ready || app.problem) return;
+    const { motion } = app.settings;
+    document.documentElement.dataset.motion = motion === "windows" ? (calm.current ? "off" : "on") : motion;
+  });
+  $effect(answer);
+  $effect(appear);
+  /** The page goes along with the menu, which comes from its side and goes back to it. */
+  const beside = (el: HTMLElement, hidden: unknown) => {
+    const wide = (innerWidth > 900 ? 216 : 56) * (app.settings.menu_side === "right" ? 0 : 1);
+    el.animate({ translate: [`${hidden ? wide : -wide}px 0`, "0 0"] }, { duration: 340, easing: "cubic-bezier(.23,1,.32,1)" });
+  };
 
   // The look the person chose: set on the root, where the colors of the theme are.
   $effect(() => {
@@ -87,6 +111,17 @@
     root.style.setProperty("--num", FONTS[font].num);
   });
 
+  const coverOf = (x?: Element | null) => x?.querySelector(".art,.cv") ?? x?.closest("tr,li,article")?.querySelector(".art,.cv,.thumb");
+  const ofPage = () => main?.querySelector("[data-cover]"); // the one at the top of the page of a work
+  // Before the page goes: its cover goes along, the one that was pressed or the one of the page.
+  $effect.pre(() => {
+    const { route } = app;
+    if (route === last || !main || still()) return;
+    leavePage(main, app.way === "back");
+    const pressed = document.activeElement?.closest("[data-work],[data-found]");
+    lift((route.screen === "work" || route.screen === "found") && pressed ? coverOf(pressed) : last.screen === "work" || last.screen === "found" ? ofPage() : null);
+  });
+
   // After each navigation, and after each change in the text of the search, put scroll and focus where they belong.
   $effect(() => {
     const { route } = app;
@@ -99,6 +134,7 @@
     const opened = used(from);
     last = route;
     kept = route.screen === "work" || route.screen === "canvas" ? { from, to: app.scroll } : null;
+    if (route.screen !== "work") land(ofPage() ?? coverOf(opened));
     // When the control that was used went away with its screen, the keyboard would start over from the top.
     if (document.activeElement !== document.body && document.activeElement !== main) return;
     (opened ?? landing())?.focus({ preventScroll: true });
@@ -117,6 +153,7 @@
   /** The page of a work reads it first, and so do a Canvas and the list of them: only then is there what was used on it, and the height to scroll to. */
   let kept: { from: string; to: number } | null = null;
   function onread() {
+    land(ofPage());
     if (!kept || !main) return;
     const { from, to } = kept;
     kept = null;
@@ -186,6 +223,8 @@
     else if (move === back) dialog.close(); // a window over the page is not a place: Back only takes it away, and Forward would lose what was typed in it
   }
   const onWalkKey = (e: KeyboardEvent) => walk(e, { BrowserBack: back, BrowserForward: forward, ...(e.altKey && !e.ctrlKey && !e.shiftKey && { ArrowLeft: back, ArrowRight: forward }) }[e.key]);
+  // The open list of a select keeps its keys: the arrows walk its options, and Esc closes it and nothing around it.
+  const inList = (e: KeyboardEvent) => e.target instanceof HTMLOptionElement && !e.altKey && !e.ctrlKey && e.stopPropagation();
   // Ctrl+Z is of what was done last: of the notice, or of the text typed after it. A Canvas undoes what was done in it.
   let typed = false;
   $effect(() => {
@@ -207,7 +246,7 @@
 
 <!-- A file dropped anywhere else would open in the window, in place of the program. -->
 <!-- What is typed or drawn after the warning is not what it was about: the next close warns again. The title bar is of Windows, so a second click on its X is not heard here. -->
-<svelte:document oninput={() => (warned = false)} onpointerdown={() => (warned = false)} ondragover={(e) => e.dataTransfer?.types.includes("Files") && e.preventDefault()} ondrop={(e) => e.dataTransfer?.types.includes("Files") && e.preventDefault()} />
+<svelte:document onkeydowncapture={inList} oninput={() => (warned = false)} onpointerdown={() => (warned = false)} ondragover={(e) => e.dataTransfer?.types.includes("Files") && e.preventDefault()} ondrop={(e) => e.dataTransfer?.types.includes("Files") && e.preventDefault()} />
 <svelte:window oninput={() => (typed = true)} onkeydown={onKey} onmouseup={onMouse} />
 
 {#snippet dismiss(action: () => void)}
@@ -223,16 +262,16 @@
   <p class="sr" role="status">{app.said}</p>
   <div class="app" data-side={app.settings.menu_side}>
     {#if !app.settings.menu_hidden}<SideMenu />{/if}
-    <div class="col">
+    <div class="col" {@attach when(app.settings.menu_hidden, beside)}>
       <TopBar />
       {#if app.backupProblem}
-        <div class="banner" role="status">
+        <div class="banner" role="status" in:unfold out:fold>
           <Icon name="warning" />
           <p><b>{t.backupProblem}</b> {app.backupProblem}</p>
           {@render dismiss(() => ((app.backupProblem = null), landing()?.focus({ preventScroll: true })))}
         </div>
       {/if}
-      <main tabindex="-1" class:whole={app.route.screen === "canvas" && app.route.id} bind:this={main} onscroll={(e) => onScroll(e.currentTarget)} onfocusin={(e) => onScroll(e.currentTarget)}>
+      <main tabindex="-1" data-way={app.way} class:whole={app.route.screen === "canvas" && app.route.id} bind:this={main} onscroll={(e) => onScroll(e.currentTarget)} onfocusin={(e) => onScroll(e.currentTarget)}>
         {#if app.route.screen === "work"}
           {#key app.route.id}<WorkPage id={app.route.id} {onread} />{/key}
         {:else if app.route.screen === "found"}
@@ -288,7 +327,7 @@
         if (e.relatedTarget || document.hasFocus()) focusIn = false;
       }}>
       {#if app.toast?.kind === "notice"}
-        <div class="toast">
+        <div class="toast" out:leave={AWAY} {@attach when(app.toast, pop)}>
           <p>{app.toast.text}{#if app.toast.undo}<span class="sr">{` ${t.undoAt}`}</span>{/if}</p>
           {#if app.toast.undo}<button class="btn" title={t.withKey(t.undo, "Ctrl+Z")} onclick={undo}>{t.undo}</button>{/if}
         </div>
@@ -296,7 +335,7 @@
     </div>
     <div role="alert">
       {#if app.toast?.kind === "error"}
-        <div class="toast">
+        <div class="toast" out:leave={AWAY} {@attach when(app.toast, pop)}>
           <Icon name="warning" />
           <p>{app.toast.text}</p>
           {@render dismiss(() => (app.toast = null))}
@@ -307,7 +346,7 @@
 {/if}
 
 <style>
-  .app{display:flex;height:100%}
+  .app{display:flex;height:100%;overflow:clip}
   .col{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0}
   main{position:relative;flex:1;min-height:0;overflow:auto;scrollbar-gutter:stable;padding:26px 30px 70px;outline:0;scroll-padding-bottom:7em} /* what gets the focus stays above the notices */
   .whole{padding:0!important;overflow:hidden;scrollbar-gutter:auto}
@@ -318,10 +357,9 @@
   .x{display:grid;border:0;background:none;padding:6px;border-radius:calc(var(--r)*.6);color:var(--dim)}
   .x:hover{background:var(--raise);color:var(--ink)}
   .toasts{position:fixed;inset:auto 14px 20px;display:grid;justify-items:center;pointer-events:none;z-index:9}
-  .toast{pointer-events:auto;max-width:560px;min-height:44px;padding:8px 10px 8px 16px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);box-shadow:var(--shade);transition:opacity .167s var(--ease-out),transform .167s var(--ease-out)}
-  /* It comes in from below. One that takes the place of another is the same box, and stays still. */
-  @starting-style{.toast{opacity:0;transform:translateY(8px)}}
-  :global(body:has(:focus-visible)) .toast{transition:none} /* nothing that the keyboard starts moves */
+  .toast{pointer-events:auto;max-width:560px;min-height:44px;padding:8px 10px 8px 16px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);box-shadow:var(--shade);animation:toast .5s var(--spring)}
+  /* It comes in from below, and goes back there. One that takes the place of another is the same box, which beats. */
+  @keyframes toast{from{opacity:0;translate:0 40px;scale:.9}}
   [role=status] .toast:not(:has(.btn)){padding-right:16px}
   [role=alert] .toast{border-color:#d8412f}
   [role=alert] .toast>:global(.ic){color:#e5604f}

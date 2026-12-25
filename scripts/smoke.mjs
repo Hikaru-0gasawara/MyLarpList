@@ -155,12 +155,19 @@ check(healthy, "a date field keeps its focus ring while its calendar button has 
 
 // A real click in the middle of the first element that matches and whose text starts with `text`.
 const click = async (evaluate, send, selector, text = "") => {
-  const at = await evaluate(`(() => {
-    const e = [...document.querySelectorAll(${JSON.stringify(selector)})].find((e) => e.textContent.trim().startsWith(${JSON.stringify(text)}));
+  // As a person does, it presses what has come to rest and is in sight, not still under what opens over it: `inert` is the picture of something that is going away.
+  const at = await evaluate(`(async () => {
+    const rest = () => new Promise((r) => setTimeout(r, 34));
+    const find = () => [...document.querySelectorAll(${JSON.stringify(selector)})].find((e) => !e.closest("[inert]") && e.textContent.trim().startsWith(${JSON.stringify(text)}));
+    for (let i = 0; i < 30 && !find(); i++) await rest();
+    const e = find();
     if (!e) return null;
-    e.scrollIntoView({ block: "center" });
-    const r = e.getBoundingClientRect();
-    return [r.x + r.width / 2, r.y + r.height / 2];
+    const middle = () => { e.scrollIntoView({ block: "center" }); const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; };
+    for (let [i, was] = [0, null]; i < 60 && (String(was) !== String(middle()) || !e.contains(document.elementFromPoint(...was))); i++) {
+      was = middle();
+      await rest();
+    }
+    return middle();
   })()`);
   if (!at) throw new Error(`nothing to click: ${selector} ${text}`);
   const [x, y] = at;
@@ -172,7 +179,7 @@ const option = async (evaluate, send, selector, text) => {
   await click(evaluate, send, ".tools .btn", "Options");
   await until(evaluate, "!!document.querySelector('.tools .float')");
   await click(evaluate, send, `.tools .float ${selector}`, text);
-  if (await evaluate("!!document.querySelector('.tools .float')")) await press(send, "Escape", 27);
+  if (await evaluate("!!document.querySelector('.tools .float:not([inert])')")) await press(send, "Escape", 27);
 };
 const FUNNEL = "main .btn.sq[aria-haspopup=dialog]";
 // Checks these in the window of the filters, and applies them.
@@ -280,7 +287,7 @@ check(closed, "Letters shows A- on the card of Hereditary, and 0 to 10 shows 9.2
 
 check(closed, "a tier is added in Settings and stored with its name, and removed again", async (evaluate, _dir, send) => {
   if (!(await settings(evaluate, send, "Scores"))) return false;
-  const rows = `document.querySelectorAll(".tier").length`;
+  const rows = `document.querySelectorAll(".tier:not([inert] *)").length`; // not those of the page that is still fading
   const before = await evaluate(rows);
   await evaluate(`document.querySelector(".add input").focus()`);
   await type(send, "5");
@@ -674,7 +681,7 @@ check(suggesting, "Discover suggests from the scores, a hidden work leaves it, c
 
 check(suggesting, "New releases shows the lists that were kept, each work with its day", async (evaluate, _dir, send) => {
   await click(evaluate, send, "nav button", "Discover");
-  if (!(await until(evaluate, `${heading("Discover")} && !!document.querySelector("main .seg")`))) return false;
+  if (!(await until(evaluate, `${heading("Discover")} && !!document.querySelector("main:not([inert]) .seg")`))) return false;
   await click(evaluate, send, "main .seg button", "New releases");
   const lists = `[...document.querySelectorAll("main section h2")].map((h) => h.textContent).join()`;
   return until(evaluate, `${lists} === "Movies in theaters,Movies coming soon,Series: premieres and new seasons,Books people are reading this week" && document.querySelector("main").textContent.includes("New season, ")`);
@@ -855,6 +862,7 @@ check(big, "the first card is painted within 2 s of starting the program", async
 });
 
 check(big, "a topic filter", async (evaluate, _dir, send) => {
+  if (!(await library(evaluate, send))) return false;
   await click(evaluate, send, FUNNEL);
   await sleep(400);
   await click(evaluate, send, "dialog[open] label", "Horror");
@@ -866,7 +874,7 @@ check(big, "the same topic off, back to every work", async (evaluate, _dir, send
 
 check(big, "the first letter in the search, which every work matches", async (evaluate, _dir, send) => {
   await press(send, "k", 75, CTRL);
-  return (await timed(evaluate, "keydown", () => letter(send, "a", 65))) && until(evaluate, `document.querySelector("h2 .n")?.textContent === "${BIG}"`);
+  return (await timed(evaluate, "keydown", () => letter(send, "a", 65))) && until(evaluate, `document.querySelector("h2 .n")?.textContent === "${BIG.toLocaleString("en")}"`);
 });
 
 check(big, "erasing it, back to every work", async (evaluate, _dir, send) =>
@@ -880,6 +888,7 @@ check(big, "Back to a work of the second page, to the same place and card", asyn
   // To the end of the first page (200 works, PAGE in state.svelte.ts), which brings the second.
   await evaluate("(() => { const main = document.querySelector('main'); main.scrollTop = main.scrollHeight; })()");
   if (!(await until(evaluate, "document.querySelectorAll('[data-work]').length > 250"))) return false;
+  await sleep(700); // they have come to their places
   const [id, scroll] = await evaluate(`(() => {
     const card = document.querySelectorAll("[data-work]")[250];
     card.scrollIntoView({ block: "center" });

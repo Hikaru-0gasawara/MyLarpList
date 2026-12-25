@@ -74,5 +74,5 @@
   .paper>:global(.ic){width:2.4em;height:2.4em;stroke-width:1.2;color:var(--dim)}
   .art{position:relative;flex:0 1 4.4em;aspect-ratio:2/3;border-radius:calc(var(--r)*.5);overflow:hidden;background:var(--raise);box-shadow:0 0 0 1px var(--panel),0 8px 18px -10px #000a;transform:translateY(-.55em);transition:transform .2s var(--ease-out)}
   .art:nth-child(even){transform:translateY(.55em)}
-  @media (hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference){li button:hover .art{transform:translateY(-.25em)}li button:hover .art:nth-child(even){transform:translateY(.25em)}}
+  @media (hover:hover) and (pointer:fine){:global([data-motion=on]) li button:hover .art{transform:translateY(-.25em)}:global([data-motion=on]) li button:hover .art:nth-child(even){transform:translateY(.25em)}}
 </style>

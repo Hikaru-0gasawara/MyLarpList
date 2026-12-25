@@ -2,6 +2,7 @@ import { tick } from "svelte";
 import * as api from "./api";
 import { closeNews, hiddenBy } from "./discover.svelte";
 import { statusName } from "./library";
+import { burst } from "./motion";
 import { sourceName } from "./sources";
 import { addResult, app, dropWork, fail, inOrder, keyOf, landing, notify, refreshWorks } from "./state.svelte";
 import { t } from "./strings";
@@ -18,6 +19,7 @@ async function addFound(f: Found, status: Status, said: string) {
   try {
     const { id, existing, missed } = await addResult(f, status);
     if (existing) return notify(t.found.already(f.title));
+    burst(document.querySelector(`[data-found="${CSS.escape(keyOf(f))}"]`)?.closest("li,article")?.querySelector(".art,.cv"));
     // Once the person left, even if they came back, or searched again, no Undo.
     notify(missed.length ? t.found.missed(missed.map(sourceName).join(", ")) : said, mine === app.search.answers ? () => undo(keyOf(f), id) : undefined);
   } catch (error) {
