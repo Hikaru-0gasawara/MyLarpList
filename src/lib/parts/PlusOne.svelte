@@ -38,24 +38,45 @@
 
 {#if shown}
   <button class="plus" class:cover class:over class:hit={hits && !over} data-plus={work.id} tabindex={tab} aria-label={over ? t.progress.finishOf(work.title) : t.progress.markOf(work.title, mark)} title={over ? undefined : mark} onclick={press} onkeydown={(e) => e.repeat && e.key === "Enter" && e.preventDefault()}>
-    <span class="says">{over ? t.progress.finish : t.progress.plusOne}</span>
-    <span class="ok"><Icon name="check" /></span>
+    <span class="face">
+      <span class="says">{over ? t.progress.finish : t.progress.plusOne}</span>
+      <span class="ok"><Icon name="check" /></span>
+    </span>
+    {#key hits}{#if hits && !over}<span class="burst"></span>{/if}{/key}
   </button>
 {/if}
 
 <style>
-  .plus{display:grid;place-items:center;min-width:3.5em;height:2.5em;padding:0 .9em;overflow:hidden;border:1px solid transparent;border-radius:99px;background:color-mix(in srgb,var(--ink) 14%,transparent);color:var(--ink);font:600 1em/1 var(--num);transition:opacity .14s,background .14s,color .14s,transform .16s var(--ease-out)}
-  .over{background:var(--ink);color:var(--bg)}
-  .cover{position:absolute;top:8px;right:8px;background:#0b0c10d9;color:#fff;box-shadow:0 2px 8px #0009;opacity:0}
+  /* A face with two layers of color behind it, one on each side. They open under the pointer, close under the press and spring back.
+     Marked and finished turn the face to the third color, so that a press is seen with the motion of Windows off too. */
+  .plus{--split:.22em;--face:var(--ink);--on:var(--bg);--right:var(--pop);--spring:cubic-bezier(.34,1.8,.5,1);position:relative;isolation:isolate;min-width:3.3em;height:2.4em;padding:0;border:0;border-radius:calc(var(--r)*.9);background:none;color:var(--on);font:700 1.07em/1 var(--num);outline-offset:.4em;transition:opacity .14s}
+  .plus::before,.plus::after{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;background:var(--accent);transform:translateX(calc(var(--split)*-1));transition:transform .25s var(--spring)}
+  .plus::after{background:var(--right);transform:translateX(var(--split))}
+  .face{display:grid;place-items:center;height:100%;padding:0 .65em;overflow:hidden;border:1px solid transparent;border-radius:inherit;background:var(--face);transition:transform .25s var(--spring)}
+  .plus:hover{--split:.38em}
+  .plus:active{--split:0em}
+  .hit,.over{--face:var(--pop);--on:var(--on-pop);--right:var(--ink)}
+  .cover{position:absolute;top:8px;right:12px;opacity:0}
+  .cover::before,.cover::after{box-shadow:0 2px 10px #000b}
   :global(li:is(:hover,:has(:focus-visible))) .cover{opacity:1}
   @media (hover:none),(any-pointer:coarse){.cover{opacity:1}} /* a finger never hovers, and would press what it cannot see */
-  .plus:hover{background:var(--pop);color:var(--on-pop)}
-  @media (prefers-reduced-motion:no-preference){.plus:active{transform:scale(.94)}}
-  /* The two faces are one over the other: the check comes up as the +1 leaves, and what the keyboard pressed changes at once. */
-  span{grid-area:1/1;transition:opacity .167s,transform .167s var(--ease-out)}
-  .ok{opacity:0;transform:translateY(70%)}
+  /* The two words are one over the other: the check pops in as the +1 leaves. */
+  .says,.ok{grid-area:1/1;transition:opacity .167s,transform .25s var(--spring)}
+  .ok{opacity:0;transform:scale(.3) rotate(-30deg)}
   .hit .ok{opacity:1;transform:none}
   .hit .says{opacity:0;transform:translateY(-70%)}
-  .plus:focus-visible span{transition:none}
-  .ok :global(svg.ic){display:block;width:1.35em;height:1.35em;stroke-width:2.6}
+  .ok :global(svg.ic){display:block;width:1.35em;height:1.35em;stroke-width:3}
+  /* A ring and eight dots that fly out from behind the button, again at each press. */
+  .burst{display:none;position:absolute;inset:0;z-index:-1;border-radius:inherit;pointer-events:none}
+  .burst::before{content:"";position:absolute;inset:0;border:2px solid var(--pop);border-radius:inherit;animation:ring .4s var(--ease-out) both}
+  .burst::after{content:"";position:absolute;left:50%;top:50%;width:.38em;height:.38em;margin:-.19em;border-radius:50%;box-shadow:.2em -1.9em var(--accent),1.5em -1.65em 0 -.03em var(--pop),2.3em -.3em var(--accent),1.7em 1.6em var(--pop),-.1em 1.95em 0 -.03em var(--accent),-1.6em 1.5em var(--pop),-2.35em .2em 0 -.03em var(--accent),-1.4em -1.7em var(--pop);animation:dots .55s var(--ease-out) both}
+  @keyframes ring{from{opacity:.9;transform:none}to{opacity:0;transform:scale(1.35,1.6)}}
+  @keyframes dots{from{opacity:1;transform:scale(.3)}55%{opacity:1}to{opacity:0;transform:none}}
+  @media (prefers-reduced-motion:no-preference){
+    .plus:active .face{transform:scale(.9)}
+    .burst{display:block}
+  }
+  /* What the keyboard pressed changes at once. */
+  .plus:focus-visible :is(.face,.says,.ok),.plus:focus-visible::before,.plus:focus-visible::after{transition:none}
+  .plus:focus-visible .burst{display:none}
 </style>
