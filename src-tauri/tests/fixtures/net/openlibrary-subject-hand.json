@@ -1,0 +1,8 @@
+{
+  "numFound": 3,
+  "docs": [
+    { "key": "/works/OL900000001W", "title": "Example of Sand", "author_name": ["Example Author"], "first_publish_year": 1965, "cover_i": 1, "subject": ["Deserts", "Politics", "Fiction, science fiction, general", "Science fiction"] },
+    { "key": "/works/OL900000002W", "title": "Example of Wizards", "author_name": ["Example Author"], "first_publish_year": 1997, "cover_i": 2, "subject": ["Fantasy", "Magic", "Friendship", "Ghosts", "Schools", "Science fiction"] },
+    { "key": "/works/OL900000003W", "title": "Example without Subjects", "first_publish_year": 2001 }
+  ]
+}

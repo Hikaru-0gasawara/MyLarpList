@@ -1,0 +1,69 @@
+{
+ "result": "ok",
+ "data": [
+  {
+   "id": "00000000-0000-0000-0000-000000000001",
+   "type": "manga",
+   "attributes": {
+    "title": {
+     "ja-ro": "Roma Only Example"
+    },
+    "altTitles": [
+     {
+      "fr": "Exemple"
+     },
+     {
+      "en": "English Alt Example"
+     },
+     {
+      "ja-ro": "Roma Alt"
+     }
+    ],
+    "contentRating": "safe",
+    "year": null
+   },
+   "relationships": []
+  },
+  {
+   "id": "00000000-0000-0000-0000-000000000002",
+   "type": "manga",
+   "attributes": {
+    "title": {
+     "ja": "Nihongo Only"
+    },
+    "altTitles": [],
+    "contentRating": "suggestive",
+    "year": 2020
+   },
+   "relationships": [
+    {
+     "id": "a1",
+     "type": "author",
+     "attributes": {
+      "name": "Author One"
+     }
+    },
+    {
+     "id": "a2",
+     "type": "author",
+     "attributes": {
+      "name": "Author Two"
+     }
+    }
+   ]
+  },
+  {
+   "id": "00000000-0000-0000-0000-000000000003",
+   "type": "manga",
+   "attributes": {
+    "title": {
+     "en": "Erotica Example"
+    },
+    "altTitles": [],
+    "contentRating": "erotica",
+    "year": 2021
+   },
+   "relationships": []
+  }
+ ]
+}

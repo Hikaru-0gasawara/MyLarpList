@@ -1,0 +1,85 @@
+{
+ "results": [
+  {
+   "record": {
+    "series_id": 1,
+    "title": "Novel Example",
+    "type": "Novel",
+    "year": "2010",
+    "genres": [
+     {
+      "genre": "Fantasy"
+     }
+    ],
+    "image": {
+     "url": {
+      "thumb": "https://cdn.mangaupdates.com/image/thumb/n.jpg"
+     }
+    }
+   }
+  },
+  {
+   "record": {
+    "series_id": 2,
+    "title": "Smut Example",
+    "type": "Manga",
+    "year": "2011",
+    "genres": [
+     {
+      "genre": "Drama"
+     },
+     {
+      "genre": "Smut"
+     }
+    ],
+    "image": {
+     "url": {
+      "thumb": null
+     }
+    }
+   }
+  },
+  {
+   "record": {
+    "series_id": 3,
+    "title": "Hentai Example",
+    "type": "Manga",
+    "year": null,
+    "genres": [
+     {
+      "genre": "Hentai"
+     }
+    ],
+    "image": null
+   }
+  },
+  {
+   "record": {
+    "series_id": 4,
+    "title": "Adult Example",
+    "type": "Manhwa",
+    "year": "2012",
+    "genres": [
+     {
+      "genre": "Adult"
+     }
+    ],
+    "image": null
+   }
+  },
+  {
+   "record": {
+    "series_id": 5,
+    "title": "Plain Example",
+    "type": "Manga",
+    "year": "2013",
+    "genres": [
+     {
+      "genre": "Comedy"
+     }
+    ],
+    "image": null
+   }
+  }
+ ]
+}

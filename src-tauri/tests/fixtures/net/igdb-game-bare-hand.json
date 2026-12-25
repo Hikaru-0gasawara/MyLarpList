@@ -1,0 +1,1 @@
+[ { "name": "game", "result": [ { "id": 12, "name": "Example Quest II", "storyline": "The hero goes back.", "first_release_date": 4102358400, "release_dates": [ { "id": 3, "date": 4102358400, "date_format": 2 } ], "rating": 90.0, "rating_count": 0 } ] }, { "name": "time", "result": [] }, { "name": "cast", "result": [] } ]

@@ -1,0 +1,119 @@
+{
+ "response": {
+  "metadata": {
+   "total_matching_records": 3,
+   "start": 0,
+   "count": 3
+  },
+  "store_items": [
+   {
+    "appid": 4435490,
+    "id": 4435490,
+    "success": 1,
+    "visible": true,
+    "name": "Call of Duty®: Modern Warfare® 4",
+    "type": 0,
+    "tagids": [
+     1774,
+     19,
+     1663,
+     3859,
+     4182,
+     1742,
+     3839,
+     4145
+    ],
+    "release": {
+     "steam_release_date": 1792728000
+    },
+    "basic_info": {
+     "developers": [
+      {
+       "name": "Infinity Ward"
+      },
+      {
+       "name": "Beenox"
+      },
+      {
+       "name": "Digital Legends"
+      },
+      {
+       "name": "Activision Shanghai"
+      },
+      {
+       "name": "Raven Software"
+      },
+      {
+       "name": "Treyarch"
+      },
+      {
+       "name": "Sledgehammer Games"
+      },
+      {
+       "name": "High Moon Studios"
+      }
+     ]
+    },
+    "assets": {}
+   },
+   {
+    "appid": 730,
+    "id": 730,
+    "success": 1,
+    "visible": true,
+    "name": "Counter-Strike 2",
+    "type": 0,
+    "tagids": [
+     1663,
+     1774,
+     3859,
+     3878,
+     19,
+     5711,
+     5055,
+     1708
+    ],
+    "release": {
+     "steam_release_date": 1345568400
+    },
+    "basic_info": {
+     "developers": [
+      {
+       "name": "Valve"
+      }
+     ]
+    },
+    "assets": {}
+   },
+   {
+    "appid": 2272360,
+    "id": 2272360,
+    "success": 1,
+    "visible": true,
+    "name": "Warhammer 40,000: Dawn of War IV",
+    "type": 0,
+    "tagids": [
+     9,
+     1676,
+     1685,
+     1723,
+     3813,
+     4191,
+     4145,
+     19
+    ],
+    "release": {
+     "steam_release_date": 1796313593
+    },
+    "basic_info": {
+     "developers": [
+      {
+       "name": "KING Art"
+      }
+     ]
+    },
+    "assets": {}
+   }
+  ]
+ }
+}

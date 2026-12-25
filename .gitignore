@@ -1,0 +1,22 @@
+.superpowers/
+node_modules/
+dist/
+src-tauri/target/
+src-tauri/gen/
+
+# Local keys for development and live checks. Never commit them.
+.env
+.env.*
+
+# Files that usually hold secrets or real data. None belong in this public repo.
+*.pem
+*.key
+*.pfx
+*.p12
+.npmrc
+*.db
+*.sqlite
+*.sqlite3
+.claude/settings.local.json
+Thumbs.db
+desktop.ini

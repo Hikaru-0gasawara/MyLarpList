@@ -1,0 +1,24 @@
+{
+ "books": [
+  {
+   "id": "2",
+   "title": "Tom &amp; Jerry",
+   "description": null,
+   "copyright_year": "0",
+   "totaltimesecs": 0,
+   "authors": [],
+   "coverart_jpg": null,
+   "sections": [
+    {
+     "section_number": "1",
+     "title": "Chapter 1",
+     "readers": [
+      {
+       "display_name": "Only One"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

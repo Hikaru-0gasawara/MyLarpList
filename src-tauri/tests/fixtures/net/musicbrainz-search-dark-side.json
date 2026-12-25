@@ -1,0 +1,90 @@
+{
+ "count": 1101067,
+ "offset": 0,
+ "release-groups": [
+  {
+   "id": "f5093c06-23e3-404f-aeaa-40f72885ee3a",
+   "title": "The Dark Side of the Moon",
+   "primary-type": "Album",
+   "first-release-date": "1973-03-24",
+   "artist-credit": [
+    {
+     "name": "Pink Floyd"
+    }
+   ]
+  },
+  {
+   "id": "0976d35d-e860-3d46-b5dc-31fa26d679d9",
+   "title": "Dark Side of the Moon",
+   "primary-type": "Single",
+   "first-release-date": "2005-04-02",
+   "artist-credit": [
+    {
+     "name": "Ernesto vs. Bastian"
+    }
+   ]
+  },
+  {
+   "id": "2e4fb3a5-3e47-3e2a-bdd4-888944793e7c",
+   "title": "The Dark Side of the Moon Live 1974",
+   "primary-type": "Album",
+   "secondary-types": [
+    "Live"
+   ],
+   "first-release-date": "1989",
+   "artist-credit": [
+    {
+     "name": "Pink Floyd"
+    }
+   ]
+  },
+  {
+   "id": "e5462df5-af44-41bd-a5b7-df9824aa85ff",
+   "title": "The Dark Side of the Moon",
+   "primary-type": "Album",
+   "first-release-date": "2009-12-22",
+   "artist-credit": [
+    {
+     "name": "The Flaming Lips",
+     "joinphrase": " & "
+    },
+    {
+     "name": "Stardeath and White Dwarfs",
+     "joinphrase": " with "
+    },
+    {
+     "name": "Henry Rollins",
+     "joinphrase": " & "
+    },
+    {
+     "name": "Peaches"
+    }
+   ]
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000001",
+   "title": "The Moon Read Aloud",
+   "primary-type": "Other",
+   "secondary-types": [
+    "Audiobook"
+   ],
+   "first-release-date": "2001",
+   "artist-credit": [
+    {
+     "name": "A Reader"
+    }
+   ]
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000002",
+   "title": "The Moon on the Radio",
+   "primary-type": "Broadcast",
+   "first-release-date": "2001",
+   "artist-credit": [
+    {
+     "name": "A Station"
+    }
+   ]
+  }
+ ]
+}

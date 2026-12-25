@@ -1,0 +1,260 @@
+{
+ "data": [
+  {
+   "id": "12",
+   "type": "anime",
+   "attributes": {
+    "titles": {
+     "en": "One Piece",
+     "en_jp": "One Piece",
+     "ja_jp": "ONE PIECE"
+    },
+    "canonicalTitle": "One Piece",
+    "startDate": "1999-10-20",
+    "endDate": null,
+    "nextRelease": "2026-12-27T09:30:00.000+09:00",
+    "tba": null,
+    "status": "current",
+    "subtype": "TV",
+    "episodeCount": null,
+    "nsfw": false,
+    "ageRating": "PG",
+    "posterImage": {
+     "small": "https://media.kitsu.app/anime/poster_images/12/small.jpg"
+    }
+   },
+   "relationships": {
+    "categories": {
+     "data": [
+      {
+       "type": "categories",
+       "id": "11"
+      },
+      {
+       "type": "categories",
+       "id": "170"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "43740",
+   "type": "anime",
+   "attributes": {
+    "titles": {
+     "en": "Holo Graffiti",
+     "en_jp": "Holo no Graffiti",
+     "ja_jp": "ホロのぐらふぃてぃ"
+    },
+    "canonicalTitle": "Holo no Graffiti",
+    "startDate": "2019-05-05",
+    "endDate": null,
+    "nextRelease": null,
+    "tba": null,
+    "status": "current",
+    "subtype": "ONA",
+    "episodeCount": null,
+    "nsfw": false,
+    "ageRating": "PG",
+    "posterImage": {
+     "small": "https://media.kitsu.app/anime/poster_images/43740/small.jpg"
+    }
+   },
+   "relationships": {
+    "categories": {
+     "data": [
+      {
+       "type": "categories",
+       "id": "73"
+      },
+      {
+       "type": "categories",
+       "id": "160"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "49054",
+   "type": "anime",
+   "attributes": {
+    "titles": {
+     "en": "Rock is a Lady’s Modesty",
+     "en_jp": "Rock wa Lady no Tashinami Deshite",
+     "ja_jp": "ロックは淑女の嗜みでして"
+    },
+    "canonicalTitle": "Rock wa Lady no Tashinami Deshite",
+    "startDate": "2025-04-03",
+    "endDate": null,
+    "nextRelease": null,
+    "tba": null,
+    "status": "current",
+    "subtype": "TV",
+    "episodeCount": 13,
+    "nsfw": false,
+    "ageRating": "PG",
+    "posterImage": {
+     "small": "https://media.kitsu.app/anime/49054/poster_image/small-c3345ce65ebaec84dbf608c3490c9510.jpeg"
+    }
+   },
+   "relationships": {
+    "categories": {
+     "data": [
+      {
+       "type": "categories",
+       "id": "244"
+      },
+      {
+       "type": "categories",
+       "id": "132"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "50024",
+   "type": "anime",
+   "attributes": {
+    "titles": {
+     "en": "Black Clover Season 2",
+     "en_jp": "Black Clover 2nd Season",
+     "ja_jp": "ブラッククローバー 第2期"
+    },
+    "canonicalTitle": "Black Clover 2nd Season",
+    "startDate": "2026-10-03",
+    "endDate": null,
+    "nextRelease": null,
+    "tba": null,
+    "status": "current",
+    "subtype": "TV",
+    "episodeCount": 26,
+    "nsfw": false,
+    "ageRating": "PG",
+    "posterImage": {
+     "small": "https://media.kitsu.app/anime/50024/poster_image/small-359b7ebb23908c350a7ac2eb3638a881.jpeg"
+    }
+   },
+   "relationships": {
+    "categories": {
+     "data": [
+      {
+       "type": "categories",
+       "id": "25"
+      },
+      {
+       "type": "categories",
+       "id": "67"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "11359",
+   "type": "anime",
+   "attributes": {
+    "titles": {
+     "en": "Touhou Fantasy Kaleidoscope: The Memories of Phantasm",
+     "en_jp": "Touhou Gensou Mangekyou: The Memories of Phantasm",
+     "ja_jp": "幻想万華鏡 ~The Memories Of Phantasm~"
+    },
+    "canonicalTitle": "Touhou Gensou Mangekyou: The Memories of Phantasm",
+    "startDate": "2011-08-12",
+    "endDate": null,
+    "nextRelease": null,
+    "tba": null,
+    "status": "current",
+    "subtype": "OVA",
+    "episodeCount": null,
+    "nsfw": false,
+    "ageRating": "PG",
+    "posterImage": {
+     "small": "https://media.kitsu.app/anime/poster_images/11359/small.jpg"
+    }
+   },
+   "relationships": {
+    "categories": {
+     "data": [
+      {
+       "type": "categories",
+       "id": "25"
+      },
+      {
+       "type": "categories",
+       "id": "156"
+      }
+     ]
+    }
+   }
+  }
+ ],
+ "included": [
+  {
+   "id": "11",
+   "type": "categories",
+   "attributes": {
+    "title": "Pirate"
+   }
+  },
+  {
+   "id": "170",
+   "type": "categories",
+   "attributes": {
+    "title": "Slavery"
+   }
+  },
+  {
+   "id": "156",
+   "type": "categories",
+   "attributes": {
+    "title": "Fantasy"
+   }
+  },
+  {
+   "id": "73",
+   "type": "categories",
+   "attributes": {
+    "title": "Slapstick"
+   }
+  },
+  {
+   "id": "160",
+   "type": "categories",
+   "attributes": {
+    "title": "Comedy"
+   }
+  },
+  {
+   "id": "244",
+   "type": "categories",
+   "attributes": {
+    "title": "Seinen"
+   }
+  },
+  {
+   "id": "132",
+   "type": "categories",
+   "attributes": {
+    "title": "Music"
+   }
+  },
+  {
+   "id": "25",
+   "type": "categories",
+   "attributes": {
+    "title": "Magic"
+   }
+  },
+  {
+   "id": "67",
+   "type": "categories",
+   "attributes": {
+    "title": "Demon"
+   }
+  }
+ ],
+ "links": {}
+}

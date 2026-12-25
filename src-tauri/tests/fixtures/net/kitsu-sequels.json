@@ -1,0 +1,266 @@
+{
+ "data": [
+  {
+   "id": "1376",
+   "type": "anime",
+   "attributes": {
+    "canonicalTitle": "Death Note",
+    "titles": {
+     "en": "Death Note",
+     "en_jp": "Death Note",
+     "en_us": "Death Note",
+     "ja_jp": "デスノート"
+    },
+    "startDate": "2006-10-04",
+    "subtype": "TV",
+    "nsfw": false,
+    "ageRating": "R",
+    "posterImage": {
+     "small": "https://media.kitsu.app/anime/poster_images/1376/small.jpg"
+    }
+   },
+   "relationships": {
+    "mediaRelationships": {
+     "data": [
+      {
+       "type": "mediaRelationships",
+       "id": "3594"
+      },
+      {
+       "type": "mediaRelationships",
+       "id": "3595"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "7442",
+   "type": "anime",
+   "attributes": {
+    "canonicalTitle": "Attack on Titan",
+    "titles": {
+     "en": "Attack on Titan",
+     "en_jp": "Shingeki no Kyojin",
+     "en_us": "Attack on Titan",
+     "ja_jp": "進撃の巨人"
+    },
+    "startDate": "2013-04-07",
+    "subtype": "TV",
+    "nsfw": false,
+    "ageRating": "R",
+    "posterImage": {
+     "small": "https://media.kitsu.app/anime/poster_images/7442/small.jpg"
+    }
+   },
+   "relationships": {
+    "mediaRelationships": {
+     "data": [
+      {
+       "type": "mediaRelationships",
+       "id": "1074"
+      },
+      {
+       "type": "mediaRelationships",
+       "id": "1078"
+      },
+      {
+       "type": "mediaRelationships",
+       "id": "1079"
+      }
+     ]
+    }
+   }
+  }
+ ],
+ "included": [
+  {
+   "id": "3594",
+   "type": "mediaRelationships",
+   "attributes": {
+    "role": "summary"
+   },
+   "relationships": {
+    "destination": {
+     "data": {
+      "type": "anime",
+      "id": "2707"
+     }
+    }
+   }
+  },
+  {
+   "id": "2707",
+   "type": "anime",
+   "attributes": {
+    "canonicalTitle": "Death Note: Rewrite",
+    "titles": {
+     "en": "Death Note: Relight",
+     "en_jp": "Death Note: Rewrite",
+     "en_us": "Death Note: Relight",
+     "ja_jp": "ディレクターズカット完全決着版 〜リライト"
+    },
+    "startDate": "2007-08-31",
+    "subtype": "special",
+    "nsfw": false,
+    "ageRating": "R",
+    "posterImage": {
+     "small": "https://media.kitsu.app/anime/2707/poster_image/small-3a37e2935cc7995d42d6d81411a3474c.jpeg"
+    }
+   }
+  },
+  {
+   "id": "3595",
+   "type": "mediaRelationships",
+   "attributes": {
+    "role": "adaptation"
+   },
+   "relationships": {
+    "destination": {
+     "data": {
+      "type": "manga",
+      "id": "57"
+     }
+    }
+   }
+  },
+  {
+   "id": "57",
+   "type": "manga",
+   "attributes": {
+    "canonicalTitle": "Death Note",
+    "titles": {
+     "en": "Death Note",
+     "en_jp": "Death Note",
+     "en_us": "Death Note",
+     "ja_jp": "DEATH NOTE"
+    },
+    "startDate": "2003-12-01",
+    "subtype": "manga",
+    "nsfw": null,
+    "ageRating": null,
+    "posterImage": {
+     "small": "https://media.kitsu.app/manga/57/poster_image/small-9ccef4620fae674b979a8faaef57edf3.jpeg"
+    }
+   }
+  },
+  {
+   "id": "1074",
+   "type": "mediaRelationships",
+   "attributes": {
+    "role": "adaptation"
+   },
+   "relationships": {
+    "destination": {
+     "data": {
+      "type": "manga",
+      "id": "14916"
+     }
+    }
+   }
+  },
+  {
+   "id": "14916",
+   "type": "manga",
+   "attributes": {
+    "canonicalTitle": "Attack on Titan",
+    "titles": {
+     "ar": "العملاق المهاجم",
+     "en": "Attack on Titan",
+     "cs_cz": "Útok Titánů",
+     "en_jp": "Shingeki no Kyojin",
+     "es_es": "Ataque a los Titanes",
+     "fa_ir": "حمله به تایتان",
+     "fi_fi": "Titaanien sota",
+     "fr_fr": "L'Attaque des Titans",
+     "hr_hr": "Napad Titana",
+     "it_it": "L'attacco dei Giganti",
+     "ja_jp": "進撃の巨人",
+     "ko_kr": "진격의 거인",
+     "pt_br": "Ataque dos Titãs",
+     "ru_ru": "Атака на титанов",
+     "th_th": "ผ่าพิภพไททัน",
+     "tr_tr": "Titana Saldırı",
+     "vi_vn": "Đại Chiến Titan",
+     "zh_cn": "进击的巨人"
+    },
+    "startDate": "2009-09-09",
+    "subtype": "manga",
+    "nsfw": null,
+    "ageRating": "R",
+    "posterImage": {
+     "small": "https://media.kitsu.app/manga/poster_images/14916/small.jpg"
+    }
+   }
+  },
+  {
+   "id": "1078",
+   "type": "mediaRelationships",
+   "attributes": {
+    "role": "sequel"
+   },
+   "relationships": {
+    "destination": {
+     "data": {
+      "type": "anime",
+      "id": "8671"
+     }
+    }
+   }
+  },
+  {
+   "id": "8671",
+   "type": "anime",
+   "attributes": {
+    "canonicalTitle": "Attack on Titan Season 2",
+    "titles": {
+     "en": "Attack on Titan Season 2",
+     "en_jp": "Shingeki no Kyojin Season 2",
+     "ja_jp": "進撃の巨人 Season 2"
+    },
+    "startDate": "2017-04-01",
+    "subtype": "TV",
+    "nsfw": false,
+    "ageRating": "R",
+    "posterImage": {
+     "small": "https://media.kitsu.app/anime/poster_images/8671/small.jpg"
+    }
+   }
+  },
+  {
+   "id": "1079",
+   "type": "mediaRelationships",
+   "attributes": {
+    "role": "summary"
+   },
+   "relationships": {
+    "destination": {
+     "data": {
+      "type": "anime",
+      "id": "7838"
+     }
+    }
+   }
+  },
+  {
+   "id": "7838",
+   "type": "anime",
+   "attributes": {
+    "canonicalTitle": "Attack on Titan: Since That Day",
+    "titles": {
+     "en": "Attack on Titan: Since That Day",
+     "en_jp": "Shingeki no Kyojin: Ano Hi Kara",
+     "en_us": "Attack on Titan: Since That Day",
+     "ja_jp": "進撃の巨人 総集編「あの日から」"
+    },
+    "startDate": "2013-07-07",
+    "subtype": "special",
+    "nsfw": false,
+    "ageRating": "R",
+    "posterImage": {
+     "small": "https://media.kitsu.app/anime/poster_images/7838/small.jpg"
+    }
+   }
+  }
+ ]
+}

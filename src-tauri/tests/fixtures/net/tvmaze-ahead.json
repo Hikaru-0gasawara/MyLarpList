@@ -1,0 +1,187 @@
+[
+ {
+  "id": 3684047,
+  "season": 1,
+  "number": 1,
+  "type": "regular",
+  "airdate": "2027-01-22",
+  "airtime": "",
+  "airstamp": "2027-01-22T12:00:00+00:00",
+  "_embedded": {
+   "show": {
+    "id": 75029,
+    "name": "Neuromancer",
+    "type": "Scripted",
+    "language": "English",
+    "genres": [
+     "Drama",
+     "Science-Fiction"
+    ],
+    "premiered": "2027-01-22",
+    "weight": 100,
+    "image": {
+     "medium": "https://static.tvmaze.com/uploads/images/medium_portrait/633/1584736.jpg",
+     "original": "https://static.tvmaze.com/uploads/images/original_untouched/633/1584736.jpg"
+    }
+   }
+  }
+ },
+ {
+  "id": 3835089,
+  "season": 3,
+  "number": 1,
+  "type": "regular",
+  "airdate": "2027-01-07",
+  "airtime": "",
+  "airstamp": "2027-01-07T12:00:00+00:00",
+  "_embedded": {
+   "show": {
+    "id": 75632,
+    "name": "The Pitt",
+    "type": "Scripted",
+    "language": "English",
+    "genres": [
+     "Drama",
+     "Medical"
+    ],
+    "premiered": "2025-01-09",
+    "weight": 100,
+    "image": {
+     "medium": "https://static.tvmaze.com/uploads/images/medium_portrait/606/1516776.jpg",
+     "original": "https://static.tvmaze.com/uploads/images/original_untouched/606/1516776.jpg"
+    }
+   }
+  }
+ },
+ {
+  "id": 3868220,
+  "season": 3,
+  "number": 1,
+  "type": "regular",
+  "airdate": "2027-01-10",
+  "airtime": "23:30",
+  "airstamp": "2027-01-10T14:30:00+00:00",
+  "_embedded": {
+   "show": {
+    "id": 67396,
+    "name": "Mashle",
+    "type": "Animation",
+    "language": "Japanese",
+    "genres": [
+     "Action",
+     "Anime",
+     "Fantasy"
+    ],
+    "premiered": "2023-04-07",
+    "weight": 97,
+    "image": {
+     "medium": "https://static.tvmaze.com/uploads/images/medium_portrait/508/1270255.jpg",
+     "original": "https://static.tvmaze.com/uploads/images/original_untouched/508/1270255.jpg"
+    }
+   }
+  }
+ },
+ {
+  "id": 3867372,
+  "season": 18,
+  "number": 1,
+  "type": "regular",
+  "airdate": "2027-01-12",
+  "airtime": "06:00",
+  "airstamp": "2027-01-12T06:00:00+00:00",
+  "_embedded": {
+   "show": {
+    "id": 920,
+    "name": "Waterloo Road",
+    "type": "Scripted",
+    "language": "English",
+    "genres": [
+     "Drama"
+    ],
+    "premiered": "2006-03-09",
+    "weight": 96,
+    "image": {
+     "medium": "https://static.tvmaze.com/uploads/images/medium_portrait/658/1645955.jpg",
+     "original": "https://static.tvmaze.com/uploads/images/original_untouched/658/1645955.jpg"
+    }
+   }
+  }
+ },
+ {
+  "id": 3868080,
+  "season": 5,
+  "number": 2,
+  "type": "regular",
+  "airdate": "2027-01-12",
+  "airtime": "20:00",
+  "airstamp": "2027-01-13T01:00:00+00:00",
+  "_embedded": {
+   "show": {
+    "id": 61740,
+    "name": "Will Trent",
+    "type": "Scripted",
+    "language": "English",
+    "genres": [
+     "Drama",
+     "Crime"
+    ],
+    "premiered": "2023-01-03",
+    "weight": 100,
+    "image": {
+     "medium": "https://static.tvmaze.com/uploads/images/medium_portrait/602/1506386.jpg",
+     "original": "https://static.tvmaze.com/uploads/images/original_untouched/602/1506386.jpg"
+    }
+   }
+  }
+ },
+ {
+  "id": 3869714,
+  "season": 4,
+  "number": 1,
+  "type": "regular",
+  "airdate": "2026-12-21",
+  "airtime": "21:39",
+  "airstamp": "2026-12-21T20:39:00+00:00",
+  "_embedded": {
+   "show": {
+    "id": 81955,
+    "name": "De Oranjewinter",
+    "type": "Talk Show",
+    "language": "Dutch",
+    "genres": [],
+    "premiered": "2024-01-01",
+    "weight": 49,
+    "image": {
+     "medium": "https://static.tvmaze.com/uploads/images/medium_portrait/606/1515369.jpg",
+     "original": "https://static.tvmaze.com/uploads/images/original_untouched/606/1515369.jpg"
+    }
+   }
+  }
+ },
+ {
+  "id": 3866737,
+  "season": 2026,
+  "number": 1,
+  "type": "regular",
+  "airdate": "2026-12-24",
+  "airtime": "20:00",
+  "airstamp": "2026-12-24T20:00:00+00:00",
+  "_embedded": {
+   "show": {
+    "id": 65513,
+    "name": "Celebrity MasterChef Christmas Cook-Off",
+    "type": "Reality",
+    "language": "English",
+    "genres": [
+     "Food"
+    ],
+    "premiered": "2020-12-21",
+    "weight": 81,
+    "image": {
+     "medium": "https://static.tvmaze.com/uploads/images/medium_portrait/491/1229701.jpg",
+     "original": "https://static.tvmaze.com/uploads/images/original_untouched/491/1229701.jpg"
+    }
+   }
+  }
+ }
+]

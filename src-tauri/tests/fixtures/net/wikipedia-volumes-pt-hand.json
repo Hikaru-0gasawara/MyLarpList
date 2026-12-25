@@ -1,0 +1,18 @@
+{
+ "query": {
+  "pages": [
+   {
+    "title": "A Maré",
+    "revisions": [
+     {
+      "slots": {
+       "main": {
+        "content": "== Volumes ==\n{{Volume de mangá\n| NumVolume = 1\n| LançamentoOriginal = 4 de março de 2024\n| LançamentoLic = 10 de junho de 2025 {{BRAb}}\n}}\n{{Volume de mangá\n| NumVolume = 1\n}}\n"
+       }
+      }
+     }
+    ]
+   }
+  ]
+ }
+}

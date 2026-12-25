@@ -1,0 +1,5 @@
+{ "query": { "pages": [
+  { "title": "Q1", "thumbnail": { "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1a/Avery_Sample.jpg/330px-Avery_Sample.jpg?utm_source=www.wikidata.org&utm_campaign=api", "width": 300, "height": 391 } },
+  { "title": "Q2" },
+  { "title": "Q3", "missing": true }
+] } }

@@ -1,0 +1,228 @@
+{
+ "data": [
+  {
+   "id": "46917",
+   "type": "anime",
+   "attributes": {
+    "canonicalTitle": "Tensei Shitara Ken Deshita 2nd Season",
+    "titles": {
+     "en": "Reincarnated as a Sword Season 2",
+     "en_jp": "Tensei Shitara Ken Deshita 2nd Season",
+     "ja_jp": "転生したら剣でした 第2期"
+    },
+    "startDate": "2026-10-01",
+    "subtype": "TV",
+    "nsfw": false,
+    "ageRating": "PG",
+    "posterImage": {
+     "small": "https://media.kitsu.app/anime/46917/poster_image/small-e38a61b03c2eaf68ae8fa381fb2c5809.jpeg"
+    }
+   },
+   "relationships": {
+    "categories": {
+     "data": [
+      {
+       "type": "categories",
+       "id": "150"
+      },
+      {
+       "type": "categories",
+       "id": "157"
+      },
+      {
+       "type": "categories",
+       "id": "156"
+      },
+      {
+       "type": "categories",
+       "id": "46"
+      },
+      {
+       "type": "categories",
+       "id": "246"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "45666",
+   "type": "anime",
+   "attributes": {
+    "canonicalTitle": "Mahoutsukai no Yoru",
+    "titles": {
+     "en": "Witch on the Holy Night",
+     "en_jp": "Mahoutsukai no Yoru",
+     "ja_jp": "魔法使いの夜"
+    },
+    "startDate": "2026-11-20",
+    "subtype": "movie",
+    "nsfw": false,
+    "ageRating": "PG",
+    "posterImage": {
+     "small": "https://media.kitsu.app/anime/45666/poster_image/small-c6bbe091f13dc102220c09b5dfa4ba94.jpeg"
+    }
+   },
+   "relationships": {
+    "categories": {
+     "data": [
+      {
+       "type": "categories",
+       "id": "150"
+      },
+      {
+       "type": "categories",
+       "id": "184"
+      },
+      {
+       "type": "categories",
+       "id": "156"
+      },
+      {
+       "type": "categories",
+       "id": "25"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "50021",
+   "type": "anime",
+   "attributes": {
+    "canonicalTitle": "Kusuriya no Hitorigoto 3rd Season",
+    "titles": {
+     "en": "The Apothecary Diaries Season 3",
+     "en_jp": "Kusuriya no Hitorigoto 3rd Season",
+     "ja_jp": "薬屋のひとりごと 第3期"
+    },
+    "startDate": "2026-10-02",
+    "subtype": "TV",
+    "nsfw": false,
+    "ageRating": "PG",
+    "posterImage": {
+     "small": null
+    }
+   },
+   "relationships": {
+    "categories": {
+     "data": [
+      {
+       "type": "categories",
+       "id": "184"
+      },
+      {
+       "type": "categories",
+       "id": "83"
+      },
+      {
+       "type": "categories",
+       "id": "62"
+      },
+      {
+       "type": "categories",
+       "id": "234"
+      },
+      {
+       "type": "categories",
+       "id": "164"
+      },
+      {
+       "type": "categories",
+       "id": "244"
+      }
+     ]
+    }
+   }
+  }
+ ],
+ "included": [
+  {
+   "id": "150",
+   "type": "categories",
+   "attributes": {
+    "title": "Action"
+   }
+  },
+  {
+   "id": "157",
+   "type": "categories",
+   "attributes": {
+    "title": "Adventure"
+   }
+  },
+  {
+   "id": "156",
+   "type": "categories",
+   "attributes": {
+    "title": "Fantasy"
+   }
+  },
+  {
+   "id": "46",
+   "type": "categories",
+   "attributes": {
+    "title": "Swordplay"
+   }
+  },
+  {
+   "id": "246",
+   "type": "categories",
+   "attributes": {
+    "title": "Isekai"
+   }
+  },
+  {
+   "id": "184",
+   "type": "categories",
+   "attributes": {
+    "title": "Drama"
+   }
+  },
+  {
+   "id": "25",
+   "type": "categories",
+   "attributes": {
+    "title": "Magic"
+   }
+  },
+  {
+   "id": "83",
+   "type": "categories",
+   "attributes": {
+    "title": "China"
+   }
+  },
+  {
+   "id": "62",
+   "type": "categories",
+   "attributes": {
+    "title": "Historical"
+   }
+  },
+  {
+   "id": "234",
+   "type": "categories",
+   "attributes": {
+    "title": "Mystery"
+   }
+  },
+  {
+   "id": "164",
+   "type": "categories",
+   "attributes": {
+    "title": "Romance"
+   }
+  },
+  {
+   "id": "244",
+   "type": "categories",
+   "attributes": {
+    "title": "Seinen"
+   }
+  }
+ ],
+ "links": {
+  "next": "https://kitsu.app/api/edge/anime?fields%5Bcategories%5D=title&filter%5Bseason%5D=fall&filter%5BseasonYear%5D=2026&include=categories&page%5Blimit%5D=20&page%5Boffset%5D=20&sort=popularityRank"
+ }
+}

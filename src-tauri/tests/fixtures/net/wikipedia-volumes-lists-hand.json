@@ -1,0 +1,30 @@
+{
+ "query": {
+  "pages": [
+   {
+    "title": "List of The Tide chapters (2)",
+    "revisions": [
+     {
+      "slots": {
+       "main": {
+        "content": "== Volumes ==\n{{Graphic novel list\n| VolumeNumber = 3\n| OriginalRelDate = March 4, 2025\n| LicensedRelDate = —\n}}\n"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "title": "List of The Tide chapters (1)",
+    "revisions": [
+     {
+      "slots": {
+       "main": {
+        "content": "== Volumes ==\n{{Graphic novel list\n| VolumeNumber = 1\n| OriginalRelDate = March 4, 2024\n| LicensedRelDate = January 7, 2025\n}}\n{{Graphic novel list\n| VolumeNumber = 2\n| OriginalRelDate = September 4, 2024\n| LicensedRelDate = July 1, 2025\n}}\n"
+       }
+      }
+     }
+    ]
+   }
+  ]
+ }
+}

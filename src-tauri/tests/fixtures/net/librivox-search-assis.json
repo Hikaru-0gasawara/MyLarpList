@@ -1,0 +1,34 @@
+{
+ "books": [
+  {
+   "id": "3058",
+   "title": "Alienista",
+   "language": "Portuguese",
+   "copyright_year": "1882",
+   "totaltimesecs": 7125,
+   "coverart_jpg": "https://www.archive.org/download/LibrivoxCdCoverArt15/book_oalienista_1202.jpg",
+   "coverart_thumbnail": "https://www.archive.org/download/LibrivoxCdCoverArt15/book_oalienista_1202_thumb.jpg",
+   "authors": [
+    {
+     "first_name": "Joaquim Maria Machado de",
+     "last_name": "Assis"
+    }
+   ]
+  },
+  {
+   "id": "13988",
+   "title": "Dom Casmurro",
+   "language": "Portuguese",
+   "copyright_year": "1899",
+   "totaltimesecs": 30534,
+   "coverart_jpg": "https://archive.org/download/dom_casmurro_2102_librivox/domcasmurro_2102.jpg",
+   "coverart_thumbnail": "https://archive.org/download/dom_casmurro_2102_librivox/domcasmurro_2102_thumb.jpg",
+   "authors": [
+    {
+     "first_name": "Joaquim Maria Machado de",
+     "last_name": "Assis"
+    }
+   ]
+  }
+ ]
+}

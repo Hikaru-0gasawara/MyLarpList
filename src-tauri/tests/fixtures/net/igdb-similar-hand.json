@@ -1,0 +1,4 @@
+[{ "id": 7, "similar_games": [
+  { "id": 11, "name": "Example Quest", "first_release_date": 1600300800, "themes": [1, 17], "cover": { "id": 1, "image_id": "co1abc" }, "involved_companies": [] },
+  { "id": 12, "name": "Example After Dark", "themes": [42] }
+] }]

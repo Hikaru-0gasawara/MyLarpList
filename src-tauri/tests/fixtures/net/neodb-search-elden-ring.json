@@ -1,0 +1,105 @@
+{
+ "data": [
+  {
+   "uuid": "20FxvVRlkkHZKWugWfQWTK",
+   "url": "/game/20FxvVRlkkHZKWugWfQWTK",
+   "title": "Elden Ring",
+   "orig_title": null,
+   "localized_title": [
+    {
+     "lang": "zh-cn",
+     "text": "艾尔登法环 Elden Ring"
+    },
+    {
+     "lang": "zh-cn",
+     "text": "艾尔登法环"
+    },
+    {
+     "lang": "zh-tw",
+     "text": "艾爾登法環"
+    }
+   ],
+   "localized_description": [
+    {
+     "lang": "zh-cn",
+     "text": "这是一个例子。"
+    },
+    {
+     "lang": "en",
+     "text": "An example of the page of a store."
+    }
+   ],
+   "rating": 9.0,
+   "rating_count": 233,
+   "credits": [
+    {
+     "role": "developer",
+     "name": "FromSoftware, Inc."
+    },
+    {
+     "role": "publisher",
+     "name": "Bandai Namco Entertainment"
+    }
+   ],
+   "external_resources": [
+    {
+     "url": "https://bgm.tv/subject/284100"
+    },
+    {
+     "url": "https://store.steampowered.com/app/1245620"
+    },
+    {
+     "url": "https://eggplant.place/game/14Qyw37XTyE9FDzGRWiF1S"
+    },
+    {
+     "url": "https://www.wikidata.org/wiki/Q64826862"
+    },
+    {
+     "url": "https://bridge.neodb.net/catalog/video_game/igdbId-119133"
+    },
+    {
+     "url": "https://www.igdb.com/games/elden-ring"
+    }
+   ]
+  },
+  {
+   "uuid": "2Op5BZ88QX7XuZPLb68doh",
+   "url": "/game/2Op5BZ88QX7XuZPLb68doh",
+   "title": "ELDEN RING Shadow of the Erdtree",
+   "orig_title": null,
+   "localized_title": [
+    {
+     "lang": "zh-cn",
+     "text": "艾尔登法环 黄金树幽影"
+    },
+    {
+     "lang": "zh-tw",
+     "text": "艾爾登法環 黃金樹幽影"
+    },
+    {
+     "lang": "en",
+     "text": "ELDEN RING Shadow of the Erdtree"
+    }
+   ],
+   "localized_description": [
+    {
+     "lang": "zh-cn",
+     "text": "这是一个例子。"
+    }
+   ],
+   "rating": 7.7,
+   "rating_count": 30,
+   "credits": [],
+   "external_resources": [
+    {
+     "url": "https://bgm.tv/subject/469842"
+    },
+    {
+     "url": "https://store.steampowered.com/app/2778580"
+    }
+   ]
+  }
+ ],
+ "pages": 1,
+ "count": 2
+}

@@ -1,0 +1,6 @@
+{ "more": true, "results": [
+  {"developers": [{"name": "KID"}, {"name": "MAGES."}, {"name": "CYBERFRONT"}, {"name": "SDR Project"}], "id": "v19373", "image": {"sexual": 0, "thumbnail": "https://t.vndb.org/cv.t/57/102657.jpg", "violence": 0}, "released": "2011-12-01", "title": "Ever17", "titles": [{"lang": "en", "latin": null, "official": true, "title": "Ever 17 - The Out of Infinity"}, {"lang": "ja", "latin": null, "official": true, "title": "Ever17"}]},
+  {"developers": [{"name": "KID"}, {"name": "SDR Project"}], "id": "v17", "image": {"sexual": 0, "thumbnail": "https://t.vndb.org/cv.t/12/79412.jpg", "violence": 0}, "released": "2002-08-29", "title": "Ever17 -the out of infinity-", "titles": [{"lang": "en", "latin": null, "official": true, "title": "Ever17 -out of infinity-"}, {"lang": "ja", "latin": null, "official": true, "title": "Ever17 -the out of infinity-"}]},
+  {"id": "v1", "title": "Example Night", "titles": [], "released": "TBA", "developers": [], "image": {"thumbnail": "https://t.vndb.org/cv.t/01/1.jpg", "sexual": 1.8, "violence": 0}},
+  {"id": "v2", "title": "No Picture", "titles": [], "released": null, "developers": [], "image": null}
+] }

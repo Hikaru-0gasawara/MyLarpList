@@ -1,0 +1,31 @@
+{
+ "id": 9102,
+ "name": "Waiting Example",
+ "type": "Scripted",
+ "language": "English",
+ "genres": [],
+ "premiered": null,
+ "summary": "",
+ "image": null,
+ "externals": {
+  "imdb": null
+ },
+ "rating": {
+  "average": null
+ },
+ "status": "To Be Determined",
+ "_embedded": {
+  "episodes": [
+   {
+    "id": 1
+   },
+   {
+    "id": 2
+   }
+  ],
+  "crew": [],
+  "previousepisode": {
+   "id": 2
+  }
+ }
+}

@@ -1,0 +1,12 @@
+{ "entities": { "Q9001": {
+  "labels": { "en": { "language": "en", "value": "Tide Saga" } },
+  "sitelinks": {},
+  "claims": {
+    "P57": [{ "rank": "normal", "mainsnak": { "datavalue": { "value": { "id": "Q1" } } } }],
+    "P725": [
+      { "rank": "normal", "mainsnak": { "datavalue": { "value": { "id": "Q3" } } } },
+      { "rank": "normal", "mainsnak": { "datavalue": { "value": { "id": "Q2" } } }, "qualifiers": { "P453": [{ "datavalue": { "value": { "id": "Q4" } } }] } }
+    ],
+    "P4983": [{ "rank": "normal", "mainsnak": { "datavalue": { "value": "37854" } } }]
+  }
+} } }

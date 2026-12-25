@@ -1,0 +1,49 @@
+{
+ "books": [
+  {
+   "id": "271",
+   "title": "Dracula",
+   "language": "English",
+   "copyright_year": "1897",
+   "totaltimesecs": 59469,
+   "coverart_jpg": "https://archive.org/download/dracula_librivox/Dracula_1104.jpg",
+   "coverart_thumbnail": "https://archive.org/download/dracula_librivox/Dracula_1104_thumb.jpg",
+   "authors": [
+    {
+     "first_name": "Bram",
+     "last_name": "Stoker"
+    }
+   ]
+  },
+  {
+   "id": "3669",
+   "title": "Dracula's Guest & Other Weird Tales",
+   "language": "English",
+   "copyright_year": "1914",
+   "totaltimesecs": 18738,
+   "coverart_jpg": "https://archive.org/download/LibrivoxCdCoverArt21/draculas_guest_1207.jpg",
+   "coverart_thumbnail": "https://archive.org/download/LibrivoxCdCoverArt21/draculas_guest_1207_thumb.jpg",
+   "authors": [
+    {
+     "first_name": "Bram",
+     "last_name": "Stoker"
+    }
+   ]
+  },
+  {
+   "id": "4091",
+   "title": "Dracula (version 2 dramatic reading)",
+   "language": "English",
+   "copyright_year": "1897",
+   "totaltimesecs": 64952,
+   "coverart_jpg": "https://www.archive.org/download/LibrivoxCdCovers3/dracula_1010.jpg",
+   "coverart_thumbnail": "https://www.archive.org/download/LibrivoxCdCovers3/dracula_1010_thumb.jpg",
+   "authors": [
+    {
+     "first_name": "Bram",
+     "last_name": "Stoker"
+    }
+   ]
+  }
+ ]
+}

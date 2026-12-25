@@ -1,0 +1,84 @@
+{
+ "status": 200,
+ "pagination": {
+  "count": 403,
+  "next": "https://api.mangabaka.org/v1/series/search?page=2",
+  "page": 1,
+  "limit": 50
+ },
+ "data": [
+  {
+   "id": 377,
+   "state": "active",
+   "title": "ONE PIECE",
+   "authors": [
+    "Eiichirou Oda"
+   ],
+   "year": 1997,
+   "content_rating": "safe",
+   "type": "manga",
+   "cover": {
+    "url_template": "https://cdn.mangabaka.org/plain/w{width}/aHR0cHM6Ly9pbWFnZXMubWFuZ2FiYWthLmRldi8yLzYvOS9lLzMvMS8yLzAvNzU2NC80ZWM3L2ExODYvNDliODZkMGFkZmY5.{format}"
+   },
+   "titles": [
+    {
+     "language": "pt",
+     "traits": [
+      "official"
+     ],
+     "title": "ONE PIECE",
+     "is_primary": true
+    },
+    {
+     "language": "pt-br",
+     "traits": [
+      "official"
+     ],
+     "title": "ONE PIECE",
+     "is_primary": true
+    },
+    {
+     "language": "en",
+     "traits": [
+      "official"
+     ],
+     "title": "ONE PIECE",
+     "is_primary": true
+    }
+   ]
+  },
+  {
+   "id": 1692,
+   "state": "active",
+   "title": "BERSERK",
+   "authors": [
+    "MIURA Kentaro",
+    "MORI Kouji"
+   ],
+   "year": 1989,
+   "content_rating": "erotica",
+   "type": "manga",
+   "cover": {
+    "url_template": "https://cdn.mangabaka.org/plain/w{width}/aHR0cHM6Ly9pbWFnZXMubWFuZ2FiYWthLmRldi9jL2IvZC81LzUvZi9lLzgvNzFiYy80NzI2L2E1NmYvNjdhOTEyOTI3NWQ5.{format}"
+   },
+   "titles": [
+    {
+     "language": "pt-br",
+     "traits": [
+      "official"
+     ],
+     "title": "Berserk",
+     "is_primary": true
+    },
+    {
+     "language": "en",
+     "traits": [
+      "official"
+     ],
+     "title": "BERSERK",
+     "is_primary": true
+    }
+   ]
+  }
+ ]
+}

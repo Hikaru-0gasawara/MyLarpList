@@ -1,0 +1,52 @@
+{
+ "status": 200,
+ "data": [
+  {
+   "id": 605992,
+   "title": "Hogamdoro Skill Boksa!",
+   "type": "manhwa",
+   "content_rating": "safe",
+   "year": 2026,
+   "authors": [
+    "Jidaegongmabeopsonyeon",
+    "Little Big"
+   ],
+   "status": "releasing",
+   "titles": [
+    {
+     "language": "ko",
+     "traits": [
+      "native"
+     ],
+     "title": "호감도로 스킬 복사!",
+     "note": null,
+     "is_primary": true
+    },
+    {
+     "language": "en",
+     "traits": [],
+     "title": "Copying Skills with Affinity!",
+     "note": null,
+     "is_primary": true
+    }
+   ],
+   "published": {
+    "start_date": "2026-10-02",
+    "end_date": null,
+    "start_date_is_estimated": false,
+    "end_date_is_estimated": null
+   },
+   "cover": {
+    "url_template": "https://cdn.mangabaka.org/plain/w{width}/aHR0cHM6Ly9pbWFnZXMubWFuZ2FiYWthLmRldi84L2QvYy9hLzAvMC9iLzQvNGM3Ny80MzQ2LzliMWUvYzVlMjVkMWRlYTkx.{format}"
+   },
+   "popularity": {
+    "global": {
+     "current": 927
+    }
+   }
+  }
+ ],
+ "pagination": {
+  "next": null
+ }
+}

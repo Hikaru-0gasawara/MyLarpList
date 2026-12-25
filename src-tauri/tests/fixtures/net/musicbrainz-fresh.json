@@ -1,0 +1,35 @@
+{
+ "payload": {
+  "releases": [
+   {
+    "artist_credit_name": "호미들",
+    "release_date": "2026-11-22",
+    "release_group_mbid": "ad94e7f4-d6f9-4664-b2ee-90ab64b99cf3",
+    "release_group_primary_type": "Single",
+    "release_name": "옷 벗고 해"
+   },
+   {
+    "artist_credit_name": "1911ATNL",
+    "release_date": "2026-11-22",
+    "release_group_mbid": "9760d974-bd24-443c-909a-b48575b9ca39",
+    "release_group_primary_type": "Album",
+    "release_name": "Life on Earth"
+   },
+   {
+    "artist_credit_name": "Goose",
+    "release_date": "2026-11-22",
+    "release_group_mbid": "c8538932-dd5d-416f-bc1c-2cdb06077c0d",
+    "release_group_primary_type": "Album",
+    "release_group_secondary_type": "Live",
+    "release_name": "2026-11-21: Blue Cross Arena, Rochester, NY"
+   },
+   {
+    "artist_credit_name": "1911ATNL",
+    "release_date": "2026-12-02",
+    "release_group_mbid": "22029608-7210-482a-8c12-07200bb9f8f7",
+    "release_group_primary_type": "EP",
+    "release_name": "Déjà Entendu"
+   }
+  ]
+ }
+}

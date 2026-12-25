@@ -1,0 +1,5 @@
+{
+  "movie_results": [{ "id": 603, "title": "The Matrix", "media_type": "movie", "poster_path": "/example.jpg" }],
+  "tv_results": [],
+  "person_results": []
+}

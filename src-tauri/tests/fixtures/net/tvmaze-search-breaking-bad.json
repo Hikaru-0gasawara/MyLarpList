@@ -1,0 +1,51 @@
+[
+ {
+  "score": 1.1760855,
+  "show": {
+   "id": 169,
+   "name": "Breaking Bad",
+   "type": "Scripted",
+   "language": "English",
+   "genres": [
+    "Drama",
+    "Crime",
+    "Thriller"
+   ],
+   "premiered": "2008-01-20",
+   "image": {
+    "medium": "https://static.tvmaze.com/uploads/images/medium_portrait/501/1253519.jpg"
+   }
+  }
+ },
+ {
+  "score": 0.8794457,
+  "show": {
+   "id": 27845,
+   "name": "Breaking Bad: Original Minisodes",
+   "type": "Scripted",
+   "language": "English",
+   "genres": [
+    "Comedy",
+    "Crime"
+   ],
+   "premiered": "2009-02-17",
+   "image": {
+    "medium": "https://static.tvmaze.com/uploads/images/medium_portrait/216/540867.jpg"
+   }
+  }
+ },
+ {
+  "score": 0.5206144,
+  "show": {
+   "id": 1003,
+   "name": "Talking Bad",
+   "type": "Talk Show",
+   "language": "English",
+   "genres": [],
+   "premiered": "2013-08-11",
+   "image": {
+    "medium": "https://static.tvmaze.com/uploads/images/medium_portrait/6/16586.jpg"
+   }
+  }
+ }
+]

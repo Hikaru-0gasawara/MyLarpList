@@ -1,0 +1,18 @@
+{
+ "data": {
+  "id": "61",
+  "type": "anime",
+  "attributes": {
+   "status": "finished"
+  }
+ },
+ "included": [
+  {
+   "type": "mappings",
+   "attributes": {
+    "externalSite": "myanimelist/manga",
+    "externalId": "300"
+   }
+  }
+ ]
+}

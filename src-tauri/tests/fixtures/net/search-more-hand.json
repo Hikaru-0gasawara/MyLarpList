@@ -1,0 +1,12 @@
+{
+  "results": [],
+  "total_pages": 3,
+  "total_hits": 120,
+  "per_page": 50,
+  "data": [],
+  "links": { "next": "https://kitsu.app/api/edge/anime?page[offset]=20" },
+  "paging": { "next": "https://api.myanimelist.net/v2/anime?offset=50" },
+  "total": 120,
+  "docs": [],
+  "numFound": 120
+}

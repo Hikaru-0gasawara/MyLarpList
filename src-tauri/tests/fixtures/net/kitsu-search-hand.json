@@ -1,0 +1,69 @@
+{
+ "data": [
+  {
+   "id": "1",
+   "type": "manga",
+   "attributes": {
+    "titles": {
+     "en_jp": "Light Novel Example"
+    },
+    "canonicalTitle": "Light Novel Example",
+    "startDate": "2014-01-01",
+    "nsfw": false,
+    "ageRating": "PG",
+    "subtype": "novel",
+    "posterImage": {
+     "small": "https://media.kitsu.app/manga/poster_images/1/small.jpg"
+    }
+   }
+  },
+  {
+   "id": "2",
+   "type": "manga",
+   "attributes": {
+    "titles": {
+     "en": "Adult Flag Example"
+    },
+    "canonicalTitle": "Adult Flag Example",
+    "startDate": "2015-05-05",
+    "nsfw": true,
+    "ageRating": null,
+    "subtype": "manga",
+    "posterImage": null
+   }
+  },
+  {
+   "id": "3",
+   "type": "manga",
+   "attributes": {
+    "titles": {
+     "en_jp": "R18 Rating Example"
+    },
+    "canonicalTitle": "R18 Rating Example",
+    "startDate": null,
+    "nsfw": false,
+    "ageRating": "R18",
+    "subtype": "manga",
+    "posterImage": null
+   }
+  },
+  {
+   "id": "4",
+   "type": "manga",
+   "attributes": {
+    "titles": {
+     "en_jp": "Nihon Only Example",
+     "ja_jp": "日本語"
+    },
+    "canonicalTitle": "Nihon Only Example",
+    "startDate": "2016-06-06",
+    "nsfw": false,
+    "ageRating": "PG",
+    "subtype": "manga",
+    "posterImage": {
+     "small": "https://media.kitsu.app/manga/poster_images/4/small.jpg"
+    }
+   }
+  }
+ ]
+}

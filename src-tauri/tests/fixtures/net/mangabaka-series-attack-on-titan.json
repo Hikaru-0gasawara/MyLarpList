@@ -1,0 +1,93 @@
+{
+ "status": 200,
+ "data": {
+  "id": 4024,
+  "state": "active",
+  "merged_with": null,
+  "title": "ATTACK ON TITAN",
+  "native_title": "進撃の巨人",
+  "romanized_title": "Shingeki no Kyojin",
+  "authors": [
+   "Hajime Isayama"
+  ],
+  "artists": [
+   "Hajime Isayama"
+  ],
+  "year": 2009,
+  "published": {
+   "start_date": "2009-09-09",
+   "end_date": "2021-04-09",
+   "start_date_is_estimated": true,
+   "end_date_is_estimated": false
+  },
+  "status": "completed",
+  "content_rating": "safe",
+  "type": "manga",
+  "original_language": "ja",
+  "rating": 84.8984714285714,
+  "final_volume": "34",
+  "total_chapters": "141",
+  "genres": [
+   "action",
+   "drama",
+   "fantasy",
+   "mystery",
+   "horror",
+   "mature",
+   "psychological",
+   "shounen",
+   "supernatural",
+   "tragedy",
+   "award_winning",
+   "suspense"
+  ],
+  "description": "A boy who lives behind a high wall promises to see the sea.\n\nOne morning the wall is gone.\n\n*Source: Example Press*\n*Note: Includes an example chapter.*",
+  "cover": {
+   "url_template": "https://cdn.mangabaka.org/plain/w{width}/aHR0cHM6Ly9pbWFnZXMubWFuZ2FiYWthLmRldi9mL2YvYS84LzkvZi8zLzIvZmUwNi80NTg1L2JiMjcvZjc1YzBiYjQ0ZDg3.{format}"
+  },
+  "titles": [
+   {
+    "language": "pt",
+    "traits": [],
+    "title": "Ataque dos Titãs",
+    "is_primary": true
+   },
+   {
+    "language": "en",
+    "traits": [
+     "official"
+    ],
+    "title": "ATTACK ON TITAN",
+    "is_primary": true
+   }
+  ],
+  "publishers": [
+   {
+    "name": "Carlsen Manga!",
+    "type": "Other"
+   },
+   {
+    "name": "Kodansha",
+    "type": "Original"
+   }
+  ],
+  "source": {
+   "anilist": {
+    "id": 53390,
+    "rating": 1
+   },
+   "kitsu": {
+    "id": 14916,
+    "rating": 1
+   },
+   "manga_updates": {
+    "id": "aqw5kar",
+    "rating": 1
+   },
+   "my_anime_list": {
+    "id": 23390,
+    "rating": 1
+   }
+  }
+ }
+}

@@ -1,0 +1,6 @@
+{"data":[
+ {"id":"1","type":"mappings","attributes":{"externalSite":"myanimelist/anime","externalId":"900001"},"relationships":{"item":{"data":{"type":"anime","id":"71"}}}},
+ {"id":"2","type":"mappings","attributes":{"externalSite":"myanimelist/anime","externalId":"900002"},"relationships":{"item":{"data":{"type":"anime","id":"72"}}}}],
+ "included":[
+ {"id":"71","type":"anime","attributes":{"canonicalTitle":"Umi no Akari","titles":{"en":"Sea Lantern","en_jp":"Umi no Akari","ja_jp":null},"subtype":"TV","startDate":"2014-10-05","posterImage":{"small":"https://media.kitsu.app/anime/71/small.jpg"}}},
+ {"id":"72","type":"anime","attributes":{"canonicalTitle":"Tide Second","titles":{"en_jp":"Tide Second"},"subtype":"TV","startDate":"2016-01-05","posterImage":null}}]}

@@ -1,0 +1,3 @@
+Line one of a small example file.
+Line two, a little longer than the first one.
+Line three ends it.

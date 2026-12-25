@@ -1,0 +1,54 @@
+{
+ "response": {
+  "store_items": [
+   {
+    "appid": 1145360,
+    "success": 1,
+    "type": 0,
+    "name": "Hades",
+    "categories": {
+     "supported_player_categoryids": [
+      2
+     ]
+    },
+    "reviews": {
+     "summary_filtered": {
+      "review_count": 289325,
+      "percent_positive": 97
+     }
+    },
+    "basic_info": {
+     "developers": [
+      {
+       "name": "Supergiant Games"
+      }
+     ],
+     "publishers": [
+      {
+       "name": "Supergiant Games"
+      }
+     ],
+     "short_description": "Fuja do submundo em uma aventura cheia de ação."
+    },
+    "assets": {
+     "asset_url_format": "steam/apps/1145360/${FILENAME}?t=1758127023",
+     "header": "header.jpg",
+     "library_capsule": "library_600x900.jpg",
+     "library_capsule_2x": "library_600x900_2x.jpg",
+     "hero_capsule": "hero_capsule.jpg"
+    },
+    "release": {
+     "steam_release_date": 1600353507,
+     "original_steam_release_date": 1575997560
+    },
+    "platforms": {
+     "windows": true,
+     "mac": true
+    },
+    "game_rating": {
+     "rating": "14"
+    }
+   }
+  ]
+ }
+}

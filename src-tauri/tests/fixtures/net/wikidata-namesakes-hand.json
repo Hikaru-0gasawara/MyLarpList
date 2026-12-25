@@ -1,0 +1,4 @@
+{ "entities": {
+  "Q9004": { "labels": { "en": { "value": "The Tide" } }, "claims": { "P175": [{ "rank": "normal", "mainsnak": { "datavalue": { "value": { "id": "Q1" } } } }], "P50": [{ "rank": "normal", "mainsnak": { "datavalue": { "value": { "id": "Q1" } } } }], "P577": [{ "rank": "normal", "mainsnak": { "datavalue": { "value": { "time": "+1994-05-10T00:00:00Z", "precision": 11 } } } }] } },
+  "Q9005": { "labels": { "en": { "value": "The Tide" } }, "claims": { "P175": [{ "rank": "normal", "mainsnak": { "datavalue": { "value": { "id": "Q1" } } } }], "P50": [{ "rank": "normal", "mainsnak": { "datavalue": { "value": { "id": "Q1" } } } }], "P577": [{ "rank": "normal", "mainsnak": { "datavalue": { "value": { "time": "+2001-05-10T00:00:00Z", "precision": 11 } } } }] } }
+} }

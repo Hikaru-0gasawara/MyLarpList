@@ -1,0 +1,8 @@
+{
+  "error": "OK", "limit": 100, "offset": 0, "number_of_page_results": 2, "number_of_total_results": 2, "status_code": 1,
+  "results": [
+    {"id": 1, "image": {"small_url": "https://comicvine.gamespot.com/a/uploads/scale_small/1/6373148-blank.png"}},
+    {"id": 2, "image": {"small_url": "https://comicvine.gamespot.com/a/uploads/scale_small/2/2-mira.jpg"}}
+  ],
+  "version": "1.0"
+}

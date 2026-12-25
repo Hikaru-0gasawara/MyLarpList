@@ -1,0 +1,60 @@
+{
+ "resultCount": 3,
+ "results": [
+  {
+   "wrapperType": "track",
+   "kind": "podcast",
+   "collectionId": 381816509,
+   "collectionName": "NerdCast",
+   "artistName": "Jovem Nerd",
+   "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/4c/7a/65/4c7a6515-85e9-cf2a-5342-5f11cfce9a0f/mza_17837230665868506995.jpg/100x100bb.jpg",
+   "releaseDate": "2026-12-18T14:30:00Z",
+   "trackCount": 1750,
+   "genres": [
+    "Comédia",
+    "Podcasts",
+    "Sociedade e cultura"
+   ],
+   "primaryGenreName": "Comédia",
+   "contentAdvisoryRating": "Clean",
+   "feedUrl": "https://feeds.megaphone.fm/JNPD6227286900"
+  },
+  {
+   "wrapperType": "track",
+   "kind": "podcast",
+   "collectionId": 1103141552,
+   "collectionName": "Nerdcast",
+   "artistName": "Nerdcast",
+   "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts125/v4/69/03/d8/6903d8bc-fbb4-2c95-d93d-17ddeef2121a/mza_12711188794077569798.jpg/100x100bb.jpg",
+   "releaseDate": "2016-07-11T07:05:00Z",
+   "trackCount": 2,
+   "genres": [
+    "Comédia",
+    "Podcasts"
+   ],
+   "primaryGenreName": "Comédia",
+   "contentAdvisoryRating": "Clean",
+   "feedUrl": "https://feeds.soundcloud.com/users/soundcloud:users:219177314/sounds.rss"
+  },
+  {
+   "wrapperType": "track",
+   "kind": "podcast",
+   "collectionId": 904750036,
+   "collectionName": "Pondering Nerdcast",
+   "artistName": "Pondering Nerds",
+   "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/3d/6f/6f/3d6f6ff5-fd81-33aa-b9da-3258b39f2fc1/mza_17750120261052183943.jpg/100x100bb.jpg",
+   "releaseDate": "2024-07-08T17:41:00Z",
+   "trackCount": 253,
+   "genres": [
+    "Videogames",
+    "Podcasts",
+    "Lazer",
+    "Sociedade e cultura",
+    "Diários"
+   ],
+   "primaryGenreName": "Videogames",
+   "contentAdvisoryRating": "Explicit",
+   "feedUrl": "https://feeds.transistor.fm/pondering-nerdcast"
+  }
+ ]
+}

@@ -1,0 +1,138 @@
+<script lang="ts">
+  import { untrack } from "svelte";
+  import { askFirst, askSuggested, askTypes, fromCatalog, newsShown, readCodes, readMarks, reasonOf, suggestionsOf, visible } from "../lib/discover.svelte";
+  import { homeRows, mixed, ROW, type HomeRow } from "../lib/home";
+  import { onTypes } from "../lib/library";
+  import DiscoverPoster from "../lib/parts/DiscoverPoster.svelte";
+  import Icon from "../lib/parts/Icon.svelte";
+  import NewsPoster from "../lib/parts/NewsPoster.svelte";
+  import NowCard from "../lib/parts/NowCard.svelte";
+  import PageTitle from "../lib/parts/PageTitle.svelte";
+  import PlusOne from "../lib/parts/PlusOne.svelte";
+  import Poster from "../lib/parts/Poster.svelte";
+  import PosterRow from "../lib/parts/PosterRow.svelte";
+  import RowHead from "../lib/parts/RowHead.svelte";
+  import { app, go, keyOf, openAdd, openRow, shownWorks } from "../lib/state.svelte";
+  import { canSuggest } from "../lib/suggest";
+  import { t } from "../lib/strings";
+
+  const shown = $derived(shownWorks());
+  const rows = $derived(homeRows(shown, app.settings));
+  const nameOf = ({ key, type }: HomeRow) => (type ? t.home.inProgress(t.types[type].many) : t.home.rows[key]);
+
+  // What is popular and what may be suggested come from Discover, which keeps them. Without an answer there is no row.
+  const has = (key: string) => rows.some((row) => row.key === key) && shown.length > 0;
+  const suggests = $derived(has("suggested") && app.settings.suggestions);
+  const asks = $derived(has("popular") || suggests);
+  const types = $derived(onTypes(app.settings).filter((x) => app.popular.types?.includes(x)));
+  $effect(() => {
+    if (asks) untrack(() => void askTypes());
+  });
+  $effect(() => {
+    const [popular, suggested] = [has("popular") && types.length > 0, suggests && types.length > 0];
+    untrack(() => {
+      if (popular) askFirst(types);
+      if (suggested) askSuggested(types);
+    });
+  });
+  $effect(() => {
+    void app.works;
+    if (asks) void readCodes();
+  });
+  $effect(() => {
+    void app.checks; // the check in the background may bring news
+    if (asks || has("news")) void readMarks();
+  });
+  const news = $derived(newsShown());
+  const suggested = $derived(suggestionsOf(types).filter((s) => !s.warning).slice(0, ROW)); // a warning needs more room than a cover has
+  // A work that was in the list before is left out; one added from this row stays in its place.
+  const popular = $derived(mixed(types.map((x) => visible(app.popular.of[x]?.reply.found ?? [], true))));
+  // Until every type answered, the row waits as high as it will be: one that came later would push the rows below from under the pointer.
+  const early = $derived(!app.popular.types || types.some((x) => !app.popular.of[x] || (app.popular.of[x].busy && !app.popular.of[x].reply.found.length)));
+  const guessing = $derived(suggests && canSuggest(shown) && (!app.popular.types || types.some((x) => !app.popular.suggested[x]?.reply)));
+  const catalogs = $derived(new Set(types.filter((x) => app.popular.of[x]?.reply.catalog)));
+</script>
+
+{#snippet covers(row: HomeRow)}
+  <section>
+    <div class="rowhead"><RowHead name={nameOf(row)} count={row.total} onopen={() => openRow(row.key, row.type)} /></div>
+    <PosterRow label={nameOf(row)} items={row.works} key={(work) => work.id} all={{ count: row.total, onopen: () => openRow(row.key, row.type) }}>
+      {#snippet item(work, i, tab)}
+        <Poster {work} {i} {tab} badge={row.key === "highest"} progress={row.key === "in_progress"} rated={row.key === "planned"} />
+        {#if row.key === "in_progress"}<PlusOne {work} {tab} cover />{/if}
+      {/snippet}
+    </PosterRow>
+  </section>
+{/snippet}
+
+{#snippet coming(row: HomeRow)}
+  <section>
+    <div class="rowhead"><RowHead name={nameOf(row)} /></div>
+    <p class="wait dim">{t.discover.loading(nameOf(row))}</p>
+  </section>
+{/snippet}
+
+<PageTitle name={t.pages.home} />
+{#if !shown.length}
+  <div class="empty">
+    <Icon name="all" />
+    {#if app.works.length}
+      <p>{t.library.allOff}</p>
+      <button class="btn" onclick={() => go({ screen: "settings", tab: "menu" })}>{t.library.turnOn}</button>
+    {:else}
+      <p>{t.library.empty}</p>
+      <button class="btn main" onclick={() => go({ screen: "discover", type: "all" })}>{t.library.addFirst}</button>
+      <button class="link" onclick={() => openAdd()}>{t.add.byHand}</button>
+    {/if}
+  </div>
+{:else}
+  {#each rows as row (row.type ?? row.key)}
+    {#if row.key === "continue"}
+      <section>
+        <div class="rowhead"><RowHead name={nameOf(row)} count={row.total || undefined} onopen={row.total ? () => openRow(row.key) : undefined} /></div>
+        {#if row.works.length}
+          <PosterRow low label={nameOf(row)} items={row.works} key={(work) => work.id} all={{ count: row.total, onopen: () => openRow(row.key) }}>
+            {#snippet item(work, i, tab)}<NowCard {work} {i} {tab} /><PlusOne {work} {tab} />{/snippet}
+          </PosterRow>
+        {:else}
+          <p class="dim">{t.home.nothingInProgress}</p>
+        {/if}
+      </section>
+    {:else if row.key === "popular"}
+      {#if early}{@render coming(row)}
+      {:else if popular.length}
+        <section>
+          <div class="rowhead"><RowHead name={nameOf(row)} onopen={() => openRow(row.key)} /></div>
+          <PosterRow label={nameOf(row)} items={popular} key={keyOf} all={{ count: null, onopen: () => openRow(row.key) }}>
+            {#snippet item(f, i, tab)}<DiscoverPoster found={f} catalog={catalogs.has(f.media_type)} {i} {tab} />{/snippet}
+          </PosterRow>
+        </section>
+      {/if}
+    {:else if row.key === "news"}
+      {#if news.length}
+        <section>
+          <div class="rowhead"><RowHead name={nameOf(row)} onopen={() => openRow(row.key)} /></div>
+          <PosterRow label={nameOf(row)} items={news} key={(x) => x.news.id}>
+            {#snippet item(x, i, tab)}<NewsPoster {...x} {i} {tab} />{/snippet}
+          </PosterRow>
+        </section>
+      {/if}
+    {:else if row.key === "suggested"}
+      {#if guessing}{@render coming(row)}
+      {:else if suggested.length}
+        <section>
+          <div class="rowhead"><RowHead name={nameOf(row)} onopen={() => openRow(row.key)} /></div>
+          <PosterRow label={nameOf(row)} items={suggested} key={(s) => keyOf(s.found)} all={{ count: null, onopen: () => openRow(row.key) }}>
+            {#snippet item(s, i, tab)}<DiscoverPoster found={s.found} catalog={fromCatalog(s.found)} {i} {tab} why={reasonOf(s, app.settings, 1)} />{/snippet}
+          </PosterRow>
+        </section>
+      {/if}
+    {:else}
+      {@render covers(row)}
+    {/if}
+  {/each}
+{/if}
+
+<style>
+  section{margin-bottom:28px}
+</style>

@@ -1,0 +1,5 @@
+[
+  { "id": 21, "name": "Persona 4 Revival", "first_release_date": 1802908800, "release_dates": [{ "id": 1, "date": 1802908800, "date_format": 0 }], "themes": [17], "cover": { "id": 1, "image_id": "co2per" } },
+  { "id": 22, "name": "Some Day of February", "first_release_date": 1803772800, "release_dates": [{ "id": 2, "date": 1803772800, "date_format": 1 }] },
+  { "id": 23, "name": "Only on a Console", "first_release_date": 1802995200, "release_dates": [{ "id": 3, "date": 1802995200, "date_format": 0 }] }
+]

@@ -1,0 +1,95 @@
+{
+ "payload": {
+  "releases": [
+   {
+    "artist_credit_name": "72",
+    "artist_mbids": [
+     "d49f048f-1a42-4fb7-992e-decc30ea6dba"
+    ],
+    "caa_id": null,
+    "caa_release_mbid": null,
+    "listen_count": 0,
+    "release_date": "2027-01-01",
+    "release_group_mbid": "e6ce4424-eb59-4e34-a1b3-335b93d58f10",
+    "release_mbid": "c5fb87da-12f5-4062-a82a-7a3bce4fc5aa",
+    "release_name": "72 - EP",
+    "release_tags": []
+   },
+   {
+    "artist_credit_name": "The Flaming Lips",
+    "artist_mbids": [
+     "1f43d76f-8edf-44f6-aaf1-b65f05ad9402"
+    ],
+    "caa_id": 46551218442,
+    "caa_release_mbid": "174752ff-fd71-4b35-a829-3e5b31463d78",
+    "listen_count": 0,
+    "release_date": "2027-01-22",
+    "release_group_mbid": "7b564b0e-200a-47de-98b5-126bbf9bebf7",
+    "release_group_primary_type": "Album",
+    "release_mbid": "174752ff-fd71-4b35-a829-3e5b31463d78",
+    "release_name": "The Teardrop Throbs",
+    "release_tags": []
+   },
+   {
+    "artist_credit_name": "CHVRCHES",
+    "artist_mbids": [
+     "6a93afbb-257f-4166-b389-9f2a1e5c5df8"
+    ],
+    "caa_id": 46542600410,
+    "caa_release_mbid": "00826e6d-b1c4-4831-a6c5-1cadac6e9a56",
+    "listen_count": 0,
+    "release_date": "2027-01-22",
+    "release_group_mbid": "0f03b3d3-6952-4e94-8f45-8ae1529a70b2",
+    "release_group_primary_type": "Album",
+    "release_mbid": "00826e6d-b1c4-4831-a6c5-1cadac6e9a56",
+    "release_name": "All the King's Men",
+    "release_tags": []
+   },
+   {
+    "artist_credit_name": "Aly Bouchnak",
+    "artist_mbids": [
+     "aaec4457-1558-4400-a316-72e14f698922"
+    ],
+    "caa_id": 46870167674,
+    "caa_release_mbid": "4fdfcbc4-1d6c-4fad-be11-7c753a6174e4",
+    "listen_count": 0,
+    "release_date": "2027-01-01",
+    "release_group_mbid": "99a16f0c-58f2-40f0-a757-0bbb45522bac",
+    "release_group_primary_type": "Single",
+    "release_mbid": "4fdfcbc4-1d6c-4fad-be11-7c753a6174e4",
+    "release_name": "The Wiggity Twist",
+    "release_tags": [
+     "action song",
+     "call and response",
+     "children's music",
+     "dance-pop",
+     "family music",
+     "freeze dance",
+     "kids dance",
+     "kids pop",
+     "movement song",
+     "preschool music",
+     "sing-along",
+     "toddler music"
+    ]
+   },
+   {
+    "artist_credit_name": "Buck Owens and His Buckaroos",
+    "artist_mbids": [
+     "13cb0fb4-7f7f-4116-a282-905c675c39ef",
+     "7f06d419-4b14-452b-8334-616a9533e856"
+    ],
+    "caa_id": 46766435700,
+    "caa_release_mbid": "d5e00a2b-2a0a-4297-a2ff-d058e589e199",
+    "listen_count": 0,
+    "release_date": "2027-01-08",
+    "release_group_mbid": "07e1726a-1c02-4132-a7a1-0b051d9c3ddc",
+    "release_group_primary_type": "Album",
+    "release_group_secondary_type": "Live",
+    "release_mbid": "d5e00a2b-2a0a-4297-a2ff-d058e589e199",
+    "release_name": "The 1974 International Tour Highlights",
+    "release_tags": []
+   }
+  ]
+ }
+}

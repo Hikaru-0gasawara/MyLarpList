@@ -1,0 +1,91 @@
+{
+ "results": [
+  {
+   "record": {
+    "series_id": 55099564912,
+    "title": "One Piece",
+    "image": {
+     "url": {
+      "original": "https://cdn.mangaupdates.com/image/i543411.jpg",
+      "thumb": "https://cdn.mangaupdates.com/image/thumb/i543411.jpg"
+     },
+     "height": 400,
+     "width": 256
+    },
+    "type": "Manga",
+    "year": "1997",
+    "genres": [
+     {
+      "genre": "Action"
+     },
+     {
+      "genre": "Adventure"
+     },
+     {
+      "genre": "Comedy"
+     },
+     {
+      "genre": "Drama"
+     },
+     {
+      "genre": "Fantasy"
+     },
+     {
+      "genre": "Shounen"
+     }
+    ]
+   }
+  },
+  {
+   "record": {
+    "series_id": 48341830432,
+    "title": "Amanojaku ga Koi o Shite",
+    "image": {
+     "url": {
+      "original": "https://cdn.mangaupdates.com/image/i146386.png",
+      "thumb": "https://cdn.mangaupdates.com/image/thumb/i146386.png"
+     },
+     "height": 226,
+     "width": 160
+    },
+    "type": "Manga",
+    "year": "2011",
+    "genres": [
+     {
+      "genre": "Adult"
+     },
+     {
+      "genre": "Hentai"
+     },
+     {
+      "genre": "Romance"
+     },
+     {
+      "genre": "School Life"
+     }
+    ]
+   }
+  },
+  {
+   "record": {
+    "series_id": 34866131632,
+    "title": "Odekake One Piece",
+    "image": {
+     "url": {
+      "original": "https://cdn.mangaupdates.com/image/i239965.jpg",
+      "thumb": "https://cdn.mangaupdates.com/image/thumb/i239965.jpg"
+     },
+     "height": 102,
+     "width": 160
+    },
+    "type": "Manga",
+    "year": "2015",
+    "genres": [
+     {
+      "genre": "Seinen"
+     }
+    ]
+   }
+  }
+ ]
+}

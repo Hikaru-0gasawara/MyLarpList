@@ -1,0 +1,9 @@
+{"license":{"name":"Open Data Commons Open Database License v1.0","url":"https://opendatacommons.org/licenses/odbl/1-0/"},"repository":"https://github.com/manami-project/anime-offline-database","scoreRange":{"minInclusive":1.0,"maxInclusive":10.0},"lastUpdate":"2026-06-30"}
+{"sources":["https://anilist.co/anime/21","https://kitsu.app/anime/12","https://myanimelist.net/anime/21"],"title":"One Piece","type":"TV","episodes":1100,"status":"ONGOING","animeSeason":{"season":"FALL","year":1999},"synonyms":["OP","ワンピース"],"tags":["action","adventure"],"score":{"arithmeticMean":8.7}}
+{"sources":["https://kitsu.app/anime/cowboy-bebop","https://myanimelist.net/anime/1"],"title":"Cowboy Bebop","type":"TV","episodes":26,"status":"FINISHED","animeSeason":{"season":"SPRING","year":1998},"synonyms":[],"tags":["sci-fi"]}
+{"sources":["https://myanimelist.net/anime/99999"],"title":"Adults Only Example","type":"OVA","episodes":2,"animeSeason":{"year":2005},"synonyms":[],"tags":["Hentai","drama"]}
+{"sources":["https://kitsu.app/anime/777"],"title":"Unknown Length","type":"MOVIE","episodes":0,"animeSeason":{"season":"UNDEFINED","year":null},"synonyms":[],"tags":[]}
+{"sources":["https://myanimelist.net/anime/2"],"title":"Fullmetal Alchemist: Brotherhood","type":"TV","episodes":64,"animeSeason":{"year":2009},"synonyms":["Hagane no Renkinjutsushi","Fullmetal Alchemist Brüderschaft","Éclair"],"tags":["action"]}
+{"sources":["https://myanimelist.net/anime/3"],"type":"TV","episodes":1,"tags":[]}
+{"title":"No Sources","type":"TV","episodes":1}
+{"sources":["https://myanimelist.net/anime/4"],"title":"Plain","type":"TV","animeSeason":{"year":2001},"tags":["comedy"]}

@@ -1,0 +1,32 @@
+{
+ "feed": {
+  "title": "Top Audiobooks",
+  "country": "us",
+  "results": [
+   {
+    "id": "1553350212",
+    "name": "Dungeon Crawler Carl: Dungeon Crawler Carl, Book 1 (Unabridged)",
+    "artistName": "Matt Dinniman",
+    "kind": "audio-books",
+    "releaseDate": "2026-12-04",
+    "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/56/9a/39/569a391d-feeb-ae32-dcf0-768543628d5a/rm_image.jpg/100x100bb.png"
+   },
+   {
+    "id": "1808184252",
+    "name": "The Calamity Club: A Novel",
+    "artistName": "Kathryn Stockett",
+    "kind": "audio-books",
+    "releaseDate": "2026-05-05",
+    "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/b0/87/a3/b087a3c3-d89a-0d05-9030-18854e071ad3/9798347810307.png/100x100bb.png"
+   },
+   {
+    "id": "1639989728",
+    "name": "Red Rising (Red Rising)",
+    "artistName": "Pierce Brown",
+    "kind": "audio-books",
+    "releaseDate": "2014-02-04",
+    "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/73/02/1e/73021e84-d2f4-d824-ca2d-9b3a60e8f7b4/9781470380281.jpg/100x100bb.png"
+   }
+  ]
+ }
+}
