@@ -90,11 +90,12 @@
   label{display:grid;gap:3px;font-size:.86em;color:var(--dim)}
   ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
   /* The last column is the room of the +1, kept in the lines without one too, so that the numbers line up: there it belongs to the button of the line. */
-  li{display:grid;grid-template-columns:minmax(0,1fr) calc(2.5em + 10px);align-items:center;border:1px solid var(--line);border-radius:var(--r);background:var(--panel)}
+  li{display:grid;grid-template-columns:minmax(0,1fr) 5.9em;align-items:center;border:1px solid var(--line);border-radius:var(--r);background:var(--panel)}
   li:hover{background:var(--raise)}
   /* The right side has the same width in every line: the bars are to one scale, and the numbers under each other. */
   .row{display:grid;grid-template-columns:44px minmax(0,1fr) 12em 3.2em;grid-template-areas:"art title nums pct" "art bar left left";gap:2px 14px;align-items:center;width:100%;text-align:left;padding:8px 12px 8px 8px;border:0;border-radius:inherit;background:none;color:var(--ink)}
-  .row:only-child{grid-column:1/-1;padding-right:calc(2.5em + 22px)}
+  .row:only-child{grid-column:1/-1;padding-right:calc(5.9em + 12px)}
+  li>:global(.plus){justify-self:center}
   .art{grid-area:art;aspect-ratio:2/3;border-radius:calc(var(--r)*.5);overflow:hidden;background:var(--raise)}
   b{grid-area:title;overflow-wrap:anywhere}
   .nums{grid-area:nums;text-align:right;font-variant-numeric:tabular-nums}

@@ -9,6 +9,7 @@
   import { derive, resolve } from "./lib/themes";
   import { app, back, cameBack, drafts, fail, forward, keyOf, landing, nearEnd, PAGE, refreshWorks, saveAll, start, type Route } from "./lib/state.svelte";
   import { canCount } from "./lib/calendar";
+  import { shortcut } from "./lib/shortcuts";
   import { t } from "./lib/strings";
   import Calendar from "./screens/Calendar.svelte";
   import Canvas from "./screens/Canvas.svelte";
@@ -184,7 +185,22 @@
     if (!dialog) move();
     else if (move === back) dialog.close(); // a window over the page is not a place: Back only takes it away, and Forward would lose what was typed in it
   }
-  const onKey = (e: KeyboardEvent) => walk(e, { BrowserBack: back, BrowserForward: forward, ...(e.altKey && !e.ctrlKey && !e.shiftKey && { ArrowLeft: back, ArrowRight: forward }) }[e.key]);
+  const onWalkKey = (e: KeyboardEvent) => walk(e, { BrowserBack: back, BrowserForward: forward, ...(e.altKey && !e.ctrlKey && !e.shiftKey && { ArrowLeft: back, ArrowRight: forward }) }[e.key]);
+  // Ctrl+Z is of what was done last: of the notice, or of the text typed after it. A Canvas undoes what was done in it.
+  let typed = false;
+  $effect(() => {
+    void app.toast;
+    typed = false;
+  });
+  const undoes = (e: KeyboardEvent) => e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "z" && !!app.toast?.undo && !(typed && (e.target as Element).closest("input:not([type=checkbox],[type=radio],[type=range],[type=color]),textarea,[contenteditable]"));
+  function onKey(e: KeyboardEvent) {
+    onWalkKey(e);
+    if (e.defaultPrevented || !app.ready || app.problem) return;
+    const run = undoes(e) ? undo : shortcut(e);
+    if (!run) return;
+    e.preventDefault();
+    if (!e.repeat && !document.querySelector("dialog[open],[role=menu],[role=dialog]")) void run(); // what is open over the page keeps it as it is
+  }
   // On the release, as a browser does: the press takes the focus out of a field, which saves what was typed in it.
   const onMouse = (e: MouseEvent) => walk(e, { 3: back, 4: forward }[e.button]);
 </script>
@@ -192,7 +208,7 @@
 <!-- A file dropped anywhere else would open in the window, in place of the program. -->
 <!-- What is typed or drawn after the warning is not what it was about: the next close warns again. The title bar is of Windows, so a second click on its X is not heard here. -->
 <svelte:document oninput={() => (warned = false)} onpointerdown={() => (warned = false)} ondragover={(e) => e.dataTransfer?.types.includes("Files") && e.preventDefault()} ondrop={(e) => e.dataTransfer?.types.includes("Files") && e.preventDefault()} />
-<svelte:window onkeydown={onKey} onmouseup={onMouse} />
+<svelte:window oninput={() => (typed = true)} onkeydown={onKey} onmouseup={onMouse} />
 
 {#snippet dismiss(action: () => void)}
   <button class="x" aria-label={t.dismiss} title={t.dismiss} onclick={action}><Icon name="close" /></button>
@@ -206,7 +222,7 @@
   <!-- Before the rest: after it, even one pixel makes the whole window scroll. -->
   <p class="sr" role="status">{app.said}</p>
   <div class="app" data-side={app.settings.menu_side}>
-    <SideMenu />
+    {#if !app.settings.menu_hidden}<SideMenu />{/if}
     <div class="col">
       <TopBar />
       {#if app.backupProblem}
@@ -274,7 +290,7 @@
       {#if app.toast?.kind === "notice"}
         <div class="toast">
           <p>{app.toast.text}{#if app.toast.undo}<span class="sr">{` ${t.undoAt}`}</span>{/if}</p>
-          {#if app.toast.undo}<button class="btn" onclick={undo}>{t.undo}</button>{/if}
+          {#if app.toast.undo}<button class="btn" title={t.withKey(t.undo, "Ctrl+Z")} onclick={undo}>{t.undo}</button>{/if}
         </div>
       {/if}
     </div>
@@ -291,9 +307,8 @@
 {/if}
 
 <style>
-  .app{display:grid;grid-template-columns:216px minmax(0,1fr);height:100%}
-  .app[data-side=right]{grid-template-columns:minmax(0,1fr) 216px}
-  .col{display:flex;flex-direction:column;min-width:0;min-height:0}
+  .app{display:flex;height:100%}
+  .col{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0}
   main{position:relative;flex:1;min-height:0;overflow:auto;scrollbar-gutter:stable;padding:26px 30px 70px;outline:0;scroll-padding-bottom:7em} /* what gets the focus stays above the notices */
   .whole{padding:0!important;overflow:hidden;scrollbar-gutter:auto}
   .banner,.toast{display:flex;align-items:center;gap:12px;overflow-wrap:anywhere}
@@ -311,8 +326,6 @@
   [role=alert] .toast{border-color:#d8412f}
   [role=alert] .toast>:global(.ic){color:#e5604f}
   @media (max-width:900px){
-    .app{grid-template-columns:auto minmax(0,1fr)}
-    .app[data-side=right]{grid-template-columns:minmax(0,1fr) auto}
     main{padding:16px 14px 50px}
     .banner{padding:8px 8px 8px 14px}
   }

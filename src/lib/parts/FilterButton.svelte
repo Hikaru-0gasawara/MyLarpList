@@ -4,7 +4,8 @@
 
   // Choices that are not always in sight, in a panel that grows from one square button. The filters of a page are in FilterDialog.
   // `text`: a word on the button, for what its icon does not say alone. `on`: how many of the choices are in use, which the button wears.
-  let { icon, title, text, on = 0, children }: { icon: IconName; title: string; text?: string; on?: number; children: Snippet } = $props();
+  // `face`: what the button shows in place of the icon and the word.
+  let { icon, title, text, on = 0, face, children }: { icon?: IconName; title: string; text?: string; on?: number; face?: Snippet; children: Snippet } = $props();
 
   const uid = $props.id();
   let open = $state(false);
@@ -35,8 +36,8 @@
 
 <!-- svelte-ignore a11y_no_static_element_interactions -- the key reaches the box from the controls inside it -->
 <div class="box" bind:this={box} onkeydown={keydown} onfocusout={(e) => open && outside(e.relatedTarget) && (open = false)}>
-  <button class="btn" class:sq={!text} bind:this={button} aria-label={title} title={text ? undefined : title} aria-expanded={open} aria-controls="{uid}-filters" onclick={() => (open = !open)}>
-    <Icon name={icon} />{text}{#if on}<i class="count" aria-hidden="true">{on}</i>{/if}
+  <button class="btn" class:sq={!text && !face} bind:this={button} aria-label={title} title={text || face ? undefined : title} aria-expanded={open} aria-controls="{uid}-filters" onclick={() => (open = !open)}>
+    {#if face}{@render face()}{:else if icon}<Icon name={icon} />{text}{/if}{#if on}<i class="count" aria-hidden="true">{on}</i>{/if}
   </button>
   <!-- It takes the focus of a press between its controls or on a label, which would leave the box and close it before the click. -->
   {#if open}<div class="float" id="{uid}-filters" role="group" aria-label={title} tabindex="-1" {@attach place}>{@render children()}</div>{/if}

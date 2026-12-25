@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { beforeEach, expect, test, vi } from "vitest";
 import * as api from "../lib/api";
 import source from "../lib/parts/NowCard.svelte?raw";
-import { app, refreshWorks, start } from "../lib/state.svelte";
+import { app, go, refreshWorks, start } from "../lib/state.svelte";
 import { t } from "../lib/strings";
 import { DEFAULTS } from "../lib/test-settings";
 import { card } from "../lib/test-works";
@@ -32,7 +32,7 @@ async function open(works: WorkCard[], settings: Partial<Settings> = {}) {
 }
 
 const planned = (n: number) => Array.from({ length: n }, (_, i) => card(`P${i}`, { status: "planned" }));
-const cardOf = (title: string) => screen.getByRole("button", { name: title }).closest("li") as HTMLElement;
+const cardOf = (title: string) => screen.getByRole("button", { name: new RegExp(`^${title}\\.`) }).closest("li") as HTMLElement;
 const row = (name: string) => screen.getByRole("list", { name });
 
 test("New for you and the suggestions have rows at home, in their place, and the settings turn them off", async () => {
@@ -100,11 +100,10 @@ test("a_long_title_is_cut_and_kept_whole_in_its_title", async () => {
   const long = "The Extraordinarily Long and Winding Chronicle of the Lighthouse Keepers of the Northern Archipelago";
   const work = card(long, { media_type: "series", status: "in_progress", done: 3, total: 10 });
   await open([work]);
-  const title = screen.getByRole("button", { name: long });
-  expect(title.textContent).toBe(long);
+  const title = within(row(t.home.rows.continue)).getByText(long, { selector: "b" });
   expect(title.getAttribute("title")).toBe(long);
   // One line, cut with an ellipsis: jsdom draws nothing, so the rule itself is read.
-  const rule = source.match(/\.tt\{([^}]*)\}/)?.[1] ?? "";
+  const rule = source.match(/\n {2}b\{([^}]*)\}/)?.[1] ?? "";
   for (const part of ["white-space:nowrap", "overflow:hidden", "text-overflow:ellipsis"]) expect(rule).toContain(part);
   await fireEvent.click(title);
   expect(app.route).toEqual({ screen: "work", id: work.id });
@@ -317,5 +316,60 @@ test("the_title_of_a_row_opens_its_works_without_the_filters_of_before", async (
     await fireEvent.click(screen.getByRole("button", { name: `${t.home.rows[key]} 1` }));
     expect(app.filters).toMatchObject({ type: "all", topics: [], tags: [], tier: null, ...filters });
     cleanup();
+  }
+});
+
+test("all of a card of Continue opens its work, and the plus one over it does not", async () => {
+  const andor = card("Andor", { media_type: "series", status: "in_progress", done: 3, total: 12 });
+  vi.mocked(api.setProgress).mockResolvedValue({} as never);
+  await open([andor, card("Heat", { status: "in_progress" })]);
+  const list = row(t.home.rows.continue);
+  await fireEvent.click(list.querySelector("[data-plus]")!);
+  expect(app.route.screen).toBe("home");
+  await fireEvent.click(within(list).getByText("4 of 12 episodes"));
+  expect(app.route).toEqual({ screen: "work", id: andor.id });
+  // One Tab stop, as in the rows of covers.
+  expect([...list.querySelectorAll<HTMLElement>("[data-i]")].map((x) => x.tabIndex)).toEqual([0, -1]);
+});
+
+test("the mouse drags a row, and what it lets go over is not clicked", async () => {
+  const wide = vi.spyOn(Element.prototype, "scrollWidth", "get").mockReturnValue(1000);
+  const seen = vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(300);
+  Element.prototype.setPointerCapture = vi.fn(); // jsdom has none
+  vi.stubGlobal("matchMedia", () => ({ matches: true })); // reduced motion: it stops where it is let go
+  try {
+    await open([card("Heat", { status: "in_progress" })]);
+    const list = row(t.home.rows.continue);
+    const heat = within(list).getByRole("button", { name: /^Heat/ });
+    const at = (name: string, clientX: number, more = {}) => heat.dispatchEvent(new PointerEvent(name, { bubbles: true, pointerType: "mouse", buttons: 1, clientX, ...more }));
+    at("pointerdown", 200);
+    at("pointermove", 197); // a hand that shakes
+    expect(list.scrollLeft).toBe(0);
+    at("pointermove", 120);
+    expect(list.scrollLeft).toBe(80);
+    at("pointerup", 120, { buttons: 0 });
+    await fireEvent.click(heat, { detail: 1 });
+    expect(app.route.screen).toBe("home");
+    at("pointermove", 20, { buttons: 0 }); // the button is up
+    expect(list.scrollLeft).toBe(80);
+    expect(list.style.cursor).toBe("");
+    // Let go outside the row: a press that begins there is not of this one.
+    at("pointerdown", 200);
+    document.body.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerType: "mouse" }));
+    at("pointermove", 100);
+    expect(list.scrollLeft).toBe(80);
+    await fireEvent.click(heat, { detail: 0 }); // Enter
+    expect(app.route.screen).toBe("work");
+    go({ screen: "home" });
+    at("pointerdown", 100, { pointerType: "touch" }); // a finger scrolls it by itself
+    at("pointermove", 20, { pointerType: "touch" });
+    expect(list.scrollLeft).toBe(80);
+    await fireEvent.click(heat, { detail: 1 });
+    expect(app.route.screen).toBe("work");
+  } finally {
+    wide.mockRestore();
+    seen.mockRestore();
+    delete (Element.prototype as Partial<Element>).setPointerCapture;
+    vi.unstubAllGlobals();
   }
 });

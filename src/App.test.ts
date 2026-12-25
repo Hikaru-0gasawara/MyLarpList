@@ -896,8 +896,8 @@ test("an_undo_notice_stays_eight_seconds_and_its_button_runs_it", async () => {
   notify(BOOKMARKED, undo);
   await act();
   // Only a screen reader hears where the button is.
-  expect(toastRegion().querySelector("p")!.textContent).toBe(`${BOOKMARKED} Undo is at the bottom of the window.`);
-  expect(toastRegion().querySelector(".sr")!.textContent!.trim()).toBe("Undo is at the bottom of the window.");
+  expect(toastRegion().querySelector("p")!.textContent).toBe(`${BOOKMARKED} ${t.undoAt}`);
+  expect(toastRegion().querySelector(".sr")!.textContent!.trim()).toBe(t.undoAt);
   await vi.advanceTimersByTimeAsync(7000); // a notice with nothing to undo would be gone
   expect(toastRegion().textContent).toContain(BOOKMARKED);
   await vi.advanceTimersByTimeAsync(1000);
@@ -1373,4 +1373,185 @@ test("Back from a work linked to another returns to its card, and going on to it
   await press(t.back);
   await heading(a.title);
   await vi.waitFor(() => expect(document.activeElement).toBe(to(b.id)));
+});
+
+const key = (k: string, more: KeyboardEventInit = {}, at: Element = document.body) => fireEvent.keyDown(at, { key: k, ctrlKey: !more.altKey, ...more });
+const nav = () => screen.queryByRole("navigation");
+/** Every page is in the menu, and what is saved comes back. */
+const whole = () => {
+  vi.mocked(api.getSettings).mockResolvedValue(DEFAULTS);
+  vi.mocked(api.saveSettings).mockReset().mockImplementation(async (s) => s);
+};
+
+test("Ctrl+S hides the menu and brings it back, is saved, and never loses the focus", async () => {
+  whole();
+  await open();
+  button(/^Progress/).focus();
+  expect(await key("s")).toBe(false); // or WebView2 would answer too
+  await vi.waitFor(() => expect(nav()).toBeNull());
+  expect(vi.mocked(api.saveSettings).mock.lastCall![0].menu_hidden).toBe(true);
+  await vi.waitFor(() => expect(document.activeElement).toBe(main())); // what had it went away with the menu
+  expect(app.said).toBe(t.menuHidden);
+  field().focus();
+  await key("S"); // Caps Lock
+  await vi.waitFor(() => expect(nav()).toBeTruthy());
+  expect(document.activeElement).toBe(field());
+  expect(app.settings.menu_hidden).toBe(false);
+});
+
+test("without the menu a button of the top bar brings it back, and gives it the focus", async () => {
+  whole();
+  vi.mocked(api.getSettings).mockResolvedValue({ ...DEFAULTS, menu_hidden: true });
+  await open();
+  expect(nav()).toBeNull();
+  button(t.showMenu).focus();
+  await press(t.showMenu);
+  await vi.waitFor(() => expect(nav()).toBeTruthy());
+  expect(screen.queryByRole("button", { name: t.showMenu })).toBeNull();
+  await vi.waitFor(() => expect(document.activeElement).toBe(button(/^Home/)));
+});
+
+test("Ctrl and Alt with a number open the pages and the types in the order of the menu, also when it is hidden", async () => {
+  whole();
+  const menu_top = DEFAULTS.menu_top.map((x) => ({ ...x, shown: x.key !== "discover" }));
+  vi.mocked(api.getSettings).mockResolvedValue({ ...DEFAULTS, menu_top, menu_hidden: true });
+  await open();
+  await key("2");
+  expect(app.route.screen).toBe("progress"); // Discover is not in the menu
+  await key("3", { altKey: true });
+  await heading("Series");
+  expect(await key("9")).toBe(true); // the menu has seven pages
+  expect(await key("1", { altKey: true, ctrlKey: true })).toBe(true); // AltGr
+  expect(await key("1", { altKey: true, location: 3 })).toBe(true); // the code of a character
+  expect(await key("1", { shiftKey: true })).toBe(true);
+  await heading("Series");
+  await fireEvent.keyDown(document.body, { key: "ArrowLeft", altKey: true });
+  expect(app.route.screen).toBe("progress"); // a place like any other
+});
+
+test("the names of the menu say their keys", async () => {
+  whole();
+  await open();
+  expect([button(/^Home/).title, button(/^Everything/).title, button(t.settings.title).title]).toEqual(["Home (Ctrl+1)", "Everything (Alt+1)", "Settings (Ctrl+,)"]);
+});
+
+test("Ctrl+N adds a work of the type that is open, and Ctrl+, opens Settings", async () => {
+  whole();
+  await open();
+  await key("2", { altKey: true });
+  await heading("Movies");
+  await key("n");
+  await heading(t.add.title);
+  expect(app.search.form.type).toBe("movie");
+  await vi.waitFor(() => expect(document.activeElement).toBe(title()));
+  await key(",");
+  await heading(t.settings.title);
+});
+
+test("a key that leaves the page leaves the field first, and one that does not leave gives the focus back", async () => {
+  whole();
+  await open();
+  const left = vi.fn();
+  field().addEventListener("blur", left);
+  field().focus();
+  await key("1", {}, field()); // Home is open already
+  expect([left.mock.calls.length, document.activeElement]).toEqual([1, field()]);
+  await key("3", {}, field());
+  expect(app.route.screen).toBe("progress");
+  expect([left.mock.calls.length, document.activeElement]).toEqual([2, main()]);
+});
+
+test("a held key and a window over the page do nothing, and Windows does not get the key", async () => {
+  whole();
+  await open();
+  expect(await key("s", { repeat: true })).toBe(false);
+  await key("1", { altKey: true });
+  await heading("Everything");
+  await press(new RegExp(`^${t.filter.title}`));
+  for (const k of ["s", "1", "n", ","]) expect(await key(k)).toBe(false);
+  await act();
+  expect(app.route.screen).toBe("library");
+  expect(api.saveSettings).not.toHaveBeenCalled();
+});
+
+test("Ctrl+Z undoes what the notice says, but of a text typed after it", async () => {
+  await open();
+  const undo = vi.fn();
+  expect(await key("z")).toBe(true); // there is nothing to undo
+  notify("Done.", undo);
+  await act();
+  await fireEvent.input(field(), { target: { value: "" } });
+  expect(await key("z", {}, field())).toBe(true);
+  expect(undo).not.toHaveBeenCalled();
+  expect(await key("z")).toBe(false);
+  expect(undo).toHaveBeenCalledTimes(1);
+  expect(app.toast).toBeNull();
+  // A field that only took the focus, as the one beside a tier that was removed, has nothing of its own to undo.
+  notify("Done.", undo);
+  await act();
+  expect(await key("z", {}, field())).toBe(false);
+  expect(undo).toHaveBeenCalledTimes(2);
+});
+
+test("in a narrow window one button says the status in use, and opens the others", async () => {
+  await open();
+  const one = () => screen.getByRole("button", { name: /^Status: / });
+  expect(one().getAttribute("aria-label")).toBe("Status: All, 4");
+  await fireEvent.click(one());
+  const choices = within(screen.getByRole("group", { name: "Status: All, 4" }));
+  expect(choices.getAllByRole("button")).toHaveLength(5);
+  await fireEvent.click(choices.getByRole("button", { name: /^Planned/ }));
+  expect(app.filters.status).toBe("planned");
+  expect([one().getAttribute("aria-expanded"), document.activeElement]).toEqual(["false", one()]);
+  expect(one().getAttribute("aria-label")).toMatch(/^Status: Planned, /);
+});
+
+test("a refused Ctrl+S says why, and not that the menu moved", async () => {
+  whole();
+  vi.mocked(api.saveSettings).mockRejectedValue(SQL);
+  await open();
+  app.said = "";
+  await key("s");
+  await vi.waitFor(() => expect(app.toast).toMatchObject({ kind: "error", text: SQL }));
+  expect([app.said, !!nav()]).toEqual(["", true]);
+});
+
+test("Ctrl+S waits while the menu of a cover is open: it would stay where its button was", async () => {
+  whole();
+  await open();
+  const menu = document.body.appendChild(document.createElement("div"));
+  menu.setAttribute("role", "menu");
+  onTestFinished(() => menu.remove());
+  await key("s");
+  expect(api.saveSettings).not.toHaveBeenCalled();
+});
+
+test("a shortcut pressed while Ctrl+S is being saved keeps the focus it gave", async () => {
+  whole();
+  let saved!: () => void;
+  vi.mocked(api.saveSettings).mockImplementation((s) => new Promise((r) => (saved = () => r(s))));
+  await open();
+  button(/^Progress/).focus();
+  await key("s");
+  await key("n");
+  await vi.waitFor(() => expect(document.activeElement).toBe(title()));
+  saved();
+  await vi.waitFor(() => expect(nav()).toBeNull());
+  await act();
+  expect(document.activeElement).toBe(title());
+});
+
+test("a date that is none is said when a shortcut leaves its field and its page at once", async () => {
+  whole();
+  const dune = WORKS.find((w) => w.title === "Dune")!;
+  vi.mocked(api.getWork).mockResolvedValue(work({ ...dune, status: "in_progress", passes: [{ id: 1, started_on: "2026-11-20", finished_on: null, done: 0, minutes: null }] } as Partial<Work>));
+  await open();
+  go({ screen: "work", id: dune.id });
+  await heading("Dune");
+  const started = screen.getByLabelText(t.work.started) as HTMLInputElement;
+  started.focus();
+  await fireEvent.input(started, { target: { value: "abc" } });
+  await key("1", {}, started);
+  expect(app.route.screen).toBe("home");
+  await vi.waitFor(() => expect(app.toast).toMatchObject({ kind: "error", text: t.badDate }));
 });

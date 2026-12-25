@@ -16,6 +16,7 @@ export const DEFAULTS: Settings = {
   cover_size: 148,
   card_topics: 3,
   menu_side: "right",
+  menu_hidden: false,
   brand: "both",
   menu_top: slots(["home", "discover", "progress", "canvas", "calendar", "statistics", "journal", "collections"]),
   menu_types: slots(["all", "movie", "series", "anime", "manga", "book", "comic", "music", "game", "podcast", "audiobook", "board_game", "video"], ["comic", "music", "game", "podcast", "audiobook", "board_game", "video"]),

@@ -52,6 +52,7 @@
     // Two of the ways to see the library; the third is `all`.
     wall: "M4 4h16v16H4zM9.3 4v16M14.7 4v16M4 12h16",
     table: "M4 6h16M4 12h16M4 18h16",
+    sidebar: "M4 5h16v14H4zM9.5 5v14",
     notes: "M4 4h16v11l-5 5H4zM20 15h-5v5M8 9h8M8 12.5h4",
     next: "M5 5l9 7-9 7zM19 5v14",
     trophy: "M8 4h8v5a4 4 0 01-8 0zM8 6H4v1a4 4 0 004 4M16 6h4v1a4 4 0 01-4 4M12 13v4M8 20h8",

@@ -42,12 +42,12 @@ test("an empty row disappears, except the first works to go on with", () => {
   expect(titles(homeRows(WORKS, rows(on("continue", "planned"))))).toEqual([["A"], ["E", "F"]]);
 });
 
-test("a row holds 30 works at most, the first one 6, and both keep their full count", () => {
+test("a row holds 30 works at most, the first one 12, and both keep their full count", () => {
   const many = (status: "planned" | "in_progress") => Array.from({ length: 35 }, (_, i) => card(`P${i}`, { status }));
   const [planned] = homeRows(many("planned"), rows(on("planned")));
   expect([planned.works.length, planned.total]).toEqual([30, 35]);
   const [first] = homeRows(many("in_progress"), rows(on("continue")));
-  expect([first.works.length, first.total]).toEqual([6, 35]);
+  expect([first.works.length, first.total]).toEqual([12, 35]);
 });
 
 test("what is in progress has a row for each type that is on, in the order of the menu, without the empty ones", () => {

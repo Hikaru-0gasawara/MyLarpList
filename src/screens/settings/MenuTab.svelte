@@ -2,6 +2,7 @@
   import { tick } from "svelte";
   import * as api from "../../lib/api";
   import SlotList from "../../lib/parts/SlotList.svelte";
+  import { toggleMenu } from "../../lib/shortcuts";
   import { sizeText } from "../../lib/sizes";
   import { SOURCE_CATALOG, type SourceInfo } from "../../lib/sources";
   import { app, go, sentence } from "../../lib/state.svelte";
@@ -70,6 +71,8 @@
 </script>
 
 <section class="panel">
+  <label class="switch"><input type="checkbox" role="switch" checked={!s.menu_hidden} aria-describedby="{uid}-shown" onchange={toggleMenu} />{t.settings.menuShown}</label>
+  <p class="dim hint" id="{uid}-shown">{t.settings.menuShownHint}</p>
   <div class="set">
     <span id="{uid}-side">{t.settings.side}</span>
     <div class="seg" role="group" aria-labelledby="{uid}-side">
@@ -106,6 +109,7 @@
 </section>
 
 <style>
+  .hint{margin:6px 0 18px;font-size:.86em}
   .offer{grid-column:1/-1}
   .offer .btn{margin:4px 8px 0 0}
   .offer .btn+p{margin-top:14px}

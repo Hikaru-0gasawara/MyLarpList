@@ -738,7 +738,7 @@ test("every option is still there in the five tabs, each group under its name", 
   expect(titles()).toEqual([t.settings.parts.dates]);
   expect(screen.getByRole("group", { name: t.settings.dateFormat })).toBeTruthy();
   await press(t.settings.tabs.menu);
-  expect(titles()).toEqual([t.settings.parts.menu, t.settings.parts.home, t.settings.parts.discover, t.settings.parts.work]);
+  expect(titles()).toEqual([t.settings.parts.menu, t.settings.parts.shortcuts, t.settings.parts.home, t.settings.parts.discover, t.settings.parts.work]);
   expect(screen.getByRole("group", { name: t.settings.side })).toBeTruthy();
   expect(screen.getByRole("checkbox", { name: t.home.rows.planned })).toBeTruthy();
   expect(screen.getByRole("checkbox", { name: t.work.sections.story })).toBeTruthy();
@@ -750,6 +750,18 @@ test("every option is still there in the five tabs, each group under its name", 
   expect(titles()).toEqual([t.settings.backup, t.import.title, t.settings.deleteType, t.settings.parts.about]);
   expect(screen.getByText(t.settings.version("1.2.3"))).toBeTruthy();
   expect(screen.getByRole("heading", { level: 3, name: t.settings.credits })).toBeTruthy();
+});
+
+test("the switch of the menu hides it and shows it again, and the keys are listed under it", async () => {
+  open("menu");
+  const shown = () => screen.getByRole<HTMLInputElement>("switch", { name: t.settings.menuShown });
+  expect(shown().checked).toBe(true);
+  await fireEvent.click(shown());
+  await vi.waitFor(() => expect(stored.menu_hidden).toBe(true));
+  await vi.waitFor(() => expect(shown().checked).toBe(false));
+  await fireEvent.click(shown());
+  await vi.waitFor(() => expect(stored.menu_hidden).toBe(false));
+  expect(screen.getAllByRole("term").map((x) => x.textContent)).toContain("Ctrl S");
 });
 
 test("the Discover part turns suggestions off, and gives back what was hidden", async () => {

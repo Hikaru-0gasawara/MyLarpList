@@ -2,6 +2,7 @@
   import { tick } from "svelte";
   import { colorOf, filterWorks, flip, STATUSES, statusCounts, statusName, tagChoices, topicChoices, workTopics, type Filters } from "../lib/library";
   import Cover from "../lib/parts/Cover.svelte";
+  import FilterButton from "../lib/parts/FilterButton.svelte";
   import FilterDialog, { type Group } from "../lib/parts/FilterDialog.svelte";
   import Icon, { type IconName } from "../lib/parts/Icon.svelte";
   import PageTitle from "../lib/parts/PageTitle.svelte";
@@ -32,6 +33,9 @@
     app.limit = PAGE;
   }
 
+  const nameOf = (status: Filters["status"]) => (status === "all" ? t.status.all : statusName(status, f.type));
+  let narrow = $state<FilterButton>(); // the statuses behind one button
+
   const NONE = { topics: [], tags: [], tier: null };
 
   // What is checked in the window of the filters. The list changes once it is applied, and its button says how many works there will be.
@@ -61,6 +65,15 @@
   const tint = (tag: string) => colorOf(app.tags.find((x) => x.name === tag)?.color);
 </script>
 
+{#snippet oneStatus(status: Filters["status"])}
+  {#if status !== "all"}<StateMark {status} type={f.type} />{/if}{nameOf(status)} <i>{counts[status].toLocaleString("en-US")}</i>
+{/snippet}
+{#snippet statuses(picked?: () => void)}
+  {#each ["all", ...STATUSES] as const as status (status)}
+    <button aria-pressed={f.status === status} onclick={() => (filter({ status }), picked?.())}>{@render oneStatus(status)}</button>
+  {/each}
+{/snippet}
+
 <PageTitle name={t.types[f.type].many} />
 
 {#if !anyOfType}
@@ -77,12 +90,13 @@
   </div>
 {:else}
   <div class="tools">
-    <div class="seg status" role="group" aria-label={t.library.status}>
-      {#each ["all", ...STATUSES] as const as status (status)}
-        <button aria-pressed={f.status === status} onclick={() => filter({ status })}>
-          {#if status !== "all"}<StateMark {status} type={f.type} />{/if}{status === "all" ? t.status.all : statusName(status, f.type)} <i>{counts[status].toLocaleString("en-US")}</i>
-        </button>
-      {/each}
+    <!-- One of the two is drawn: all of them in a line, or, where they would not fit beside the rest, the one in use, which opens the others. -->
+    <div class="seg status" role="group" aria-label={t.library.status}>{@render statuses()}</div>
+    <div class="one">
+      <FilterButton bind:this={narrow} title={t.library.statusIs(nameOf(f.status), counts[f.status])}>
+        {#snippet face()}{@render oneStatus(f.status)}<Icon name="down" />{/snippet}
+        {@render statuses(() => narrow?.close())}
+      </FilterButton>
     </div>
     <div class="right">
       <FilterDialog
@@ -150,11 +164,25 @@
 
 <style>
   .tools,.right{display:flex;flex-wrap:wrap;align-items:center;gap:10px 8px}
-  .tools{margin-bottom:18px}
+  .tools{position:relative;z-index:6;container-type:inline-size;margin-bottom:18px} /* over the covers, for what opens from it */
   .right{margin-left:auto}
   .right :global(.seg button),.status button{min-height:calc(2.57em - 4px)}
   .status button{display:inline-flex;align-items:center;gap:6px}
   .status i{margin-left:0}
+  .one{display:none}
+  .one i{font-style:normal;font-family:var(--num);color:var(--dim)}
+  .one :global(.btn){height:2.57em;padding-block:0;border-radius:calc(var(--r)*.75)}
+  .one :global(.float){right:auto;left:0;gap:2px;width:max-content;min-width:13em;padding:5px;transform-origin:0 0}
+  .one button{display:flex;align-items:center;gap:9px;border:0;background:none;text-align:left;padding:7px 9px;border-radius:calc(var(--r)*.55)}
+  .one button:hover{background:var(--raise)}
+  .one button[aria-pressed=true]{background:var(--raise);font-weight:600}
+  .one button:focus-visible{outline-offset:-2px}
+  .one button i{margin-left:auto;padding-left:1.5em}
+  /* Much of the line is in px, so small letters need more em: enough for thousands in 12 px. */
+  @container (max-width:69em){
+    .status{display:none}
+    .one{display:block}
+  }
   td.state{white-space:nowrap}
   .view button{display:grid;place-items:center;width:2.5em;padding:0}
   .view button[aria-pressed=true]{box-shadow:inset 0 0 0 1.5px var(--ramp-2)} /* a picture has no bold to say it */
@@ -174,11 +202,10 @@
   tr:hover th button{text-decoration:underline}
   .year{font-variant-numeric:tabular-nums}
   td.topics{color:var(--dim)}
-  @media (max-width:900px){
+  @container (max-width:33em){
     .add{width:2.57em;padding:0}
     .add span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
   }
-  @media (max-width:640px){.status :is(i,:global(.state)){display:none}}
   @container (max-width:54em){.topics{display:none}}
   @container (max-width:40em){.year{display:none}}
   @container (max-width:30em){.type{display:none}}

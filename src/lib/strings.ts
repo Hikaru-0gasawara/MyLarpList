@@ -22,7 +22,9 @@ export const t = {
   dismiss: "Dismiss",
   undo: "Undo",
   // Read after a notice with Undo: the focus stays where the person was.
-  undoAt: "Undo is at the bottom of the window.",
+  undoAt: "To undo, press Ctrl+Z, or use the button at the bottom of the window.",
+  /** What a control does, with the key that does the same: "Home (Ctrl+1)". */
+  withKey: (name: string, key: string) => `${name} (${key})`,
   browserOnly: "MyLarpList runs in its own window, not in a browser. Open the app to see your list.",
   types: {
     movie: { one: "Movie", many: "Movies" },
@@ -70,6 +72,9 @@ export const t = {
   },
   unitNames: { episode: "episode", chapter: "chapter", page: "page", issue: "issue", hour: "hour", minute: "minute" },
   menu: "Menu",
+  showMenu: "Show the menu",
+  menuHidden: "The menu is hidden. Ctrl+S brings it back.",
+  menuShown: "The menu is back.",
   pages: { home: "Home", discover: "Discover", progress: "Progress", canvas: "Canvas", calendar: "Calendar", statistics: "Statistics", journal: "Journal", collections: "Collections" } as Record<string, string>,
   home: {
     seeAll: "See all",
@@ -765,6 +770,8 @@ export const t = {
   },
   library: {
     status: "Status",
+    // The button that holds the statuses in a narrow window: "Status: Planned, 4".
+    statusIs: (name: string, n: number) => `Status: ${name}, ${n.toLocaleString("en-US")}`,
     topics: "Topics",
     tags: "Tags",
     sort: "Sort by",
@@ -1307,7 +1314,7 @@ export const t = {
     restored: (path: string) => `Your list was restored. The list it replaced was saved to ${path}`,
     tabsLabel: "Sections of the settings",
     tabs: { appearance: "Appearance", menu: "Menu and pages", scores: "Scores", sources: "Sources", data: "Data" },
-    parts: { dates: "Dates and time", menu: "Menu", home: "Home", discover: "Discover", work: "Work page", about: "About" },
+    parts: { dates: "Dates and time", menu: "Menu", shortcuts: "Keyboard shortcuts", home: "Home", discover: "Discover", work: "Work page", about: "About" },
     suggestions: "Suggest works from my scores",
     suggestionsHint: "The scores stay on this computer. Your Sources get the codes of works you liked and the names of genres you like, at most once a day.",
     warned: "Show suggestions that have a warning",
@@ -1326,6 +1333,20 @@ export const t = {
     coverSize: "Cover size",
     cardTopics: "Topics on a card",
     pixels: (n: number) => `${n} px`,
+    menuShown: "Show the menu",
+    menuShownHint: "Without it the page has the whole window. Ctrl+S hides it and brings it back from anywhere.",
+    shortcuts: [
+      ["Ctrl S", "Hide the menu, or bring it back"],
+      ["Ctrl K", "Search your list or add something new"],
+      ["Ctrl N", "Add a work by hand"],
+      ["Ctrl 1 to 8", "Open a page of the menu, by its place in it"],
+      ["Alt 1 to 9", "Open a type of the menu, by its place in it"],
+      ["Ctrl ,", "Open Settings"],
+      ["Ctrl Z", "Undo what the last notice says"],
+      ["Alt ←", "Go back"],
+      ["Alt →", "Go forward"],
+      ["Esc", "Close what is open over the page, or clear the search"],
+    ],
     side: "Menu side",
     sides: { left: "Left", right: "Right" },
     brand: "Name and logo",

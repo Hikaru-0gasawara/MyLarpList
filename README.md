@@ -13,10 +13,11 @@ A private, local tracker for 12 kinds of media: movies, series, anime, manga, bo
 - Organize your thoughts on a Canvas, a sheet without edges that belongs to no Work: put Works from your list on it (their cover, title and Score stay up to date), tie them with arrows that follow them and take a word, gather them in named Groups, add Stickers, and write and draw as on a Note. Drag the background to move and turn the wheel to zoom. By the keyboard, Enter opens a Work, writes, or ties two pieces with the arrow tool; the arrow keys move a piece, and with Shift they change its size; C goes to its colors; +, - and 0 zoom. Keep as many as you want, each with a name and a card on the start of the Canvas page; they stay on your computer and go into the backups.
 - Mark the volumes of a manga that you own, and follow the edition you buy: the Japanese one, or the one of Brazil, of Portugal or in English. The shelf shows which volumes are already out there and when the next one comes, and Update asks again.
 - Link two Works of your list that belong together, such as a book and its movie. The link shows on both pages.
-- Mark the next episode, chapter or issue with the +1 that shows on a Work under the pointer, on Home and on Progress, or with − and + on its page. Choosing an episode there also marks everything up to it.
+- Mark the next episode, chapter or issue with the +1 of each Work on Home and on Progress, or with − and + on its page. Choosing an episode there also marks everything up to it.
 - Show every Score in the Score Format you choose (0 to 10, 0 to 100, percentage, letters or stars), with its Tier. Tiers can be added and removed, and you choose the name, the color and where each one starts.
 - Make a backup copy at the first start of each day, or whenever you ask, and restore one from Settings.
 - Light and dark themes, and every screen works from the keyboard.
+- Shortcuts from anywhere: Ctrl+S hides the menu and brings it back, Ctrl+K searches, Ctrl+N adds a Work by hand, Ctrl+1 to Ctrl+8 open the pages of the menu and Alt+1 to Alt+9 its types, in the order you gave them, Ctrl+, opens Settings, Ctrl+Z undoes what the last notice says, and Alt with the arrows goes back and forward. They work with the menu hidden too, and it stays hidden the next time you open the app. The list is in Settings, under "Menu and pages".
 
 ## What Stage A adds
 

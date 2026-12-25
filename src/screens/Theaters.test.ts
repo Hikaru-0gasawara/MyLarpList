@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import { beforeEach, expect, test, vi } from "vitest";
 import * as api from "../lib/api";
 import { app, start } from "../lib/state.svelte";
@@ -130,6 +130,18 @@ test("the last day is written in the list, which puts the movie in its place and
   await (app.toast as { undo: () => unknown }).undo();
   await waitFor(() => expect(titles(x.mine)).toEqual(["Dune", "Seen"]));
   expect(vi.mocked(api.setTheatersUntil).mock.lastCall).toEqual([DUNE.id, "2026-12-23"]);
+});
+
+test("a day that is refused after a shortcut left the page is still said", async () => {
+  await open([movie("Dune", "2026-12-17")]);
+  let refuse!: () => void;
+  vi.mocked(api.setTheatersUntil).mockImplementation(() => new Promise((_, no) => (refuse = () => no("The dates must be from 1900 to 2999."))));
+  await waitFor(() => expect(titles(x.mine)).toEqual(["Dune"]));
+  await write("Dune", "31/01/0026");
+  await waitFor(() => expect(api.setTheatersUntil).toHaveBeenCalled());
+  cleanup();
+  refuse();
+  await waitFor(() => expect(app.toast).toMatchObject({ kind: "error", text: "The dates must be from 1900 to 2999." }));
 });
 
 test("a movie that is not in the list is added from here, and its last day is the next thing to write", async () => {

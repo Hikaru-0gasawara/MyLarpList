@@ -1,13 +1,16 @@
 <script lang="ts" generics="T">
   import type { Snippet } from "svelte";
+  import { drag } from "../drag";
   import { byStep, rove } from "../roving";
+  import { sized } from "../sized";
   import { t } from "../strings";
   import Icon from "./Icon.svelte";
 
-  // A row of covers that scrolls sideways: one Tab stop, and the arrow keys between the covers.
+  // A row of covers that scrolls sideways, by its arrows or dragged with the mouse: one Tab stop, and the arrow keys between the covers.
   // `item` draws a cover whose control carries `data-i={i}` and `tabindex={tab}`.
   // `all`: how many there are in all, and what opens them. Its cover stands at the end of a row that does not fit the screen or does not hold them all.
-  let { label, items, key, item, all }: { label: string; items: T[]; key: (item: T, i: number) => string | number; item: Snippet<[item: T, i: number, tab: 0 | -1]>; all?: { count: number | null; onopen: () => unknown } } = $props();
+  // `low`: a row of low cards (NowCard), wider than a cover.
+  let { label, items, key, item, all, low = false }: { label: string; items: T[]; key: (item: T, i: number) => string | number; item: Snippet<[item: T, i: number, tab: 0 | -1]>; all?: { count: number | null; onopen: () => unknown }; low?: boolean } = $props();
 
   let list = $state<HTMLUListElement>();
   // Whether the row can scroll back toward its start, and on toward its end.
@@ -41,7 +44,7 @@
 <svelte:window onresize={check} />
 
 <div class="box">
-  <ul aria-label={label} bind:this={list} onscroll={check} use:rove={{ move: byStep(1, 0), set: (i) => (cur = i < items.length ? key(items[i], i) : END) }}>
+  <ul class:low aria-label={label} bind:this={list} onscroll={check} {@attach sized(check)} use:drag use:rove={{ move: byStep(1, 0), set: (i) => (cur = i < items.length ? key(items[i], i) : END) }}>
     {#each items as x, i (key(x, i))}<li>{@render item(x, i, i === at ? 0 : -1)}</li>{/each}
     {#if all && ends}
       <li>
@@ -58,10 +61,19 @@
 <style>
   .box{position:relative}
   /* No scroll bar: the fade and the arrow at an edge say that there is more past it. */
-  ul{list-style:none;display:grid;grid-auto-flow:column;grid-auto-columns:var(--cover);gap:calc(16px*var(--space));align-items:start;overflow-x:auto;scrollbar-width:none;padding:6px;margin:-6px -6px 0}
+  ul{list-style:none;display:grid;grid-auto-flow:column;grid-auto-columns:var(--cover);gap:calc(16px*var(--space));align-items:start;overflow-x:auto;scrollbar-width:none;padding:6px;margin:-6px -6px 0;user-select:none}
+  .low{display:flex;align-items:stretch;gap:12px}
+  .low li{flex:0 0 min(88%,25em)} /* the next card shows at the edge of a narrow window */
+  .low li:has(>.all){flex-basis:11em}
   li{position:relative;min-width:0} /* the box of what goes over a cover (PosterActions) */
   /* As high as the covers, over the one that the edge cuts, which fades into the page. */
   .go{position:absolute;top:-6px;height:calc(var(--cover)*1.5 + 12px);width:64px;display:grid;align-items:center;padding:0 2px;border:0;color:var(--ink);transition:opacity .083s var(--ease-out)}
+  /* At the end of the title line above, not over the cards: there they would cover a +1. */
+  .low~.go{top:calc(-2.3em - 2px);width:2.3em;height:2.3em;padding:0;justify-items:center;border-radius:calc(var(--r)*.6);background:none}
+  .low~.go:hover{background:color-mix(in srgb,var(--ink) 10%,transparent)}
+  .low~.go :global(svg.ic){width:1.4em;height:1.4em}
+  .low~.next{right:0}
+  .low~.prev{left:auto;right:2.5em}
   @starting-style{.go{opacity:0}}
   .go :global(svg.ic){width:2em;height:2em;opacity:.75;transition:translate .16s var(--ease-out),opacity .16s}
   .go:hover :global(svg.ic){opacity:1}
@@ -72,6 +84,8 @@
     .next:hover :global(svg.ic){translate:3px}
   }
   .all .art{display:grid;place-content:center;justify-items:center;gap:4px;background:color-mix(in srgb,var(--ink) 6%,transparent);box-shadow:none;font-weight:600;transition:transform .16s var(--ease-out),background .16s}
+  .low .all,.low .all .art{height:100%;aspect-ratio:auto}
+  .low .ring{width:2.2em;height:2.2em;margin-bottom:2px}
   .all:hover .art{background:color-mix(in srgb,var(--ink) 11%,transparent)}
   .all small{font-size:.86em;font-weight:400;color:var(--dim)}
   .ring{display:grid;place-items:center;width:2.8em;height:2.8em;margin-bottom:6px;border:1px solid color-mix(in srgb,var(--ink) 26%,transparent);border-radius:50%}

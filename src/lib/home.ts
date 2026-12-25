@@ -6,7 +6,7 @@ import type { MediaType, Settings, WorkCard } from "./types";
 /** How many covers a row holds before its "See all". */
 export const ROW = 30;
 /** How many of the last works marked stand at the top. */
-const LAST = 6;
+const LAST = 12;
 const cmpTitle = new Intl.Collator("en", { sensitivity: "base", numeric: true }).compare;
 
 /** The works of each row, in the order Rust sends them unless the row says otherwise. */

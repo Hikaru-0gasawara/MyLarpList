@@ -42,12 +42,12 @@ test("the card says how far it is after a plus one, and Undo gives the number be
   expect(document.activeElement).toBe(plus());
 });
 
-test("the last episode out takes the button away and leaves the focus on the title", async () => {
+test("the last episode out takes the button away and leaves the focus on the card", async () => {
   await open(series("Severance", { done: 9, total: 10, release: "running" }));
   plus().focus();
   await fireEvent.click(plus());
   await vi.waitFor(() => expect(plus()).toBeNull());
-  await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByText("Severance")));
+  await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Severance/ })));
 });
 
 test("Enter held down is one press", async () => {
@@ -119,4 +119,23 @@ test("the next screen reads the list again, after the change was saved", async (
   expect(api.listWorks).toHaveBeenCalledTimes(1);
   saved();
   await vi.waitFor(() => expect(api.listWorks).toHaveBeenCalledTimes(2));
+});
+
+test("a press shows a check for a moment, and Finish is never behind one", async () => {
+  await open(series("Breaking Bad", { done: 59 }));
+  vi.useFakeTimers();
+  try {
+    await fireEvent.click(plus());
+    expect(plus().classList.contains("hit")).toBe(true);
+    await vi.advanceTimersByTimeAsync(600);
+    await fireEvent.click(plus()); // starts it again
+    await vi.advanceTimersByTimeAsync(600);
+    expect(plus().classList.contains("hit")).toBe(true);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(plus().classList.contains("hit")).toBe(false);
+    await fireEvent.click(plus());
+    expect([plus().textContent!.trim(), plus().classList.contains("hit")]).toEqual(["Finish", false]);
+  } finally {
+    vi.useRealTimers();
+  }
 });

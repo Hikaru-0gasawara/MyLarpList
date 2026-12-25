@@ -106,6 +106,7 @@ const press = async (send, key, code, modifiers = 0) => {
   await send("Input.dispatchKeyEvent", { type: "keyUp", key, windowsVirtualKeyCode: code, modifiers });
 };
 const ALT = 1, CTRL = 2;
+const S = ["s", 83, CTRL];
 
 check(healthy, "the library shows 3 works, the search shows 1 of them and Esc brings the 3 back", async (evaluate, _dir, send) => {
   for (const [media_type, title, topics] of [["anime", "Pokémon", ["Adventure"]], ["book", "The Shining", ["Horror"]]]) {
@@ -331,6 +332,24 @@ check(pages, "a work moves through Progress", async (evaluate, _dir, send) => {
   }
   await page(evaluate, send, "Progress");
   return until(evaluate, `${heading("Progress")} && document.querySelector("main").textContent.includes("7 chapters left")`);
+});
+
+check(pages, "Ctrl+S hides the menu, also after a reload, and the numbers still open its pages and types", async (evaluate, _dir, send) => {
+  const wide = "document.querySelector('main').getBoundingClientRect().width === innerWidth";
+  await press(send, ...S);
+  if (!(await until(evaluate, `!document.querySelector("nav") && ${wide}`))) return false;
+  await evaluate("location.reload()");
+  if (!(await until(evaluate, `!!document.querySelector("header .show") && !document.querySelector("nav") && ${wide}`))) return false;
+  await press(send, "3", 51, CTRL);
+  if (!(await until(evaluate, heading("Progress")))) return false;
+  await press(send, "2", 50, ALT);
+  if (!(await until(evaluate, heading("Movies")))) return false;
+  await press(send, "n", 78, CTRL);
+  if (!(await until(evaluate, "document.activeElement?.name === 'title'"))) return false;
+  await press(send, ",", 188, CTRL);
+  if (!(await until(evaluate, heading("Settings")))) return false;
+  await press(send, ...S);
+  return until(evaluate, `!!document.querySelector("nav") && !document.querySelector("header .show") && !(${wide})`);
 });
 
 check(pages, "the Journal shows today's finish", async (evaluate, _dir, send) => {
@@ -591,6 +610,25 @@ check(pages, "Discover says why it has no covers, and shows the books of the Cat
   } finally {
     rmSync(planted);
   }
+});
+
+check(pages, "a card of Continue opens its work from anywhere on it, its +1 counts one more, and the mouse drags the row", async (evaluate, _dir, send) => {
+  for (const n of [1, 2, 3, 4, 5]) await call(evaluate, "create_work", fresh("manga", `In Hand ${n}`, { status: "in_progress" }));
+  await evaluate("location.reload()");
+  const row = "ul[aria-label=Continue]", card = `${row} .card[aria-label^="In Hand 5"]`;
+  if (!(await until(evaluate, "!!document.querySelector('nav')"))) return false;
+  await page(evaluate, send, "Home");
+  if (!(await until(evaluate, `!!document.querySelector('${card}')`))) return false;
+  await click(evaluate, send, `${card} + .plus`);
+  if (!(await until(evaluate, `document.querySelector('${card}').textContent.includes("1 chapter")`))) return false;
+  const [x, y] = await evaluate(`(() => { const r = document.querySelector('${card}').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+  const mouse = (type, by, buttons) => send("Input.dispatchMouseEvent", { type, x: x - by, y, button: "left", buttons, clickCount: 1 });
+  await mouse("mousePressed", 0, 1);
+  for (const by of [20, 60, 100]) await mouse("mouseMoved", by, 1);
+  await mouse("mouseReleased", 100, 0);
+  if (!(await until(evaluate, `document.querySelector('${row}').scrollLeft >= 100 && ${heading("Home")}`))) return false;
+  await click(evaluate, send, card);
+  return until(evaluate, heading("In Hand 5"));
 });
 
 // What Discover kept of today is shown without a call: the reasons and the order are made from the scores of the list.
@@ -1152,6 +1190,11 @@ async function shots(evaluate, send, out, dir) {
     await frame(1280, 800);
     await reopen({ theme, menu_side: "left" });
     await snap("home", label);
+    await press(send, ...S);
+    await until(evaluate, "!document.querySelector('nav')");
+    await snap("home-no-menu", label);
+    await press(send, ...S);
+    await until(evaluate, "!!document.querySelector('nav')");
 
     await open("Everything");
     await click(evaluate, send, "[data-work]", "Static River");

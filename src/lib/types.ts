@@ -347,6 +347,8 @@ export interface Settings {
   cover_size: number;
   card_topics: number;
   menu_side: Side;
+  /** Whether the menu is out of sight, so that the page has its room too. */
+  menu_hidden: boolean;
   brand: Brand;
   menu_top: Slot[];
   menu_types: Slot[];

@@ -2,7 +2,7 @@ import { tick } from "svelte";
 import * as api from "./api";
 import type { View } from "./board";
 import type { Answer, Popular } from "./discover.svelte";
-import { firstPage } from "./home";
+import { firstPage, pageRoute } from "./home";
 import { noFilters, onTypes, type Filters } from "./library";
 import type { ThemeFile } from "./themes";
 import type { Found, MediaType, Narrow, News, OwnCinema, Playing, Queue, Released, Releases, Settings, Status, Suggested, Tag, WorkCard } from "./types";
@@ -306,6 +306,18 @@ export const cameBack = (left: Route) => future.at(-1)?.route === left;
 export function setTab(tab: SettingsTab) {
   const { route } = app;
   if (route.screen !== "settings" || route.tab !== tab || route.source) go({ screen: "settings", tab });
+}
+
+/** Opens a page of the menu. The one that is open is not another place, but one type, one part or a filter of Discover leads to all of it, and one Canvas to all of them. */
+export function openPage(key: string) {
+  const { route, picks } = app;
+  const narrowed = picks.best || picks.types.length + picks.topics.length + picks.decades.length > 0;
+  if (route.screen !== pageRoute(key).screen || (route.screen === "canvas" && route.id) || (route.screen === "discover" && (route.type !== "all" || route.view || narrowed))) go(pageRoute(key));
+}
+
+/** Opens the settings on the tab that was used last. */
+export function openSettings() {
+  if (app.route.screen !== "settings") go({ screen: "settings", tab: app.settingsTab });
 }
 
 /** Opens the library on a type, without status or topics. Order and view stay as they are. */

@@ -12,6 +12,7 @@
   import HomeTab from "./settings/HomeTab.svelte";
   import MenuTab from "./settings/MenuTab.svelte";
   import ScoresTab from "./settings/ScoresTab.svelte";
+  import ShortcutsTab from "./settings/ShortcutsTab.svelte";
   import SourcesTab from "./settings/SourcesTab.svelte";
   import WorkTab from "./settings/WorkTab.svelte";
 
@@ -19,7 +20,7 @@
   // What each tab shows, from top to bottom: a part without a title is what the tab is named for.
   const TABS: Record<SettingsTab, [part: Component, title?: string][]> = {
     appearance: [[AppearanceTab], [DatesTab, t.settings.parts.dates]],
-    menu: [[MenuTab, t.settings.parts.menu], [HomeTab, t.settings.parts.home], [DiscoverTab, t.settings.parts.discover], [WorkTab, t.settings.parts.work]],
+    menu: [[MenuTab, t.settings.parts.menu], [ShortcutsTab, t.settings.parts.shortcuts], [HomeTab, t.settings.parts.home], [DiscoverTab, t.settings.parts.discover], [WorkTab, t.settings.parts.work]],
     scores: [[ScoresTab]],
     sources: [[SourcesTab]],
     data: [[DataTab], [AboutTab, t.settings.parts.about]],

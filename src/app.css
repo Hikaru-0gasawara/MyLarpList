@@ -91,6 +91,7 @@ button.poster:not(:disabled):active .art{transform:none}
 .btn.sq{position:relative;display:grid;place-items:center;width:2.57em;height:2.57em;padding:0;border-radius:calc(var(--r)*.75)}
 /* How many choices behind a button are in use. */
 .btn .count{position:absolute;top:-6px;right:-6px;display:grid;place-items:center;min-width:1.55em;height:1.55em;padding:0 .35em;border-radius:99px;background:var(--accent);color:var(--on-accent);font:600 .86em/1 var(--num);box-shadow:0 0 0 2px var(--bg)}
+kbd{font:12px/1 var(--font);color:var(--dim);border:1px solid var(--line);border-radius:5px;padding:4px 6px;white-space:nowrap}
 .link{border:0;background:none;padding:0;color:var(--ink);text-decoration:underline;text-underline-offset:3px}
 .link:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:calc(var(--r)*.3)}
 .seg{display:inline-flex;flex-wrap:wrap;gap:2px;background:var(--raise);border-radius:calc(var(--r)*.75);padding:2px}

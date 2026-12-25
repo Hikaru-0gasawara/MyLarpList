@@ -9,6 +9,7 @@
   let { id, value, of, onsave }: { id: string; value: string | null; of?: string; onsave: (day: string | null) => Promise<unknown> } = $props();
   const name = t.calendar.theatersUntil;
   let error = $state("");
+  let gone = false;
 
   // day: "" is an empty field, null is a text that is not a day.
   async function save(day: string | null) {
@@ -18,11 +19,13 @@
     try {
       await onsave(day || null);
     } catch (e) {
-      error = sentence(e);
+      if (gone) fail(e);
+      else error = sentence(e);
     }
   }
-  // A click on the menu leaves the field and the page at once: there was no time to read it.
+  // A click on the menu, or a shortcut, leaves the field and the page at once: there was no time to read it.
   onDestroy(() => {
+    gone = true;
     if (error) fail(error);
   });
 </script>

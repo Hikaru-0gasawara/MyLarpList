@@ -162,6 +162,8 @@ pub struct Settings {
     pub cover_size: u16,
     pub card_topics: u8,
     pub menu_side: Side,
+    /// Whether the menu is out of sight, so that the page has its room too.
+    pub menu_hidden: bool,
     pub brand: Brand,
     pub menu_top: Vec<Slot>,
     pub menu_types: Vec<Slot>,
@@ -295,6 +297,7 @@ impl Default for Settings {
             cover_size: 148,
             card_topics: 3,
             menu_side: Side::Right,
+            menu_hidden: false,
             brand: Brand::Both,
             menu_top: slots(PAGES),
             menu_types: slots(TYPE_SLOTS),

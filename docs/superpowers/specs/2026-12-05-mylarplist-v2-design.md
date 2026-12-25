@@ -63,7 +63,10 @@ O menu lateral tem **duas ilhas** e um pé fixo **(você)**.
 - Esconder um item da ilha de cima só tira o atalho; a página continua existindo e os links internos levam a ela **(minha)**.
 - **Desligar um tipo** tira esse tipo de todo lugar: menu, busca, Everything, Home, Discover, Progress, Journal, calendário, estatísticas, tags e coleções. Nada é apagado: as obras continuam nas coleções, só escondidas, e ligar de novo traz tudo de volta. Esta regra vem do Floppy.
 - A ordem e a visibilidade se mudam nos ajustes, com uma lista de arrastar. Arrastar no próprio menu é desejável, mas não obrigatório **(minha)**.
+- **Páginas dos tipos em janela estreita (você, 2026-12-25)**: All, Planned, Watching, Watched e Dropped ficam atrás de um botão só, que mostra o que está em uso com a contagem e abre os outros, para a barra não quebrar em duas linhas. Vale quando a linha inteira não cabe ao lado dos outros botões, conte ou não o menu **(minha)**.
 - Cada item mostra ícone e nome, como hoje. A contagem de obras aparece só nos tipos.
+- **`Ctrl+S` esconde o menu inteiro e traz de volta**, como no navegador Zen **(você, 2026-12-25)**. A página fica com a largura toda, e o menu continua escondido ao reabrir o app **(minha)**. Escondido, um botão no canto da barra de cima, do lado do menu, também o traz de volta, para quem apertou sem querer; com o menu à vista, a barra de cima segue só com a busca **(minha)**. A chave "Show the menu", nos ajustes, faz o mesmo com o mouse **(minha)**.
+- **Atalhos (você, 2026-12-25; a escolha das teclas é minha):** `Ctrl+K` busca; `Ctrl+N` adiciona à mão, já no tipo da página; `Ctrl+1` a `Ctrl+8` abrem as páginas da ilha de cima e `Alt+1` a `Alt+9` os itens da ilha de baixo, na ordem do menu e só os visíveis; `Ctrl+,` abre os ajustes; `Ctrl+Z` faz o Undo do último aviso, a menos que a pessoa tenha digitado num campo depois dele, quando desfaz o texto, e num Canvas, onde desfaz o que foi feito ali. Funcionam com o menu escondido. Com uma janela ou um menu aberto sobre a página, nenhum age. A dica de cada item do menu diz a tecla dele, e a lista inteira fica em Settings, "Menu and pages". As teclas não se trocam **(minha)**.
 - Voltar e avançar funcionam como num navegador **(você)**: Alt+Esquerda e Alt+Direita, ou os botões laterais do mouse. Só andam por lugares, e as abas dos ajustes também são lugares. Filtro, ordem e o que a pessoa fez nunca são desfeitos por eles.
 - A barra de cima tem só a busca, e é baixa **(você)**. O botão Add fica na página de cada tipo e abre o formulário já nesse tipo **(você)**; a página Everything também tem um **(minha)**.
 
@@ -459,7 +462,8 @@ Continuam todos os da versão 1, menos "menu no topo". Entram estes, agrupados e
 |---|---|
 | Appearance | tema e cores; fonte; tamanho do texto; densidade; cantos; tamanho das capas; temas por cartão |
 | Appearance, "Dates and time" | formato de data; hora em 12 ou 24 h; primeiro dia da semana; formato de duração ("1h 30m" ou "90 min"); e o tempo gasto: palavras por página, palavras por minuto, minutos por capítulo, minutos por edição |
-| Menu and pages, "Menu" | lado (esquerda ou direita); ordem e visibilidade das duas ilhas, que também liga e desliga os tipos; nome e logo no topo (logo, nome, os dois ou nenhum) |
+| Menu and pages, "Menu" | menu à vista ou escondido; lado (esquerda ou direita); ordem e visibilidade das duas ilhas, que também liga e desliga os tipos; nome e logo no topo (logo, nome, os dois ou nenhum) |
+| Menu and pages, "Keyboard shortcuts" | a lista dos atalhos, só para ler |
 | Menu and pages, "Home" | fileiras, como na versão 1 |
 | Menu and pages, "Work page" | ordem e visibilidade das seções; esconder nomes de episódios não vistos |
 | Menu and pages, "Library" | título original, em inglês ou romaji; esconder a sinopse de temporadas não vistas. Fica para depois da etapa G **(minha)** |
@@ -474,7 +478,9 @@ Tudo vale na hora, sem botão de salvar, como na versão 1. Cada aba mostra só 
 ## Home, Journal e Statistics
 
 - **Home**, de cima para baixo: Continue, Popular now, Suggested from your scores, New for you, as fileiras em andamento de cada tipo, Recently finished e Planned **(você, 2026-12-24)**.
-  - **Continue**: a barra de cartões baixos no alto, com as 6 obras em andamento mexidas por último **(você)**.
+  - **Continue**: a barra de cartões baixos no alto, com as obras em andamento mexidas por último **(você)**. Fica numa linha só, que anda pelas setas ou arrastando com o mouse **(você, 2026-12-25; antes eram 6, em quantas linhas coubessem)**: são as 12 últimas, e "See all" no fim; as setas ficam na linha do título, para não cobrir o +1 de um cartão **(minha)**. O cartão inteiro abre a obra **(você, 2026-12-25)**.
+  - **Arrastar com o mouse** vale em todas as fileiras do app, não só na Continue; soltar rápido dá um embalo, menos com movimento reduzido no Windows, e o que estava sob o mouse não é clicado **(minha)**.
+  - **O +1** é uma pílula ao lado do texto, sempre à vista na Continue e na Progress, e sobre a capa só com o mouse nela. Fica laranja sob o mouse, mostra um ✓ por um instante quando conta, e vira "Finish" quando não falta nada **(você pediu um desenho melhor, 2026-12-25; o desenho é meu)**.
   - **[Tipo] in progress**: uma fileira de capas para cada tipo com obra em andamento, com a barra de progresso e o +1 **(você)**. Cada tipo tem a sua linha, mesmo com uma obra só **(você, 2026-12-25)**.
   - **Recently finished** e **Planned**, com todos os tipos juntos **(você)**. A Planned começa pelas de melhor nota do público **(você)**, mostrada em cada capa **(minha)**.
   - **Popular now**, com o que está em alta e ainda não está na lista **(você)**. Sem internet ou sem Source pronta, a fileira não aparece. A seta dela abre no Discover só o que está em alta **(você, 2026-12-24)**.

@@ -59,7 +59,7 @@
     <PosterRow label={nameOf(row)} items={row.works} key={(work) => work.id} all={{ count: row.total, onopen: () => openRow(row.key, row.type) }}>
       {#snippet item(work, i, tab)}
         <Poster {work} {i} {tab} badge={row.key === "highest"} progress={row.key === "in_progress"} rated={row.key === "planned"} />
-        {#if row.key === "in_progress"}<PlusOne {work} {tab} />{/if}
+        {#if row.key === "in_progress"}<PlusOne {work} {tab} cover />{/if}
       {/snippet}
     </PosterRow>
   </section>
@@ -91,9 +91,9 @@
       <section>
         <div class="rowhead"><RowHead name={nameOf(row)} count={row.total || undefined} onopen={row.total ? () => openRow(row.key) : undefined} /></div>
         {#if row.works.length}
-          <ul class="cards" aria-label={nameOf(row)}>
-            {#each row.works as work (work.id)}<li><NowCard {work} /></li>{/each}
-          </ul>
+          <PosterRow low label={nameOf(row)} items={row.works} key={(work) => work.id} all={{ count: row.total, onopen: () => openRow(row.key) }}>
+            {#snippet item(work, i, tab)}<NowCard {work} {i} {tab} /><PlusOne {work} {tab} />{/snippet}
+          </PosterRow>
         {:else}
           <p class="dim">{t.home.nothingInProgress}</p>
         {/if}
@@ -135,7 +135,4 @@
 
 <style>
   section{margin-bottom:28px}
-  /* What was marked last, all in view: low cards side by side, as many as fit a line. */
-  .cards{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:12px}
-  section :global(li>.plus){position:absolute;top:8px;right:8px}
 </style>
