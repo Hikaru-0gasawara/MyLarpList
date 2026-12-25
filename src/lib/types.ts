@@ -5,6 +5,8 @@ export type MediaType = "movie" | "series" | "anime" | "manga" | "book" | "comic
 /** Where a work is in its release. */
 export type Release = "upcoming" | "running" | "ended";
 export type Status = "planned" | "in_progress" | "finished" | "dropped";
+/** What tries a score, drops the one being tried, and stores one. ScoreInput is one, for the big scores that stand apart from it. */
+export type Scorer = { trying: (v: number) => void; back: () => void; save: (v: number | null) => void };
 export type ScoreFormat = "ten" | "hundred" | "percent" | "letters" | "stars";
 export type Base = "dark" | "light";
 export type Font = "segoe" | "bahn" | "sitka" | "mono";

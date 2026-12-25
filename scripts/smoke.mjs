@@ -207,7 +207,7 @@ const settings = async (evaluate, send, tab) => {
   await click(evaluate, send, "[role=tab]", tab);
   return until(evaluate, `document.querySelector("[role=tab][aria-selected=true]")?.textContent === ${JSON.stringify(tab)}`);
 };
-const stub = "[...document.querySelectorAll('.stub > *')].map((e) => e.textContent).join()";
+const stub = "[...document.querySelectorAll('.stub > *')].map((e) => e.value ?? e.textContent).join()";
 const review = "document.querySelector('.cols textarea')?.value";
 
 check(adding, "Hereditary is added by hand with the keyboard, and its page opens", async (evaluate, _dir, send) => {
@@ -227,6 +227,22 @@ check(adding, "a typed 9.2 is saved, and the stub says Awesome", async (evaluate
   await type(send, "9.2");
   await enter(send);
   return until(evaluate, `${stub} === "9.2,Awesome"`);
+});
+
+// The names under the numbers are pressed, not the numbers: all of the stub and of the plate is the field.
+check(adding, "a score is typed over the big one on the stub, which is all a field", async (evaluate, _dir, send) => {
+  const selected = "document.activeElement.selectionEnd - document.activeElement.selectionStart === document.activeElement.value.length";
+  await click(evaluate, send, ".stub span");
+  if (!(await until(evaluate, `document.activeElement.matches(".stub input") && ${selected}`))) return false;
+  await type(send, "6.7");
+  if (!(await until(evaluate, `${stub} === "6.7,Six Seven" && document.querySelector(".num .field").value === "6.7"`))) return false;
+  await enter(send);
+  if (!(await until(evaluate, `document.activeElement.matches(".stub input") && ${selected}`))) return false;
+  await type(send, "9.2"); // over the one just given
+  await enter(send);
+  if (!(await until(evaluate, `${stub} === "9.2,Awesome"`))) return false;
+  await sleep(300);
+  return (await call(evaluate, "list_works")).ok[0].score === 92;
 });
 
 check(adding, "a review is typed, and the program is killed 700 ms later without leaving the field", async (evaluate, _dir, send, child) => {
@@ -441,10 +457,17 @@ check(pages, "the volumes of a manga are counted, one gets a score and a review,
   await type(send, "12");
   await enter(send);
   if (!(await until(evaluate, "document.querySelectorAll('.cell').length === 12"))) return false;
-  await click(evaluate, send, ".cell[data-i='2']");
-  await click(evaluate, send, ".editor .num .field");
+  // The chosen one is ready to be typed, and Enter goes back to the cells, where the arrows find the next one.
+  await click(evaluate, send, ".cell[data-i='1']");
+  if (!(await until(evaluate, "document.activeElement.matches('.editor .plate')"))) return false;
+  await enter(send);
+  if (!(await until(evaluate, "document.activeElement.dataset.i === '1'"))) return false;
+  await press(send, "ArrowDown", 40);
+  await enter(send);
+  if (!(await until(evaluate, "document.activeElement.matches('.editor .plate') && document.querySelector('.side select').value === '2'"))) return false;
   await type(send, "8.7");
   await enter(send);
+  if (!(await until(evaluate, "document.activeElement.dataset.i === '2'"))) return false;
   await click(evaluate, send, ".editor textarea");
   await type(send, "The best one.");
   await click(evaluate, send, ".cell[data-i='5']"); // before the text is saved by itself: it must go to the volume it was typed for
@@ -1500,7 +1523,7 @@ async function controlFits(evaluate, send, { frame, reopen, snap, open }) {
         const cut = await evaluate(`(() => {
           const plate = document.querySelector(".stub").getBoundingClientRect(), main = document.querySelector("main");
           const out = [...document.querySelectorAll(".mine .in :is(button,input,select,p)")].filter((e) => e.getBoundingClientRect().right > plate.left + 0.5).map((e) => e.textContent || e.type);
-          const text = document.querySelector(".stub strong").scrollWidth > plate.width;
+          const number = document.querySelector(".stub input"), text = number.scrollWidth > number.clientWidth || number.offsetWidth > plate.width;
           return [...out, text && "the score on the plate", main.scrollWidth > main.clientWidth && "the page, sideways"].filter(Boolean).join(", ");
         })()`);
         if (cut) throw new Error(`cut at ${width} px, ${score_format}, text ${text_size}: ${cut}`);

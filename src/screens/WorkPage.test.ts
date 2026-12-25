@@ -72,7 +72,9 @@ const open = async () => {
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const press = (name: string | RegExp) => fireEvent.click(button(name));
 const label = (text: string) => screen.getByLabelText(text) as HTMLInputElement;
-const stub = () => document.querySelector(".stub")!.textContent!.replace(/\s+/g, " ").trim();
+/** A big score and what is under it: the number is a field. */
+const scored = (box: string) => [...document.querySelectorAll<HTMLInputElement>(`${box} > *`)].map((e) => e.value || e.placeholder || e.textContent).join(" ");
+const stub = () => scored(".stub");
 const review = () => label(t.work.review) as unknown as HTMLTextAreaElement;
 const write = (value: string) => fireEvent.input(review(), { target: { value } });
 const texts = () => vi.mocked(api.setReview).mock.calls.map(([, text]) => text);
@@ -351,6 +353,34 @@ test("a refused score leaves the stub with the stored one", async () => {
   await fireEvent.change(label(t.score.label), { target: { value: "5" } });
   await vi.waitFor(() => expect(stub()).toBe("9.2 Awesome"));
   expect(app.toast?.text).toBe(SQL);
+});
+
+test("a score is typed on the stub, and the whole page follows it before it is saved", async () => {
+  put({ ratings: [{ origin: "imdb", shown: "8.0/10", votes: 90000, via: null, fetched_on: today() }] as unknown as Work["ratings"] });
+  await open();
+  const [yours, onStub] = [".yours input", ".stub input"].map((x) => document.querySelector<HTMLInputElement>(x)!);
+  expect(document.querySelector(".stub")!.tagName).toBe("LABEL"); // all of it can be pressed, and not only the number
+  await fireEvent.input(onStub, { target: { value: "6.7" } });
+  expect(stub()).toBe("6.7 Six Seven");
+  expect([yours.value, label(t.score.typeLabel).value, label(t.score.label).value]).toEqual(["6.7", "6.7", "6.7"]);
+  expect(api.setScore).not.toHaveBeenCalled();
+  await fireEvent.keyDown(onStub, { key: "Enter" });
+  await vi.waitFor(() => expect(stored.score).toBe(67));
+  // And the other way around, from "Your score".
+  await fireEvent.input(yours, { target: { value: "10" } });
+  expect(stub()).toBe("10 Absolute Cinema");
+  await fireEvent.blur(yours);
+  await vi.waitFor(() => expect(stored.score).toBe(100));
+  expect(vi.mocked(api.setScore).mock.calls).toEqual([[ID, 67], [ID, 100]]);
+});
+
+test("a refused score typed on the stub gives the stored one back", async () => {
+  vi.mocked(api.setScore).mockRejectedValue(SQL);
+  await open();
+  const field = document.querySelector<HTMLInputElement>(".stub input")!;
+  await fireEvent.input(field, { target: { value: "5" } });
+  await fireEvent.keyDown(field, { key: "Enter" });
+  await vi.waitFor(() => expect(stub()).toBe("9.2 Awesome"));
 });
 
 test("removing the score empties the stub", async () => {
@@ -900,6 +930,68 @@ test("each episode has a cell, and the chosen one gets a score and a review", as
   await press(x.myScores);
 });
 
+test("a chosen episode has its score ready to be typed, and Enter goes back to the cells", async () => {
+  put({ media_type: "series", parts: EPISODES });
+  vi.mocked(api.setPartScore).mockImplementation(async (_id, at, score) => put({ parts: stored.parts.map((p) => (p.season === at.season && p.number === at.number ? { ...p, score } : p)) }));
+  await open();
+  const x = t.work.part;
+  const cells = () => [...document.querySelectorAll<HTMLElement>(".cell")];
+  const big = () => document.querySelector<HTMLInputElement>(".editor .plate")!;
+  expect(document.activeElement).toBe(document.body); // the page opens with one chosen, and takes the focus of nobody
+  await fireEvent.click(cells()[1]);
+  await vi.waitFor(() => expect(document.activeElement).toBe(big()));
+  expect([big().value, big().selectionStart, big().selectionEnd]).toEqual(["6.7", 0, 3]);
+  await fireEvent.input(big(), { target: { value: "x" } });
+  await fireEvent.keyDown(big(), { key: "Enter" }); // refused: it stays to be corrected
+  expect(document.activeElement).toBe(big());
+  await fireEvent.input(big(), { target: { value: "8.8" } });
+  expect(await fireEvent.keyDown(big(), { key: "Enter" })).toBe(false); // the same Enter must not press the cell too
+  expect(document.activeElement).toBe(cells()[1]);
+  expect(document.querySelector(".tip")).toBeNull(); // it would say the score of before
+  expect(await fireEvent.keyDown(cells()[1], { key: "Enter", repeat: true })).toBe(false); // nor press it while it is held
+  await vi.waitFor(() => expect(cells()[1].textContent!.trim()).toBe("8.8"));
+  expect(vi.mocked(api.setPartScore).mock.calls).toEqual([[ID, { unit: "episode", season: 1, number: 2 }, 88]]);
+  // Esc undoes what was typed, and only then goes back.
+  await fireEvent.click(cells()[2]);
+  await vi.waitFor(() => expect(document.activeElement).toBe(big()));
+  await fireEvent.input(big(), { target: { value: "1" } });
+  await fireEvent.keyDown(big(), { key: "Escape" });
+  expect([document.activeElement, big().value]).toEqual([big(), "8.0"]);
+  await fireEvent.keyDown(big(), { key: "Escape" });
+  expect(document.activeElement).toBe(cells()[2]);
+  // The arrow beside the name: a press of the mouse is ready to type too, and one of the keyboard stays for the next press.
+  const before = button("Previous episode");
+  await fireEvent.click(before, { detail: 1 });
+  await vi.waitFor(() => expect(document.activeElement).toBe(big()));
+  expect(big().value).toBe("8.8");
+  before.focus();
+  await fireEvent.click(before);
+  await settle();
+  expect([document.activeElement, big().value]).toEqual([before, ""]);
+  // In the list only the mouse goes on to the score: the arrows of the keyboard go through it.
+  const list = screen.getByRole<HTMLSelectElement>("combobox", { name: x.choose.episode });
+  list.focus();
+  await fireEvent.change(list, { target: { value: list.options[2].value } });
+  await settle();
+  expect([document.activeElement, big().value]).toEqual([list, "8.0"]);
+  await fireEvent.click(list.options[2], { detail: 1 });
+  await vi.waitFor(() => expect(document.activeElement).toBe(big()));
+  // On the timeline a press chooses, and Enter goes back to the line.
+  await press(x.views.timeline);
+  const line = screen.getByRole("slider", { name: x.choose.episode });
+  await fireEvent.input(line, { target: { value: "2" } });
+  await fireEvent.click(line, { detail: 1 });
+  await vi.waitFor(() => expect(document.activeElement).toBe(big()));
+  await fireEvent.keyDown(big(), { key: "Enter" });
+  expect(document.activeElement).toBe(line);
+  await fireEvent.keyDown(line, { key: "Enter", repeat: true });
+  await settle();
+  expect(document.activeElement).toBe(line);
+  await fireEvent.keyDown(line, { key: "Enter" });
+  await vi.waitFor(() => expect(document.activeElement).toBe(big()));
+  await press(x.views.grid); // the view is kept from one work to the next
+});
+
 test("the chosen episode marks the work up to it, across the seasons, and takes it back", async () => {
   put({ media_type: "series", status: "in_progress", total: 3, parts: EPISODES, passes: [{ id: 1, started_on: null, finished_on: null, done: 1, minutes: null }] });
   await open();
@@ -1422,7 +1514,7 @@ const popular = (source: string, rank: number | null, members: number | null) =>
 const NO_RT = "Rotten Tomatoes – Critics No score yet– Audience No score yet";
 const flat = (e: Element | null) => e!.textContent!.replace(/\s+/g, " ").trim();
 /** Your score, every rating and the popularity, in order. */
-const cards = () => [...document.querySelectorAll(".yours .plated,.tiles .tile")].map(flat);
+const cards = () => [scored(".yours .plated"), ...[...document.querySelectorAll(".tiles .tile")].map(flat)].filter(Boolean);
 
 test("the_scores_show_yours_the_public_rating_and_the_comparison", async () => {
   put({ source: "tmdb", ratings: [IMDB] });
@@ -1870,7 +1962,7 @@ test("the score numbers and the ticket stub follow the text size, and look as be
   // jsdom draws nothing, so the rules are read. In em at the default 14px, each is within a pixel of its old size.
   const at14 = (css: string, rule: RegExp) => [...css.matchAll(rule)].map(([, n, unit]) => (unit === "em" ? Math.round(Number(n) * 14) : `${n}${unit}`));
   expect(at14(scores, /strong\{font:600 min\(([\d.]+)(px|em)/g)).toEqual([26]);
-  expect(at14(page, /\.stub (?:strong|span)\)\{font-size:([\d.]+)(px|em)/g)).toEqual([50, 13, 36]);
+  expect(at14(page, /\.stub(?: span)?\)\{(?:--big|font-size):([\d.]+)(px|em)/g)).toEqual([50, 13, 36]);
   // The stub's column grows with the text too: 128px, and 96px in a narrow window.
   expect(at14(page, /\.mine\{[^}]*grid-template-columns:minmax\(0,1fr\) ([\d.]+)(px|em)/g)).toEqual([128, 96]);
   // The big numbers take at most the width of their card: "2,857,431" is 5.2em wide in Consolas, the widest of the fonts.

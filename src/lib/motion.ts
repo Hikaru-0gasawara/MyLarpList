@@ -209,7 +209,7 @@ export function appear() {
   return () => watch.disconnect();
 }
 
-const CONTROLS = "button,summary,select,[role=option],label:has(input:is([type=checkbox],[type=radio]))";
+const CONTROLS = "button,summary,select,[role=option],label:has(input:is([type=checkbox],[type=radio])),label.stub,input.plate";
 const controlOf = (e: MouseEvent) => {
   const el = e.target instanceof Element ? e.target.closest<HTMLElement>(CONTROLS) : null;
   return still() || e.button || !el || el.matches(":disabled,[aria-disabled=true],[data-plus]") ? null : el; // the +1 has its own
