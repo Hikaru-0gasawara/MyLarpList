@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { askFirst, askSuggested, askTypes, fromCatalog, newsShown, readCodes, readMarks, reasonOf, suggestionsOf, visible } from "../lib/discover.svelte";
+  import { apart, askFirst, askSuggested, askTypes, fromCatalog, newsShown, readCodes, readMarks, reasonOf, suggestionsOf, visible } from "../lib/discover.svelte";
   import { homeRows, mixed, ROW, type HomeRow } from "../lib/home";
   import { onTypes } from "../lib/library";
   import DiscoverPoster from "../lib/parts/DiscoverPoster.svelte";
@@ -46,7 +46,7 @@
   const news = $derived(newsShown());
   const suggested = $derived(suggestionsOf(types).filter((s) => !s.warning).slice(0, ROW)); // a warning needs more room than a cover has
   // A work that was in the list before is left out; one added from this row stays in its place.
-  const popular = $derived(mixed(types.map((x) => visible(app.popular.of[x]?.reply.found ?? [], true))));
+  const popular = $derived(apart(mixed(types.map((x) => visible(app.popular.of[x]?.reply.found ?? [], true)), Infinity)).slice(0, ROW));
   // Until every type answered, the row waits as high as it will be: one that came later would push the rows below from under the pointer.
   const early = $derived(!app.popular.types || types.some((x) => !app.popular.of[x] || (app.popular.of[x].busy && !app.popular.of[x].reply.found.length)));
   const guessing = $derived(suggests && canSuggest(shown) && (!app.popular.types || types.some((x) => !app.popular.suggested[x]?.reply)));

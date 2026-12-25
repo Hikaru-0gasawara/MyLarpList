@@ -13,6 +13,7 @@ beforeEach(async () => {
   vi.mocked(api.listWorks).mockReset().mockResolvedValue(WORKS);
   vi.mocked(api.getSettings).mockResolvedValue(LIBRARY);
   vi.mocked(api.listTags).mockResolvedValue([]);
+  vi.mocked(api.listFolders).mockResolvedValue([]);
   await start();
 });
 
@@ -453,4 +454,16 @@ test("an_undo_notice_replaces_an_open_error", () => {
   expect(app.toast).toEqual({ kind: "error", text: "That work could not be found." });
   notify("Bookmarked: Dune is in Planned.", undo);
   expect(app.toast).toEqual({ kind: "notice", text: "Bookmarked: Dune is in Planned.", undo });
+});
+
+test("an anime film stays while the anime or the movies are on", async () => {
+  vi.mocked(api.saveSettings).mockImplementation(async (s) => s);
+  const film = { ...POKEMON, id: 99, anime_film: true };
+  app.works = [...WORKS, film];
+  await changeSettings(turn("anime", false));
+  expect(shownWorks()).toContain(film);
+  await changeSettings((s) => turn("movie", false)(turn("anime", false)(s)));
+  expect(shownWorks()).not.toContain(film);
+  await changeSettings(turn("anime", true));
+  expect(shownWorks().filter((w) => w.id === 99)).toHaveLength(1);
 });

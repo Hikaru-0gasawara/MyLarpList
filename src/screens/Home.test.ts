@@ -16,6 +16,7 @@ beforeEach(() => {
   vi.mocked(api.boot).mockResolvedValue({ problem: null, backup_problem: null, covers_dir: "C:\\covers", version: "0.1.0" });
   vi.mocked(api.getSettings).mockResolvedValue(DEFAULTS);
   vi.mocked(api.listTags).mockResolvedValue([]);
+  vi.mocked(api.listFolders).mockResolvedValue([]);
   vi.mocked(api.sourcesState).mockResolvedValue([]);
   vi.mocked(api.catalogsState).mockResolvedValue([]);
   vi.mocked(api.listCodes).mockResolvedValue([]);

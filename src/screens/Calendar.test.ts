@@ -39,6 +39,7 @@ async function open(dates: Partial<CalendarDates> = {}, settings: Settings = { .
   vi.mocked(api.boot).mockResolvedValue({ problem: null, backup_problem: null, covers_dir: "C:\\covers", version: "0.1.0" });
   vi.mocked(api.getSettings).mockResolvedValue(settings);
   vi.mocked(api.listTags).mockResolvedValue([]);
+  vi.mocked(api.listFolders).mockResolvedValue([]);
   vi.mocked(api.listWorks).mockResolvedValue([MANGA, ANIME, SHOW, GAME]);
   vi.mocked(api.getCalendar).mockImplementation(async () => stored);
   vi.mocked(api.released).mockImplementation(async (type) => ({ asked_at: out[type] ? "2026-12-22T14:00:00" : null, out: out[type] ?? [], problem: null }));
@@ -490,4 +491,19 @@ test("Options is there in every view, and Esc closes it with the focus back on i
   await fireEvent.keyDown(screen.getByRole("switch", { name: x.releases }), { key: "Escape" });
   expect(screen.queryByRole("group", { name: /^Options/ })).toBeNull();
   expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Options/ }));
+});
+
+test("an anime film comes out once, and its work of the list is known under both types", async () => {
+  const settings = { ...WITH, menu_types: WITH.menu_types.map((x) => ({ ...x, shown: x.shown || x.key === "movie" })) };
+  out = { movie: [comes("Your Name.", { source: "tmdb", media_type: "movie", anime_like: true, on: "2026-12-24" }), comes("The Movie", { source: "tmdb", media_type: "movie", anime_like: true, on: "2026-12-24" })], anime: [comes("Kimi no Na wa.", { source: "kitsu", media_type: "anime", on: "2026-12-24" })] };
+  await open({}, settings);
+  await waitFor(() => expect(news()).toEqual(["Kimi no Na wa."]));
+  // With the anime off, the movies tell it, and the one that is in the list as an anime opens its page.
+  const film = card("The Movie", { media_type: "anime", anime_film: true, year: null });
+  app.works = [...app.works, film];
+  app.checks++;
+  await option("button", t.types.anime.many);
+  await waitFor(() => expect(news()).toEqual(["Your Name.", "The Movie"]));
+  await fireEvent.click(within(cell(24)).getByRole("button", { name: /The Movie/ }));
+  expect(app.route).toEqual({ screen: "work", id: film.id });
 });

@@ -24,6 +24,13 @@ pub struct Found {
     pub on: Option<String>,
 }
 
+impl Found {
+    /// Japanese animation among the series is shown among the anime alone, once a Source of theirs answers. A film is shown in both places.
+    pub fn only_anime(&self) -> bool {
+        self.anime_like && self.media_type != MediaType::Movie
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Rating {
     /// Whose rating it is: imdb, rotten_tomatoes (its critics), rotten_tomatoes_audience, metacritic, letterboxd, myanimelist, kitsu, mangadex, mangaupdates, openlibrary, tmdb or tvmaze.

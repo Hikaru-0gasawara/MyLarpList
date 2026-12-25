@@ -6,9 +6,11 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::found::{shows, Details, Extra, Fact, Person, Popularity, Release, Trailer, Volume, Watch};
+use crate::import::at_odds;
 use crate::parts::{self, Part};
 use crate::settings::{self, Settings};
 use crate::sources::synopsis::THIN;
+use crate::sources::text::same_name;
 use crate::sources::volumes::out;
 use crate::spent::{Clocked, Lengths, Spent, MOST};
 use crate::{tags, topics};
@@ -59,6 +61,11 @@ impl MediaType {
     /// Whether the total counts parts that come out one by one. In a book it is the pages, in a movie its minutes: a new number is only a better one, not news.
     pub fn comes_out(self) -> bool {
         matches!(self, MediaType::Series | MediaType::Anime | MediaType::Manga | MediaType::Comic | MediaType::Podcast)
+    }
+
+    /// Whether a work of this type is shown among those of `t`: an anime film is among the anime and among the movies.
+    pub fn is_in(self, anime_film: bool, t: MediaType) -> bool {
+        self == t || anime_film && matches!(t, MediaType::Movie | MediaType::Anime)
     }
 }
 
@@ -122,6 +129,8 @@ pub struct Pass {
 pub struct Work {
     pub id: i64,
     pub media_type: MediaType,
+    /// It is also among the works of the other type, movie or anime.
+    pub anime_film: bool,
     pub title: String,
     pub year: Option<i32>,
     pub creator: String,
@@ -200,6 +209,7 @@ pub struct ExternalRating {
 pub struct WorkCard {
     pub id: i64,
     pub media_type: MediaType,
+    pub anime_film: bool,
     pub title: String,
     pub year: Option<i32>,
     pub creator: String,
@@ -222,6 +232,8 @@ pub struct WorkCard {
     pub rated: Vec<(String, u8)>,
     #[serde(flatten)]
     pub lengths: Lengths,
+    /// The Folders it is in, one for each place at most.
+    pub folders: Vec<i64>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -321,7 +333,7 @@ pub enum Created {
 }
 
 /// Adds a Planned work from a Source's record, with its codes, topics and External Ratings.
-/// When any of its codes is already in the list, answers that work and writes nothing.
+/// When any of its codes is already in the list, answers that work and writes nothing. Of an anime film, the same one from another Source is that work too, and gets the codes.
 pub fn create_from_source(conn: &mut Connection, d: &Details, now: NaiveDateTime) -> Result<Created, Error> {
     let tx = conn.transaction()?;
     let created = insert_from_source(&tx, d, now)?;
@@ -361,6 +373,12 @@ fn insert_from_source(tx: &Transaction, d: &Details, now: NaiveDateTime) -> Resu
             return Ok(Created::Existing(id));
         }
     }
+    if is_anime_film(d) {
+        if let Some(id) = same_film(tx, d, &title, &known)? {
+            add_codes(tx, id, &known)?; // so that it is known by its code from now on
+            return Ok(Created::Existing(id));
+        }
+    }
     let mut codes: Vec<&(String, String)> = Vec::new();
     for pair in &known {
         if !codes.iter().any(|(s, _)| *s == pair.0) {
@@ -372,9 +390,9 @@ fn insert_from_source(tx: &Transaction, d: &Details, now: NaiveDateTime) -> Resu
     let total = total_of(d);
     let latest = d.latest.as_deref().map(str::trim).filter(|l| !l.is_empty());
     tx.execute(
-        "INSERT INTO work (media_type, title, year, creator, synopsis, status, added_on, changed_at, total, source, original_title, fetched_at, release, latest, latest_from, latest_on, checked_at, volumes, article)
-         VALUES (?1, ?2, ?3, ?4, ?5, 'planned', ?6, ?7, ?8, ?9, ?10, ?7, ?11, ?12, ?13, ?14, ?7, ?15, ?16)",
-        params![to_text(&d.media_type), title, year, d.creator, d.synopsis, today, stamp, total, d.source, d.original_title, d.release.as_ref().map(to_text), latest, latest.and(d.latest_from.as_ref()), latest.map(|_| &today), volumes_in(d, now.date()), d.article],
+        "INSERT INTO work (media_type, title, year, creator, synopsis, status, added_on, changed_at, total, source, original_title, fetched_at, release, latest, latest_from, latest_on, checked_at, volumes, article, anime_film)
+         VALUES (?1, ?2, ?3, ?4, ?5, 'planned', ?6, ?7, ?8, ?9, ?10, ?7, ?11, ?12, ?13, ?14, ?7, ?15, ?16, ?17)",
+        params![to_text(&d.media_type), title, year, d.creator, d.synopsis, today, stamp, total, d.source, d.original_title, d.release.as_ref().map(to_text), latest, latest.and(d.latest_from.as_ref()), latest.map(|_| &today), volumes_in(d, now.date()), d.article, is_anime_film(d)],
     )?;
     let id = tx.last_insert_rowid();
     tx.execute("INSERT INTO pass (work_id) VALUES (?1)", [id])?;
@@ -393,6 +411,41 @@ fn insert_from_source(tx: &Transaction, d: &Details, now: NaiveDateTime) -> Resu
     write_extras(tx, id, &d.extras, &[], now.date())?;
     write_episodes(tx, id, d)?;
     Ok(Created::New(id))
+}
+
+/// Whether the record is of an anime film. The Sources of anime say its format; of a movie, its genres and its language tell.
+fn is_anime_film(d: &Details) -> bool {
+    let fact = |key: &str| d.extras.iter().find_map(|(_, e)| if let Extra::Facts(all) = e { all.iter().find(|f| f.key == key).map(|f| f.value.as_str()) } else { None });
+    let genre = |name: &str| d.genres.iter().any(|g| g.eq_ignore_ascii_case(name));
+    match d.media_type {
+        MediaType::Anime => fact("format") == Some("Movie"),
+        // TMDB writes a language as its code, and Wikidata as its name.
+        MediaType::Movie => genre("Anime") || genre("Animation") && fact("language").is_some_and(|l| l == "ja" || l.contains("Japanese")),
+        _ => false,
+    }
+}
+
+/// The anime film of the list that this one is, under the codes of another Source: the same year and one name in common. Not one that a Source has under two codes.
+fn same_film(tx: &Transaction, d: &Details, title: &str, known: &[(String, String)]) -> Result<Option<i64>, Error> {
+    let names: Vec<String> = [Some(title), d.original_title.as_deref()].into_iter().flatten().map(same_name).filter(|n| !n.is_empty()).collect();
+    let films: Vec<(i64, String, Option<String>)> = tx
+        .prepare("SELECT id, title, original_title FROM work WHERE anime_film AND year = ?1 ORDER BY id")?
+        .query_map([d.year], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    for (id, one, other) in films {
+        let codes: Vec<(String, String)> = tx.prepare("SELECT source, code FROM work_code WHERE work_id = ?1")?.query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+        if [Some(one), other].into_iter().flatten().any(|n| names.contains(&same_name(&n))) && !at_odds(&codes, known) {
+            return Ok(Some(id));
+        }
+    }
+    Ok(None)
+}
+
+fn add_codes(tx: &Transaction, id: i64, codes: &[(String, String)]) -> rusqlite::Result<()> {
+    for (source, code) in codes {
+        tx.execute("INSERT OR IGNORE INTO work_code (work_id, source, code) VALUES (?1, ?2, ?3)", params![id, source, code])?;
+    }
+    Ok(())
 }
 
 /// How many there are of what the type counts. Of a movie, an album or a video: how long it runs, as its facts say.
@@ -436,6 +489,7 @@ pub fn purge_tmdb_extras(conn: &Connection, today: NaiveDate) -> rusqlite::Resul
 /// Empty text is filled, and a synopsis that is still, word for word, one a better one took the place of is replaced, or one from Wikipedia, once it answered or is not needed; release and latest (with its Source and today) when the record has them; a total not below the progress, and of a finished work only when its parts come out one by one;
 /// the progress of a finished work that has none;
 /// each External Rating replaced by origin, unless the one there is of a later day; new codes, skipping one another work owns; a missing cover; `fetched_at`;
+/// that it is an anime film, which one that did not answer never takes back;
 /// the sections, as `write_extras` says, `answered` being the Sources that answered.
 pub(crate) fn refresh_from_source(tx: &Transaction, id: i64, d: &Details, cover: Option<&str>, now: NaiveDateTime, answered: &[&str]) -> rusqlite::Result<()> {
     let today = now.date().to_string();
@@ -460,9 +514,10 @@ pub(crate) fn refresh_from_source(tx: &Transaction, id: i64, d: &Details, cover:
            latest_from = CASE WHEN ?8 IS NULL THEN latest_from ELSE ?9 END,
            latest_on = CASE WHEN ?8 IS NULL THEN latest_on ELSE ?10 END,
            cover = coalesce(?11, cover),
+           anime_film = anime_film OR ?17,
            fetched_at = ?12
          WHERE id = ?1",
-        params![id, d.original_title, year, d.creator, d.synopsis, total, d.release.as_ref().map(to_text), latest, d.latest_from, today, cover, stamp, fill, volumes_in(d, now.date()), d.article, d.media_type.comes_out()],
+        params![id, d.original_title, year, d.creator, d.synopsis, total, d.release.as_ref().map(to_text), latest, d.latest_from, today, cover, stamp, fill, volumes_in(d, now.date()), d.article, d.media_type.comes_out(), is_anime_film(d)],
     )?;
     // A finished work with nothing counted, as an import brings, is all done now that its total is known.
     tx.execute(
@@ -514,13 +569,14 @@ pub fn get(conn: &Connection, id: i64) -> Result<Work, Error> {
 pub(crate) fn get_with(conn: &Connection, id: i64, settings: &Settings) -> Result<Work, Error> {
     let mut work = conn
         .query_row(
-            "SELECT id, media_type, title, year, creator, synopsis, cover, status, score, review, added_on, total, source, original_title, release, latest, substr(fetched_at, 1, 10), banner, volumes, (SELECT count(*) FROM note WHERE work_id = work.id), article, edition, theaters_until
+            "SELECT id, media_type, title, year, creator, synopsis, cover, status, score, review, added_on, total, source, original_title, release, latest, substr(fetched_at, 1, 10), banner, volumes, (SELECT count(*) FROM note WHERE work_id = work.id), article, edition, theaters_until, anime_film
              FROM work WHERE id = ?1",
             [id],
             |r: &Row| {
                 Ok(Work {
                     id: r.get(0)?,
                     media_type: from_text(r.get(1)?)?,
+                    anime_film: r.get(23)?,
                     title: r.get(2)?,
                     year: r.get(3)?,
                     creator: r.get(4)?,
@@ -637,8 +693,14 @@ pub fn list(conn: &Connection) -> Result<Vec<WorkCard>, Error> {
         let (id, origin, percent) = row?;
         rated.entry(id).or_default().push((origin, percent.round() as u8)); // a cast stops at 0 and 255
     }
+    let mut folders: HashMap<i64, Vec<i64>> = HashMap::new();
+    let mut stmt = conn.prepare("SELECT work_id, folder_id FROM folder_work ORDER BY folder_id")?;
+    for row in stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))? {
+        let (id, folder) = row?;
+        folders.entry(id).or_default().push(folder);
+    }
     let cards = conn
-        .prepare("SELECT w.id, w.media_type, w.title, w.year, w.creator, w.cover, w.status, w.score, w.changed_at, g.finished_on, coalesce(p.done, 0), w.total, w.release, w.latest, w.original_title
+        .prepare("SELECT w.id, w.media_type, w.title, w.year, w.creator, w.cover, w.status, w.score, w.changed_at, g.finished_on, coalesce(p.done, 0), w.total, w.release, w.latest, w.original_title, w.anime_film
              FROM work w
              LEFT JOIN (SELECT work_id, max(finished_on) AS finished_on, max(id) AS newest FROM pass GROUP BY work_id) g ON g.work_id = w.id
              LEFT JOIN pass p ON p.id = g.newest
@@ -648,6 +710,7 @@ pub fn list(conn: &Connection) -> Result<Vec<WorkCard>, Error> {
             Ok(WorkCard {
                 id,
                 media_type: from_text(r.get(1)?)?,
+                anime_film: r.get(15)?,
                 title: r.get(2)?,
                 year: r.get(3)?,
                 creator: r.get(4)?,
@@ -657,6 +720,7 @@ pub fn list(conn: &Connection) -> Result<Vec<WorkCard>, Error> {
                 score: r.get(7)?,
                 topics: topics.remove(&id).unwrap_or_default(),
                 tags: tags.remove(&id).unwrap_or_default(),
+                folders: folders.remove(&id).unwrap_or_default(),
                 changed_at: r.get(8)?,
                 finished_on: date(r.get(9)?)?,
                 done: r.get(10)?,
@@ -1874,6 +1938,70 @@ mod tests {
         let mine = create(&mut c, &new_work("Mine"), now()).unwrap();
         let mine = get(&c, mine).unwrap();
         assert!(mine.fetched_on.is_none() && mine.cast.is_none() && mine.watch.is_none() && mine.trailer.is_none() && mine.facts.is_none() && mine.popularity.is_none());
+    }
+
+    /// A film as TMDB tells it, or an anime as Kitsu does.
+    fn film(t: MediaType, title: &str, code: &str, genre: &str, fact: (&str, &str)) -> Details {
+        let source = if t == MediaType::Anime { "kitsu" } else { "tmdb" };
+        let facts = Extra::Facts(vec![Fact { key: fact.0.into(), value: fact.1.into() }]);
+        Details { source: source.into(), code: code.into(), media_type: t, original_title: None, year: Some(2016), genres: vec![genre.into(), "Drama".into()], total: None, codes: vec![], ratings: vec![], extras: vec![(source.into(), facts)], ..details(title) }
+    }
+
+    #[test]
+    fn only_an_anime_film_is_among_the_movies_and_among_the_anime() {
+        use MediaType::{Anime, Movie, Series};
+        let (_d, mut c) = setup();
+        let mut places = |d: Details| {
+            let Created::New(id) = create_from_source(&mut c, &d, now()).unwrap() else { panic!() };
+            let (w, card) = (get(&c, id).unwrap(), list(&c).unwrap().into_iter().find(|w| w.id == id).unwrap());
+            assert_eq!((w.media_type, w.anime_film), (card.media_type, card.anime_film));
+            [Movie, Anime, Series].into_iter().filter(|t| w.media_type.is_in(w.anime_film, *t)).collect::<Vec<_>>()
+        };
+        assert_eq!(places(film(Movie, "Your Name.", "movie/372058", "Animation", ("language", "ja"))), [Movie, Anime]);
+        assert_eq!(places(film(Anime, "A Silent Voice", "10028", "Drama", ("format", "Movie"))), [Movie, Anime]);
+        // Wikidata writes the name of the language, and has a class for these films.
+        assert_eq!(places(film(Movie, "Paprika", "movie/4977", "Animation", ("language", "Japanese"))), [Movie, Anime]);
+        assert_eq!(places(film(Movie, "Akira", "movie/149", "Anime", ("runtime", "124 min"))), [Movie, Anime]);
+        assert_eq!(places(film(Movie, "Avatar Aang", "movie/980431", "Animation", ("language", "en"))), [Movie]);
+        assert_eq!(places(film(Anime, "Haikyu!!", "8133", "Sports", ("format", "TV"))), [Anime]);
+        assert_eq!(places(film(Movie, "Shoplifters", "movie/505192", "Drama", ("language", "ja"))), [Movie]);
+        assert_eq!(places(film(Series, "Pluto", "tv/112", "Animation", ("language", "ja"))), [Series]);
+    }
+
+    #[test]
+    fn an_anime_film_of_another_source_is_the_work_that_is_in_the_list() {
+        use MediaType::{Anime, Movie};
+        let (_d, mut c) = setup();
+        let kitsu = Details { original_title: Some("Kimi no Na wa.".into()), ..film(Anime, "Your Name", "11614", "Drama", ("format", "Movie")) };
+        let Created::New(id) = create_from_source(&mut c, &kitsu, now()).unwrap() else { panic!() };
+        set_score(&mut c, id, Some(95), now()).unwrap();
+        let tmdb = film(Movie, "Your Name.", "movie/372058", "Animation", ("language", "ja"));
+        assert_eq!(preview_from_source(&mut c, &tmdb, now()).unwrap().unwrap_err(), id);
+        assert_eq!(get(&c, id).unwrap().codes.len(), 1, "looking at it writes nothing");
+        assert_eq!(create_from_source(&mut c, &tmdb, now()).unwrap(), Created::Existing(id));
+        let w = get(&c, id).unwrap();
+        assert_eq!((w.score, w.media_type, w.codes), (Some(95), Anime, vec![("kitsu".into(), "11614".into()), ("tmdb".into(), "movie/372058".into())]));
+        // Another film by that name: of another year, one that is no anime, and one that the same Source has under a code of its own.
+        for other in [Details { year: Some(2019), code: "movie/1".into(), ..tmdb.clone() }, film(Movie, "Your Name", "movie/2", "Drama", ("language", "ja")), Details { code: "movie/3".into(), ..tmdb.clone() }] {
+            assert!(matches!(create_from_source(&mut c, &other, now()).unwrap(), Created::New(_)), "{other:?}");
+        }
+    }
+
+    #[test]
+    fn a_sync_tells_that_a_movie_is_an_anime_film_and_never_takes_it_back() {
+        let (_d, mut c) = setup();
+        let mut d = film(MediaType::Movie, "The Dumpster Battle", "movie/1012201", "Animation", ("language", "ja"));
+        let Created::New(id) = create_from_source(&mut c, &Details { extras: vec![], ..d.clone() }, now()).unwrap() else { panic!() };
+        let mut sync = |d: &Details| {
+            let tx = c.transaction().unwrap();
+            refresh_from_source(&tx, id, d, None, now(), &["tmdb"]).unwrap();
+            tx.commit().unwrap();
+            get(&c, id).unwrap().anime_film
+        };
+        assert!(!sync(&Details { extras: vec![], ..d.clone() }));
+        assert!(sync(&d));
+        d.genres.clear();
+        assert!(sync(&d));
     }
 
     #[test]

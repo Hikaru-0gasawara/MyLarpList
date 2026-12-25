@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { filterWorks, KINDS, noFilters, onTypes, searchWorks, statusCounts, statusName, tagChoices, topicChoices, topTopics, TYPES, workTopics, type Filters } from "./library";
+import { filterWorks, KINDS, noFilters, ofType, onTypes, searchWorks, statusCounts, statusName, tagChoices, topicChoices, topTopics, TYPES, workMeta, workTopics, type Filters } from "./library";
 import { PATHS } from "./parts/Icon.svelte";
 import { t } from "./strings";
 import { DEFAULTS } from "./test-settings";
@@ -155,4 +155,15 @@ test("a tier keeps only the works whose score falls in it", () => {
 test("a card shows as many topics as the settings say, from none to three", () => {
   const w = work("Dune", { topics: ["A", "B", "C", "D"] });
   expect([0, 1, 2, 3].map((n) => workTopics(w, n))).toEqual(["", "A", "A, B", "A, B, C"]);
+});
+
+test("only an anime film is among the anime and among the movies, and it is there once in all", () => {
+  const list = [work("Your Name.", { anime_film: true }), work("Koe no Katachi", { media_type: "anime", anime_film: true }), work("Haikyu!!", { media_type: "anime" }), work("Avatar Aang"), work("Heat")];
+  expect(titles(ofType(list, "movie"))).toEqual(["Your Name.", "Koe no Katachi", "Avatar Aang", "Heat"]);
+  expect(titles(ofType(list, "anime"))).toEqual(["Your Name.", "Koe no Katachi", "Haikyu!!"]);
+  expect(ofType(list, "all")).toHaveLength(5);
+  expect(ofType(list, "series")).toEqual([]);
+  expect(filter({ type: "movie", status: "all" }, list)).toHaveLength(4);
+  expect(search("koe", "movie", list)).toEqual(["Koe no Katachi"]);
+  expect(list.map((w) => workMeta(w).split(",")[0])).toEqual(["Anime film", "Anime film", "Anime", "Movie", "Movie"]);
 });

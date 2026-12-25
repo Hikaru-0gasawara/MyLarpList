@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { onTypes } from "../lib/library";
+  import { ofType, onTypes } from "../lib/library";
   import { arrive, glide, leave, roll, when } from "../lib/motion";
   import Cover from "../lib/parts/Cover.svelte";
   import Icon from "../lib/parts/Icon.svelte";
@@ -78,7 +78,7 @@
   <div class="empty">
     <Icon name="progress" />
     <p>{chosen === "all" ? t.progress.empty : t.progress.emptyType}</p>
-    {#if shownWorks().some((w) => chosen === "all" || w.media_type === chosen)}
+    {#if ofType(shownWorks(), chosen).length}
       <button class="btn main" onclick={() => openType(chosen)}>{t.progress.fromList}</button>
     {:else}
       <button class="btn main" onclick={() => go({ screen: "discover", type: chosen })}>{t.library.addFirst}</button>

@@ -32,6 +32,7 @@ beforeEach(async () => {
   vi.mocked(api.boot).mockResolvedValue({ problem: null, backup_problem: null, covers_dir: "C:\\covers", version: "0.1.0" });
   vi.mocked(api.getSettings).mockResolvedValue(LIBRARY);
   vi.mocked(api.listTags).mockResolvedValue([]);
+  vi.mocked(api.listFolders).mockResolvedValue([]);
   vi.mocked(api.listWorks).mockImplementation(async () => [card(stored.title, { id: ID, score: stored.score, status: stored.status })]);
   vi.mocked(api.collectionsOfWork).mockResolvedValue([]);
   vi.mocked(api.sourcesState).mockResolvedValue([]);

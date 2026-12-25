@@ -39,6 +39,7 @@ beforeEach(async () => {
   vi.mocked(api.listWorks).mockResolvedValue([]);
   vi.mocked(api.getSettings).mockImplementation(async () => stored);
   vi.mocked(api.listTags).mockResolvedValue([]);
+  vi.mocked(api.listFolders).mockResolvedValue([]);
   vi.mocked(api.saveSettings).mockImplementation(async (s) => (stored = structuredClone(s)));
   vi.mocked(api.sourcesState).mockImplementation(async () => state());
   vi.mocked(api.catalogsState).mockResolvedValue([]);

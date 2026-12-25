@@ -42,8 +42,16 @@ pub fn import(data_dir: &Path, work_id: i64, source: &Path, now: NaiveDateTime) 
     if bytes.len() as u64 > MAX_BYTES {
         return Err(CoverError::TooBig);
     }
-    let ext = extension(&bytes).ok_or(CoverError::NotAnImage)?;
-    Ok(write_new(data_dir, "own", work_id, &bytes, ext, now)?)
+    save_own(data_dir, work_id, &bytes, now)
+}
+
+/// The same for a picture that is already read. 0 for the work: of a Folder.
+pub fn save_own(data_dir: &Path, work_id: i64, bytes: &[u8], now: NaiveDateTime) -> Result<String, CoverError> {
+    if bytes.len() as u64 > MAX_BYTES {
+        return Err(CoverError::TooBig);
+    }
+    let ext = extension(bytes).ok_or(CoverError::NotAnImage)?;
+    Ok(write_new(data_dir, "own", work_id, bytes, ext, now)?)
 }
 
 /// A photo of a Note, or of a Canvas with 0 for the work, as `own-<work id>-0-<milliseconds>.<ext>`: the shape of an own cover, so it goes into the backups.

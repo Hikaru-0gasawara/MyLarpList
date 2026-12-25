@@ -74,7 +74,9 @@ const ORDER = {
 /** Puts one in the list, or takes it out. */
 export const flip = <T>(all: T[], one: T) => (all.includes(one) ? all.filter((x) => x !== one) : [...all, one]);
 
-export const ofType = (works: WorkCard[], type: Filters["type"]) => (type === "all" ? works : works.filter((w) => w.media_type === type));
+/** Whether a work is shown among those of any of these types. An anime film is among the anime and among the movies, and is still one work. */
+export const isOf = (w: Pick<WorkCard, "media_type" | "anime_film">, ...types: MediaType[]) => types.includes(w.media_type) || (w.anime_film && (types.includes("movie") || types.includes("anime")));
+export const ofType = (works: WorkCard[], type: Filters["type"]) => (type === "all" ? works : works.filter((w) => isOf(w, type)));
 const withTopics = (works: WorkCard[], topics: string[]) => (topics.length ? works.filter((w) => topics.every((x) => w.topics.includes(x))) : works);
 const withTags = (works: WorkCard[], tags: string[]) => (tags.length ? works.filter((w) => tags.every((x) => w.tags.includes(x))) : works);
 const withStatus = (works: WorkCard[], status: Filters["status"]) => (status === "all" ? works : works.filter((w) => w.status === status));
@@ -127,11 +129,13 @@ export function statusName(s: Status, type: MediaType | "all"): string {
   return t.verbs[KINDS[type].verb][s === "finished" ? "done" : "doing"];
 }
 
+/** What a work is, in a word or two. */
+export const typeName = (w: Pick<WorkCard, "media_type"> & Partial<Pick<WorkCard, "anime_film">>) => (w.anime_film ? t.animeFilm : t.types[w.media_type].one);
 /** "Movie, 2018", or only "Movie" without a year. */
-export const workMeta = (w: Pick<WorkCard, "media_type" | "year">) => [t.types[w.media_type].one, w.year].filter(Boolean).join(", ");
+export const workMeta = (w: Parameters<typeof typeName>[0] & Pick<WorkCard, "year">) => [typeName(w), w.year].filter(Boolean).join(", ");
 
 /** A work among suggestions: "Dune (Book, 1965)". */
-export const optionOf = (w: Pick<WorkCard, "title" | "media_type" | "year">) => t.calendar.form.option(w.title, workMeta(w));
+export const optionOf = (w: Pick<WorkCard, "title"> & Parameters<typeof workMeta>[0]) => t.calendar.form.option(w.title, workMeta(w));
 /** The work that a text says: the one chosen from the suggestions, or a title that only one of them has. `was`: of two that read the same, the one it already was. */
 export function workNamed(text: string, works: WorkCard[], was?: number | null): WorkCard | null {
   const typed = text.trim().toLowerCase();

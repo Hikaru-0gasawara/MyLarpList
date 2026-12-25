@@ -40,6 +40,7 @@ beforeEach(() => {
   vi.mocked(api.catalogsState).mockResolvedValue([]);
   vi.mocked(api.listWorks).mockResolvedValue(WORKS);
   vi.mocked(api.listTags).mockResolvedValue([]);
+  vi.mocked(api.listFolders).mockResolvedValue([]);
   stored = [];
   vi.mocked(api.listCanvases).mockImplementation(async () => {
     const works = (s: Note) => read(s.body).flatMap((i) => (i.t === "work" && i.work ? [i.work] : []));

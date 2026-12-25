@@ -59,6 +59,7 @@ beforeEach(async () => {
   // Only Discover in the menu, so that the app opens on it.
   vi.mocked(api.getSettings).mockResolvedValue({ ...LIBRARY, menu_top: LIBRARY.menu_top.map((x) => ({ ...x, shown: x.key === "discover" })) });
   vi.mocked(api.listTags).mockResolvedValue([]);
+  vi.mocked(api.listFolders).mockResolvedValue([]);
   vi.mocked(api.listWorks).mockResolvedValue([]);
   vi.mocked(api.listCodes).mockResolvedValue([]);
   vi.mocked(api.listHidden).mockResolvedValue([]);

@@ -30,6 +30,7 @@ beforeEach(() => {
   vi.mocked(api.getSettings).mockResolvedValue(LIBRARY);
   vi.mocked(api.catalogThumb).mockResolvedValue(null);
   vi.mocked(api.listTags).mockResolvedValue([]);
+  vi.mocked(api.listFolders).mockResolvedValue([]);
   vi.mocked(api.collectionsOfWork).mockResolvedValue([]);
   vi.mocked(api.listCollections).mockResolvedValue([]);
   vi.mocked(api.listTopics).mockResolvedValue(["Grief", "Horror"]);

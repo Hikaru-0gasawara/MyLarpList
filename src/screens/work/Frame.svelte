@@ -1,12 +1,13 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import { typeName } from "../../lib/library";
   import Cover, { hueOf } from "../../lib/parts/Cover.svelte";
   import Icon from "../../lib/parts/Icon.svelte";
   import { back } from "../../lib/state.svelte";
   import { t } from "../../lib/strings";
   import type { Work } from "../../lib/types";
 
-  type Shown = Pick<Work, "title" | "media_type" | "year" | "creator" | "topics">;
+  type Shown = Pick<Work, "title" | "media_type" | "year" | "creator" | "topics"> & Partial<Pick<Work, "anime_film">>;
   // What the page of a work and the page of a result share: Back, the cover over its blurred copy, the title and the space for the ticket.
   // `cover` is the address of the picture; `banner`, of the wide one the person chose, which is drawn in place of the blurred copy, behind the whole top: clear above the title, and veiled under the text. `side` goes under it, `ticket` beside it, `form` in place of the title, and `children` below it all.
   // Without `ontopic` the topics are only words.
@@ -34,7 +35,7 @@
         {@render form()}
       {:else}
         <h1 style:--size="{size}px">{work.title}</h1>
-        <p class="dim meta">{[t.types[work.media_type].one, work.year, work.creator].filter(Boolean).join(" · ")}</p>
+        <p class="dim meta">{[typeName(work), work.year, work.creator].filter(Boolean).join(" · ")}</p>
         {#if work.topics.length}
           <!-- The first three, as on the card: all of them are in Details. -->
           <div class="chips">

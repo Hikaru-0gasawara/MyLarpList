@@ -24,6 +24,7 @@ async function open(out: Out[] | null, settings: Settings = LIBRARY) {
   vi.mocked(api.boot).mockResolvedValue({ problem: null, backup_problem: null, covers_dir: "C:\\covers", version: "0.1.0" });
   vi.mocked(api.getSettings).mockResolvedValue(settings);
   vi.mocked(api.listTags).mockResolvedValue([]);
+  vi.mocked(api.listFolders).mockResolvedValue([]);
   vi.mocked(api.listWorks).mockResolvedValue([MINE]);
   vi.mocked(api.listCodes).mockResolvedValue([["kitsu", "in my list", MINE.id]]);
   vi.mocked(api.listHidden).mockResolvedValue([anime("Hidden")]);

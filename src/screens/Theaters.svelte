@@ -5,7 +5,7 @@
   import { daysBetween, plus } from "../lib/calendar";
   import { formatDay } from "../lib/dates";
   import { workOf } from "../lib/discover.svelte";
-  import { collator, fold, statusName } from "../lib/library";
+  import { collator, fold, ofType, statusName } from "../lib/library";
   import AskedLine from "../lib/parts/AskedLine.svelte";
   import Cover from "../lib/parts/Cover.svelte";
   import LastDay from "../lib/parts/LastDay.svelte";
@@ -93,8 +93,8 @@
     const day = new Map(dates?.releases.map((d) => [d.work_id, d.on]));
     for (const { out, work } of open) if (work) day.set(work.id, out.on!); // the day of here, which the work itself may not have
     const opened = new Map(open.flatMap((c) => (c.work ? [[c.work.id, c]] : [])));
-    return shownWorks()
-      .filter((w) => w.media_type === "movie" && w.status !== "dropped")
+    return ofType(shownWorks(), "movie")
+      .filter((w) => w.status !== "dropped")
       .map((work) => {
         const told: At = opened.get(work.id)?.show ?? showOf(work.year, work.original_title, work.title) ?? { at: [], left: 0, last: "" };
         const own = going.filter((c) => c.works?.includes(work.id));
@@ -114,7 +114,7 @@
   const unknown = $derived.by(() => {
     const known = new Set([
       ...(answer?.reply?.out ?? []).map((o) => showOf(o.year, o.original, o.title)),
-      ...app.works.filter((w) => w.media_type === "movie").map((w) => showOf(w.year, w.original_title, w.title)),
+      ...ofType(app.works, "movie").map((w) => showOf(w.year, w.original_title, w.title)),
     ]);
     return shows.filter((s) => s.at.length && !known.has(s)).sort((a, b) => b.at.length - a.at.length);
   });

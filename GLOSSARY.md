@@ -11,8 +11,12 @@ Anything you can track as a whole: one movie, one series, one anime as MyAnimeLi
 _Avoid_: Title, item, media, content
 
 **Media Type**:
-The kind of a Work: movie, series, anime, manga, book, comic, music, game, podcast, audiobook, board game or video. You choose which ones are turned on; turning one off hides it everywhere and deletes nothing.
+The kind of a Work: movie, series, anime, manga, book, comic, music, game, podcast, audiobook, board game or video. You choose which ones are turned on; turning one off hides it everywhere and deletes nothing. A Work has one, and only an Anime Film is also shown in a second.
 _Avoid_: Category, niche
+
+**Anime Film**:
+A film that is Japanese animation, such as Your Name. It is shown both among the anime and among the movies, whichever of the two Sources it came from, and stays one Work: one Score, one history, counted once in a total. Animation from elsewhere is only a movie, and an anime series only an anime.
+_Avoid_: Anime movie
 
 **Part**:
 A piece of a Work that can have its own Score: an episode of a series, an episode of an anime or podcast, a volume or a chapter of a manga, an act or a chapter of a book, an issue of a comic, a track of an album, a chapter of an audiobook. The Settings say which of the two a manga or a book opens with. Pages are only Progress, never Parts.
@@ -28,7 +32,11 @@ _Avoid_: Label, keyword
 
 **Collection**:
 A named group of Works you put together by hand, in your own order, mixing Media Types.
-_Avoid_: List, shelf, folder
+_Avoid_: List, shelf
+
+**Folder**:
+A place of its own in the library of one Media Type, or of everything, that holds some of its Works and looks the way you choose. A Work is in one Folder of each library at most; it stays one Work.
+_Avoid_: Collection, group, shelf
 
 **Source**:
 The outside service a Work's data comes from, such as TMDB, MyAnimeList or Open Library. A Work added by hand has none.

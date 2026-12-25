@@ -642,6 +642,54 @@ check(pages, "Discover says why it has no covers, and shows the books of the Cat
   }
 });
 
+check(pages, "a cover changes its status when it is let go over one, by its ribbon too, and goes into a folder that is there after a new start of the page", async (evaluate, _dir, send) => {
+  const { id } = (await call(evaluate, "create_work", fresh("movie", "Held"))).ok;
+  await evaluate("location.reload()");
+  if (!(await until(evaluate, "!!document.querySelector('nav')"))) return false;
+  await page(evaluate, send, "Movies");
+  const it = `document.querySelector('[data-work="${id}"]')`;
+  if (!(await until(evaluate, `!!${it}`))) return false;
+  const status = (want) => until(evaluate, `window.__TAURI_INTERNALS__.invoke("list_works").then((all) => all.find((w) => w.id === ${id}).status === ${JSON.stringify(want)})`);
+  const middle = (js) => evaluate(`(() => { const r = ${js}.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+  const mouse = (type, [x, y], buttons) => send("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons, clickCount: 1 });
+  const carry = async (to) => {
+    const [x, y] = await middle(it);
+    await mouse("mousePressed", [x, y], 1);
+    for (const by of [4, 12, 24]) await mouse("mouseMoved", [x + by, y + by], 1);
+    await sleep(500); // the tray comes in
+    const place = await middle(`document.querySelector(${JSON.stringify(to)})`);
+    await mouse("mouseMoved", place, 1);
+    await mouse("mouseReleased", place, 0);
+  };
+  await carry(".tray [data-drop=dropped]");
+  if (!(await status("dropped"))) return false;
+  if (!(await until(evaluate, `getComputedStyle(${it}.querySelector(".ribbon svg")).color === "rgb(255, 255, 255)"`))) return false; // its sign, in every theme
+  await sleep(600);
+  await click(evaluate, send, `[data-work="${id}"] .ribbon`);
+  if (!(await until(evaluate, "!!document.querySelector('.hang [role=menuitem]')"))) return false;
+  await click(evaluate, send, ".hang [role=menuitem]", "Planned");
+  if (!(await status("planned"))) return false;
+  const folder = await call(evaluate, "save_folder", { id: null, mediaType: "movie", look: { name: "Drawer", icon: "star", color: "#1f8a8a" }, works: [] });
+  await evaluate("location.reload()");
+  if (!folder.ok || !(await until(evaluate, "!!document.querySelector('nav')"))) return false;
+  await page(evaluate, send, "Movies");
+  if (!(await until(evaluate, `!!document.querySelector("[data-folder]") && !!${it}`))) return false;
+  await sleep(600);
+  await carry("[data-folder]");
+  if (!(await until(evaluate, `!${it} && document.querySelector("[data-folder]").textContent.includes("1 work")`))) return false;
+  await evaluate("location.reload()");
+  if (!(await until(evaluate, "!!document.querySelector('nav')"))) return false;
+  await page(evaluate, send, "Movies");
+  await until(evaluate, "!!document.querySelector('[data-folder]')");
+  await click(evaluate, send, "[data-folder]");
+  const inside = await until(evaluate, `!!${it} && document.querySelector("main h2")?.textContent === "Drawer"`);
+  // As it was, for the checks after this one.
+  await call(evaluate, "delete_folder", { id: folder.ok });
+  await call(evaluate, "delete_work", { id });
+  await evaluate("location.reload()");
+  return inside && until(evaluate, "!!document.querySelector('nav')");
+});
+
 check(pages, "a card of Continue opens its work from anywhere on it, its +1 counts one more, and the mouse drags the row", async (evaluate, _dir, send) => {
   for (const n of [1, 2, 3, 4, 5]) await call(evaluate, "create_work", fresh("manga", `In Hand ${n}`, { status: "in_progress" }));
   await evaluate("location.reload()");

@@ -187,7 +187,7 @@ pub fn delete(conn: &Connection, id: i64) -> Result<(), Error> {
 pub fn set_theaters_until(conn: &mut Connection, id: i64, until: Option<NaiveDate>, now: NaiveDateTime) -> Result<(), Error> {
     check_days(&[until])?;
     let tx = conn.transaction()?;
-    if tx.execute("UPDATE work SET theaters_until = ?2 WHERE id = ?1 AND media_type = 'movie'", params![id, until.map(|d| d.to_string())])? == 0 {
+    if tx.execute("UPDATE work SET theaters_until = ?2 WHERE id = ?1 AND (media_type = 'movie' OR anime_film)", params![id, until.map(|d| d.to_string())])? == 0 {
         return Err(Error::NotFound);
     }
     touch(&tx, id, now)?;

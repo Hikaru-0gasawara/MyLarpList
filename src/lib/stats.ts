@@ -1,5 +1,5 @@
 import { tierOf } from "./tier";
-import { TYPES } from "./library";
+import { isOf, TYPES } from "./library";
 import { publicOf } from "./compare";
 import { formatScore, stepsOf } from "./score";
 import type { Bucket, Group, Job, MediaType, Period, ScoreFormat, Seen, Settings, Spent, Stats, Streak, Talent, Tier, WorkCard } from "./types";
@@ -158,7 +158,7 @@ export function pairsOf(links: [number, number][], works: WorkCard[], type: Medi
   return links.flatMap(([a, b]): [WorkCard, WorkCard][] => {
     const pair = [of.get(a), of.get(b)];
     if (!pair[0] || !pair[1] || pair[0].media_type === pair[1].media_type || pair.some((w) => w!.score === null)) return [];
-    return type === "all" || pair.some((w) => w!.media_type === type) ? [(pair as [WorkCard, WorkCard]).sort(byScore)] : [];
+    return type === "all" || pair.some((w) => isOf(w!, type)) ? [(pair as [WorkCard, WorkCard]).sort(byScore)] : [];
   });
 }
 

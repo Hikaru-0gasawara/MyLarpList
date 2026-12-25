@@ -21,6 +21,7 @@ beforeEach(async () => {
   vi.mocked(api.listWorks).mockResolvedValue([]);
   vi.mocked(api.getSettings).mockImplementation(async () => stored);
   vi.mocked(api.listTags).mockResolvedValue([]);
+  vi.mocked(api.listFolders).mockResolvedValue([]);
   vi.mocked(api.saveSettings).mockImplementation(async (s) => (stored = structuredClone(s)));
   HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   HTMLDialogElement.prototype.close = function () { this.open = false; };

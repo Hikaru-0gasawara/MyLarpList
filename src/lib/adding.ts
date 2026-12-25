@@ -6,7 +6,7 @@ import { burst } from "./motion";
 import { sourceName } from "./sources";
 import { addResult, app, dropWork, fail, inOrder, keyOf, landing, notify, refreshWorks } from "./state.svelte";
 import { t } from "./strings";
-import type { Found, Status, WorkCard } from "./types";
+import type { Folder, Found, Status, WorkCard } from "./types";
 
 // What the buttons over a cover do, in the search, in Discover and at home.
 
@@ -83,6 +83,18 @@ export async function changeStatus(work: WorkCard, status: Status) {
   await refocus(work.id); // what changed last comes first in the list: its cover may have moved, and the focus in it was lost
 }
 
+/** Puts a work in a Folder, or takes it out. */
+export async function putIn(folder: Folder, work: WorkCard, on = true) {
+  try {
+    await inOrder(() => api.putInFolder(folder.id, work.id, on));
+    notify((on ? t.folders.put : t.folders.out)(work.title, folder.name), () => putIn(folder, work, !on));
+  } catch (error) {
+    fail(error);
+  }
+  await refreshWorks();
+  await refocus(work.id);
+}
+
 /** Deletes the work just added. Its Undo button went with the notice, so the focus goes to the Bookmark of its cover, or to its Change status when the work is still there. */
 async function undo(key: string, id: number) {
   try {
@@ -99,8 +111,8 @@ async function undo(key: string, id: number) {
 /** Puts a focus that was lost on the Bookmark or the Change status of the cover of this work, or of this result (its key); in the search field, or on the page in Discover, when the cover is gone. */
 async function refocus(id: number, key = "") {
   await tick();
-  if (!onCovers()) return; // the person went elsewhere meanwhile, and the focus went with them
+  if (!onCovers() && app.route.screen !== "library") return; // the person went elsewhere meanwhile, and the focus went with them
   if (document.activeElement && !document.activeElement.matches("body, main")) return; // or put it somewhere meanwhile: it stays there
   const cover = [...document.querySelectorAll<HTMLElement>("[data-found],[data-work]")].find((e) => e.dataset.found === key || e.dataset.work === String(id));
-  (cover?.closest("li,article")?.querySelector<HTMLElement>("[data-act=bookmark],[data-act=status]") ?? landing())?.focus();
+  (cover?.closest("li,article")?.querySelector<HTMLElement>("[data-act=bookmark],[data-act=status]") ?? (onCovers() ? null : cover) ?? landing())?.focus({ preventScroll: true });
 }

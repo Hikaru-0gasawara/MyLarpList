@@ -6,6 +6,7 @@
   import Icon from "./lib/parts/Icon.svelte";
   import PageTitle from "./lib/parts/PageTitle.svelte";
   import SideMenu from "./lib/parts/SideMenu.svelte";
+  import StateByHand from "./lib/parts/StateByHand.svelte";
   import TopBar from "./lib/parts/TopBar.svelte";
   import { derive, resolve } from "./lib/themes";
   import { app, back, cameBack, drafts, fail, forward, keyOf, landing, nearEnd, PAGE, refreshWorks, saveAll, start, type Route } from "./lib/state.svelte";
@@ -130,7 +131,7 @@
     main.scrollTop = app.scroll;
     if (route === last) return;
     // The page of a work has the ones linked to it, also when the person goes on from one to the other: only Back returns to what was used.
-    const from = last.screen === "work" ? (route.screen !== "work" || cameBack(last) ? `[data-work="${last.id}"]` : "") : last.screen === "found" ? `[data-found=${JSON.stringify(keyOf(last.found))}]` : last.screen === "notes" ? "[data-notes]" : last.screen === "canvas" && last.id ? `[data-canvas="${last.id}"]` : last.screen === "settings" && last.source ? `[data-source="${last.source}"]` : "";
+    const from = last.screen === "work" ? (route.screen !== "work" || cameBack(last) ? `[data-work="${last.id}"]` : "") : last.screen === "found" ? `[data-found=${JSON.stringify(keyOf(last.found))}]` : last.screen === "library" && last.folder ? `[data-folder="${last.folder}"]` : last.screen === "notes" ? "[data-notes]" : last.screen === "canvas" && last.id ? `[data-canvas="${last.id}"]` : last.screen === "settings" && last.source ? `[data-source="${last.source}"]` : "";
     const opened = used(from);
     last = route;
     kept = route.screen === "work" || route.screen === "canvas" ? { from, to: app.scroll } : null;
@@ -314,6 +315,7 @@
       </main>
     </div>
   </div>
+  <StateByHand />
   <!-- The regions are always there: a screen reader only announces what changes inside one it already knows. -->
   <div class="toasts">
     <!-- Another window taking the focus leaves it here: the notice still waits. -->

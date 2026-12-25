@@ -3,15 +3,15 @@ import * as api from "./api";
 import type { View } from "./board";
 import type { Answer, Popular } from "./discover.svelte";
 import { firstPage, pageRoute } from "./home";
-import { noFilters, onTypes, type Filters } from "./library";
+import { isOf, noFilters, onTypes, type Filters } from "./library";
 import type { ThemeFile } from "./themes";
-import type { Found, MediaType, Narrow, News, OwnCinema, Playing, Queue, Released, Releases, Settings, Status, Suggested, Tag, WorkCard } from "./types";
+import type { Folder, Found, MediaType, Narrow, News, OwnCinema, Playing, Queue, Released, Releases, Settings, Status, Suggested, Tag, WorkCard } from "./types";
 
 /** The parts of Discover. Without one, the lists to browse. */
 export type DiscoverView = "popular" | "suggestions" | "new";
 export type SettingsTab = "appearance" | "menu" | "scores" | "sources" | "data";
 export const SETTINGS_TABS: SettingsTab[] = ["appearance", "menu", "scores", "sources", "data"];
-export type Route = { screen: "home" } | { screen: "library" } | { screen: "work"; id: number } | { screen: "notes"; id: number } | { screen: "found"; found: Found } | { screen: "search" } | { screen: "settings"; tab: SettingsTab; source?: string } | { screen: "discover"; type: MediaType | "all"; view?: DiscoverView } | { screen: "progress" } | { screen: "canvas"; id?: number } | { screen: "calendar" } | { screen: "import"; service?: string } | { screen: "statistics" } | { screen: "collections" } | { screen: "journal"; day: string | null } | { screen: "collection"; id: number };
+export type Route = { screen: "home" } | { screen: "library"; folder?: number } | { screen: "work"; id: number } | { screen: "notes"; id: number } | { screen: "found"; found: Found } | { screen: "search" } | { screen: "settings"; tab: SettingsTab; source?: string } | { screen: "discover"; type: MediaType | "all"; view?: DiscoverView } | { screen: "progress" } | { screen: "canvas"; id?: number } | { screen: "calendar" } | { screen: "import"; service?: string } | { screen: "statistics" } | { screen: "collections" } | { screen: "journal"; day: string | null } | { screen: "collection"; id: number };
 /** What the person wrote in the form to add a work. Without `title` or `type` the form follows the search. */
 export type AddFields = { title?: string; type?: MediaType; year: string; creator: string; synopsis: string; topics: string[]; status: Status; when: "unknown" | "today" | "another"; date: string };
 export const blankAdd = (): AddFields => ({ year: "", creator: "", synopsis: "", topics: [], status: "planned", when: "unknown", date: "" });
@@ -49,6 +49,8 @@ class App {
   settings = $state.raw({} as Settings);
   /** Every tag with its color: a work card only carries the names. */
   tags = $state.raw<Tag[]>([]);
+  /** Every Folder of the library, by name. A work card carries the numbers of the ones it is in. */
+  folders = $state.raw<Folder[]>([]);
   route = $state.raw<Route>({ screen: "library" });
   /** Which way the person went to get here: a page that Back brings comes in from the other side. */
   way = $state<"on" | "back">("on");
@@ -111,8 +113,8 @@ export const app = new App();
 
 /** The works of the types that are on. Turning a type off hides its works, never deletes them. */
 export function shownWorks(): WorkCard[] {
-  const on = new Set<string>(onTypes(app.settings));
-  return app.works.filter((w) => on.has(w.media_type));
+  const on = onTypes(app.settings);
+  return app.works.filter((w) => isOf(w, ...on));
 }
 
 /** A type that was turned off, or a tier that was removed, cannot stay chosen: the library and the search show everything instead. */
@@ -177,7 +179,7 @@ export async function start() {
     app.version = version;
     // The copy of this launch: after a restore, a warning the person dismissed stays dismissed.
     if (!app.ready) app.backupProblem = backup_problem;
-    if (!problem) [, app.settings, app.tags] = await Promise.all([readWorks(), api.getSettings(), api.listTags()]);
+    if (!problem) [, app.settings, app.tags, app.folders] = await Promise.all([readWorks(), api.getSettings(), api.listTags(), api.listFolders()]);
   } catch (error) {
     // Without the works the library would say that the list is empty, which is not true.
     app.problem = sentence(error);
@@ -219,6 +221,15 @@ export async function refreshWorks() {
 export async function refreshTags() {
   try {
     app.tags = await api.listTags();
+  } catch (error) {
+    fail(error);
+  }
+}
+
+/** Reads the Folders again, and the works, which say where they are. */
+export async function refreshFolders() {
+  try {
+    [app.folders] = await Promise.all([api.listFolders(), readWorks()]);
   } catch (error) {
     fail(error);
   }
@@ -267,10 +278,10 @@ function open(route: Route) {
 
 /** A work of a type that is off is hidden everywhere, so nothing lands on its page, nor on that type of Discover, nor on the page of a result that is in the list by now. */
 function isGone({ route }: Place) {
-  const on: string[] = onTypes(app.settings);
+  const on = onTypes(app.settings);
   if (route.screen === "found") return app.added[keyOf(route.found)] !== undefined;
   if (route.screen === "discover") return route.type !== "all" && !on.includes(route.type);
-  return (route.screen === "work" || route.screen === "notes") && app.works.some((w) => w.id === route.id && !on.includes(w.media_type));
+  return (route.screen === "work" || route.screen === "notes") && app.works.some((w) => w.id === route.id && !isOf(w, ...on));
 }
 
 /** Goes to the nearest place of one pile, and leaves this one on the other. */
@@ -327,9 +338,15 @@ export function openSettings() {
 /** Opens the library on a type, without status or topics. Order and view stay as they are. */
 export function openType(type: Filters["type"]) {
   const { filters, route } = app;
-  if (route.screen === "library" && filters.type === type && filters.status === "all" && !filters.topics.length && !filters.tags.length && !filters.tier) return;
+  if (route.screen === "library" && !route.folder && filters.type === type && filters.status === "all" && !filters.topics.length && !filters.tags.length && !filters.tier) return;
   go({ screen: "library" });
   app.filters = { ...filters, type, status: "all", topics: [], tags: [], tier: null };
+}
+
+/** Opens a Folder: the library with only what is in it, on the type where it stands. */
+export function openFolder({ id, media_type }: Folder) {
+  go({ screen: "library", folder: id });
+  app.filters = { ...app.filters, type: media_type ?? "all", status: "all", topics: [], tags: [], tier: null };
 }
 
 /** Opens the works of a row of the Home: the library on its type and status, or sorted by score for the highest. The last works marked open Progress, and what is not in the list opens Discover. */
@@ -424,6 +441,7 @@ export function dropWork(id: number) {
 
 /** The same for a collection that was deleted. */
 export const dropCollection = (id: number) => drop((route) => route.screen === "collection" && route.id === id);
+export const dropFolder = (id: number) => drop((route) => route.screen === "library" && route.folder === id);
 export const dropCanvas = (id: number) => drop((route) => route.screen === "canvas" && route.id === id);
 
 /** Typing opens the result once; erasing goes back to where the person was, unless the form is open. Spaces alone are not a search. */

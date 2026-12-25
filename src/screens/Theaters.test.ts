@@ -67,6 +67,7 @@ async function open(out: Out[] | null, last: [number, string][] = [], over: Part
   vi.mocked(api.deleteOwnCinema).mockImplementation((id) => change(own.filter((c) => c.id !== id)));
   vi.mocked(api.showInOwnCinema).mockImplementation((id, work, on) => change(own.map((c) => (c.id === id ? { ...c, works: on ? [...c.works, work] : c.works.filter((w) => w !== work) } : c))));
   vi.mocked(api.listTags).mockResolvedValue([]);
+  vi.mocked(api.listFolders).mockResolvedValue([]);
   vi.mocked(api.listWorks).mockImplementation(async () => works);
   vi.mocked(api.listCodes).mockResolvedValue([]);
   vi.mocked(api.listHidden).mockResolvedValue([]);

@@ -97,9 +97,9 @@ pub(crate) fn keep<T: Serialize>(data_dir: &Path, what: &str, t: MediaType, list
     let _ = serde_json::to_vec(&lists).map(|json| std::fs::write(path, json));
 }
 
-/// Whether a result is shown: neither adult ones without the setting, nor Japanese animation among the movies while the anime type is on.
+/// Whether a result is shown: neither adult ones without the setting, nor Japanese animation among the series while the anime type is on.
 pub(crate) fn shown(f: &Found, settings: &Settings, anime_on: bool) -> bool {
-    (settings.show_adult || !f.adult) && !(anime_on && f.anime_like)
+    (settings.show_adult || !f.adult) && !(anime_on && f.only_anime())
 }
 
 /// The candidates kept for a type, and whether they are from today.
@@ -146,7 +146,7 @@ pub fn plan_suggested(conn: &Connection, vault: &dyn Vault, settings: &Settings,
     let mut jobs = vec![];
     for &id in liked.iter().take(LIKED) {
         let codes: Vec<(String, String)> = conn
-            .prepare_cached("SELECT c.source, c.code FROM work_code c JOIN work w ON w.id = c.work_id WHERE w.id = ?1 AND w.media_type = ?2")?
+            .prepare_cached("SELECT c.source, c.code FROM work_code c JOIN work w ON w.id = c.work_id WHERE w.id = ?1 AND (w.media_type = ?2 OR w.anime_film AND ?2 IN ('movie', 'anime'))")?
             .query_map(params![id, works::to_text(&t)], |r| Ok((r.get(0)?, r.get(1)?)))?
             .collect::<Result<_, _>>()?;
         let alike = |source: &str| codes.iter().find(|(s, _)| s == source).map(|(_, code)| Wanted::Like(code.clone()));
@@ -390,7 +390,7 @@ mod tests {
     use crate::catalog::find::catalogs_with;
     use crate::net::Recorded;
     use crate::vault::MemoryVault;
-    use crate::works::MediaType::{Anime, Manga, Movie, Music};
+    use crate::works::MediaType::{Anime, Manga, Movie, Music, Series};
 
     const MAL: &str = "https://api.myanimelist.net/v2/anime";
     const FIELDS: &str = "id,title,main_picture,alternative_titles,start_date,media_type,nsfw,genres";
@@ -562,11 +562,14 @@ mod tests {
     #[test]
     fn what_is_kept_follows_the_settings_of_now() {
         let a = App::new();
-        let f = |code: &str, adult, anime_like| Found { source: "tmdb".into(), code: code.into(), media_type: Movie, title: code.into(), year: None, creator: String::new(), thumb: None, adult, anime_like, topics: vec!["Drama".into()], on: None };
-        let all = [f("movie/1", false, false), f("movie/2", true, false), f("movie/3", false, true)].map(|found| Candidate { found, because: vec![] });
-        keep(a.dir.path(), "suggested", Movie, Kept { asked_at: now(), partial: false, lists: &all[..] });
-        let codes = |adult, anime_on| kept_suggested(a.dir.path(), &Settings { show_adult: adult, ..Settings::default() }, anime_on, Movie, now()).unwrap().0.found.into_iter().map(|c| c.found.code).collect::<Vec<_>>();
-        assert_eq!((codes(false, true), codes(true, false).len()), (vec!["movie/1".to_string()], 3));
+        let codes = |t: MediaType, adult, anime_on| {
+            let f = |code: &str, adult, anime_like| Found { source: "tmdb".into(), code: code.into(), media_type: t, title: code.into(), year: None, creator: String::new(), thumb: None, adult, anime_like, topics: vec!["Drama".into()], on: None };
+            let all = [f("1", false, false), f("2", true, false), f("3", false, true)].map(|found| Candidate { found, because: vec![] });
+            keep(a.dir.path(), "suggested", t, Kept { asked_at: now(), partial: false, lists: &all[..] });
+            kept_suggested(a.dir.path(), &Settings { show_adult: adult, ..Settings::default() }, anime_on, t, now()).unwrap().0.found.into_iter().map(|c| c.found.code).collect::<Vec<_>>()
+        };
+        assert_eq!((codes(Series, false, true), codes(Series, true, false).len()), (vec!["1".to_string()], 3));
+        assert_eq!(codes(Movie, false, true), ["1", "3"], "an anime film is a movie too");
     }
 
     #[test]

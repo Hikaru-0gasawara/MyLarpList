@@ -2,7 +2,7 @@
   import { tick, untrack } from "svelte";
   import { LETTERS } from "../lib/alphabet";
   import { today } from "../lib/dates";
-  import { askFirst, askNarrowed, askPage, askReleases, askSuggested, askTitles, askTypes, fromCatalog, isRead, kindOf, listOf, nameOf, narrowsOf, newsShown, once, Popular, readCodes, readMarks, reasonOf, suggestionsOf, visible, whenOut, whyNone, workOf } from "../lib/discover.svelte";
+  import { apart, askFirst, askNarrowed, askPage, askReleases, askSuggested, askTitles, askTypes, fromCatalog, isRead, kindOf, listOf, nameOf, narrowsOf, newsShown, once, Popular, readCodes, readMarks, reasonOf, suggestionsOf, visible, whenOut, whyNone, workOf } from "../lib/discover.svelte";
   import { onTypes } from "../lib/library";
   import DiscoverPoster from "../lib/parts/DiscoverPoster.svelte";
   import NewsPoster from "../lib/parts/NewsPoster.svelte";
@@ -69,10 +69,10 @@
   const suggested = $derived(browsing && settled ? suggestionsOf(chosen).filter((s) => !s.warning) : []); // a warning needs more room than a cover has
   const news = $derived(browsing ? newsShown().filter((x) => !picked.types.length || picked.types.includes(x.news.found?.media_type ?? x.work.media_type)) : []);
   // Of books there is only what people read this week, and of series what is on the air: both may be old ones.
-  const fresh = $derived(browsing ? mixed(chosen.filter((x) => x !== "book" && x !== "series").map((x) => visible(app.popular.releases[x]?.reply?.lists.find((l) => l.kind === "new")?.found ?? []))) : []);
+  const fresh = $derived(browsing ? apart(mixed(chosen.filter((x) => x !== "book" && x !== "series").map((x) => visible(app.popular.releases[x]?.reply?.lists.find((l) => l.kind === "new")?.found ?? [])), Infinity)) : []);
   /** Some may still come, and none is here: the row waits as high as it will be, over the ones that are being read. */
   const newer = $derived(!fresh.length && chosen.some((x) => x !== "book" && x !== "series" && app.popular.releases[x]?.busy && !app.popular.releases[x].reply));
-  const best = $derived(browsing ? mixed(chosen.map((x) => visible(listOf(x, BEST)?.reply.found ?? []))) : []);
+  const best = $derived(browsing ? apart(mixed(chosen.map((x) => visible(listOf(x, BEST)?.reply.found ?? [])), Infinity)) : []);
   // The best rated are asked for last, once what is popular came.
   $effect(() => {
     if (!browsing || !chosen.length || chosen.some((x) => !app.popular.of[x] || app.popular.of[x].busy)) return;
@@ -101,7 +101,7 @@
   const byTopic = $derived.by(() => {
     if (!browsing || !settled || !app.settings.suggestions) return [];
     const all = chosen.flatMap((x) => [app.popular.of[x]?.reply.found, listOf(x, BEST)?.reply.found, app.popular.suggested[x]?.reply?.found].flatMap((found) => found ?? []));
-    const here = [...new Map(visible(all, true).map((f) => [keyOf(f), f])).values()];
+    const here = once(visible(all, true));
     return likedTopics(tastes(shownWorks(), today()))
       .map((topic) => ({ topic, items: here.filter((f) => f.topics?.includes(topic)) }))
       .filter((x) => x.items.length >= MANY)
