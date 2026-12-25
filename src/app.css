@@ -143,8 +143,8 @@ dialog[open]{transform:none}
 /* Scores */
 .plate{display:inline-grid;place-items:center;align-content:center;text-align:center;font-family:var(--num);font-weight:600;background-color:var(--t,transparent);color:var(--tk,var(--dim));border-radius:calc(var(--r)*.5);font-variant-numeric:tabular-nums}
 .plate.s{min-width:36px;height:24px;padding:0 6px;font-size:14px}
-.plate.l{width:88px;height:72px;font-size:33px;border-radius:calc(var(--r)*.75)}
-.plate small,.stub small{font-size:.75em} /* "2.25★" in the room of "4.5★" */
+.plate.l{width:88px;height:72px;border-radius:calc(var(--r)*.75)}
+.stub small{font-size:.75em} /* "2.25★" in the room of "4.5★" */
 .plate.none{border:1px dashed var(--line)}
 .t-cinema{background-image:radial-gradient(120% 90% at 50% 0,#fff 0,#a9efff 45%,#54c4e6 100%)}
 

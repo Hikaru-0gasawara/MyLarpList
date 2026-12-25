@@ -14,6 +14,7 @@ function setup(score: number | null, format: ScoreFormat = "ten", onsave = vi.fn
 }
 const field = () => screen.getByLabelText(t.score.typeLabel) as HTMLInputElement;
 const bar = () => screen.getByLabelText(t.score.label) as HTMLInputElement;
+const big = () => screen.getByLabelText(t.score.mine) as HTMLInputElement;
 
 test("a wrong number is refused with a sentence, and the saved value comes back on leaving", async () => {
   const { onsave } = setup(90);
@@ -79,7 +80,7 @@ test("the bar shows the tier live and saves when released", async () => {
 
 test("without a score the bar rests in the middle and nothing is saved", () => {
   const { onsave } = setup(null);
-  expect(screen.getByText("–")).toBeTruthy();
+  expect([big().value, big().placeholder]).toEqual(["", "–"]);
   expect(screen.getByText(t.score.none)).toBeTruthy();
   expect(screen.queryByRole("button", { name: t.score.remove })).toBeNull();
   expect(bar().value).toBe("5");
@@ -129,7 +130,7 @@ test("stars are given in quarters: shown while the bar moves, and saved when it 
 test("a score given in another format reads as its quarter, and to look at it saves nothing", async () => {
   const { onsave } = setup(98, "stars");
   expect(bar().value).toBe("19");
-  expect(screen.getByText("4.75★").tagName).toBe("SMALL"); // five characters in the room of four
+  expect([big().value, big().classList.contains("long")]).toEqual(["4.75★", true]); // five characters in the room of four
   await fireEvent.focus(bar());
   await fireEvent.blur(bar());
   expect(onsave).not.toHaveBeenCalled();
@@ -366,6 +367,81 @@ test("another score format drops what was being tried", async () => {
   expect(last(onlive)).toBe(90);
   await fireEvent.blur(field());
   expect(onsave).not.toHaveBeenCalled();
+});
+
+test("a press on the big score selects it, and what is typed there moves the bar and is saved once", async () => {
+  const { onsave, onlive } = setup(90, "ten", vi.fn(never));
+  for (let i = 0; i < 2; i++) { // a second press selects it again, in place of putting the caret between two digits
+    expect(await fireEvent.mouseDown(big())).toBe(false);
+    expect([document.activeElement, big().selectionStart, big().selectionEnd]).toEqual([big(), 0, 3]);
+    big().setSelectionRange(1, 1);
+  }
+  await fireEvent.input(big(), { target: { value: "6.7" } });
+  expect(last(onlive)).toBe(67);
+  expect([bar().value, field().value]).toEqual(["6.7", "6.7"]);
+  expect(screen.getByText("Six Seven")).toBeTruthy();
+  expect(onsave).not.toHaveBeenCalled();
+  expect(await fireEvent.mouseDown(big())).toBe(true); // in the middle of typing, a press only moves the caret
+  await fireEvent.keyDown(big(), { key: "Enter" });
+  await fireEvent.blur(big());
+  expect(onsave.mock.calls).toEqual([[67]]);
+});
+
+test("leaving the big score saves it, and to look at it saves nothing", async () => {
+  const { onsave } = setup(98, "stars", vi.fn(never)); // read as 4.75, which is 95
+  await fireEvent.focus(big());
+  await fireEvent.keyDown(big(), { key: "Enter" });
+  await fireEvent.blur(big());
+  await fireEvent.input(big(), { target: { value: "" } }); // emptied is not removed
+  await fireEvent.blur(big());
+  expect([onsave.mock.calls, big().value]).toEqual([[], "4.75★"]);
+  for (const same of ["4.75★", "4,75"]) { // another one, and back to what was there
+    for (const value of ["3", same]) await fireEvent.input(big(), { target: { value } });
+    expect(big().getAttribute("aria-invalid")).toBeNull();
+    await fireEvent.blur(big());
+  }
+  expect([onsave.mock.calls, big().value]).toEqual([[], "4.75★"]);
+  await fireEvent.input(big(), { target: { value: "4,5" } });
+  await fireEvent.blur(big());
+  expect([onsave.mock.calls, big().value]).toEqual([[[90]], "4.5★"]);
+});
+
+test("what is no score is refused under the big one, and stays there to be corrected", async () => {
+  for (const [format, message] of [["ten", t.score.invalidTen], ["hundred", t.score.invalidHundred], ["percent", t.score.invalidHundred], ["letters", t.score.invalidLetters], ["stars", t.score.invalidStars]] as const) {
+    const { onsave, onlive, view } = setup(90, format);
+    const was = big().value;
+    await fireEvent.input(big(), { target: { value: "x" } });
+    await fireEvent.keyDown(big(), { key: "Enter" });
+    expect([big().value, big().getAttribute("aria-invalid"), screen.getByRole("alert").textContent]).toEqual(["x", "true", message]);
+    expect(big().getAttribute("aria-describedby")).toBe(screen.getByRole("alert").id);
+    expect(await fireEvent.keyDown(big(), { key: "Escape" })).toBe(false); // it undid something, and stops here
+    expect([big().value, big().getAttribute("aria-invalid"), screen.queryByRole("alert")]).toEqual([was, null, null]);
+    expect(await fireEvent.keyDown(big(), { key: "Escape" })).toBe(true);
+    expect(onsave).not.toHaveBeenCalled();
+    expect([undefined, 90]).toContain(last(onlive));
+    view.unmount();
+  }
+});
+
+test("a decimal is not refused halfway, key by key", async () => {
+  const { onlive } = setup(90);
+  for (const value of ["8", "8.", "8.7"]) {
+    await fireEvent.input(big(), { target: { value } });
+    expect(screen.queryByRole("alert")).toBeNull();
+  }
+  expect(onlive.mock.calls).toEqual([[80], [80], [87]]);
+});
+
+test("a refused save gives the big score back, all of it ready for another one", async () => {
+  const save = deferred();
+  setup(90, "ten", vi.fn(() => save.promise.then(() => Promise.reject("refused"))));
+  big().focus();
+  await fireEvent.input(big(), { target: { value: "5" } });
+  await fireEvent.keyDown(big(), { key: "Enter" });
+  expect(big().value).toBe("5.0");
+  save.resolve();
+  await vi.waitFor(() => expect(big().value).toBe("9.0"));
+  expect([big().selectionStart, big().selectionEnd]).toEqual([0, 3]);
 });
 
 test("on the page of a work the score and the tier are only in the stub", () => {

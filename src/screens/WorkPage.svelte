@@ -20,7 +20,7 @@
   import { spentText } from "../lib/spent";
   import { app, drafts, dropWork, fail, go, inOrder, notify, openTag, openTopic, refreshTags, refreshWorks, sentence, unsaved } from "../lib/state.svelte";
   import { t } from "../lib/strings";
-  import type { CollectionCard, NewWork, PartUnit, Pass, Status, Work } from "../lib/types";
+  import type { CollectionCard, NewWork, PartUnit, Pass, Scorer, Status, Work } from "../lib/types";
   import { castTitle, hasRatings, sectionsOf, trailerTitle, type SectionKey } from "../lib/work";
   import People from "./work/People.svelte";
   import Dates from "./work/Dates.svelte";
@@ -313,6 +313,9 @@
   });
 
   let scoreBox = $state<HTMLElement>();
+  let scorer = $state<ScoreInput>();
+  /** What is typed on a big score goes through the control of the ticket, so that the whole page says the same. */
+  const to: Scorer = { trying: (v) => scorer?.trying(v), back: () => scorer?.back(), save: (v) => scorer?.save(v) };
   /** "I finished it": then only the score is left to give. */
   async function finishIt() {
     // It may keep the day it was finished once, before it was taken up again: now it is today.
@@ -431,7 +434,7 @@
   {@const rated = hasRatings(w)}
   <!-- What is yours first, the score as high as the review beside it; then what the others gave, in whole rows. -->
   <div class="cols" class:solo={!rated}>
-    {#if rated}<div class="say"><h2>{t.work.scores.yours}</h2><Yours work={w} score={shownScore} /></div>{/if}
+    {#if rated}<div class="say"><h2>{t.work.scores.yours}</h2><Yours work={w} score={shownScore} {to} /></div>{/if}
     <div class="say">
       <h2><label for="{uid}-review">{t.work.review}</label></h2>
       <Brief id="{uid}-review" placeholder={t.work.reviewHint} bind:value={review} said={note} error={reviewError && `${reviewError} ${t.work.notSaved}`} oninput={onReview} onblur={() => void saver.flush()} />
@@ -654,6 +657,7 @@
         <span class="lab">{t.score.label}</span>
         <ScoreInput
           solo
+          bind:this={scorer}
           score={w.score}
           settings={app.settings}
           onlive={(v) => (live = v === work?.score ? undefined : v)}
@@ -678,7 +682,7 @@
         </div>
       {/if}
     </div>
-    <Stub score={shownScore} settings={app.settings} />
+    <Stub score={shownScore} settings={app.settings} {to} />
   </div>
 {/snippet}
 
@@ -710,7 +714,7 @@
 
   /* The ticket: your part, with the score on its stub at the right edge. */
   .mine{align-self:start;margin-top:22px;display:grid;grid-template-columns:minmax(0,1fr) 9.14em;border-radius:var(--r);overflow:clip;background:var(--panel);box-shadow:var(--shade)}
-  .mine :global(.stub strong){font-size:3.57em}
+  .mine :global(.stub){--big:3.57em}
   .mine :global(.stub span){font-size:.93em}
   .in{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-content:center;padding:18px 20px;min-width:0}
   .fields{container-type:inline-size;display:flex;flex-wrap:wrap;gap:12px 14px}
@@ -783,6 +787,6 @@
     .mine{grid-template-columns:minmax(0,1fr) 6.86em}
     .in{gap:14px;padding:14px}
     .foot{margin:2px -14px -14px;padding:12px 14px}
-    .mine :global(.stub strong){font-size:2.57em}
+    .mine :global(.stub){--big:2.57em}
   }
 </style>

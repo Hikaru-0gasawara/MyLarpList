@@ -1225,10 +1225,13 @@ export const t = {
   score: {
     label: "Score",
     typeLabel: "Type the score",
+    mine: "Your score",
     none: "No score yet",
     remove: "Remove score",
     invalidTen: "Use 0 to 10, with one decimal at most. Example: 8.7",
     invalidHundred: "Use a whole number from 0 to 100.",
+    invalidLetters: "Use a letter from S to F-. Example: A-",
+    invalidStars: "Use 0 to 5 stars, in quarters. Example: 4.25",
     percentSign: "%",
     stars: (n: number) => (n === 1 ? "1 star" : `${n} stars`),
     range: (low: string, high: string) => (low === high ? low : `${low} to ${high}`),

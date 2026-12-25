@@ -4,7 +4,7 @@
   import { t } from "../strings";
   import { inkOn, tierOf } from "../tier";
   import type { Settings } from "../types";
-  import Plate from "./Plate.svelte";
+  import ScoreField from "./ScoreField.svelte";
 
   // onlive: every value the person tries or chooses, and the stored score once a save ends.
   // onsave: when the choice ends; it may return a promise. `solo`: the score and the tier are shown somewhere else.
@@ -56,14 +56,14 @@
     untrack(back);
   });
 
-  function trying(v: number) {
+  export function trying(v: number) {
     typed = undefined;
     invalid = false;
     trial = v;
     onlive?.(v);
   }
 
-  function back() {
+  export function back() {
     const wasTrying = trial !== undefined;
     trial = undefined;
     typed = undefined;
@@ -71,7 +71,7 @@
     if (wasTrying) onlive?.(kept);
   }
 
-  function save(v: number | null) {
+  export function save(v: number | null) {
     trial = undefined;
     typed = undefined;
     invalid = false;
@@ -133,7 +133,7 @@
 </script>
 
 <div class="si" class:solo tabindex="-1" bind:this={root}>
-  {#if !solo}<Plate score={shown} {settings} size="l" />{/if}
+  {#if !solo}<label><ScoreField score={shown} {settings} to={{ trying, back, save }} plate /></label>{/if}
   {#if numeric}
     <div>
       <div class="num">
@@ -201,7 +201,6 @@
       </div>
     </div>
   {/if}
-  {#if !solo}<span class="tn">{tier ? tier.name : t.score.none}</span>{/if}
 </div>
 {#if shown !== null}
   <button type="button" class="remove" onclick={remove}>{t.score.remove}</button>
@@ -210,7 +209,9 @@
 <style>
   .si{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 16px;align-items:center}
   .si.solo{grid-template-columns:minmax(0,1fr)}
-  .tn{grid-column:1/-1;font-weight:600}
+  /* The plate beside the control, and its tier under both. */
+  label{display:contents}
+  label :global(span){grid-area:2/1/auto/-1;justify-self:start;font-weight:600}
   .num{display:flex;gap:12px;align-items:center}
   .bar{accent-color:var(--ink);width:100%;min-width:0}
   .num .field{flex:none;width:4.6em;text-align:center;font:600 1.21em/1.2 var(--num)}

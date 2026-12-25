@@ -21,7 +21,7 @@
   import type { Part, PartUnit, Work } from "../../lib/types";
   import ScoreChart from "../stats/ScoreChart.svelte";
   import TipBubble from "../stats/TipBubble.svelte";
-  import { tipOf } from "../stats/tip.svelte";
+  import { tip, tipOf } from "../stats/tip.svelte";
   import CountForm from "./CountForm.svelte";
   import PartEditor from "./PartEditor.svelte";
 
@@ -75,6 +75,7 @@
   let cur = $state(0);
   const stop = $derived(Math.min(cur, parts.length - 1));
   let editor = $state<HTMLElement>();
+  let view = $state<HTMLElement>();
 
   const valueOf = (p: Part) => (what === "public" ? publicScore(p) : p.score);
   // The public speaks in tens, as it was given.
@@ -116,10 +117,24 @@
 
   async function pick(key: string) {
     picks[unit] = key;
-    await tick();
+    await rate();
     // Under the grid on a narrow page, the panel may be out of sight.
     editor?.scrollIntoView?.({ block: "nearest" });
   }
+  /** The score of the chosen one is ready to be typed. */
+  async function rate() {
+    await tick();
+    editor?.querySelector<HTMLElement>(".plate")?.focus({ preventScroll: true });
+  }
+  /** Enter in the big score, or Esc with nothing to undo, goes back to where the next one is chosen. */
+  function toView(e: KeyboardEvent) {
+    if ((e.key !== "Enter" && e.key !== "Escape") || e.repeat || !(e.target as Element).matches(".plate:not([aria-invalid])")) return;
+    e.preventDefault(); // else this Enter also presses the cell that takes the focus
+    view?.querySelector<HTMLElement>("input,[data-i][aria-pressed=true]")?.focus();
+    tip.text = ""; // it would say the score of before
+  }
+  /** By the keyboard the focus stays on the button, for the next press. */
+  const walk = (e: MouseEvent, to: number) => parts[to] && (choose(to), e.detail && rate());
 
   const bySeason = $derived(work.media_type === "series" || work.media_type === "podcast");
   // The work itself, or a Source, already says how many there are. The volumes are the person's to correct: a Source can be behind.
@@ -159,7 +174,8 @@
 
 {#if parts.length}
   <div class="body" class:near={seen.view === "grid"} class:wide={seen.view === "timeline"}>
-    <div class="view">
+    <!-- svelte-ignore a11y_no_static_element_interactions -- the Enter that left the score, still held, would press the cell -->
+    <div class="view" bind:this={view} onkeydown={(e) => e.repeat && e.key === "Enter" && e.preventDefault()}>
       {#if seen.view === "grid"}
         <div class="scroll" role="group" aria-label={x.views.grid} use:rove={{ move: gridMove(columns), set: (i) => (cur = i) }}>
           <div class="cols" style:--rows={rows}>
@@ -189,7 +205,7 @@
           {/each}
         </div>
       {:else if seen.view === "timeline"}
-        <ScoreChart label={x.views.timeline} {dots} {lines} {ticks} {picked} onpick={(key) => pick(String(key))} stops={{ count: parts.length, at, label: x.choose[unit], text: says(chosen), onmove: choose }} />
+        <ScoreChart label={x.views.timeline} {dots} {lines} {ticks} {picked} onpick={(key) => pick(String(key))} stops={{ count: parts.length, at, label: x.choose[unit], text: says(chosen), onmove: choose, onpress: () => pick(picked) }} />
         {#if !dots.length}
           <p class="dim small">{x.noScores}</p>
         {:else if what === "both" && source}
@@ -210,14 +226,16 @@
         </div>
       {/if}
     </div>
-    <div class="side" bind:this={editor}>
+    <!-- svelte-ignore a11y_no_static_element_interactions -- the key reaches the box from the score inside it -->
+    <div class="side" bind:this={editor} onkeydown={toView}>
       <div class="nav">
         <!-- Off at an end only by name: a button that is really off would lose the focus. -->
-        <button class="btn" aria-label={x.previous(x.one[unit])} aria-disabled={at === 0} onclick={() => at && choose(at - 1)}><Icon name="earlier" /></button>
-        <select aria-label={x.choose[unit]} bind:value={() => at, choose}>
+        <button class="btn" aria-label={x.previous(x.one[unit])} aria-disabled={at === 0} onclick={(e) => walk(e, at - 1)}><Icon name="earlier" /></button>
+        <!-- Not on its change: the list takes the focus back as it closes, and a letter typed on it changes it too. -->
+        <select aria-label={x.choose[unit]} bind:value={() => at, choose} onclick={(e) => e.target instanceof HTMLOptionElement && rate()}>
           {#each parts as p, i (keyOfPart(p))}<option value={i}>{nameOf(p)}</option>{/each}
         </select>
-        <button class="btn" aria-label={x.next(x.one[unit])} aria-disabled={at === parts.length - 1} onclick={() => at < parts.length - 1 && choose(at + 1)}><Icon name="right" /></button>
+        <button class="btn" aria-label={x.next(x.one[unit])} aria-disabled={at === parts.length - 1} onclick={(e) => walk(e, at + 1)}><Icon name="right" /></button>
       </div>
       <!-- The button that marks turns into its opposite under the pointer: the second click of a double-click does not count. -->
       {#key unit + picked}

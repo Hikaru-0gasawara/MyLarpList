@@ -42,15 +42,20 @@ export function formatScore(v: number | null, f: ScoreFormat): string {
   }
 }
 
-const TYPED = {
-  ten: /^(10([.,]0)?|\d([.,]\d)?)$/,
+// Also what is on the way to a decimal, as "8." is, so that no score is refused while it is being typed.
+const TYPED: Record<ScoreFormat, RegExp> = {
+  ten: /^(10([.,]0?)?|\d([.,]\d?)?)$/,
   hundred: /^(100|\d{1,2})$/,
   percent: /^(100|\d{1,2})%?$/,
+  letters: /./,
+  stars: /^(5([.,]0{0,2})?|[0-4]([.,](00?|25?|50?|75?)?)?)★?$/,
 };
 
-export function parseTyped(text: string, f: "ten" | "hundred" | "percent"): number | null {
+export function parseTyped(text: string, f: ScoreFormat): number | null {
   const s = text.trim();
   if (!TYPED[f].test(s)) return null;
+  if (f === "letters") return LETTERS.find((l) => l.label === s.toUpperCase())?.value ?? null;
+  if (f === "stars") return Math.round(parseFloat(s.replace(",", ".")) * 4) * 5; // 4.2 is 4.25 still being typed
   // Rounding keeps 8.7 * 10 from landing on 86.99999.
   return f === "ten" ? Math.round(parseFloat(s.replace(",", ".")) * 10) : parseInt(s);
 }

@@ -8,9 +8,9 @@
 
   // Scores along a line from left to right: a dot for each, colored by its tier, and lines through some of them.
   // `x` goes from 0 to 100, and `text` is what the dot says. `picked`: the dot whose details are open somewhere else.
-  // `stops`: the places of the line, with a score or not, for a chart that also chooses one. `at` is the chosen one, and `text` says it.
+  // `stops`: the places of the line, with a score or not, for a chart that also chooses one. `at` is the chosen one, and `text` says it. `onpress`: the one chosen was pressed, by the mouse as it let go or with Enter.
   type Dot = { key: string | number; x: number; score: number; text: string };
-  type Stops = { count: number; at: number; label: string; text: string; onmove: (at: number) => void };
+  type Stops = { count: number; at: number; label: string; text: string; onmove: (at: number) => void; onpress: () => unknown };
   let { label, dots, lines, ticks, picked, onpick, stops }: { label: string; dots: Dot[]; lines: [x: number, score: number][][]; ticks: { x: number; text: string }[]; picked?: string | number; onpick: (key: Dot["key"]) => void; stops?: Stops } = $props();
   const placeOf = (i: number) => (stops!.count > 1 ? (100 * i) / (stops!.count - 1) : 50);
 
@@ -37,7 +37,7 @@
       {#if stops.count <= 150}{#each { length: stops.count } as _, i (i)}<i class="stop" style:left="{placeOf(i)}%"></i>{/each}{/if}
       <i class="cursor" style:left="{placeOf(stops.at)}%"></i>
       <!-- Over the whole chart and not seen: a click anywhere chooses the nearest place, and the arrows go one by one. The dots are over it. -->
-      <input type="range" min="0" max={stops.count - 1} value={stops.at} aria-label={stops.label} aria-valuetext={stops.text} oninput={(e) => stops.onmove(Number(e.currentTarget.value))} />
+      <input type="range" min="0" max={stops.count - 1} value={stops.at} aria-label={stops.label} aria-valuetext={stops.text} oninput={(e) => stops.onmove(Number(e.currentTarget.value))} onclick={(e) => e.detail && stops.onpress()} onkeydown={(e) => e.key === "Enter" && !e.repeat && stops.onpress()} />
     {/if}
     {#each dots as d, i (d.key)}
       <button class="pt" aria-label={d.text} aria-pressed={picked === undefined ? undefined : picked === d.key} data-i={i} tabindex={i === Math.min(cur, dots.length - 1) ? 0 : -1} style:left="{d.x}%" style:top="{y(d.score)}%" style:--c={colorOf(tierOf(d.score, app.settings)?.color)} onclick={() => onpick(d.key)} {...tipOf(d.text)}></button>

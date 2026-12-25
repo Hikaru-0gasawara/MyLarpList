@@ -1,14 +1,14 @@
 <script lang="ts">
   import { compare, criticsSentence, fewVotes, publicRating, toHundred } from "../../lib/compare";
-  import Plate from "../../lib/parts/Plate.svelte";
+  import ScoreField from "../../lib/parts/ScoreField.svelte";
   import { formatScore } from "../../lib/score";
   import { app } from "../../lib/state.svelte";
   import { t } from "../../lib/strings";
   import { tierOf } from "../../lib/tier";
-  import type { Work } from "../../lib/types";
+  import type { Scorer, Work } from "../../lib/types";
 
-  /** Your score, and how it stands against the others. `score`: the live one of the page, the one being tried while the bar is held. */
-  const { work, score }: { work: Work; score: number | null } = $props();
+  /** Your score, typed on its plate, and how it stands against the others. `score`: the live one of the page, the one being tried while the bar is held. */
+  const { work, score, to }: { work: Work; score: number | null; to: Scorer } = $props();
   const s = t.work.scores;
   const name = (origin: string) => t.work.origins[origin] ?? origin;
   const off = $derived(app.settings.ratings_off);
@@ -19,10 +19,7 @@
 </script>
 
 <div class="yours">
-  <div class="plated">
-    <Plate {score} settings={app.settings} size="l" />
-    <span>{tier?.name ?? t.score.none}</span>
-  </div>
+  <label class="plated"><ScoreField {score} settings={app.settings} {to} plate /></label>
   <div class="versus">
     {#if pub && score !== null && versus}
       {@const p = toHundred(pub)}
@@ -46,7 +43,7 @@
 <style>
   .yours{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:14px 20px;min-width:0;padding:16px 20px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r)}
   .yours:not(:has(p)){grid-template-columns:minmax(0,1fr)} /* nothing to compare with: the score alone, in the middle */
-  .plated{display:grid;justify-items:center;gap:7px;min-width:6.4em;font-size:.93em;color:var(--dim)}
+  .plated{display:grid;justify-self:center;justify-items:center;gap:7px;min-width:6.4em;max-width:11em;font-size:.93em;text-align:center;overflow-wrap:anywhere;color:var(--dim);cursor:text}
   .versus{display:grid;gap:9px;max-width:60ch;min-width:0}
   .versus:empty{display:none}
   .says{font-weight:600;font-size:1.05em}
