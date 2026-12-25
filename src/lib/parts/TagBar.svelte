@@ -3,6 +3,7 @@
   import * as api from "../api";
   import { toHex } from "../color";
   import { colorOf } from "../library";
+  import { fold, unfold } from "../motion";
   import { app, fail, inOrder, notify, refreshTags, refreshWorks, sentence } from "../state.svelte";
   import { t } from "../strings";
   import Confirm from "./Confirm.svelte";
@@ -65,7 +66,7 @@
   }
 </script>
 
-<div class="bar" role="group" aria-label={t.tags.bar(name)}>
+<div class="bar" in:unfold out:fold role="group" aria-label={t.tags.bar(name)}>
   <i class="dot" style:background={colorOf(color)}></i>
   <form onsubmit={(e) => (e.preventDefault(), rename())}>
     <input class="field" aria-label={t.tags.name} bind:value={newName} />

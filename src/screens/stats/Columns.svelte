@@ -34,7 +34,7 @@
   .cols :global(.col:hover){background:color-mix(in srgb,var(--ink) 5%,transparent)}
   .room{display:flex;flex-direction:column;justify-content:flex-end;align-items:center;min-height:0;border-bottom:1px solid var(--line)}
   .room b{font-size:max(12px,.82em);line-height:1.5;margin-top:-1.5em;font-variant-numeric:tabular-nums}
-  .stack{display:flex;flex-direction:column-reverse;gap:2px;width:min(100%,2.6em);min-height:0;border-radius:4px 4px 0 0;overflow:hidden}
+  .stack{display:flex;flex-direction:column-reverse;gap:2px;width:min(100%,2.6em);min-height:0;border-radius:4px 4px 0 0;overflow:hidden;transform-origin:50% 100%;animation:grow-tall .7s var(--ease-out) backwards;transition:height .5s var(--ease-out)}
   .stack i{display:block;flex:1 1 0;min-height:2px;background:var(--ramp-3)}
   .name{font-size:max(12px,.78em);text-align:center;white-space:nowrap;overflow:hidden}
 </style>

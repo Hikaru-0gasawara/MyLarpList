@@ -6,6 +6,7 @@
 </script>
 
 <script lang="ts">
+  import { afterClose } from "../motion";
   import { t } from "../strings";
   import Icon from "./Icon.svelte";
 
@@ -37,7 +38,7 @@
   <Icon name="funnel" />{#if on}<i class="count" aria-hidden="true">{on}</i>{/if}
 </button>
 
-<dialog bind:this={dialog} aria-labelledby="{uid}-head" onclose={() => (open = false)}>
+<dialog bind:this={dialog} aria-labelledby="{uid}-head" onclose={(e) => afterClose(e, () => (open = false))}>
   {#if open}
     <form onsubmit={apply}>
       <h2 id="{uid}-head">{t.filter.title}</h2>
@@ -82,7 +83,7 @@
   label span{min-width:0;overflow-wrap:anywhere;line-height:1.2}
   label :global(svg.ic){flex:none;width:1.2em;height:1.2em;color:var(--dim)}
   .dot{flex:none;margin:0}
-  input{accent-color:var(--pop)}
+  input{--check:var(--pop);--check-on:var(--on-pop)}
   .hint{margin:0;padding:0 24px 12px;font-size:.93em;color:var(--dim)}
   .hint:empty{padding:0}
   .acts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;padding:14px 24px;border-top:1px solid var(--line)}

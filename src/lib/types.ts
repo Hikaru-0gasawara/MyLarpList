@@ -9,6 +9,8 @@ export type ScoreFormat = "ten" | "hundred" | "percent" | "letters" | "stars";
 export type Base = "dark" | "light";
 export type Font = "segoe" | "bahn" | "sitka" | "mono";
 export type Density = "comfortable" | "compact";
+/** Whether what is on the screen moves. `windows`: as its own setting of animation effects says. */
+export type Motion = "on" | "windows" | "off";
 export type Side = "left" | "right";
 export type Brand = "name" | "logo" | "both" | "off";
 export type DateFormat = "long" | "long_month_first" | "iso" | "day_first" | "month_first";
@@ -346,6 +348,7 @@ export interface Settings {
   corners: number;
   cover_size: number;
   card_topics: number;
+  motion: Motion;
   menu_side: Side;
   /** Whether the menu is out of sight, so that the page has its room too. */
   menu_hidden: boolean;

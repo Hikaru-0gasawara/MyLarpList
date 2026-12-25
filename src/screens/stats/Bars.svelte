@@ -22,7 +22,7 @@
   li{grid-column:1/-1;display:grid;grid-template-columns:subgrid;align-items:center}
   .name{overflow-wrap:anywhere}
   li :global(.bar){display:flex;gap:2px;height:14px;border-radius:4px;background:var(--raise)}
-  li :global(.bar i){height:100%;min-width:2px;border-radius:4px}
+  li :global(.bar i){height:100%;min-width:2px;border-radius:4px;transform-origin:0 50%;animation:grow-wide .7s var(--ease-out) backwards}
   li :global(.bar i:not(.guess)){background:var(--c,var(--ramp-3))}
   b{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 </style>

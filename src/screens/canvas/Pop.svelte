@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, type Snippet } from "svelte";
+  import { leave as fade } from "../../lib/motion";
 
   // A small window under the button that opened it, which has the focus. Escape and a click on nothing give the focus back to that button; a click on another control only closes it.
   let { label, onclose, children }: { label: string; onclose: () => void; children: Snippet } = $props();
@@ -33,13 +34,10 @@
   }
 </script>
 
-<div class="pop" role="dialog" aria-label={label} tabindex="-1" bind:this={box} style:left="{at.left}px" style:top="{at.top}px" style:max-height="{at.tall}px" style:transform-origin={at.from} onkeydown={onKey} onfocusout={leave}>
+<div class="pop" role="dialog" aria-label={label} tabindex="-1" bind:this={box} style:left="{at.left}px" style:top="{at.top}px" style:max-height="{at.tall}px" style:transform-origin={at.from} onkeydown={onKey} onfocusout={leave} out:fade>
   {@render children()}
 </div>
 
 <style>
-  .pop{position:fixed;z-index:10;display:flex;flex-direction:column;max-width:calc(100vw - 16px);padding:8px;background:var(--panel);border:1px solid var(--line);border-radius:calc(var(--r)*.8);box-shadow:var(--shade);outline:0;transition:opacity .167s var(--ease-out),transform .167s var(--ease-out)}
-  /* It grows from its button, but what the keyboard opens is there at once. */
-  @starting-style{.pop{opacity:0;transform:scale(.97)}}
-  :global(body:has(:focus-visible:not(input))) .pop{transition:none}
+  .pop{position:fixed;z-index:10;display:flex;flex-direction:column;max-width:calc(100vw - 16px);padding:8px;background:var(--panel);border:1px solid var(--line);border-radius:calc(var(--r)*.8);box-shadow:var(--shade);outline:0;animation:arrive .34s var(--spring)} /* it grows from its button, and goes back to it */
 </style>

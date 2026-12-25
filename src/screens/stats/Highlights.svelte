@@ -72,7 +72,7 @@
 <style>
   section{--cover:clamp(158px,15.4vw,190px);display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
   button{position:relative;display:block;width:100%;aspect-ratio:2/3;padding:0;border:0;border-radius:var(--r);overflow:hidden;background:var(--raise);box-shadow:var(--shade);text-align:left;transition:transform .16s var(--ease-out)}
-  @media (hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference){button:hover{transform:translateY(-3px)}}
+  @media (hover:hover) and (pointer:fine){:global([data-motion=on]) button:hover{transform:translateY(-3px)}}
   /* White over a dark veil in every theme: the cover under it may be of any color. */
   .over{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:flex-end;gap:3px;padding:12px;color:#fff;background:linear-gradient(#0000 34%,#000c 72%,#000e)}
   .pill{position:absolute;left:10px;top:10px;max-width:calc(100% - 20px);padding:3px 10px;border-radius:99px;background:#000b;font-size:max(12px,.82em);font-weight:600}

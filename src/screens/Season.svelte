@@ -4,6 +4,7 @@
   import { formatDay } from "../lib/dates";
   import { fromCatalog, kindOf, visible } from "../lib/discover.svelte";
   import { collator, onTypes } from "../lib/library";
+  import { turn as slide, when } from "../lib/motion";
   import AskedLine from "../lib/parts/AskedLine.svelte";
   import DiscoverPoster from "../lib/parts/DiscoverPoster.svelte";
   import Icon from "../lib/parts/Icon.svelte";
@@ -72,7 +73,7 @@
 {:else}
   <div class="near">
     <button aria-label="{x.before}: {nameOf(before)}" title={x.before} onclick={() => turn(before.first)}><Icon name="earlier" /><span>{nameOf(before)}</span></button>
-    <div class="at" aria-live="polite">
+    <div class="at" aria-live="polite" {@attach when(at.first, slide)}>
       <h2 tabindex="-1" bind:this={heading}>{name}</h2>
       <p class:now={!app.season.day}>{x.span(at.key, !app.season.day)}</p>
     </div>

@@ -90,5 +90,5 @@
   fieldset{display:flex;flex-wrap:wrap;gap:4px 16px;min-width:0;margin:0;padding:0;border:0}
   legend{padding:0;margin-bottom:3px;font-size:.86em;color:var(--dim)}
   label{display:flex;align-items:center;gap:8px;min-height:1.9em}
-  input{flex:none;accent-color:var(--pop)}
+  input{flex:none;--check:var(--pop);--check-on:var(--on-pop)}
 </style>

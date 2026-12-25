@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick } from "svelte";
   import { optionOf, workMeta, workNamed } from "../../lib/library";
+  import { arrive, fold, glide, leave, unfold } from "../../lib/motion";
   import Cover from "../../lib/parts/Cover.svelte";
   import Icon from "../../lib/parts/Icon.svelte";
   import { fail, go, notify, sentence, shownWorks } from "../../lib/state.svelte";
@@ -63,7 +64,7 @@
   {#if !open}<button class="btn" bind:this={button} onclick={() => show(true)}><Icon name="plus" />{x.link}</button>{/if}
 </div>
 {#if open}
-  <form onsubmit={link} aria-label={x.link}>
+  <form in:unfold out:fold onsubmit={link} aria-label={x.link}>
     <label for="{uid}-w">{x.field}</label>
     <div class="line">
       <input id="{uid}-w" class="field" bind:this={field} bind:value={text} list="{uid}-list" required maxlength="300" autocomplete="off" aria-invalid={!!error || undefined} aria-describedby="{uid}-h {uid}-e" oninput={() => (error = "")} />
@@ -78,7 +79,7 @@
 {#if linked.length}
   <ul>
     {#each linked as w (w.id)}
-      <li>
+      <li in:arrive out:leave animate:glide>
         <button class="to" data-work={w.id} onclick={() => go({ screen: "work", id: w.id })}>
           <span class="cv"><Cover work={w} thumb /></span>
           <span class="tx"><b>{w.title}</b><span class="dim">{workMeta(w)}</span></span>

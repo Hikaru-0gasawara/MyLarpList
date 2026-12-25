@@ -1,6 +1,7 @@
 <script lang="ts">
   import { coverUrl } from "../api";
   import { workMeta } from "../library";
+  import { roll, when } from "../motion";
   import { amountOf, numbersOf } from "../progress";
   import { go } from "../state.svelte";
   import { t } from "../strings";
@@ -22,7 +23,7 @@
   <span class="cv"><Cover {work} thumb /></span>
   <span class="tx">
     <b title={work.title}>{work.title}</b>
-    <span class:dim={!n.unit}>{far}</span>
+    <span class:dim={!n.unit} {@attach when(n.done, roll)}>{far}</span>
     {#if rest}
       <span class="dim meter">{#if !n.caught && n.left !== null}<span class="bar" aria-hidden="true"><i style:width="{n.percent}%"></i></span>{/if}<span>{rest}</span></span>
     {/if}

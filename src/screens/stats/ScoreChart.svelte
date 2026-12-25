@@ -51,16 +51,17 @@
   .plot{position:relative;height:230px}
   .level{position:absolute;left:0;right:0;border-top:1px solid var(--line)}
   .score{position:absolute;right:calc(100% + 16px);transform:translateY(-50%);font-size:max(12px,.78em);font-variant-numeric:tabular-nums;white-space:nowrap}
-  svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+  svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;animation:draw 1s var(--ease-out)}
+  @keyframes draw{from{clip-path:inset(-20px 100% -20px -20px)}to{clip-path:inset(-20px)}}
   polyline{fill:none;stroke:var(--dim);stroke-width:2px;stroke-linejoin:round;stroke-linecap:round;vector-effect:non-scaling-stroke}
   .stop{position:absolute;top:100%;height:6px;border-left:1px solid var(--dim);opacity:.6}
-  .cursor{position:absolute;top:0;bottom:-7px;border-left:2px solid var(--ink);transform:translateX(-1px)}
+  .cursor{position:absolute;top:0;bottom:-7px;border-left:2px solid var(--ink);transform:translateX(-1px);transition:left .24s var(--ease-out)}
   .cursor::after{content:"";position:absolute;left:-7px;bottom:-6px;width:12px;height:12px;border-radius:50%;background:var(--ink)}
   input{position:absolute;inset:0 0 -14px;width:100%;height:calc(100% + 14px);margin:0;opacity:0;appearance:none;cursor:pointer}
   input::-webkit-slider-thumb{appearance:none;width:1px;height:100%} /* a wider one puts the place off the pointer near the ends */
   .plot:has(input:focus-visible){outline:2px solid var(--accent);outline-offset:8px;border-radius:2px}
   /* Not .dot: that one is the dot of a tag. The button is larger than the dot it draws, for the pointer. */
-  .pt{position:absolute;width:20px;height:20px;margin:-10px 0 0 -10px;padding:0;border:0;border-radius:50%;background:none}
+  .pt{position:absolute;width:20px;height:20px;margin:-10px 0 0 -10px;padding:0;border:0;border-radius:50%;background:none;animation:arrive .4s var(--spring) backwards;animation-delay:calc(min(sibling-index(),50)*10ms);transition:top .4s var(--ease-out),left .4s var(--ease-out)}
   .pt::before{content:"";position:absolute;inset:4.5px;border-radius:50%;background:var(--c,var(--dim));box-shadow:0 0 0 2px var(--panel)}
   .pt:is(:hover,:focus-visible,[aria-pressed=true]){z-index:1}
   .pt:hover::before{inset:3px}

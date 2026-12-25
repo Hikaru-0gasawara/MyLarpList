@@ -19,5 +19,5 @@
 <style>
   ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
   button{display:block;width:3.6em;aspect-ratio:2/3;padding:0;border:0;border-radius:calc(var(--r)*.45);overflow:hidden;background:var(--raise);box-shadow:var(--shade);transition:transform .16s var(--ease-out)}
-  @media (hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference){button:hover{transform:translateY(-3px)}}
+  @media (hover:hover) and (pointer:fine){:global([data-motion=on]) button:hover{transform:translateY(-3px)}}
 </style>

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { publicOf } from "../compare";
   import { statusName, workMeta, workTopics } from "../library";
+  import { roll, when } from "../motion";
   import { app, go } from "../state.svelte";
   import { t } from "../strings";
   import { amountOf, numbersOf } from "../progress";
@@ -25,7 +26,7 @@
 
 {#snippet text()}
   <b>{work.title}</b>
-  <span>{far || workMeta(work)}</span>
+  <span {@attach when(n.done, roll)}>{far || workMeta(work)}</span>
   {#if app.settings.card_topics && work.topics.length}<span>{workTopics(work, app.settings.card_topics)}</span>{/if}
 {/snippet}
 

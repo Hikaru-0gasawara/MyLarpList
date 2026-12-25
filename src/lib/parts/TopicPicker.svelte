@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick } from "svelte";
   import { fold, sameText } from "../library";
+  import { arrive, glide, leave } from "../motion";
   import { say } from "../state.svelte";
   import { t } from "../strings";
   import Icon from "./Icon.svelte";
@@ -110,7 +111,7 @@
   {#if topics.length}
     <ul class="chosen" aria-label={words.chosen} bind:this={chosen}>
       {#each topics as topic, i (topic)}
-        <li class:card={ordered && i < 3}>
+        <li class:card={ordered && i < 3} in:arrive out:leave animate:glide>
           {#if ordered && i > 0}
             <button type="button" aria-label={words.earlier(topic)} title={words.earlier(topic)} onclick={() => move(topic, -1)} onkeydown={(e) => onChipKey(e, topic)}><Icon name="earlier" /></button>
           {/if}

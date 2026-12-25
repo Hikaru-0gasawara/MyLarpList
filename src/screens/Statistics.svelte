@@ -2,6 +2,7 @@
   import * as api from "../lib/api";
   import { today } from "../lib/dates";
   import { ofType, onTypes } from "../lib/library";
+  import { deal, roll, when as follow } from "../lib/motion";
   import FilterDialog, { type Group } from "../lib/parts/FilterDialog.svelte";
   import Icon from "../lib/parts/Icon.svelte";
   import PageTitle from "../lib/parts/PageTitle.svelte";
@@ -90,7 +91,7 @@
 <header>
   <div class="opening">
     {#if stats}
-      <p class="big" style:--n={opening.join("").length}>{#each opening as part, i (i)}{#if i % 2}<em>{part}</em>{:else}{part}{/if}{/each}</p>
+      <p class="big" {@attach follow(opening.join(""), roll)} style:--n={opening.join("").length}>{#each opening as part, i (i)}{#if i % 2}<em>{part}</em>{:else}{part}{/if}{/each}</p>
       <!-- The time range is only in the window of filters, so one of the two lines says it. -->
       {#if said}
         <p class="then">{#if hours && done}<Icon name="sparkle" />{t.stats.finished(done, t.types, when)}{:else}<Icon name="calendar" />{rangeName}{/if}</p>
@@ -109,7 +110,7 @@
 </header>
 
 {#if stats}
-  <div class="blocks">
+  <div class="blocks" {@attach follow(stats, deal)}>
     {#if !empty}
       <Numbers {stats} {list} works={ofType(works, chosen)} range={rangeName} {when} {against} />
       {#if stats.days.length}<Days {stats} range={gridRange(choice, day)} last365={choice === "all"} />{/if}

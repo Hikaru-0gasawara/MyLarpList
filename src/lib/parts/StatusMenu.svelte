@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { STATUSES, statusName } from "../library";
+  import { leave as fade } from "../motion";
   import type { MediaType, Status } from "../types";
   import Icon from "./Icon.svelte";
 
@@ -54,7 +55,7 @@
   }
 </script>
 
-<div class="menu" role="menu" aria-label={label} tabindex="-1" bind:this={menu} style:left="{at.left}px" style:top="{at.top}px" style:transform-origin={at.from} onkeydown={keydown} onfocusout={leave}>
+<div class="menu" role="menu" aria-label={label} tabindex="-1" bind:this={menu} style:left="{at.left}px" style:top="{at.top}px" style:transform-origin={at.from} onkeydown={keydown} onfocusout={leave} out:fade>
   <p aria-hidden="true">{header}</p>
   {#each STATUSES as s (s)}
     <button role="menuitemradio" aria-checked={s === current} tabindex="-1" onclick={() => pick(s)}><Icon name="check" />{statusName(s, type)}</button>
@@ -62,10 +63,7 @@
 </div>
 
 <style>
-  .menu{position:fixed;z-index:10;min-width:13em;display:grid;gap:2px;padding:5px;background:var(--panel);border:1px solid var(--line);border-radius:calc(var(--r)*.8);box-shadow:var(--shade);transition:opacity .167s var(--ease-out),transform .167s var(--ease-out)}
-  /* It grows from its button, but what the keyboard opens is there at once. */
-  @starting-style{.menu{opacity:0;transform:scale(.97)}}
-  .menu:has(:focus-visible){transition:none}
+  .menu{position:fixed;z-index:10;min-width:13em;display:grid;gap:2px;padding:5px;background:var(--panel);border:1px solid var(--line);border-radius:calc(var(--r)*.8);box-shadow:var(--shade);animation:arrive .34s var(--spring)} /* it grows from its button, and goes back to it */
   p{font-size:.86em;color:var(--dim);padding:5px 9px 3px}
   button{display:flex;align-items:center;gap:9px;border:0;background:none;text-align:left;padding:7px 9px;border-radius:calc(var(--r)*.55)}
   button:hover{background:var(--raise)}

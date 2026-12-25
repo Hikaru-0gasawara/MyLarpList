@@ -1,3 +1,5 @@
+import { still } from "./motion";
+
 /** Svelte action: the mouse drags a box that scrolls sideways, and a quick release lets it go on a little. A finger scrolls it by itself. */
 export function drag(node: HTMLElement) {
   let from: { x: number; left: number } | null = null; // where the press began, while the button is down
@@ -27,7 +29,7 @@ export function drag(node: HTMLElement) {
     from = null;
     node.style.cursor = "";
     const flick = dragged && e.type === "pointerup" && e.timeStamp - last.at < 60 && Math.abs(last.speed) > 0.3;
-    if (flick && !matchMedia("(prefers-reduced-motion: reduce)").matches) node.scrollBy({ left: -last.speed * 220, behavior: "smooth" });
+    if (flick && !still()) node.scrollBy({ left: -last.speed * 220, behavior: "smooth" });
   };
   // What a drag ends over was not clicked. A key clicks too, with no detail.
   const click = (e: MouseEvent) => {
@@ -35,7 +37,7 @@ export function drag(node: HTMLElement) {
     e.preventDefault();
     e.stopPropagation();
   };
-  const still = (e: Event) => e.preventDefault(); // a cover is a picture, which the browser would carry away
+  const stay = (e: Event) => e.preventDefault(); // a cover is a picture, which the browser would carry away
 
   const off = new AbortController();
   const { signal } = off;
@@ -43,7 +45,7 @@ export function drag(node: HTMLElement) {
   node.addEventListener("pointermove", move, { signal });
   window.addEventListener("pointerup", up, { signal }); // also outside the row, before it was a drag
   node.addEventListener("pointercancel", up, { signal });
-  node.addEventListener("dragstart", still, { signal });
+  node.addEventListener("dragstart", stay, { signal });
   node.addEventListener("click", click, { signal, capture: true });
   return { destroy: () => off.abort() };
 }

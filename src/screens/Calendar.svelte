@@ -5,6 +5,7 @@
   import { formatDay, formatTime, today } from "../lib/dates";
   import { readCodes, readMarks } from "../lib/discover.svelte";
   import { fold, onTypes } from "../lib/library";
+  import { leave, roll, turn as slide, when } from "../lib/motion";
   import AskedLine from "../lib/parts/AskedLine.svelte";
   import Cover from "../lib/parts/Cover.svelte";
   import FilterButton from "../lib/parts/FilterButton.svelte";
@@ -117,7 +118,9 @@
     if (document.activeElement === document.body) heading?.focus(); // the Schedule that was deleted had it
   }
 
+  let sheet = $state<HTMLElement>();
   function turn(to: string) {
+    if (sheet) leave(sheet, { opacity: 0, translate: `${to > month ? -28 : 28}px 0` });
     app.calendar.month = to === now.slice(0, 7) ? null : to;
     app.calendar.whole = false;
   }
@@ -208,7 +211,7 @@
     <div class="turn">
       <button class="btn round" aria-label={x.before} title={x.before} onclick={() => turn(otherMonth(month, -1))}><Icon name="earlier" /></button>
       <button class="btn round" aria-label={x.after} title={x.after} onclick={() => turn(otherMonth(month, 1))}><Icon name="right" /></button>
-      <h2 id="{uid}-month" aria-live="polite">{name}</h2>
+      <h2 id="{uid}-month" aria-live="polite" {@attach when(month, roll)}>{name}</h2>
       {#if app.calendar.month}<button class="btn" onclick={toToday}>{x.today}</button>{/if}
       {#if wanted.length}
         <!-- It takes only what is left of the line: a word that came and went would push the days. -->
@@ -250,6 +253,7 @@
 {:else if view === "theaters"}
   <Theaters {now} />
 {:else}
+  <div bind:this={sheet} {@attach when(month + view, slide)}>
   {#if !dates}
     <!-- Keeps the height, so that Back can return to where this page was scrolled. -->
     <p class="sr">{x.loading}</p>
@@ -341,6 +345,7 @@
       {/if}
     </section>
   {/if}
+  </div>
 {/if}
 <ScheduleForm bind:this={form} onchange={changed} />
 

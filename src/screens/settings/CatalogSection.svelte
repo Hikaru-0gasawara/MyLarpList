@@ -120,7 +120,7 @@
   .bar span{display:block;height:100%;background:var(--dim)}
   .bar .wait{width:40%;animation:slide 1.4s ease-in-out infinite alternate}
   @keyframes slide{to{transform:translateX(150%)}} /* of its own width: 60% of the bar */
-  @media (prefers-reduced-motion:reduce){.bar .wait{animation:none;width:100%;opacity:.5}}
+  :global([data-motion=off]) .bar .wait{width:100%;opacity:.5}
   .check{display:flex;gap:9px;align-items:center;margin-top:12px;font-weight:600}
   .hint{margin-top:4px;font-size:.92em;max-width:70ch}
   .acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}

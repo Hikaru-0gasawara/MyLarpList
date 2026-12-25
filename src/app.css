@@ -5,6 +5,8 @@
   --num:Bahnschrift,'Segoe UI Variable Display','Segoe UI',sans-serif;
   --fs:14px;--cover:148px;--r:12px;--top:calc(var(--fs)*2.6 + 17px);color-scheme:dark;
   --ease-out:cubic-bezier(.23,1,.32,1);
+  /* Goes a little past its end and comes back. */
+  --spring:linear(0,.3 8%,.76 18%,1.04 28%,1.11 36%,1.06 47%,1 60%,.985 70%,1);
   /* How much room panels, covers, table rows and menu items get: 1, or less in the compact density. */
   --space:1;
   /* The text color in four steps over the panel, for quantity: a quantity is not read first, so never the accent. */
@@ -19,6 +21,7 @@
 [data-theme=light]{--ramp-1:color-mix(in srgb,var(--ink) 50%,var(--panel));--ramp-2:color-mix(in srgb,var(--ink) 67%,var(--panel));--ramp-3:color-mix(in srgb,var(--ink) 83%,var(--panel));color-scheme:light;--side:#fbfaf7;--bg:#f4f2ee;--panel:#fffefd;--raise:#e9e7e1;--line:#dcd9d2;--ink:#181611;--dim:#67635a;--accent:#4b48ce;--on-accent:#fff;--pop:#c2410c;--on-pop:#fff;--bad:#b02a1a;--shade:0 1px 2px #1a1d2b14,0 10px 24px -16px #1a1d2b59}
 *{box-sizing:border-box;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
 html,body,#app{height:100%;margin:0}
+html{interpolate-size:allow-keywords}
 body{background:var(--bg);color:var(--ink);font:var(--fs)/1.45 var(--font)}
 button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
@@ -45,8 +48,8 @@ button.poster{border:0;background:transparent;padding:0;text-align:left;display:
 .poster:focus-visible{outline-offset:4px}
 .poster{scroll-margin-inline:6px} /* a cover brought into view in its row shows its focus ring whole */
 .poster:disabled{opacity:.6}
-.poster .art{position:relative;display:block;aspect-ratio:2/3;border-radius:var(--r);overflow:hidden;background:var(--raise);box-shadow:var(--shade);transition:transform .16s var(--ease-out)}
-@media (hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference){button.poster:not(:disabled):hover .art{transform:translateY(-3px)}}
+.poster .art{position:relative;display:block;aspect-ratio:2/3;border-radius:var(--r);overflow:hidden;background:var(--raise);box-shadow:var(--shade);transition:transform .28s var(--spring)}
+@media (hover:hover) and (pointer:fine){[data-motion=on] button.poster:not(:disabled):hover .art{transform:translateY(-4px) scale(1.015)}}
 button.poster:not(:disabled):active .art{transform:none}
 .poster .art::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1px #ffffff1f;pointer-events:none}
 .poster b,.poster b~span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:3;overflow:hidden;overflow-wrap:anywhere;flex:none}
@@ -76,7 +79,7 @@ button.poster:not(:disabled):active .art{transform:none}
 /* `:where`, here and below: a button that is off does not answer, and the rule weighs no more than before. */
 .btn:where(:not(:disabled,[aria-disabled=true])):hover{--tint:15%}
 .btn:where(:not(:disabled,[aria-disabled=true])):active{--tint:20%}
-@media (prefers-reduced-motion:no-preference){.btn:active:not(:disabled,[aria-disabled=true]){transform:scale(.97)}}
+[data-motion=on] .btn:active:not(:disabled,[aria-disabled=true]){transform:scale(.97)}
 .btn[aria-pressed=true]{--tint:20%}
 .btn svg.ic{width:1.15em;height:1.15em;opacity:.8}
 .btn:is(:disabled,[aria-disabled=true]){opacity:.55;cursor:default}
@@ -97,7 +100,7 @@ kbd{font:12px/1 var(--font);color:var(--dim);border:1px solid var(--line);border
 .seg{display:inline-flex;flex-wrap:wrap;gap:2px;background:var(--raise);border-radius:calc(var(--r)*.75);padding:2px}
 .seg button{border:0;background:transparent;border-radius:calc(var(--r)*.6);padding:5px 11px;color:var(--dim);overflow-wrap:anywhere}
 .seg button:hover{color:var(--ink)}
-.seg button[aria-pressed=true]{background:var(--panel);color:var(--ink);font-weight:600}
+.seg button[aria-pressed=true]{color:var(--ink);font-weight:600}
 .seg i{font-style:normal;font-family:var(--num);margin-left:2px}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .chip{border:1px solid var(--line);background:transparent;border-radius:99px;padding:3px 11px;color:var(--dim);max-width:100%;overflow-wrap:anywhere}
@@ -129,13 +132,13 @@ select,.field{border:1px solid var(--line);background:var(--panel);border-radius
 .field[aria-invalid=true]{border-color:#d8412f;outline-color:#d8412f}
 .err{color:var(--bad);font-size:.88em;overflow-wrap:anywhere}
 .err:empty{position:absolute} /* stays there for the screen reader, without taking a row and its gap */
-/* A window over the page has no button to grow from: it comes in at its own center, over a veil that fades. One that the keyboard opened is there at once, and all leave at once.
-   The window has the focus itself when it opened before its controls were drawn. */
+/* A window over the page has no button to grow from: it comes in at its own center, over a veil that fades, and goes the way it came. */
 dialog::backdrop{background:#0009}
-dialog[open],dialog[open]::backdrop{transition:opacity .167s var(--ease-out),transform .167s var(--ease-out)}
-@starting-style{dialog[open]{opacity:0;transform:scale(.97)}dialog[open]::backdrop{opacity:0}}
-dialog:is(:focus-visible,:has(:focus-visible)),dialog:is(:focus-visible,:has(:focus-visible))::backdrop{transition:none}
-@media (prefers-reduced-motion:reduce){*,::before,::after,::backdrop{transition:none!important}}
+dialog,dialog::backdrop{opacity:0;transition:opacity .18s var(--ease-out),transform .18s var(--ease-out),display .18s allow-discrete,overlay .18s allow-discrete}
+dialog{transform:translateY(10px) scale(.96)}
+dialog[open],dialog[open]::backdrop{opacity:1;transition-duration:.3s}
+dialog[open]{transform:none}
+@starting-style{dialog[open]{opacity:0;transform:translateY(16px) scale(.95)}dialog[open]::backdrop{opacity:0}}
 
 /* Scores */
 .plate{display:inline-grid;place-items:center;align-content:center;text-align:center;font-family:var(--num);font-weight:600;background-color:var(--t,transparent);color:var(--tk,var(--dim));border-radius:calc(var(--r)*.5);font-variant-numeric:tabular-nums}
@@ -151,3 +154,73 @@ dialog:is(:focus-visible,:has(:focus-visible)),dialog:is(:focus-visible,:has(:fo
 .dot{display:inline-block;flex:none;width:.7em;height:.7em;border-radius:50%;margin-right:.45em;box-shadow:0 0 0 1px color-mix(in srgb,var(--ink) 30%,transparent)}
 .dot:not([style]){display:none}
 .wait{min-height:calc(var(--cover)*1.5 + 5em)} /* as high as the covers to come, so that the rows below stay where they are */
+
+/* Motion. What a script draws is in lib/motion.ts. App.svelte writes on the root whether anything moves, from the settings, which may follow the setting of Windows. */
+[data-motion=off] *,[data-motion=off] ::before,[data-motion=off] ::after,[data-motion=off] ::backdrop,[data-motion=off] ::details-content,[data-motion=off] ::picker(select){animation:none!important;transition:none!important}
+@keyframes rise{from{opacity:0;translate:0 calc(var(--way,1)*16px)}}
+@keyframes arrive{from{opacity:0;scale:.9}}
+/* A page comes in part by part, from below, or from above when the person goes back. Grids and the top of a work bring their own parts in. */
+main{--way:1}
+main[data-way=back]{--way:-1}
+main>:is(.wrap,.wide)>:not(dialog,.posters,.wall,.top),.top>.about,.top>.side>:not(.art),.top>:nth-child(n+3),[role=tabpanel]>*{animation:rise .46s var(--ease-out) backwards;animation-delay:calc(min(sibling-index(),8)*32ms - 32ms)}
+:is(.posters,.wall)>:nth-child(-n+40){animation:arrive .42s var(--spring) backwards;animation-delay:calc(min(sibling-index(),22)*16ms)}
+/* What is under the pointer, or has the focus, never changes in one step. `:where`: a part that has its own way keeps it. */
+:where(button,select,summary,input,textarea,.chip,.field,li,tr,a){transition:background-color .16s,border-color .16s,color .16s,box-shadow .16s,outline-offset .2s var(--spring)}
+.seg button,.chip{transition:background-color .16s,border-color .16s,color .16s}
+/* One mark slides to what was chosen, in place of one that goes away and another that shows up. */
+.seg{position:relative;isolation:isolate;anchor-scope:--on}
+.seg>button[aria-pressed=true]{anchor-name:--on;background:none}
+.seg::before{content:"";position:absolute;z-index:-1;position-anchor:--on;inset:anchor(top) anchor(right) anchor(bottom) anchor(left);border-radius:calc(var(--r)*.6);background:var(--panel);transition:inset .34s var(--spring)}
+/* The bars of how far a work is, and the marks of a chart, which grow from where they are measured. */
+:is(.bar,.meter)>i{transition:width .7s var(--ease-out)}
+@keyframes grow-wide{from{scale:0 1}}
+@keyframes grow-tall{from{scale:1 0}}
+/* One theme melts into the next. */
+[data-repaint] *{transition:background-color .35s,border-color .35s,color .35s,fill .35s!important}
+[data-repaint] :is(.seg,nav)::before{transition:background-color .35s,inset .34s var(--spring)!important}
+@property --f{syntax:"<percentage>";inherits:false;initial-value:0%} /* how full a star is */
+/* What is checked is drawn, and a switch slides. Drawn here, as Windows draws its own in one step; in high contrast it is Windows that draws. `--check`: its color. */
+@media not (forced-colors:active){
+  input:where([type=checkbox],[type=radio]){appearance:none;position:relative;display:inline-grid;place-items:center;border:1.5px solid color-mix(in srgb,var(--ink) 48%,transparent);border-radius:5px;transition:background-color .18s,border-color .18s,scale .3s var(--spring);cursor:pointer}
+  input:where([type=radio]){border-radius:50%}
+  input:where([type=checkbox],[type=radio]):hover{border-color:var(--ink)}
+  input:where([type=checkbox],[type=radio]):active{scale:.84}
+  input:where([type=checkbox],[type=radio]):checked{border-color:var(--check,var(--ink));background:var(--check,var(--ink))}
+  input:where([type=checkbox],[type=radio]):disabled{opacity:.5;cursor:default}
+  input:where([type=checkbox],[type=radio])::before{content:"";transition:clip-path .26s .06s var(--ease-out),scale .34s var(--spring),translate .34s var(--spring),background-color .18s}
+  input[type=checkbox]:not([role=switch])::before{width:10px;height:5.5px;border:solid var(--check-on,var(--bg));border-width:0 0 2.2px 2.2px;translate:0 -1.5px;rotate:-45deg;clip-path:inset(-1px 101% -1px -1px)}
+  input[type=checkbox]:not([role=switch]):checked::before{clip-path:inset(-1px)}
+  input[type=radio]::before{width:7px;height:7px;border-radius:50%;background:var(--check-on,var(--bg));scale:0}
+  input[type=radio]:checked::before{scale:1}
+  input[role=switch]{width:36px;height:20px;border-radius:99px}
+  input[role=switch]::before{width:12px;height:12px;border-radius:50%;background:color-mix(in srgb,var(--ink) 62%,transparent);translate:-8px 0}
+  input[role=switch]:active::before{scale:1.25 .9}
+  input[role=switch]:checked::before{background:var(--check-on,var(--bg));translate:8px 0;scale:1.15}
+}
+/* The list of a select opens and closes as every other thing over the page. */
+select,::picker(select){appearance:base-select}
+select{display:inline-flex;align-items:center;white-space:nowrap;cursor:pointer}
+select::picker-icon{color:var(--dim);transition:rotate .34s var(--spring)}
+select:open::picker-icon{rotate:180deg}
+::picker(select){margin:4px 0;padding:4px;border:1px solid var(--line);border-radius:calc(var(--r)*.75);background:var(--panel);color:var(--ink);box-shadow:var(--shade);max-height:min(24em,60vh);overflow-y:auto;scrollbar-width:thin;opacity:0;translate:0 -8px;transition:opacity .18s,translate .3s var(--spring),overlay .18s allow-discrete,display .18s allow-discrete}
+select:open::picker(select){opacity:1;translate:0 0}
+@starting-style{select:open::picker(select){opacity:0;translate:0 -8px}}
+option{padding:6px 10px;border-radius:calc(var(--r)*.5);transition:background-color .12s}
+option:is(:hover,:focus-visible){background:var(--raise);outline-offset:-2px}
+option:checked{font-weight:600}
+/* What opens in its place pushes what is under it. */
+details::details-content{height:0;opacity:0;overflow:clip;transition:height .3s var(--ease-out),opacity .2s,content-visibility .3s allow-discrete}
+details[open]::details-content{height:auto;opacity:1}
+/* Drawn over the page by lib/motion.ts. */
+.ghost *,.ghost ::before,.ghost ::after{animation:none!important;transition:none!important}
+.wave,.burst,.carried{position:fixed;pointer-events:none}
+.wave{z-index:30;overflow:hidden}
+.wave i{position:absolute;border-radius:50%;background:currentColor}
+.carried{z-index:8;overflow:hidden;transform-origin:0 0;box-shadow:var(--shade)}
+.burst{z-index:31;width:0;height:0}
+.burst i{position:absolute;background:var(--c)}
+.burst .ring{background:none;border:2px solid var(--pop)}
+.burst .dot{all:unset;position:absolute;width:7px;height:7px;margin:-3.5px;border-radius:50%;background:var(--c)}
+.burst .dash{width:13px;height:3px;margin:-1.5px -6.5px;border-radius:3px}
+.burst .bit{width:7px;height:7px;margin:-3.5px;border-radius:2px}
+.burst .word{background:none;white-space:nowrap;color:var(--pop);font:700 1.7em/1 var(--num);text-shadow:0 1px 0 var(--bg),0 0 12px var(--bg)}

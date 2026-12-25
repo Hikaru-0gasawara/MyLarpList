@@ -3,6 +3,7 @@
   import { coverUrl } from "../../lib/api";
   import { boundsOf, boxOf, CARD, headOf, heightOf, inside, isDrawn, isGroup, isLine, isPhoto, isShape, isStroke, isWhole, isWords, middleOf, moved, nextId, PAINTS, pathOf, pieceAt, resized, roomAt, stacked, tenth, thickness, tied, toSee, touches, viewOf, WIDTH, zoomed, type Box, type Group, type Item, type Line, type Paint, type Size, type StickerName, type View, type Words } from "../../lib/board";
   import { workMeta } from "../../lib/library";
+  import { arrive, leave } from "../../lib/motion";
   import Icon, { type IconName } from "../../lib/parts/Icon.svelte";
   import { formatScore } from "../../lib/score";
   import { sized } from "../../lib/sized";
@@ -605,7 +606,7 @@
         {#each boxes as i (i.id)}
           <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
           {@const work = workOf(i)}
-          <div class="piece {i.t}" class:picked={picked === i.id} class:aim={aim === i.id || first === i.id} data-id={i.id} data-work={work?.id} data-paint={"color" in i ? i.color : undefined} data-size={"size" in i ? i.size : undefined} role="group" aria-label={says(i)} title={work && c.toOpen(work.title)} tabindex="0" onfocus={(e) => reach(e, i)}
+          <div class="piece {i.t}" in:arrive out:leave class:picked={picked === i.id} class:aim={aim === i.id || first === i.id} data-id={i.id} data-work={work?.id} data-paint={"color" in i ? i.color : undefined} data-size={"size" in i ? i.size : undefined} role="group" aria-label={says(i)} title={work && c.toOpen(work.title)} tabindex="0" onfocus={(e) => reach(e, i)}
             style:left="{i.x}px" style:top="{i.y}px" style:width="{i.w}px" style:height={isWords(i) ? undefined : `${i.h}px`} style:min-height={i.t === "sticky" ? `${i.min}px` : undefined} {@attach isWords(i) && measure(i.id)}>
             {#if isPhoto(i)}
               <img src={coverUrl(i.file)} alt="" draggable="false" />

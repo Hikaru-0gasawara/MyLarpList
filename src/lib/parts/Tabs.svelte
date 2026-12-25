@@ -36,9 +36,11 @@
 </div>
 
 <style>
-  .tabs{display:flex;flex-wrap:wrap;gap:2px 4px;margin-bottom:16px;border-bottom:1px solid var(--line)}
+  .tabs{position:relative;anchor-scope:--tab;display:flex;flex-wrap:wrap;gap:2px 4px;margin-bottom:16px;border-bottom:1px solid var(--line)}
   button{border:0;border-bottom:2px solid transparent;background:none;padding:6px 11px;color:var(--dim);border-radius:calc(var(--r)*.5) calc(var(--r)*.5) 0 0}
   button:hover{color:var(--ink)}
-  button[aria-selected=true]{color:var(--ink);font-weight:600;border-bottom-color:var(--accent)}
+  button[aria-selected=true]{color:var(--ink);font-weight:600;anchor-name:--tab}
+  /* One line goes from the tab that was open to the one that is. */
+  .tabs::after{content:"";position:absolute;position-anchor:--tab;inset:calc(anchor(bottom) - 2px) anchor(right) auto anchor(left);height:2px;border-radius:2px;background:var(--accent);transition:inset .38s var(--spring)}
   @media (max-width:720px){button{padding:6px}}
 </style>

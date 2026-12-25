@@ -1,8 +1,7 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import { flip } from "svelte/animate";
-  import { quintOut } from "svelte/easing";
   import Icon from "./Icon.svelte";
+  import { glide } from "../motion";
   import { say } from "../state.svelte";
   import { t } from "../strings";
   import type { Slot } from "../types";
@@ -16,7 +15,6 @@
   let list = $state<HTMLElement>();
   let dragging = $state<string | null>(null);
   let over = $state<string | null>(null);
-  let byMouse = $state(false); // the rows slide to their new places, unless the keyboard moved them
 
   const without = (i: number) => slots.map((x, j) => (j === i ? { ...x, shown: false } : x));
   const locked = (i: number) => !!keep && slots[i].shown && !keep(without(i));
@@ -39,7 +37,6 @@
   async function onKey(e: KeyboardEvent, i: number) {
     if (!e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
     e.preventDefault();
-    byMouse = false;
     const here = e.target as HTMLButtonElement;
     const row = e.currentTarget as HTMLElement;
     await move(i, i + (e.key === "ArrowUp" ? -1 : 1));
@@ -51,7 +48,6 @@
     e.preventDefault();
     const from = slots.findIndex((x) => x.key === dragging);
     dragging = over = null;
-    byMouse = true;
     if (from >= 0) void move(from, to);
   }
 </script>
@@ -61,7 +57,7 @@
     {@const why = locked(i)}
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions -- the key reaches the row from the control inside it -->
     <li
-      animate:flip={{ duration: byMouse && !matchMedia("(prefers-reduced-motion: reduce)").matches ? 167 : 0, easing: quintOut }}
+      animate:glide
       class:over={over === slot.key && dragging !== slot.key}
       class:dragging={dragging === slot.key}
       draggable="true"
@@ -92,8 +88,8 @@
       </label>{:else}<span class="name">{name(slot.key)}</span>{/if}
       {#if note?.(slot.key)}<span class="note">{note(slot.key)}</span>{/if}
       {#if why}<span class="note" id="{uid}-{slot.key}">{t.settings.keepOne}</span>{/if}
-      <button class="mv" data-move="{slot.key}-up" disabled={i === 0} aria-label={t.collections.moveUp(name(slot.key))} title={t.collections.moveUpShort} onclick={(e) => ((byMouse = e.detail > 0), move(i, i - 1, "up"))}><Icon name="up" /></button>
-      <button class="mv" data-move="{slot.key}-down" disabled={i === slots.length - 1} aria-label={t.collections.moveDown(name(slot.key))} title={t.collections.moveDownShort} onclick={(e) => ((byMouse = e.detail > 0), move(i, i + 1, "down"))}><Icon name="down" /></button>
+      <button class="mv" data-move="{slot.key}-up" disabled={i === 0} aria-label={t.collections.moveUp(name(slot.key))} title={t.collections.moveUpShort} onclick={() => move(i, i - 1, "up")}><Icon name="up" /></button>
+      <button class="mv" data-move="{slot.key}-down" disabled={i === slots.length - 1} aria-label={t.collections.moveDown(name(slot.key))} title={t.collections.moveDownShort} onclick={() => move(i, i + 1, "down")}><Icon name="down" /></button>
     </li>
   {/each}
 </ul>

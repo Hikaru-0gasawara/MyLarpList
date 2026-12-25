@@ -8,6 +8,7 @@
   import * as api from "../../lib/api";
   import { firstWords, read } from "../../lib/board";
   import { formatDay } from "../../lib/dates";
+  import { arrive, glide, leave } from "../../lib/motion";
   import Icon from "../../lib/parts/Icon.svelte";
   import { app, fail, inOrder, notify } from "../../lib/state.svelte";
   import { t } from "../../lib/strings";
@@ -86,7 +87,7 @@
   <div class="all">
     <button class="btn new" onclick={() => add()}><Icon name="plus" />{x.new}</button>
     {#each notes ?? [] as n (n.id)}
-      <button class="btn" data-note={n.id} aria-pressed={n.id === picked} title="{nameOf(n)}, {formatDay(n.changed_at.slice(0, 10), app.settings)}" onclick={() => open(n.id)}>{nameOf(n)}</button>
+      <button class="btn" in:arrive out:leave animate:glide data-note={n.id} aria-pressed={n.id === picked} title="{nameOf(n)}, {formatDay(n.changed_at.slice(0, 10), app.settings)}" onclick={() => open(n.id)}>{nameOf(n)}</button>
     {/each}
   </div>
   {#if note}

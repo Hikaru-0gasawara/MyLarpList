@@ -65,7 +65,6 @@
   @media (hover:none){.acts{opacity:1}.acts > :global(*){pointer-events:auto}} /* a finger never hovers, and would press what it cannot see */
   .act{display:grid;place-items:center;width:2.4em;height:2.4em;padding:0;border:1px solid var(--line);border-radius:50%;background:var(--panel);box-shadow:var(--shade);transition:background .12s,transform .16s var(--ease-out)}
   .act:is(:hover,[aria-expanded=true]){background:var(--raise)}
-  @media (prefers-reduced-motion:no-preference){.act:active{transform:scale(.94)}}
   .act:focus-visible{outline-offset:-2px} /* on the button, not on the cover around it */
   .act :global(svg.ic){width:1.2em;height:1.2em}
 </style>

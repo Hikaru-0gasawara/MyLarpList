@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { pop, when } from "../motion";
   import { formatScore } from "../score";
   import { glows, inkOn, tierOf } from "../tier";
   import type { Settings } from "../types";
@@ -10,6 +11,7 @@
 
 <span
   class="plate {size}"
+  {@attach when(score, pop)}
   class:none={score === null}
   class:t-cinema={glows(tier)}
   style:--t={tier?.color}

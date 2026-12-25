@@ -146,24 +146,23 @@ test("the_row_arrows_are_not_in_the_tab_order", async () => {
   }
 });
 
-test("a_row_arrow_scrolls_nine_tenths_of_its_width_smoothly_unless_motion_is_reduced", async () => {
+test("a_row_arrow_scrolls_nine_tenths_of_its_width_smoothly_unless_nothing_moves", async () => {
   const wide = vi.spyOn(Element.prototype, "scrollWidth", "get").mockReturnValue(1000);
   const seen = vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(300);
   const scrollBy = vi.fn();
   Element.prototype.scrollBy = scrollBy; // jsdom has none
-  let reduce = true;
-  vi.stubGlobal("matchMedia", (query: string) => ({ matches: reduce && query === "(prefers-reduced-motion: reduce)" }));
   try {
     await open(planned(12));
     const next = (row(t.home.rows.planned).closest("section") as HTMLElement).querySelector("button[aria-hidden=true]") as HTMLElement;
     await fireEvent.click(next);
     expect(scrollBy).toHaveBeenLastCalledWith({ left: 270, behavior: "auto" });
-    reduce = false;
+    document.documentElement.dataset.motion = "on";
     await fireEvent.click(next);
     expect(scrollBy).toHaveBeenLastCalledWith({ left: 270, behavior: "smooth" });
   } finally {
     wide.mockRestore();
     seen.mockRestore();
+    delete document.documentElement.dataset.motion;
     delete (Element.prototype as Partial<Element>).scrollBy;
     vi.unstubAllGlobals();
   }
@@ -336,7 +335,6 @@ test("the mouse drags a row, and what it lets go over is not clicked", async () 
   const wide = vi.spyOn(Element.prototype, "scrollWidth", "get").mockReturnValue(1000);
   const seen = vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(300);
   Element.prototype.setPointerCapture = vi.fn(); // jsdom has none
-  vi.stubGlobal("matchMedia", () => ({ matches: true })); // reduced motion: it stops where it is let go
   try {
     await open([card("Heat", { status: "in_progress" })]);
     const list = row(t.home.rows.continue);

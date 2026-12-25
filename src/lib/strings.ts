@@ -1332,6 +1332,8 @@ export const t = {
     corners: "Corners",
     coverSize: "Cover size",
     cardTopics: "Topics on a card",
+    motion: "Animations",
+    motions: { on: "On", windows: "Same as Windows", off: "Off" },
     pixels: (n: number) => `${n} px`,
     menuShown: "Show the menu",
     menuShownHint: "Without it the page has the whole window. Ctrl+S hides it and brings it back from anywhere.",

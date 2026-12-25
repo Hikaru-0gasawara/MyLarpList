@@ -3,12 +3,13 @@
   import ThemeEditor from "../../lib/parts/ThemeEditor.svelte";
   import { app } from "../../lib/state.svelte";
   import { t } from "../../lib/strings";
-  import type { Density, Font, Settings } from "../../lib/types";
+  import type { Density, Font, Motion, Settings } from "../../lib/types";
   import { set } from "./set";
 
   const uid = $props.id();
   const FONT_KEYS = Object.keys(FONTS) as Font[];
   const DENSITIES = Object.entries(t.settings.densities) as [Density, string][];
+  const MOTIONS = Object.entries(t.settings.motions) as [Motion, string][];
   const s = $derived(app.settings);
 
   type Size = "text_size" | "corners" | "cover_size";
@@ -51,6 +52,13 @@
     <div class="seg" role="group" aria-labelledby="{uid}-topics">
       {#each [0, 1, 2, 3] as n (n)}
         <button aria-pressed={s.card_topics === n} onclick={() => set({ card_topics: n })}>{n}</button>
+      {/each}
+    </div>
+
+    <span id="{uid}-motion">{t.settings.motion}</span>
+    <div class="seg" role="group" aria-labelledby="{uid}-motion">
+      {#each MOTIONS as [motion, name] (motion)}
+        <button aria-pressed={s.motion === motion} onclick={() => set({ motion })}>{name}</button>
       {/each}
     </div>
   </div>

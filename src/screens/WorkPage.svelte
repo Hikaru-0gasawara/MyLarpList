@@ -4,6 +4,7 @@
   import { autosave } from "../lib/autosave";
   import { formatDay } from "../lib/dates";
   import { AT_ONCE, KINDS, STATUSES, statusName } from "../lib/library";
+  import { arrive, cheer, glide, leave as fade, roll, unfold, when } from "../lib/motion";
   import Brief from "../lib/parts/Brief.svelte";
   import Confirm from "../lib/parts/Confirm.svelte";
   import Icon from "../lib/parts/Icon.svelte";
@@ -520,7 +521,7 @@
         {#if mine.length}
           <ul>
             {#each mine as [cid, cname] (cid)}
-              <li>
+              <li in:arrive out:fade animate:glide>
                 <button class="chip" onclick={() => go({ screen: "collection", id: cid })}>{cname}</button>
                 <button class="quiet" data-leave={cid} aria-label={t.collections.removeFrom(cname)} onclick={() => leave(cid)}>{t.collections.remove}</button>
               </li>
@@ -530,7 +531,7 @@
           <p class="dim">{t.collections.notIn}</p>
         {/if}
         {#if creating}
-          <form onsubmit={createCollection} aria-label={t.collections.new}>
+          <form in:unfold onsubmit={createCollection} aria-label={t.collections.new}>
             <input class="field" bind:this={newField} bind:value={newName} maxlength="80" required aria-label={t.collections.name} />
             <button class="btn">{t.collections.create}</button>
             <button type="button" class="btn" onclick={closeNew}>{t.form.cancel}</button>
@@ -600,7 +601,7 @@
       <!-- One row of fields of the same width. When it is too narrow, the progress goes to a row of its own. -->
       <div class="fields">
         <div class="row" class:one={written} class:even={fields === 4} style:--n={fields}>
-          <div class="item">
+          <div class="item" {@attach when(status === "finished", cheer)}>
             <label for="{uid}-status">{[t.work.status, w.passes.length > 1 && t.work.nth(w.passes.length)].filter(Boolean).join(" · ")}</label>
             <select id="{uid}-status" bind:this={statusField} bind:value={() => wanted ?? status, setStatus} onkeydown={onStatusKey}>
               {#each STATUSES as s (s)}<option value={s}>{statusName(s, media_type)}</option>{/each}
@@ -614,7 +615,7 @@
                 <input id="{uid}-done" class="field" type="number" min="0" max="1000000" step="1" placeholder={t.work.optional} value={current.done || ""} bind:this={doneField} onchange={(e) => saveNumber(e.currentTarget, false)} />
               </div>
             {/if}
-            {#if ends}<button class="btn over" onclick={finishIt}><Icon name="check" />{t.work.finishedIt}</button>{/if}
+            {#if ends}<button class="btn over" out:fade onclick={finishIt}><Icon name="check" />{t.work.finishedIt}</button>{/if}
           {/if}
         </div>
         {#if unit && current && !written}
@@ -642,9 +643,9 @@
           {#if n.unit && media_type !== "game"}<!-- Else there is nothing to measure it against. -->
             {@const amount = t.units[n.unit]}
             <div class="bar" aria-hidden="true"><i style:width="{n.caught ? 100 : (n.percent ?? 0)}%"></i></div>
-            {#if n.total}<p>{n.soFar ? t.progress.ofSoFar(n.done, n.total) : t.work.progressOf(n.done, amount(n.total))}</p>{/if}
+            {#if n.total}<p {@attach when(n.done, roll)}>{n.soFar ? t.progress.ofSoFar(n.done, n.total) : t.work.progressOf(n.done, amount(n.total))}</p>{/if}
             <!-- A work marked as finished without its progress has nothing left. -->
-            <p>{n.caught ? t.progress.caughtUp : n.left ? (status === "finished" ? "" : t.progress.left(amount(n.left))) : n.left === 0 ? t.work.all(amount(n.total!)) : t.work.noTotalYet(amount(n.done))}</p>
+            <p {@attach when(n.done, roll)}>{n.caught ? t.progress.caughtUp : n.left ? (status === "finished" ? "" : t.progress.left(amount(n.left))) : n.left === 0 ? t.work.all(amount(n.total!)) : t.work.noTotalYet(amount(n.done))}</p>
           {/if}
           {#if total}<p>{t.work.timeSpent(spentText(spent, app.settings))}</p>{/if}
         </div>

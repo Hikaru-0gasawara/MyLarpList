@@ -86,6 +86,15 @@ pub enum Density {
     Compact,
 }
 
+/// Whether what is on the screen moves. `Windows`: as its own setting of animation effects says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Motion {
+    On,
+    Windows,
+    Off,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Side {
@@ -161,6 +170,7 @@ pub struct Settings {
     pub corners: u8,
     pub cover_size: u16,
     pub card_topics: u8,
+    pub motion: Motion,
     pub menu_side: Side,
     /// Whether the menu is out of sight, so that the page has its room too.
     pub menu_hidden: bool,
@@ -296,6 +306,7 @@ impl Default for Settings {
             corners: 12,
             cover_size: 148,
             card_topics: 3,
+            motion: Motion::On,
             menu_side: Side::Right,
             menu_hidden: false,
             brand: Brand::Both,
