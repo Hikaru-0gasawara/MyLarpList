@@ -1,0 +1,2 @@
+# The tests count the bytes of these files: keep them as git stores them, on Windows too.
+src-tauri/tests/fixtures/** text=auto eol=lf
