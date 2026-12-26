@@ -1,15 +1,17 @@
 // What stands in for Rust in the demo: the commands of src/lib/api.ts over a list in memory. Nothing is stored, and nothing leaves the page.
 import { CARD, write, type Item } from "../src/lib/board";
+import { toHundred } from "../src/lib/compare";
 import { today } from "../src/lib/dates";
 import { collator, fold, isOf, TYPES } from "../src/lib/library";
 import { SOURCE_CATALOG } from "../src/lib/sources";
 import { addDays } from "../src/lib/stats";
 import { DEFAULTS } from "../src/lib/test-settings";
-import type { CalendarDates, Candidate, CollectionCard, Credit, ExternalRating, Folder, Found, JournalDay, JournalEntry, JournalKind, MediaType, Narrow, News, NewWork, Note, Out, OwnCinema, Part, PartUnit, Period, Person, Playing, Queue, Rule, Schedule, Settings, Shown, Status, Tag, Volume, Work, WorkEdit } from "../src/lib/types";
-import { cover, portrait, scene, seeded, type Art } from "./covers";
+import type { CalendarDates, Candidate, CollectionCard, Credit, ExternalRating, Folder, Found, JournalDay, JournalEntry, JournalKind, MediaType, Narrow, News, NewWork, Note, Out, OwnCinema, Part, PartUnit, Period, Person, Playing, Queue, Rule, Schedule, Settings, Shown, Status, Tag, Work, WorkEdit } from "../src/lib/types";
+import { cover, scene, seeded, type Art } from "./covers";
+import said from "./public.json";
 import { cardOf, spentOn, type Event, type Row } from "./row";
 import { compute } from "./stats";
-import { CINEMAS, CITY, COLLECTIONS, FIRST, FOLDERS, LINKS, MADE, SECOND, TAGS, type Made } from "./works";
+import { CINEMAS, CITY, COLLECTIONS, FOLDERS, LINKS, MADE, TAGS, type Made } from "./works";
 
 /** The name of the only Source there is. */
 const SOURCE = "Demo data";
@@ -23,29 +25,42 @@ const stamp = () => `${today()}T${clock()}`;
 const codeOf = (type: string, title: string) => `${type}-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`;
 const madeCode = (m: Made) => codeOf(m.type, m.title);
 const byCode = new Map(MADE.map((m) => [madeCode(m), m]));
-const shown = <T>(data: T): Shown<T> => ({ source: SOURCE, fetched_on: now, data });
-const people = (text = ""): Person[] => text.split(", ").filter(Boolean).map((one) => one.split(" as ")).map(([name, role]) => ({ name, role, photo: `face/${name}` }));
-const yearOf = (m: Made) => m.year || Number(day(m.out!).slice(0, 4));
+const shown = <T>(data: T, source = SOURCE): Shown<T> => ({ source, fetched_on: said.on, data });
+// The people are real, so nobody gets an invented face.
+const people = (text = ""): Person[] => text.split(", ").filter(Boolean).map((one) => one.split(" as ")).map(([name, role = ""]) => ({ name, role, photo: null }));
+
+/** What the sites say of a work: see the top of public.json. */
+interface Public {
+  on?: string;
+  ratings?: [origin: string, value: number, out_of: number, votes?: number | null, on?: string][];
+  /** The length of an episode. */
+  minutes?: number;
+  members?: number;
+  rank?: number;
+  airs?: [first: string, last: string | null];
+  parts?: [season: number, number: number, title: string, on?: string | null, rating?: number][];
+}
+const publicOf = (m: Made) => (said.works as unknown as Record<string, Public | undefined>)[`${m.type}/${m.title}`] ?? {};
 
 // Pictures.
 
 const shapeOf = (type: MediaType) => (type === "music" || type === "podcast" ? "square" : type === "video" ? "wide" : "tall");
 const artOf = (m: Made): Art => ({ title: m.title, by: m.by, art: m.look[0], hue: m.look[1], face: m.look[2] });
-const pictures = new Map<string, string>([["own-1.png", scene({ title: "The harbor, from memory", art: "boat", hue: "sand" }, 480, 300)]]);
-/** The address of a picture by the name of its file: a cover, a banner, a face, or what the visitor chose. */
+const pictures = new Map<string, string>([["own-1.png", scene({ title: "The desert, from memory", art: "waves", hue: "sand" }, 480, 300)]]);
+/** The address of a picture by the name of its file: a cover, a banner, or what the visitor chose. */
 export function picture(name: string) {
   const known = pictures.get(name);
   if (known) return known;
   const banner = name.startsWith("banner-");
   const m = byCode.get(banner ? name.slice(7) : name);
-  const made = m ? (banner ? scene({ ...artOf(m), title: `${m.title} ` }) : cover(artOf(m), shapeOf(m.type))) : name.startsWith("face/") ? portrait(name.slice(5)) : "";
+  const made = m ? (banner ? scene({ ...artOf(m), title: `${m.title} ` }) : cover(artOf(m), shapeOf(m.type))) : "";
   pictures.set(name, made);
   return made;
 }
 /** Keeps a picture that the visitor gives, until the page is closed, and answers its name. */
-function keep(photo: BlobPart, type = "image/png") {
+function keep(photo: BlobPart) {
   const name = `own-${Date.now()}-${pictures.size}.png`;
-  pictures.set(name, URL.createObjectURL(new Blob([photo], { type })));
+  pictures.set(name, URL.createObjectURL(new Blob([photo], { type: "image/png" })));
   return name;
 }
 const pick = (accept: string) => new Promise<File | null>((end) => {
@@ -57,79 +72,42 @@ const pick = (accept: string) => new Promise<File | null>((end) => {
 
 // The works, from what works.ts says of them.
 
-const UNITS: Partial<Record<MediaType, PartUnit>> = { series: "episode", anime: "episode", podcast: "episode", comic: "issue", music: "track", audiobook: "chapter" };
-/** Which sites rate each type, and out of how much. The numbers in the demo are not theirs. */
-const SITES: Partial<Record<MediaType, [string, 5 | 10 | 100][]>> = {
-  movie: [["imdb", 10], ["rotten_tomatoes", 100], ["rotten_tomatoes_audience", 100], ["metacritic", 100], ["letterboxd", 5]],
-  series: [["imdb", 10], ["tvmaze", 10], ["rotten_tomatoes", 100], ["rotten_tomatoes_audience", 100]],
-  anime: [["myanimelist", 10], ["kitsu", 100]],
-  manga: [["myanimelist", 10], ["mangadex", 10]],
-  book: [["openlibrary", 5], ["neodb", 10]],
-  music: [["metacritic", 100], ["neodb", 10]],
-  game: [["metacritic", 100], ["opencritic", 100], ["igdb", 100], ["steam", 100]],
-  podcast: [["neodb", 10]],
-  board_game: [["boardgamegeek", 10]],
-};
-const PERCENT = ["rotten_tomatoes", "rotten_tomatoes_audience", "steam", "kitsu"];
-
-function ratingsOf(m: Made): ExternalRating[] {
-  const r = seeded(`${madeCode(m)} ratings`);
-  return (m.pub === undefined ? [] : (SITES[m.type] ?? [])).map(([origin, out_of]) => {
-    const percent = Math.min(99, Math.round(m.pub! + (r() - 0.45) * 9));
-    const value = out_of === 100 ? percent : Math.round((percent * out_of) / 10) / 10;
-    return { origin, value, out_of, shown: out_of < 100 ? `${value.toFixed(1)}/${out_of}` : PERCENT.includes(origin) ? `${value}%` : `${value}/100`, votes: origin.startsWith("rotten") || origin === "metacritic" ? null : Math.round(10 ** (3 + r() * 2.4)), via: null, fetched_on: now, certified: origin === "rotten_tomatoes" && percent >= 80 };
-  });
-}
-
-/** The day it came out. */
-const startOf = (m: Made) => (m.out !== undefined && !m.kind?.match(/season|volume/) ? day(m.out) : `${yearOf(m)}-${String(1 + Math.floor(seeded(madeCode(m))() * 9)).padStart(2, "0")}-${String(2 + Math.floor(seeded(m.title)() * 26)).padStart(2, "0")}`);
+const UNITS: Partial<Record<MediaType, PartUnit>> = { series: "episode", anime: "episode", podcast: "episode", comic: "issue", music: "track" };
+const PERCENT = ["rotten_tomatoes", "kitsu"];
+const ratingsOf = (m: Made): ExternalRating[] => (publicOf(m).ratings ?? []).map(([origin, value, out_of, votes = null, on = said.on]) => ({
+  origin, value, out_of, shown: out_of < 100 ? `${value.toFixed(1)}/${out_of}` : PERCENT.includes(origin) ? `${value}%` : `${value}/100`, votes, via: null, fetched_on: on, certified: false,
+}));
+/** What the sites think of it together, out of 100; 0 when none said. */
+const loved = (m: Made) => ratingsOf(m).map(toHundred).reduce((sum, x, _, all) => sum + x / all.length, 0);
 
 function partsOf(m: Made): Part[] {
   const unit = UNITS[m.type];
   const r = seeded(`${madeCode(m)} parts`);
-  const [start, aired] = [startOf(m), unit === "episode" || unit === "issue"];
-  const step = unit === "issue" ? 30 : 7;
-  const one = (list: string[]) => list[Math.floor(r() * list.length)];
   let left = m.mine?.scored ?? 0;
   const score = () => (left-- > 0 ? Math.max(20, Math.min(100, Math.round((m.mine!.score ?? 80) + (r() - 0.6) * 24))) : null);
   if (m.type === "manga") return Array.from({ length: Math.max(m.mine?.owned ?? 0, m.mine?.scored ?? 0) }, (_, i) => ({ unit: "volume", season: 1, number: i + 1, title: "", aired_on: null, rating: null, source: null, score: score(), review: "", owned: i < (m.mine?.owned ?? 0) }));
-  // What goes on without a season has its newest one some days ago.
-  const running = m.release === "running" && m.out === undefined && m.parts?.length === 1;
-  return !unit ? [] : (m.parts ?? []).flatMap((count, s) => Array.from({ length: count }, (_, i): Part => ({
-    unit, season: s + 1, number: i + 1, title: `${one(FIRST)} ${one(SECOND)}`,
-    aired_on: !aired ? null : running ? day((i - count) * step + 3) : addDays(start, 364 * s + step * i),
-    rating: unit === "episode" && m.pub ? Math.round((m.pub / 10 + (r() - 0.45) * 1.5) * 10) / 10 : null, source: SOURCE, score: score(), review: "", owned: false,
-  })));
-}
-
-/** The days the volumes came out: every four months, and later in the other countries. */
-function volumesOf(m: Made): Volume[] {
-  const goes = m.release === "running" ? 1 : 0;
-  const first = goes ? day(9 - 122 * m.volumes!) : startOf(m);
-  return Array.from({ length: m.volumes! + goes }, (_, i) => {
-    const on = (late: number) => (addDays(first, 122 * i + late) < day(200) ? addDays(first, 122 * i + late) : null);
-    return { number: i + 1, original: on(0), br: on(410), pt: null, en: on(290) };
-  });
+  if (!unit) return [];
+  const known: Public["parts"] = publicOf(m).parts ?? (m.parts ?? []).flatMap((count, s) => Array.from({ length: count }, (_, i): [number, number, string] => [s + 1, i + 1, ""]));
+  const source = { series: "tvmaze", anime: "kitsu" }[m.type as string] ?? SOURCE;
+  return known.map(([season, number, title, aired_on = null, rating = null]) => ({ unit, season, number, title, aired_on, rating, source, score: score(), review: "", owned: false }));
 }
 
 function workOf(m: Made, id: number): Work {
   const code = madeCode(m);
-  const start = startOf(m);
-  const weekly = m.type === "anime" && m.release === "running";
-  const facts = { start, ...(weekly && { airs: `${start}T23:30`, until: addDays(start, 7 * (m.total! - 1)) }), ...m.facts };
+  const { on, airs, minutes, members, rank } = publicOf(m);
+  const facts = { ...(on && { start: on }), ...(airs && { airs: airs[0] }), ...(airs?.[1] && { until: airs[1] }), ...(minutes && { runtime: `${minutes} min` }), ...m.facts };
   const role = ({ movie: "Director", series: "Creator", manga: "Author, Artist", book: "Author", comic: "Writer", music: "Artist", audiobook: "Author", board_game: "Designer" } as Partial<Record<MediaType, string>>)[m.type];
-  const crew = [...(role ? [{ name: m.by, role, photo: m.type === "music" ? null : `face/${m.by}` }] : []), ...people(m.crew)];
+  const crew = [...(role ? m.by.split(", ").map((name) => ({ name, role, photo: null })) : []), ...people(m.crew)];
   const cast = people(m.cast);
-  const r = seeded(`${code} members`);
   return {
-    id, media_type: m.type, anime_film: !!m.film, title: m.title, year: yearOf(m), creator: m.by, synopsis: m.story ?? "", cover: id ? code : null, banner: m.mine?.banner && id ? `banner-${code}` : null,
+    id, media_type: m.type, anime_film: !!m.film, title: m.title, year: m.year, creator: m.by, synopsis: m.story ?? "", cover: id ? code : null, banner: m.mine?.banner && id ? `banner-${code}` : null,
     status: "planned", score: null, review: "", topics: [...m.topics], tags: [], passes: [{ id: 1, started_on: null, finished_on: null, done: 0, minutes: null }], spent: { minutes: 0, estimated: 0 }, added_on: now,
     total: m.total ?? null, volumes: m.volumes ?? null, article: null, notes: 0, source: SOURCE, codes: [[SOURCE, code]], original_title: m.original ?? null, release: m.release ?? null, latest: m.latest ?? null,
-    ratings: ratingsOf(m), fetched_on: now, cast: cast.length ? shown(cast) : null, crew: crew.length ? shown(crew) : null,
-    watch: m.watch ? shown({ country: "BR", offers: [...m.watch.map((name) => ({ kind: "stream" as const, name, logo: null })), { kind: "rent", name: "Kiosk 24", logo: null }, { kind: "buy", name: "Kiosk 24", logo: null }] }) : null,
+    ratings: ratingsOf(m), fetched_on: said.on, cast: cast.length ? shown(cast) : null, crew: crew.length ? shown(crew) : null,
+    watch: null,
     trailer: null, facts: shown(Object.entries(facts).map(([key, value]) => ({ key, value }))),
-    popularity: (m.type === "anime" || m.type === "manga") && m.pub ? shown({ rank: Math.round((100 - m.pub) ** 2.1), members: Math.round(4000 + r() * 90_000 * (m.pub / 60) ** 4) }) : null,
-    parts: partsOf(m), listed: m.volumes ? shown(volumesOf(m)) : null, edition: null, volumes_out: [], links: [], theaters_until: m.mine?.theaters !== undefined ? day(m.mine.theaters) : null,
+    popularity: members && rank ? shown({ rank, members }, "kitsu") : null,
+    parts: partsOf(m), listed: null, edition: null, volumes_out: [], links: [], theaters_until: m.mine?.theaters !== undefined ? day(m.mine.theaters) : null,
   };
 }
 
@@ -187,71 +165,71 @@ function seed() {
 
   const rule = (more: Partial<Rule>): Rule => ({ work_id: null, title: "", repeat: "weekly", weekdays: [], every_days: null, time: null, zone: Intl.DateTimeFormat().resolvedOptions().timeZone, starts_on: day(-60), ends_on: null, paused_on: null, paused_until: null, ...more });
   const schedules: Schedule[] = [
-    rule({ work_id: id("podcast/The Cold Case Kettle"), weekdays: [new Date(`${day(-4)}T00:00:00Z`).getUTCDay()], time: "07:00" }),
-    rule({ work_id: id("manga/Lantern Street Exorcists"), weekdays: [0], time: "12:00", zone: "Asia/Tokyo" }),
+    rule({ work_id: id("podcast/Revolutions"), weekdays: [1], time: "07:00" }),
+    rule({ work_id: id("manga/One Piece"), weekdays: [1], time: "00:00", zone: "Asia/Tokyo" }),
     rule({ title: "Library books are due", repeat: "every", every_days: 21, starts_on: day(-59) }),
     rule({ title: "Board games at Tomé's", weekdays: [5], time: "20:30" }),
-    rule({ work_id: id("book/The Arithmetic of Foxes"), repeat: "once", starts_on: day(10), time: "19:30" }),
+    rule({ work_id: id("book/One Hundred Years of Solitude"), repeat: "once", starts_on: day(10), time: "19:30" }),
   ].map((x, i) => ({ id: i + 1, ...x }));
 
   const card = (n: number, name: string, x: number, y: number): Item => ({ t: "work", id: n, work: id(name), title: name.split("/")[1], x, y, ...CARD });
   const notes: (Note & { work: number })[] = [
-    { work: id("book/The Saltglass Coast"), title: "Who writes the letters?", items: [
-      { t: "text", id: 1, x: 50, y: 40, w: 560, h: 44, text: "Who writes the letters?", color: "ink", size: 3 },
-      { t: "sticky", id: 2, x: 60, y: 130, w: 250, h: 150, text: "Letter 1: the keeper.\nHe is the only one with a furnace.", color: "yellow", size: 1 },
-      { t: "sticky", id: 3, x: 370, y: 160, w: 250, h: 150, text: "Letter 4 is dated BEFORE the storm. So it was not him?", color: "pink", size: 1 },
+    { work: id("book/Dune"), title: "Who wants what", items: [
+      { t: "text", id: 1, x: 50, y: 40, w: 560, h: 44, text: "Who wants what", color: "ink", size: 3 },
+      { t: "sticky", id: 2, x: 60, y: 130, w: 250, h: 150, text: "The Emperor: that nobody becomes too loved.\nSo the gift is a trap.", color: "yellow", size: 1 },
+      { t: "sticky", id: 3, x: 370, y: 160, w: 250, h: 150, text: "The Fremen: water. Everybody else came for the spice and never asked.", color: "pink", size: 1 },
       { t: "arrow", id: 4, x: 315, y: 205, x2: 365, y2: 225, color: "red", size: 1 },
       { t: "photo", id: 5, x: 700, y: 80, w: 420, h: 262, file: "own-1.png" },
-      { t: "text", id: 6, x: 705, y: 352, w: 400, h: 30, text: "The harbor, as I see it in chapter 9", color: "ink", size: 1 },
+      { t: "text", id: 6, x: 705, y: 352, w: 400, h: 30, text: "The desert, as I see it in the second part", color: "ink", size: 1 },
       { t: "pen", id: 7, pts: [420, 330, 470, 336, 530, 326, 600, 334], color: "red", size: 1 },
     ] as Item[] },
-    { work: id("game/Hollow Crown Valley"), title: "Bosses I still owe", items: [
-      { t: "sticky", id: 1, x: 60, y: 60, w: 300, h: 190, text: "[x] The Sleeping Knight\n[x] Twin Bells\n[ ] The one under the mill\n[ ] The mill", color: "green", size: 1 },
-      { t: "text", id: 2, x: 420, y: 90, w: 420, h: 60, text: "Do not fight the mill at night.", color: "red", size: 2 },
+    { work: id("game/Hollow Knight: Silksong"), title: "Bosses I still owe", items: [
+      { t: "sticky", id: 1, x: 60, y: 60, w: 300, h: 190, text: "[x] Moss Mother\n[x] Bell Beast\n[x] Fourth Chorus\n[ ] Last Judge", color: "green", size: 1 },
+      { t: "text", id: 2, x: 420, y: 90, w: 420, h: 60, text: "The walk back to it is the real boss.", color: "red", size: 2 },
     ] as Item[] },
   ].map((n, i) => ({ id: i + 1, work: n.work, title: n.title, body: write(n.items), changed_at: `${day(-9 - i * 40)}T21:14:00` }));
   for (const n of notes) rows.get(n.work)!.work.notes++;
   const canvases: Note[] = [
-    { title: "The Saltglass world", items: [
-      { t: "group", id: 1, x: 0, y: 0, w: 660, h: 420, text: "One story, four ways to meet it", color: "blue" },
-      card(2, "book/The Saltglass Coast", 40, 80), card(3, "movie/The Saltglass Coast", 370, 80), card(4, "audiobook/The Saltglass Coast", 40, 270), card(5, "game/Saltglass: Tidebound", 370, 270),
+    { title: "The world of Dune", items: [
+      { t: "group", id: 1, x: 0, y: 0, w: 660, h: 420, text: "One story, four ways to meet it", color: "orange" },
+      card(2, "book/Dune", 40, 80), card(3, "movie/Dune: Part Two", 370, 80), card(4, "audiobook/Dune", 40, 270), card(5, "game/Dune: Awakening", 370, 270),
       { t: "arrow", id: 6, x: 290, y: 130, x2: 370, y2: 130, from: 2, to: 3, text: "film", color: "blue", size: 1 },
       { t: "arrow", id: 7, x: 165, y: 180, x2: 165, y2: 270, from: 2, to: 4, text: "read aloud", color: "blue", size: 1 },
-      { t: "arrow", id: 8, x: 290, y: 170, x2: 370, y2: 280, from: 2, to: 5, text: "40 years before", color: "purple", size: 1 },
+      { t: "arrow", id: 8, x: 290, y: 170, x2: 370, y2: 280, from: 2, to: 5, text: "what if", color: "purple", size: 1 },
       { t: "sticker", id: 9, name: "heart", x: 600, y: -34, w: 76, h: 76 },
-      { t: "sticky", id: 10, x: 740, y: 30, w: 250, h: 150, text: "Read the book first. Then the film, then the game. The audiobook is for the second time.", color: "yellow", size: 1 },
-      { t: "group", id: 11, x: 740, y: 230, w: 330, h: 320, text: "Same sea, other books", color: "green" },
-      card(12, "book/What the Lighthouse Swallowed", 780, 300), card(13, "game/Deep Sea Librarian", 780, 425),
+      { t: "sticky", id: 10, x: 740, y: 30, w: 250, h: 150, text: "Read the book first. Then the films, then the game. The audiobook is for the second time.", color: "yellow", size: 1 },
+      { t: "group", id: 11, x: 740, y: 230, w: 330, h: 320, text: "What comes after", color: "green" },
+      card(12, "book/Dune Messiah", 780, 300), card(13, "movie/Dune: Part Three", 780, 425),
       { t: "sticker", id: 14, name: "question", x: 1030, y: 200, w: 64, h: 64 },
     ] as Item[] },
     { title: "What to watch with friends", items: [
-      { t: "group", id: 1, x: 0, y: 0, w: 330, h: 330, text: "They will like it", color: "green" }, card(2, "movie/Last Train to Vermilion", 40, 80), card(3, "movie/The Beekeeper's Alibi", 40, 205),
-      { t: "group", id: 4, x: 380, y: 0, w: 330, h: 330, text: "Only if it rains", color: "orange" }, card(5, "movie/House of Nine Keys", 420, 80), card(6, "anime/Orbital Bento Delivery", 420, 205),
+      { t: "group", id: 1, x: 0, y: 0, w: 330, h: 330, text: "They will like it", color: "green" }, card(2, "movie/Knives Out", 40, 80), card(3, "movie/Parasite", 40, 205),
+      { t: "group", id: 4, x: 380, y: 0, w: 330, h: 330, text: "Only if it rains", color: "orange" }, card(5, "movie/Five Nights at Freddy's", 420, 80), card(6, "anime/Cyberpunk: Edgerunners", 420, 205),
       { t: "sticker", id: 7, name: "crown", x: 285, y: -30, w: 70, h: 70 },
     ] as Item[] },
   ].map((n, i) => ({ id: i + 1, title: n.title, body: write(n.items), changed_at: `${day(-3 - i * 20)}T20:02:00` }));
 
   const collections: CollectionCard[] = COLLECTIONS.map((c, i) => ({ id: i + 1, name: c.name, description: c.description, work_ids: c.works.map(id) }));
   const folders = FOLDERS.map(({ type, name, icon, color, works }, i): Folder & { works: number[] } => ({ id: i + 1, media_type: type, name, icon, color, cover: null, works: works.map(id) }));
-  const sequel = MADE.find((m) => m.title === "Lantern Street Exorcists Season 2")!;
+  const sequel = MADE.find((m) => m.title === "Cyberpunk: Edgerunners 2")!;
   const news: News[] = [
-    { id: 1, work_id: id("anime/Lantern Street Exorcists"), said: "The sequel is out", found_on: day(-2), found: foundOf(sequel) },
-    { id: 2, work_id: id("series/Harbor Nine"), said: "Season 4 is out", found_on: day(-41), found: null },
+    { id: 1, work_id: id("anime/Cyberpunk: Edgerunners"), said: "The sequel is out", found_on: sequel.out!, found: foundOf(sequel) },
+    { id: 2, work_id: id("series/Only Murders in the Building"), said: "Season 6 is out", found_on: "2026-12-08", found: null },
   ];
   const settings: Settings = {
     ...DEFAULTS, motion: "on", menu_side: "left", menu_types: DEFAULTS.menu_types.map((x) => ({ ...x, shown: true })), catalogs_offered: SOURCE_CATALOG.map((x) => x.id), cinema_city: CITY,
     home_rows: DEFAULTS.home_rows.map((x) => ({ ...x, shown: true })), source_order: Object.fromEntries(TYPES.map((x) => [x, SOURCE_CATALOG.filter((c) => c.types.includes(x) && c.roles.includes("data") && !c.unavailable).map((c) => c.id)])) as Settings["source_order"],
   };
   const tags: Tag[] = TAGS.map(([name, color]) => ({ name, color }));
-  const own: OwnCinema[] = [{ id: 1, name: "The sheet on Lena's wall", country: "BR", city: null, works: [id("movie/Every Door in the City")] }];
+  const own: OwnCinema[] = [{ id: 1, name: "The sheet on Lena's wall", country: "BR", city: null, works: [id("movie/2001: A Space Odyssey")] }];
   return { rows, links, schedules, notes, canvases, collections, folders, news, settings, tags, own, queue: null as Queue | null, off: new Set<string>(), hidden: [] as Found[], next: 1000 };
 }
 
 /** A work as a Source would give it in a list. */
-const foundOf = (m: Made): Found => ({ source: SOURCE, code: madeCode(m), media_type: m.type, title: m.title, year: yearOf(m), creator: m.by, thumb: madeCode(m), adult: false, anime_like: !!m.film, topics: m.topics, on: m.out === undefined ? null : day(m.out) });
+const foundOf = (m: Made): Found => ({ source: SOURCE, code: madeCode(m), media_type: m.type, title: m.title, year: m.year, creator: m.by, thumb: madeCode(m), adult: false, anime_like: !!m.film, topics: m.topics, on: m.out ?? null });
 const outOf = (m: Made): Out => {
-  const weekly = m.type === "anime" && !m.film && m.release === "running";
-  return { ...foundOf(m), kind: "work", part: null, at: null, airs: weekly ? `${day(m.out!)}T23:30` : null, until: weekly ? day(m.out! + 7 * (m.total! - 1)) : null, original: m.original ?? null };
+  const [airs = null, until = null] = publicOf(m).airs ?? [];
+  return { ...foundOf(m), kind: "work", part: null, at: null, airs, until, original: m.original ?? null };
 };
 
 export function backend() {
@@ -389,8 +367,10 @@ export function backend() {
       return change(id, (w) => (w.tags = names.sort(collator.compare)));
     },
     pick_picture: async ({ id, which }: { id: number; which: "cover" | "banner" }) => {
-      const file = await pick("image/png,image/jpeg,image/webp");
-      return file && change(id, (w) => (w[which] = keep(file, file.type)));
+      const types = ["image/png", "image/jpeg", "image/webp"];
+      const file = await pick(types.join());
+      if (file && !types.includes(file.type)) throw "Choose a PNG, JPEG or WebP picture."; // the window of the system also lets any file through
+      return file && change(id, (w) => (w[which] = keep(file)));
     },
     remove_picture: ({ id, which }: { id: number; which: "cover" | "banner" }) => change(id, (w) => (w[which] = null)),
     sync_work: () => "Up to date. In the desktop app, this asks the Sources.",
@@ -543,7 +523,10 @@ export function backend() {
     catalogs_state: () => [],
     import_state: () => null,
     import_close: () => {},
-    open_link: ({ url }: { url: string }) => void window.open(url, "_blank", "noopener"),
+    open_link: ({ url }: { url: string }) => {
+      if (!/^https:\/\/[^\s\p{Cc}]+$/u.test(url)) throw "Only secure (https) links can be opened."; // the rule of secure_link in the app
+      window.open(url, "_blank", "noopener,noreferrer");
+    },
 
     search_sources: ({ mediaType, text, skip }: { mediaType: MediaType; text: string; skip: string[] }) => {
       if (skip.includes(SOURCE)) return { source: null, catalog: false, found: [], in_list: [], more: false, asked: [] };
@@ -552,33 +535,32 @@ export function backend() {
       return { source: SOURCE, catalog: false, found: all.filter((_, i) => !listed[i]).map(foundOf), in_list: listed.filter((x) => x !== undefined), more: false, asked: [SOURCE] };
     },
     discover: ({ mediaType, page, filter }: { mediaType: MediaType; page: number; filter: Partial<Narrow> }) => {
-      const all = page > 1 ? [] : found(mediaType, (m) => (m.release !== "upcoming" || !filter.best) && (!filter.topic || m.topics.includes(filter.topic)) && (!filter.decade || Math.floor(yearOf(m) / 10) * 10 === filter.decade));
-      const known = (m: Made) => seeded(`${madeCode(m)} known`)() + (m.pub ?? 0) / 60;
-      return { source: SOURCE, catalog: false, found: all.sort((a, b) => (filter.best ? (b.pub ?? 0) - (a.pub ?? 0) : known(b) - known(a))).map(foundOf), more: false, titles: null, topics: [...new Set(found(mediaType, () => true).flatMap((m) => m.topics))].sort(), best: true, problem: null };
+      const all = page > 1 ? [] : found(mediaType, (m) => (m.release !== "upcoming" || !filter.best) && (!filter.topic || m.topics.includes(filter.topic)) && (!filter.decade || Math.floor(m.year / 10) * 10 === filter.decade));
+      // What is new comes first, and then what people like.
+      const known = (m: Made) => (m.out && m.out <= now ? 100 : 0) + loved(m);
+      return { source: SOURCE, catalog: false, found: all.sort((a, b) => (filter.best ? loved(b) - loved(a) : known(b) - known(a))).map(foundOf), more: false, titles: null, topics: [...new Set(found(mediaType, () => true).flatMap((m) => m.topics))].sort(), best: true, problem: null };
     },
     suggested: ({ mediaType, liked }: { mediaType: MediaType; liked: number[] }) => ({
       asked_at: asked(), problem: null,
       found: found(mediaType, (m) => !idOf(madeCode(m)) && m.release !== "upcoming").map((m): Candidate => ({ ...foundOf(m), because: liked.filter((id) => db.rows.get(id)?.work.topics.filter((x) => m.topics.includes(x)).length! >= 2) })),
     }),
     releases: ({ mediaType }: { mediaType: MediaType }) => {
-      const near = found(mediaType, (m) => m.out !== undefined && m.out > -100 && !m.kind?.match(/season|volume/)).sort((a, b) => Math.abs(a.out!) - Math.abs(b.out!));
-      return { asked_at: asked(), problem: null, lists: [{ kind: "new", source: SOURCE, found: near.filter((m) => m.out! <= 0).map(foundOf) }, { kind: "soon", source: SOURCE, found: near.filter((m) => m.out! > 0).map(foundOf) }].filter((x) => x.found.length) };
+      const far = (m: Made) => Math.abs(Date.parse(m.out!) - Date.parse(now));
+      const near = found(mediaType, (m) => !!m.out && m.out > day(-100)).sort((a, b) => far(a) - far(b));
+      return { asked_at: asked(), problem: null, lists: [{ kind: "new", source: SOURCE, found: near.filter((m) => m.out! <= now).map(foundOf) }, { kind: "soon", source: SOURCE, found: near.filter((m) => m.out! > now).map(foundOf) }].filter((x) => x.found.length) };
     },
-    released: ({ mediaType, from, to }: { mediaType: MediaType; from: string; to: string }) => {
-      const inside = (o: Out) => o.on! >= from && o.on! <= to;
-      const works = found(mediaType, (m) => m.out !== undefined).map((m) => ({ ...outOf(m), kind: m.kind === "season" ? "season" : "work", part: m.part ?? null }));
-      // The next volume of what goes on.
-      const volumes = mediaType === "manga" ? found("manga", (m) => m.release === "running").map((m): Out => ({ ...outOf(m), on: volumesOf(m).at(-1)!.original, kind: "volume", part: String(m.volumes! + 1) })) : [];
-      return { asked_at: asked(), problem: null, out: [...works.filter((o) => mediaType !== "manga" || inside(o)), ...volumes].filter(inside) };
-    },
+    released: ({ mediaType, from, to }: { mediaType: MediaType; from: string; to: string }) => ({
+      asked_at: asked(), problem: null,
+      out: found(mediaType, (m) => !!m.out && m.out >= from && m.out <= to).map((m) => ({ ...outOf(m), kind: m.kind === "season" ? "season" : "work", part: m.part ?? null })),
+    }),
     season: ({ mediaType, day: on }: { mediaType: MediaType; day: string }) => {
       const season = (d: string) => `${d.slice(0, 4)}/${Math.floor((Number(d.slice(5, 7)) - 1) / 3)}`;
-      return { asked_at: asked(), problem: null, out: found(mediaType, (m) => m.out !== undefined && season(day(m.out)) === season(on)).map((m) => ({ ...outOf(m), kind: m.kind ?? (m.film ? "movie" : mediaType === "anime" ? "tv" : "manga") })) };
+      return { asked_at: asked(), problem: null, out: found(mediaType, (m) => !!m.out && season(m.out) === season(on)).map((m) => ({ ...outOf(m), kind: m.kind ?? (m.film ? "movie" : mediaType === "anime" ? "tv" : "manga") })) };
     },
     cinemas: ({ city }: { city: string | null }): Playing => ({
       asked_at: asked(), problem: null, cities: [CITY], until: city ? today() : null,
       cinemas: city ? CINEMAS.map((c) => ({ ...c, city, told: today() })) : [],
-      movies: !city ? [] : MADE.filter((m) => (m.type === "movie" || m.film) && m.out !== undefined && m.out <= 0 && m.out > -42).map((m) => ({ title: m.title, original: null, year: yearOf(m), at: CINEMAS.filter((c) => seeded(m.title + c.id)() > 0.3).map((c) => ({ cinema: c.id, last: today(), left: false })) })),
+      movies: !city ? [] : MADE.filter((m) => (m.type === "movie" || m.film) && !!m.out && m.out <= now && m.out > day(-42)).map((m) => ({ title: m.title, original: null, year: m.year, at: CINEMAS.filter((c) => seeded(m.title + c.id)() > 0.3).map((c) => ({ cinema: c.id, last: today(), left: false })) })),
     }),
     list_own_cinemas: () => db.own,
     add_own_cinema: ({ name }: { name: string }) => (db.own = [...db.own, { id: db.next++, name: name.trim(), country: db.settings.watch_country, city: db.settings.cinema_city, works: [] }]),

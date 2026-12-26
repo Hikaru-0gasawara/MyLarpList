@@ -1,3 +1,4 @@
+import "./clock"; // before what reads the day
 import { mount } from "svelte";
 import App from "../src/App.svelte";
 import "../src/app.css";

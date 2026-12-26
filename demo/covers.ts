@@ -131,7 +131,6 @@ const MOTIFS = {
     const round = (k: number, fill: string, by: number) => times(count, (i) => `<ellipse cx="${n(x)}" cy="${n(y - w * k)}" rx="${n(w * k * 0.42)}" ry="${n(w * k * 0.92)}" fill="${fill}" opacity=".88" transform="rotate(${n(((i + by) * 360) / count)} ${n(x)} ${n(y)})"/>`);
     return rect(0, 0, w, h, p[0]) + round(0.3, p[1], 0) + round(0.225, p[2], 0.5) + round(0.14, p[3], 0) + disc(x, y, w * 0.075, p[4]);
   },
-  lighthouse: (w, h, p, r) => sky(w, h, p[0], p[1]) + stars(40, w, h * 0.6, p[4], r) + poly([w * 0.62, h * 0.33, -w * 0.3, h * 0.16, -w * 0.3, h * 0.46], p[4], 'opacity=".28"') + poly([w * 0.62, h * 0.33, w * 1.3, h * 0.24, w * 1.3, h * 0.42], p[4], 'opacity=".16"') + hills(w, h, h * 0.76, 7, p[2], r) + poly([w * 0.55, h * 0.37, w * 0.69, h * 0.37, w * 0.735, h * 0.82, w * 0.505, h * 0.82], p[4]) + times(3, (i) => poly([w * (0.541 - i * 0.0145), h * (0.45 + i * 0.13), w * (0.699 + i * 0.0145), h * (0.45 + i * 0.13), w * (0.7055 + i * 0.0145), h * (0.51 + i * 0.13), w * (0.5345 - i * 0.0145), h * (0.51 + i * 0.13)], p[3])) + rect(w * 0.565, h * 0.305, w * 0.11, h * 0.065, p[3]) + poly([w * 0.545, h * 0.305, w * 0.62, h * 0.255, w * 0.695, h * 0.305], p[0]) + hills(w, h, h * 0.84, 9, p[1], r) + hills(w, h, h * 0.92, 6, p[0], r),
   blocks: (w, h, p, r) => {
     const s = w / 4;
     return rect(0, 0, w, h, p[0]) + times(h / s, (j) => times(4, (i) => {
@@ -269,12 +268,3 @@ export function cover({ title, by, art, hue, face = "serif" }: Art, shape: "tall
 
 /** The same drawing without words, wide: the top of the page of a work, or a photo on a board. */
 export const scene = ({ title, art, hue }: Pick<Art, "title" | "art" | "hue">, w = 640, h = 220) => asFile(w, h, MOTIFS[art](w, h, HUES[hue], seeded(title)));
-
-/** Someone who does not exist. */
-export function portrait(name: string) {
-  const r = seeded(name);
-  const one = <T>(all: readonly T[]) => all[Math.floor(r() * all.length)];
-  const [skin, hair, cloth, back] = [one(["#f3d3b8", "#e0ac83", "#c68a5e", "#8d5a3b", "#5f3a28"]), one(["#1d1a1f", "#3a2418", "#7a4a24", "#c9a063", "#b4b4bb", "#8c2f2a"]), one(["#2f4a5f", "#8e1224", "#1f4434", "#4b1f55", "#c98446", "#25262d"]), one(["#b9d7e2", "#f2b8ab", "#ecc27e", "#a4e3c1", "#d9c9ee", "#cfd3da"])];
-  const long = r() > 0.5;
-  return asFile(120, 120, rect(0, 0, 120, 120, back) + (long ? path("M30 52Q30 18 60 18T90 52V92H30Z", hair) : "") + path("M14 120Q16 88 60 86T106 120Z", cloth) + rect(50, 70, 20, 22, skin, 'rx="8"') + `<ellipse cx="60" cy="54" rx="22" ry="27" fill="${skin}"/>` + path(long ? "M37 52Q36 26 60 25T83 52Q74 36 58 35T37 52Z" : one(["M36 50Q32 22 60 22T84 50Q78 36 60 36T36 50Z", "M36 46Q38 18 66 21T85 46Q66 44 56 33Q48 44 36 46Z"]), hair));
-}

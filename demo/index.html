@@ -2,8 +2,11 @@
 <html lang="en" data-theme="dark">
   <head>
     <meta charset="utf-8" />
+    <!-- The demo is one copy for each visitor, in the memory of the tab. This makes the browser refuse to send or fetch anything beyond the files of the page. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'" />
+    <meta name="referrer" content="no-referrer" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <meta name="description" content="Try MyLarpList in the browser, with a list of made-up works: one place to score movies, series, anime, manga, books, comics, music, games and more." />
+    <meta name="description" content="Try MyLarpList in the browser, with a list that is already full: one place to score movies, series, anime, manga, books, comics, music, games and more." />
     <link rel="icon" href="../src-tauri/icons/32x32.png" />
     <title>MyLarpList demo</title>
     <style>
@@ -16,7 +19,8 @@
   </head>
   <body>
     <div class="demo" role="note">
-      Demo <span>Everything here is made up, also what the search finds. Nothing is saved: a reload starts over.</span>
+      Demo <span>Real titles, with the scores and reviews of an example person. It is always December 26, 2026 here, the search finds some 180 works, and what you change stays in this tab.</span>
+      <a href="https://github.com/Hikaru-0gasawara/MyLarpList#where-the-data-of-the-demo-comes-from">Where the data is from</a>
       <a href="https://github.com/Hikaru-0gasawara/MyLarpList">Get the app for Windows</a>
     </div>
     <div id="app"></div>
