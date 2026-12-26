@@ -4,7 +4,7 @@
   import { comingOf, entriesOf, icsOf, otherMonth, plus, sayWhat, sayWho, weekdayOf, weeksOf, type Entry } from "../lib/calendar";
   import { formatDay, formatTime, today } from "../lib/dates";
   import { readCodes, readMarks } from "../lib/discover.svelte";
-  import { fold, onTypes } from "../lib/library";
+  import { fold, isOf, onTypes, TYPES } from "../lib/library";
   import { leave, roll, turn as slide, when } from "../lib/motion";
   import AskedLine from "../lib/parts/AskedLine.svelte";
   import Cover from "../lib/parts/Cover.svelte";
@@ -51,7 +51,7 @@
   // One filter for all of it: a type turned off here shows neither its dates nor what comes out of it. A Schedule without a work has no type, and always shows.
   const isOn = (key: MediaType) => !app.settings.releases_off.includes(key);
   const all = $derived(shownWorks());
-  const works = $derived(all.filter((w) => isOn(w.media_type)));
+  const works = $derived(all.filter((w) => isOf(w, ...TYPES.filter(isOn))));
   const planned = $derived(app.settings.calendar_planned);
   // One of a Dropped work can still be changed, but gives no date, and so does a Planned one while those are off.
   const active = $derived(works.filter((w) => w.status !== "dropped" && (planned || w.status !== "planned")));

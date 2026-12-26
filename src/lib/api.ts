@@ -1,7 +1,7 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import type { Added, Boot, CalendarDates, CatalogState, CollectionCard, Credit, DiscoverReply, Edition, Found, ImportLine, ImportOptions, ImportPick, ImportReport, ImportState, KeyRead, JournalDay, MediaType, Narrow, News, NewWork, Note, Period, Playing, Preview, Queue, Released, Releases, Rule, Saved, Schedule, SearchReply, Settings, OwnCinema, PartUnit, Sheet, SourceState, Stats, Status, Suggested, Tag, Work, WorkCard, WorkEdit } from "./types";
+import type { Added, Boot, CalendarDates, CatalogState, CollectionCard, Credit, DiscoverReply, Edition, Folder, Found, ImportLine, ImportOptions, ImportPick, ImportReport, ImportState, KeyRead, JournalDay, MediaType, Narrow, News, NewWork, Note, Period, Playing, Preview, Queue, Released, Releases, Rule, Saved, Schedule, SearchReply, Settings, OwnCinema, PartUnit, Sheet, SourceState, Stats, Status, Suggested, Tag, Work, WorkCard, WorkEdit } from "./types";
 
 let coversDir = "";
 
@@ -78,6 +78,14 @@ export const listTags = () => invoke<Tag[]>("list_tags");
 export const setTagColor = (name: string, color: string | null) => invoke<void>("set_tag_color", { name, color });
 export const renameTag = (old: string, new_: string) => invoke<void>("rename_tag", { old, new: new_ });
 export const deleteTag = (name: string) => invoke<void>("delete_tag", { name });
+export const listFolders = () => invoke<Folder[]>("list_folders");
+/** Without `id`, a new one among the works of `type`, or among everything. `works`: all that it holds from now on. Answers its number. */
+export const saveFolder = (id: number | null, type: MediaType | null, look: Pick<Folder, "name" | "icon" | "color">, works: number[]) => invoke<number>("save_folder", { id, mediaType: type, look, works });
+export const putInFolder = (id: number, workId: number, on: boolean) => invoke<void>("put_in_folder", { id, workId, on });
+export const deleteFolder = (id: number) => invoke<void>("delete_folder", { id });
+/** The picture is sent as it is, as a photo is. */
+export const setFolderCover = (id: number, picture: ArrayBuffer) => invoke<void>("set_folder_cover", picture, { headers: { folder: String(id) } });
+export const removeFolderCover = (id: number) => invoke<void>("remove_folder_cover", { id });
 export const listCollections = () => invoke<CollectionCard[]>("list_collections");
 export const getCollection = (id: number) => invoke<CollectionCard>("get_collection", { id });
 export const createCollection = (name: string, description: string) => invoke<number>("create_collection", { name, description });

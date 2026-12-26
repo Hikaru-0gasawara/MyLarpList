@@ -1,5 +1,6 @@
 <script lang="ts">
   import { pageRoute } from "../home";
+import { ofType } from "../library";
   import { arrive, leave } from "../motion";
   import { menuPages, menuTypes } from "../shortcuts";
   import { app, openPage, openSettings, openType, shownWorks } from "../state.svelte";
@@ -11,7 +12,7 @@
   const away = () => ({ translate: app.settings.menu_side === "right" ? "100% 0" : "-100% 0", easing: "cubic-bezier(.23,1,.32,1)" });
   const slots = $derived(menuTypes());
   const shown = $derived(shownWorks());
-  const count = (type: MediaType) => shown.filter((w) => w.media_type === type).length;
+  const count = (type: MediaType) => ofType(shown, type).length;
   /** The name, and the key that opens the same place. Only the first nine of each part have one. */
   const tip = (name: string, key: string, i = 0) => (i < 9 ? t.withKey(name, key) : name);
 </script>

@@ -176,7 +176,7 @@ export const turn: Move = (el, now, before) => el.animate({ opacity: [0, 1], tra
 /** What was just finished. */
 export const cheer: Move = (el, now) => now && burst(el, { pieces: 30 });
 
-const DRAWN = ".app,.wave,.burst,.carried,[inert],main>*,dialog>*,option,.sr,.sr *,[contenteditable] *";
+const DRAWN = ".app,.wave,.burst,.carried,.held,[inert],main>*,dialog>*,option,.sr,.sr *,[contenteditable] *";
 /** What comes to the page that is there, or a text that changes, and has no way of its own: it fades in. So nothing shows up in one step. A page and a window bring in their own parts. */
 export function appear() {
   const watch = new MutationObserver((changes) => {

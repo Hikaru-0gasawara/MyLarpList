@@ -43,6 +43,7 @@ beforeEach(() => {
   vi.mocked(api.getSettings).mockResolvedValue(SETTINGS);
   vi.mocked(api.saveSettings).mockImplementation(async (s) => s);
   vi.mocked(api.listTags).mockResolvedValue([]);
+  vi.mocked(api.listFolders).mockResolvedValue([]);
   vi.mocked(api.listWorks).mockImplementation(async () => works);
   vi.mocked(api.listCodes).mockResolvedValue([]);
   vi.mocked(api.listHidden).mockResolvedValue([]);
@@ -611,4 +612,25 @@ test("a new score changes the suggestions at once, without asking again", async 
   await settle();
   expect(cards()).toEqual(["Fright", "Moon"]);
   expect(vi.mocked(api.suggested).mock.calls).toHaveLength(calls);
+});
+
+test("an anime film is among the popular movies and among the popular anime, and once where both are shown together", async () => {
+  vi.mocked(api.sourcesState).mockResolvedValue([live("tmdb", ["movie"]), live("kitsu", ["anime"])]);
+  const film = one("Your Name.", "movie", { anime_like: true });
+  vi.mocked(api.discover).mockImplementation(async (type, _source, _page, f) => reply(type === "movie" ? [film, one("Heat")] : [one("Kimi no Na wa.", "anime", { source: "kitsu" })], { best: true, topics: ["Drama"], titles: f ? "imdb" : null }));
+  works = [card("A")];
+  await open();
+  await settle();
+  expect(titles(t.discover.byRating)).toEqual(["Kimi no Na wa.", "Heat"]);
+  await act(() => go({ screen: "discover", type: "movie" }));
+  await settle();
+  expect(screen.getByRole("button", { name: /^Your Name\./ })).toBeTruthy();
+});
+
+test("an anime film in the list is not suggested again, not even as the other type", async () => {
+  works = [...horror(), card("Perfect Blue", { media_type: "anime", anime_film: true, year: 2020, topics: ["Horror"] })];
+  candidates = { movie: [maybe("Perfect Blue", ["Horror"], [works[0].id]), maybe("Suspiria", ["Horror"], [works[0].id])] };
+  await open("suggestions");
+  expect(screen.queryByText("Perfect Blue")).toBeNull();
+  expect(screen.getAllByText("Suspiria").length).toBeGreaterThan(0);
 });

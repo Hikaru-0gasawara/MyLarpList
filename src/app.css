@@ -217,6 +217,13 @@ details[open]::details-content{height:auto;opacity:1}
 .wave{z-index:30;overflow:hidden}
 .wave i{position:absolute;border-radius:50%;background:currentColor}
 .carried{z-index:8;overflow:hidden;transform-origin:0 0;box-shadow:var(--shade)}
+/* A cover held by the mouse (StateByHand.svelte), and the places it can be let go over. */
+.held{position:fixed;z-index:11;overflow:hidden;background:var(--raise);box-shadow:0 14px 34px -8px #000b;pointer-events:none}
+[data-lifted]{opacity:.35}
+[data-carrying],[data-carrying] *{cursor:grabbing!important;user-select:none}
+[data-carrying] .seg [data-drop]{outline:1.5px dashed color-mix(in srgb,var(--ink) 34%,transparent);outline-offset:-2px}
+.btn[data-over]{--tint:0%;background:color-mix(in srgb,var(--pop) 30%,var(--raise));outline:2px solid var(--pop)}
+.seg [data-over]{background:color-mix(in srgb,var(--pop) 30%,var(--raise))!important;color:var(--ink)!important;outline:2px solid var(--pop)!important}
 .burst{z-index:31;width:0;height:0}
 .burst i{position:absolute;background:var(--c)}
 .burst .ring{background:none;border:2px solid var(--pop)}

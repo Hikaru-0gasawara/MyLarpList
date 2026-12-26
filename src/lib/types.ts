@@ -58,6 +58,8 @@ export interface Spent {
 export interface Work {
   id: number;
   media_type: MediaType;
+  /** It is also among the works of the other type, movie or anime. */
+  anime_film: boolean;
   title: string;
   year: number | null;
   creator: string;
@@ -266,6 +268,7 @@ export interface ExternalRating {
 export interface WorkCard {
   id: number;
   media_type: MediaType;
+  anime_film: boolean;
   title: string;
   year: number | null;
   creator: string;
@@ -288,12 +291,24 @@ export interface WorkCard {
   rated: [origin: string, percent: number][];
   /** Minutes: of one episode, or of the whole of what has none. */
   runtime: number | null;
+  /** The Folders it is in, one for each place at most. */
+  folders: number[];
 }
 
 /** `color` is "#rrggbb" in lowercase, or null. */
 export interface Tag {
   name: string;
   color: string | null;
+}
+
+/** One that stands among the works of a type, or among everything without one. `icon`: a drawing of `Icon.svelte`, or a letter or an emoji. Without its own icon, color or cover, it is drawn from its type, the theme and what is in it. */
+export interface Folder {
+  id: number;
+  media_type: MediaType | null;
+  name: string;
+  icon: string | null;
+  color: string | null;
+  cover: string | null;
 }
 
 /** `work_ids` are in the order of the collection, and include works of types that are turned off. */

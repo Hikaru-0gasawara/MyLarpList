@@ -94,7 +94,7 @@ pub fn delete(conn: &Connection, id: i64) -> Result<(), Error> {
 /// Says that a movie is, or is not, in a cinema. One that comes back loses the last day of the other time, which would hide it.
 pub fn show(conn: &mut Connection, id: i64, work_id: i64, on: bool, now: NaiveDateTime) -> Result<(), Error> {
     let tx = conn.transaction()?;
-    if !tx.query_row("SELECT EXISTS (SELECT 1 FROM cinema c, work w WHERE c.id = ?1 AND w.id = ?2 AND w.media_type = 'movie')", [id, work_id], |r| r.get::<_, bool>(0))? {
+    if !tx.query_row("SELECT EXISTS (SELECT 1 FROM cinema c, work w WHERE c.id = ?1 AND w.id = ?2 AND (w.media_type = 'movie' OR w.anime_film))", [id, work_id], |r| r.get::<_, bool>(0))? {
         return Err(Error::NotFound);
     }
     if on {

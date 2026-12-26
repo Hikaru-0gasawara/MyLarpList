@@ -40,10 +40,13 @@ export const viaOf = (source: string, here: boolean) => t.discover.via(sourceNam
 export const whyNone = (type: MediaType, { filter, reply: { source, catalog, problem } }: Popular) =>
   problem ?? (narrowKey(type, filter) ? t.discover.noneNarrow : source === null ? (t.discover.needs[type] ?? t.found.noSource(kindOf(type))) : t.found.nothing(sourceName(source), catalog));
 
+/** An anime film comes from the Sources of movies and from the ones of anime, under two names: where both are listed together, only the one of anime stays. `all`: what is listed there. */
+export const apart = <T extends Found>(found: T[], all: Found[] = found): T[] => (all.some((f) => f.media_type === "anime") ? found.filter((f) => !(f.anime_like && f.media_type === "movie")) : found);
+
 /** Each work once: the lists of a Source move between two pages, so one may repeat what came before. */
 export function once(found: Found[]) {
   const have = new Set<string>();
-  return found.filter((f) => !have.has(keyOf(f)) && have.add(keyOf(f)));
+  return apart(found).filter((f) => !have.has(keyOf(f)) && have.add(keyOf(f)));
 }
 
 /** Reads out loud what came for a type, if that is still on screen: All shows only the first page, and one type its popular works or the ones from A to Z. */
@@ -155,7 +158,7 @@ export const hiddenBy = (f: Found) => [keyOf(f), sameWork(f)];
 
 /** Leaves out what the person hid. `unknown`: and what was in the list before, also under a code that the list does not have. One added from here stays in its place. */
 export function visible<T extends Found>(found: T[], unknown = false): T[] {
-  const have = new Set(unknown ? app.works.map(sameWork) : []);
+  const have = new Set(unknown ? app.works.flatMap((w) => (w.anime_film ? (["movie", "anime"] as const).map((media_type) => sameWork({ ...w, media_type })) : [sameWork(w)])) : []);
   return found.filter((f) => !app.hidden.has(keyOf(f)) && !app.hidden.has(sameWork(f)) && (!unknown || addedId(f) !== undefined || (app.codes[keyOf(f)] === undefined && !have.has(sameWork(f)))));
 }
 
@@ -164,7 +167,7 @@ export function suggestionsOf(types: MediaType[]): Suggestion[] {
   if (!app.settings.suggestions) return [];
   const works = shownWorks();
   // One that got a score would be its own reason.
-  const found = visible(types.flatMap((x) => app.popular.suggested[x]?.reply?.found ?? []), true).filter((f) => (workOf(f)?.score ?? null) === null);
+  const found = apart(visible(types.flatMap((x) => app.popular.suggested[x]?.reply?.found ?? []), true)).filter((f) => (workOf(f)?.score ?? null) === null);
   return suggest(found, works, tastes(works, today()), app.settings.warned);
 }
 

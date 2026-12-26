@@ -1,7 +1,7 @@
 import * as api from "./api";
 import type { Coming } from "./calendar";
-import { Answer, ask, visible, workOf } from "./discover.svelte";
-import { onTypes } from "./library";
+import { Answer, apart, ask, visible, workOf } from "./discover.svelte";
+import { isOf, onTypes } from "./library";
 import { app, inOrder, sentence } from "./state.svelte";
 import type { MediaType, Out, OwnCinema, Playing, Released, WorkCard } from "./types";
 
@@ -39,7 +39,7 @@ export function comingFrom(answers: (Answer<Released> | undefined)[], planned = 
   // Many albums have the same title, so of music the artist counts too.
   const nameOf = (type: MediaType, title: string, creator: string) => [type, title, type === "music" ? creator : ""].join("/").toLowerCase();
   const byName = new Map<string, WorkCard>();
-  for (const w of app.works) for (const title of [w.original_title, w.title]) if (title) byName.set(nameOf(w.media_type, title, w.creator), w);
+  for (const w of app.works) for (const type of w.anime_film ? (["movie", "anime"] as const) : [w.media_type]) for (const title of [w.original_title, w.title]) if (title) byName.set(nameOf(type, title, w.creator), w);
   // By its code, or by its name, as another Source may have given the work. Not a new one with the name of an old one: by its code, one of 1997 may be back in the theaters.
   const own = (o: Out) => {
     const known = workOf(o);
@@ -49,5 +49,6 @@ export function comingFrom(answers: (Answer<Released> | undefined)[], planned = 
   };
   // A work of a type that is off in the menu shows nowhere, so its release stands as that of any other.
   const on = onTypes(app.settings);
-  return answers.map((a) => visible(a?.reply?.out ?? []).map((out) => ({ out, work: own(out) })).filter((c) => c.work?.status !== "dropped" && (planned || c.work?.status !== "planned")).map((c) => (c.work && !on.includes(c.work.media_type) ? { ...c, work: null } : c)));
+  const all = answers.flatMap((a) => a?.reply?.out ?? []);
+  return answers.map((a) => visible(apart(a?.reply?.out ?? [], all)).map((out) => ({ out, work: own(out) })).filter((c) => c.work?.status !== "dropped" && (planned || c.work?.status !== "planned")).map((c) => (c.work && !isOf(c.work, ...on) ? { ...c, work: null } : c)));
 }

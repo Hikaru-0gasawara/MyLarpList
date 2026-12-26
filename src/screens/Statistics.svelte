@@ -112,7 +112,7 @@
 {#if stats}
   <div class="blocks" {@attach follow(stats, deal)}>
     {#if !empty}
-      <Numbers {stats} {list} works={ofType(works, chosen)} range={rangeName} {when} {against} />
+      <Numbers {stats} {list} works={ofType(works, chosen)} type={chosen} range={rangeName} {when} {against} />
       {#if stats.days.length}<Days {stats} range={gridRange(choice, day)} last365={choice === "all"} />{/if}
       <Highlights {stats} {list} />
       {#if list.length}

@@ -52,7 +52,7 @@ fn alike(title: &str) -> String {
 /// Where the list has a work of the type by this title, or, of music, by this artist: many albums have the same title.
 fn mine(conn: &Connection, t: MediaType) -> rusqlite::Result<impl Fn(&Out) -> bool> {
     let titles: Vec<(String, Option<String>)> = conn
-        .prepare("SELECT title, original_title FROM work WHERE media_type = ?1 AND status <> 'dropped'")?
+        .prepare("SELECT title, original_title FROM work WHERE (media_type = ?1 OR anime_film AND ?1 IN ('movie', 'anime')) AND status <> 'dropped'")?
         .query_map([works::to_text(&t)], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<Result<_, _>>()?;
     let titles: HashSet<String> = titles.into_iter().flat_map(|(a, b)| [Some(a), b]).flatten().map(|name| alike(&name)).collect();

@@ -7,7 +7,7 @@ use crate::topics::STARTER;
 
 pub const FILE: &str = "mylarplist.db";
 
-pub(crate) const MIGRATIONS: &[&str] = &[include_str!("../migrations/001.sql"), include_str!("../migrations/002.sql"), include_str!("../migrations/003.sql"), include_str!("../migrations/004.sql"), include_str!("../migrations/005.sql"), include_str!("../migrations/006.sql"), include_str!("../migrations/007.sql"), include_str!("../migrations/008.sql"), include_str!("../migrations/009.sql"), include_str!("../migrations/010.sql"), include_str!("../migrations/011.sql"), include_str!("../migrations/012.sql"), include_str!("../migrations/013.sql"), include_str!("../migrations/014.sql"), include_str!("../migrations/015.sql"), include_str!("../migrations/016.sql"), include_str!("../migrations/017.sql"), include_str!("../migrations/018.sql"), include_str!("../migrations/019.sql")];
+pub(crate) const MIGRATIONS: &[&str] = &[include_str!("../migrations/001.sql"), include_str!("../migrations/002.sql"), include_str!("../migrations/003.sql"), include_str!("../migrations/004.sql"), include_str!("../migrations/005.sql"), include_str!("../migrations/006.sql"), include_str!("../migrations/007.sql"), include_str!("../migrations/008.sql"), include_str!("../migrations/009.sql"), include_str!("../migrations/010.sql"), include_str!("../migrations/011.sql"), include_str!("../migrations/012.sql"), include_str!("../migrations/013.sql"), include_str!("../migrations/014.sql"), include_str!("../migrations/015.sql"), include_str!("../migrations/016.sql"), include_str!("../migrations/017.sql"), include_str!("../migrations/018.sql"), include_str!("../migrations/019.sql"), include_str!("../migrations/020.sql"), include_str!("../migrations/021.sql")];
 pub const LATEST: usize = MIGRATIONS.len();
 
 #[derive(Debug, thiserror::Error)]
@@ -412,6 +412,30 @@ mod tests {
         let passes: Vec<(u32, Option<u32>)> = conn.prepare("SELECT done, minutes FROM pass ORDER BY id").unwrap().query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect();
         assert_eq!(passes, [(320, None), (12, None)]);
         assert!(conn.execute("UPDATE pass SET minutes = 0", []).is_err());
+    }
+
+    #[test]
+    fn migration_020_marks_the_anime_films_and_asks_again_only_for_the_movies_that_may_be_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = open_with(dir.path(), &MIGRATIONS[..19]).unwrap();
+        conn.execute_batch(
+            r#"INSERT INTO work (id, media_type, title, status, score, added_on, changed_at, source, fetched_at, checked_at) VALUES
+               (1, 'anime', 'A film', 'finished', 95, '2026-01-01', '2026-01-02 10:00:00', 'kitsu', '2026-01-03 10:00:00', '2026-01-04 10:00:00'),
+               (2, 'anime', 'A series', 'finished', 90, '2026-01-01', '2026-01-02 10:00:00', 'kitsu', '2026-01-03 10:00:00', '2026-01-04 10:00:00'),
+               (3, 'movie', 'Japanese', 'finished', 80, '2026-01-01', '2026-01-02 10:00:00', 'imdb', '2026-01-03 10:00:00', '2026-01-04 10:00:00'),
+               (4, 'movie', 'In English', 'finished', 70, '2026-01-01', '2026-01-02 10:00:00', 'tmdb', '2026-01-03 10:00:00', '2026-01-04 10:00:00'),
+               (5, 'movie', 'No facts', 'dropped', NULL, '2026-01-01', '2026-01-02 10:00:00', 'imdb', '2026-01-03 10:00:00', '2026-01-04 10:00:00'),
+               (6, 'movie', 'By hand', 'planned', NULL, '2026-01-01', '2026-01-02 10:00:00', NULL, NULL, NULL);
+             INSERT INTO work_extra (work_id, kind, source, json, fetched_on) VALUES
+               (1, 'facts', 'kitsu', '[{"key":"format","value":"Movie"}]', '2026-01-03'), (2, 'facts', 'kitsu', '[{"key":"format","value":"TV"}]', '2026-01-03'),
+               (3, 'facts', 'tmdb', '[{"key":"runtime","value":"84 min"},{"key":"language","value":"ja"}]', '2026-01-03'), (4, 'facts', 'tmdb', '[{"key":"language","value":"en"}]', '2026-01-03');"#,
+        )
+        .unwrap();
+        migrate(&mut conn, 20).unwrap();
+        let works: Vec<(bool, bool, bool)> = conn.prepare("SELECT anime_film, checked_at IS NULL, fetched_at IS NULL FROM work ORDER BY id").unwrap().query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap().map(Result::unwrap).collect();
+        assert_eq!(works, [(true, false, false), (false, false, false), (false, true, false), (false, false, false), (false, true, true), (false, true, true)]);
+        let kept: (i64, i64) = conn.query_row("SELECT count(*), sum(score) FROM work", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        assert_eq!(kept, (6, 335));
     }
 
     #[test]

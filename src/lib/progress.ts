@@ -1,4 +1,4 @@
-import { AT_ONCE, KINDS, type Unit } from "./library";
+import { AT_ONCE, KINDS, ofType, type Unit } from "./library";
 import { t } from "./strings";
 import type { MediaType, Settings, Spent, WorkCard } from "./types";
 
@@ -58,7 +58,7 @@ export function timeLeft({ work, left }: Pick<Line, "work" | "left">, s: Setting
 
 /** The works in progress with their numbers. "recent" keeps the order Rust sends. */
 export function progressLines(works: WorkCard[], type: MediaType | "all", order: Order, s: Settings): Line[] {
-  const lines = works.filter((w) => w.status === "in_progress" && (type === "all" || w.media_type === type)).map((work): Line => ({ work, ...numbersOf(work) }));
+  const lines = ofType(works, type).filter((w) => w.status === "in_progress").map((work): Line => ({ work, ...numbersOf(work) }));
   const time = new Map(order === "time" ? lines.map((l) => [l, timeLeft(l, s)]) : []);
   const minutes = (l: Line) => { const x = time.get(l); return x ? x.minutes + x.estimated : l.left === 0 ? 0 : NONE; };
   if (order === "time") lines.sort((a, b) => minutes(a) - minutes(b) || 0); // Infinity less itself is no number

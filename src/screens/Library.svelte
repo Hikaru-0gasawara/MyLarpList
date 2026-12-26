@@ -1,9 +1,11 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
-  import { colorOf, filterWorks, flip, STATUSES, statusCounts, statusName, tagChoices, topicChoices, workTopics, type Filters } from "../lib/library";
-  import { arrive, glideAll, leave } from "../lib/motion";
+  import { colorOf, filterWorks, flip, ofType, STATUSES, statusCounts, statusName, tagChoices, topicChoices, typeName, workTopics, type Filters } from "../lib/library";
+  import { arrive, fold, glideAll, leave, unfold } from "../lib/motion";
   import Cover from "../lib/parts/Cover.svelte";
   import FilterButton from "../lib/parts/FilterButton.svelte";
+  import FolderForm from "../lib/parts/FolderForm.svelte";
+  import FolderTile from "../lib/parts/FolderTile.svelte";
   import FilterDialog, { type Group } from "../lib/parts/FilterDialog.svelte";
   import Icon, { type IconName } from "../lib/parts/Icon.svelte";
   import PageTitle from "../lib/parts/PageTitle.svelte";
@@ -12,13 +14,26 @@
   import StateMark from "../lib/parts/StateMark.svelte";
   import TagBar from "../lib/parts/TagBar.svelte";
   import UsedFilters from "../lib/parts/UsedFilters.svelte";
-  import { app, go, openAdd, PAGE, shownWorks } from "../lib/state.svelte";
+  import { placeOf } from "../lib/folders";
+  import { app, go, openAdd, openType, PAGE, shownWorks } from "../lib/state.svelte";
   import { t } from "../lib/strings";
   import { tierOf } from "../lib/tier";
+  import type { Folder } from "../lib/types";
 
   const f = $derived(app.filters);
-  const shown = $derived(shownWorks());
-  const works = $derived(filterWorks(shown, f, app.settings));
+  const mine = $derived(shownWorks());
+  // The Folders stand before the works of their type, which leave the page for them. With a status or a filter it is one list again: what is looked for does not hide in a Folder.
+  const here = $derived(app.folders.filter((x) => placeOf(x) === f.type));
+  const folder = $derived(app.route.screen === "library" ? here.find((x) => app.route.screen === "library" && x.id === app.route.folder) : undefined);
+  const isIn = (x: Folder) => ofType(mine, f.type).filter((w) => w.folders.includes(x.id));
+  const plain = $derived(!folder && f.status === "all" && !f.topics.length && !f.tags.length && !f.tier);
+  const folders = $derived(plain ? here : []);
+  const shown = $derived(folder ? isIn(folder) : mine);
+  const works = $derived.by(() => {
+    const found = filterWorks(shown, f, app.settings);
+    return folders.length ? found.filter((w) => !folders.some((x) => w.folders.includes(x.id))) : found;
+  });
+  let form = $state<FolderForm>();
   const drawn = $derived(works.slice(0, app.limit));
   let list = $state<HTMLElement>(); // where they are drawn
   $effect.pre(() => {
@@ -26,7 +41,7 @@
     glideAll(untrack(() => list));
   });
   const counts = $derived(statusCounts(shown, f, app.settings));
-  const anyOfType = $derived(shown.some((w) => f.type === "all" || w.media_type === f.type));
+  const anyOfType = $derived(ofType(mine, f.type).length > 0);
 
   const tierName = $derived(app.settings.tiers.find((x) => x.key === f.tier)?.name ?? "");
   const SORTS = Object.entries(t.library.sorts) as [Filters["sort"], string][];
@@ -77,11 +92,11 @@
 {/snippet}
 {#snippet statuses(picked?: () => void)}
   {#each ["all", ...STATUSES] as const as status (status)}
-    <button aria-pressed={f.status === status} onclick={() => (filter({ status }), picked?.())}>{@render oneStatus(status)}</button>
+    <button aria-pressed={f.status === status} data-drop={status === "all" ? undefined : status} onclick={() => (filter({ status }), picked?.())}>{@render oneStatus(status)}</button>
   {/each}
 {/snippet}
 
-<PageTitle name={t.types[f.type].many} />
+<PageTitle name={folder?.name ?? t.types[f.type].many} />
 
 {#if !anyOfType}
   <div class="empty">
@@ -96,6 +111,13 @@
     {/if}
   </div>
 {:else}
+  {#if folder}
+    <div class="inside" in:unfold out:fold>
+      <button class="btn" data-drop="out" aria-label={t.folders.backTo(t.types[f.type].many)} title={t.folders.backTo(t.types[f.type].many)} onclick={() => openType(f.type)}><Icon name="back" />{t.types[f.type].many}</button>
+      <h2>{folder.name}</h2>
+      <button class="btn" onclick={() => form?.show(folder)}><Icon name="edit" />{t.folders.editShort}</button>
+    </div>
+  {/if}
   <div class="tools">
     <!-- One of the two is drawn: all of them in a line, or, where they would not fit beside the rest, the one in use, which opens the others. -->
     <div class="seg status" role="group" aria-label={t.library.status}>{@render statuses()}</div>
@@ -119,6 +141,7 @@
           <button aria-pressed={f.view === view} aria-label={name} title={name} onclick={() => filter({ view })}><Icon name={DRAWN[view]} /></button>
         {/each}
       </div>
+      {#if !folder}<button class="btn sq" aria-label={t.folders.new} title={t.folders.new} aria-haspopup="dialog" onclick={() => form?.show()}><Icon name="folder_new" /></button>{/if}
       <button class="btn main add" onclick={() => openAdd(f.type)}><Icon name="plus" /><span>{t.add.button}</span></button>
     </div>
   </div>
@@ -127,13 +150,22 @@
     {#key f.tags[0]}<TagBar name={f.tags[0]} />{/key}
   {/if}
 
-  {#if !works.length}
+  <!-- Among the covers when they are as large as a Folder, and otherwise in a row of their own. -->
+  {#snippet drawers()}{#each folders as x (x.id)}<div out:leave><FolderTile folder={x} works={isIn(x)} /></div>{/each}{/snippet}
+  {#if folders.length && f.view !== "covers"}<div class="posters apart">{@render drawers()}</div>{/if}
+  {#if folder && !shown.length}
+    <div class="empty">
+      <Icon name="folder" />
+      <p>{t.folders.empty}</p>
+      <button class="btn main" onclick={() => form?.show(folder)}>{t.folders.chooseWorks}</button>
+    </div>
+  {:else if !works.length && !folders.length}
     <div class="empty">
       <Icon name="search" />
       <p>{t.library.noMatch}</p>
       <button class="btn" onclick={clear}>{t.library.clear}</button>
     </div>
-  {:else if f.view === "table"}
+  {:else if f.view === "table" && works.length}
     <div class="sheet">
       <table>
         <thead>
@@ -147,12 +179,12 @@
             <th scope="col">{columns.score}</th>
           </tr>
         </thead>
-        <tbody bind:this={list}>
+        <tbody bind:this={list} data-carry>
           {#each drawn as w (w.id)}
             <tr in:arrive={{ opacity: 0, translate: "0 10px" }}>
               <td><span class="thumb"><Cover work={w} thumb /></span></td>
               <th scope="row"><button data-work={w.id} onclick={() => go({ screen: "work", id: w.id })}>{w.title}</button></th>
-              <td class="type">{t.types[w.media_type].one}</td>
+              <td class="type">{typeName(w)}</td>
               <td class="year">{w.year}</td>
               <td class="topics">{workTopics(w)}</td>
               <td class="state"><StateMark status={w.status} type={w.media_type} /> {statusName(w.status, w.media_type)}</td>
@@ -163,13 +195,18 @@
       </table>
     </div>
   {:else}
-    <div class={f.view === "wall" ? "wall" : "posters"} bind:this={list}>
-      {#each drawn as work (work.id)}<div out:leave><Poster {work} wall={f.view === "wall"} badge={f.status === "all"} /></div>{/each}
+    <div class={f.view === "wall" ? "wall" : "posters"} bind:this={list} data-carry>
+      {#if f.view === "covers"}{@render drawers()}{/if}
+      {#each drawn as work (work.id)}<div out:leave><Poster {work} wall={f.view === "wall"} badge /></div>{/each}
     </div>
   {/if}
+  <FolderForm bind:this={form} type={f.type} />
 {/if}
 
 <style>
+  .apart{margin-bottom:calc(26px*var(--space))}
+  .inside{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin-bottom:14px}
+  h2{margin:0;font:700 1.7em/1.15 var(--num);letter-spacing:-.015em;color:var(--ink);overflow-wrap:anywhere}
   .tools,.right{display:flex;flex-wrap:wrap;align-items:center;gap:10px 8px}
   .tools{position:relative;z-index:6;container-type:inline-size;margin-bottom:18px} /* over the covers, for what opens from it */
   .right{margin-left:auto}

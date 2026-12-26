@@ -2,7 +2,7 @@
   import { tick, untrack } from "svelte";
   import * as api from "../api";
   import { isPastDay } from "../dates";
-  import { onTypes, sameText, STATUSES, statusName, workMeta } from "../library";
+  import { ofType, onTypes, sameText, STATUSES, statusName, workMeta } from "../library";
   import { app, fail, go, sentence, shownWorks, type AddFields } from "../state.svelte";
   import { t } from "../strings";
   import type { MediaType, NewWork, Work } from "../types";
@@ -36,7 +36,7 @@
   const titleNow = $derived(f.title ?? title.trim());
   const types = $derived(onTypes(app.settings));
   const typeNow = $derived(f.type ?? (type === "all" ? (types[0] ?? "movie") : type));
-  const twins = $derived(work ? [] : shownWorks().filter((w) => w.media_type === typeNow && sameText(w.title, titleNow)));
+  const twins = $derived(work ? [] : ofType(shownWorks(), typeNow).filter((w) => sameText(w.title, titleNow)));
   const twin = $derived(twins.find((w) => `${w.year}` === f.year.trim()) ?? twins[0]);
 
   api.listTopics().then((topics) => (all = topics), fail);

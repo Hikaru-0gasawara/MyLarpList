@@ -17,6 +17,7 @@ beforeEach(async () => {
   vi.mocked(api.listWorks).mockResolvedValue(WORKS);
   vi.mocked(api.getSettings).mockResolvedValue(LIBRARY);
   vi.mocked(api.listTags).mockResolvedValue([]);
+  vi.mocked(api.listFolders).mockResolvedValue([]);
   await start();
   render(TopBar);
 });

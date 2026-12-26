@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { searchWorks } from "../../lib/library";
+  import { ofType, searchWorks } from "../../lib/library";
   import { shownWorks } from "../../lib/state.svelte";
   import { t } from "../../lib/strings";
   import type { OwnCinema } from "../../lib/types";
@@ -13,7 +13,7 @@
   // Those that are there come first, as they were when the list was drawn: a row does not run away from the mouse.
   let first = $state.raw(untrack(() => cinema.works));
   const movies = $derived.by(() => {
-    const all = shownWorks().filter((w) => w.media_type === "movie" && (w.status !== "dropped" || first.includes(w.id)));
+    const all = ofType(shownWorks(), "movie").filter((w) => w.status !== "dropped" || first.includes(w.id));
     const found = text.trim() ? searchWorks(all, text, "all") : all;
     return [...found.filter((w) => first.includes(w.id)), ...found.filter((w) => !first.includes(w.id))].slice(0, MOST);
   });

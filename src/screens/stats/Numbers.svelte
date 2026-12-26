@@ -7,7 +7,7 @@
   import { streakDays, timeOf, type Entry } from "../../lib/stats";
   import { t } from "../../lib/strings";
   import { scoreText } from "../../lib/tier";
-  import type { Stats, WorkCard } from "../../lib/types";
+  import type { MediaType, Stats, WorkCard } from "../../lib/types";
   import Icon, { type IconName } from "../../lib/parts/Icon.svelte";
   import Average from "./Average.svelte";
   import Completion from "./Completion.svelte";
@@ -17,8 +17,8 @@
   import TipBubble from "./TipBubble.svelte";
 
   // The numbers that are read first. Each is a button that opens a window with what is behind it, but the busiest day, which says all it has: the other days are in Activity trends.
-  // `works`: every work of the type that is shown, whatever the time range. `range` is the name of the time range, `when` says it in a sentence, and `against` names the year before: "2025".
-  let { stats, list, works, range, when, against }: { stats: Stats; list: Entry[]; works: WorkCard[]; range: string; when: string; against: string } = $props();
+  // `works`: every work of the `type` that is shown, whatever the time range. `range` is the name of the time range, `when` says it in a sentence, and `against` names the year before: "2025".
+  let { stats, list, works, type, range, when, against }: { stats: Stats; list: Entry[]; works: WorkCard[]; type: MediaType | "all"; range: string; when: string; against: string } = $props();
   const id = $props.id();
   const n = $derived(stats.numbers);
   const s = t.stats.numbers;
@@ -64,7 +64,7 @@
       <div class="in">
         <div class="top"><Head id="{id}-t" icon={tile.icon} hue={tile.hue} title={tile.name} hint={tile.hint ?? ""} /></div>
         {#if open === "daily"}<Daily {list} days={n.days} />
-        {:else if open === "completion"}<Completion {works} numbers={n} {when} {against} />
+        {:else if open === "completion"}<Completion {works} {type} numbers={n} {when} {against} />
         {:else if open === "average"}<Average {stats} {works} {against} />
         {:else}<Streaks {stats} {range} />{/if}
         <button class="x" aria-label={s.close} title={s.close} onclick={() => dialog?.close()}><Icon name="close" /></button>

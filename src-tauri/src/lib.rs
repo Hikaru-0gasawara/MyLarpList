@@ -9,6 +9,7 @@ pub mod commands;
 pub mod covers;
 pub mod db;
 pub mod discover;
+pub mod folders;
 pub mod found;
 pub mod import;
 pub mod journal;
@@ -183,6 +184,12 @@ pub fn run() {
             commands::releases,
             commands::released,
             commands::cinemas,
+            commands::list_folders,
+            commands::save_folder,
+            commands::put_in_folder,
+            commands::delete_folder,
+            commands::set_folder_cover,
+            commands::remove_folder_cover,
             commands::list_own_cinemas,
             commands::add_own_cinema,
             commands::rename_own_cinema,

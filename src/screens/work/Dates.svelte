@@ -3,6 +3,7 @@
   import * as api from "../../lib/api";
   import { canCount, entriesOf, plus, sayWhat, sayWhen, sayWho } from "../../lib/calendar";
   import { today } from "../../lib/dates";
+  import { isOf } from "../../lib/library";
   import LastDay from "../../lib/parts/LastDay.svelte";
   import ScheduleForm from "../../lib/parts/ScheduleForm.svelte";
   import ScheduleRow from "../../lib/parts/ScheduleRow.svelte";
@@ -32,7 +33,7 @@
     work; // so may a Sync, and a change of Status takes them away
     if (canCount()) untrack(() => void read());
   });
-  const isMovie = untrack(() => work.media_type === "movie");
+  const isMovie = untrack(() => isOf(work, "movie"));
   if (isMovie) void ownCinemas().catch(fail);
   const cinemas = $derived(isMovie ? ownHere() : []);
 
@@ -66,7 +67,7 @@
     <h2 tabindex="-1" bind:this={heading}>{x.ofWork}</h2>
     <div class="panel">
       {#if next}<p>{x.next(sayWhen(next, app.settings))} <span class="dim">{sayWhat(next)}, {sayWho(next, today())}</span></p>{/if}
-      {#if work.media_type === "movie"}<LastDay id="{uid}-until" value={work.theaters_until} onsave={saveUntil} />{/if}
+      {#if isMovie}<LastDay id="{uid}-until" value={work.theaters_until} onsave={saveUntil} />{/if}
       {#if cinemas.length}
         <fieldset>
           <legend>{t.theaters.shownIn}</legend>

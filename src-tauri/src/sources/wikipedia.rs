@@ -596,6 +596,10 @@ fn record(f: &dyn Fetch, t: MediaType, id: &str, entity: &Value) -> Result<Detai
     let told = people(f, t, entity)?;
     let (mut extras, mut known) = (told.people, told.facts);
     (d.creator, d.genres) = (told.creator, told.genres);
+    // "Anime film" is a class there, and often no genre.
+    if t == MediaType::Movie && claims(entity, "P31").any(|c| id_of(value(c)) == Some("Q20650540")) {
+        d.genres.push("Anime".into());
+    }
     if let Some(title) = page_in(entity, "en").filter(|_| matches!(t, MediaType::Game | MediaType::Music)) {
         let boxes = boxes(f, t, title)?;
         if d.creator.is_empty() {

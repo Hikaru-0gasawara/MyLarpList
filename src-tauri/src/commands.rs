@@ -21,6 +21,7 @@ use crate::stats::{self, Period, Stats};
 use crate::works::{self, MediaType, NewWork, Picture, Status, Work, WorkCard, WorkEdit};
 use crate::cinemas::{self, Playing};
 use crate::collections::{self, CollectionCard};
+use crate::folders::{self, Folder, Look};
 use crate::own_cinemas::{self, OwnCinema};
 use crate::tags::{self, Tag};
 use std::sync::Arc;
@@ -896,6 +897,41 @@ pub async fn cinemas(state: State<'_, AppState>, city: Option<String>, again: bo
 #[tauri::command]
 pub async fn list_own_cinemas(state: State<'_, AppState>) -> Result<Vec<OwnCinema>, String> {
     own_cinemas_after(&state, |_| Ok(()))
+}
+
+#[tauri::command]
+pub async fn list_folders(state: State<'_, AppState>) -> Result<Vec<Folder>, String> {
+    with(&state, |c| folders::list(c).map_err(text))
+}
+
+/// Without `id`, a new one among the works of `media_type`, or among everything. Answers its number.
+#[tauri::command]
+pub async fn save_folder(state: State<'_, AppState>, id: Option<i64>, media_type: Option<works::MediaType>, look: Look, works: Vec<i64>) -> Result<i64, String> {
+    with(&state, |c| folders::save(c, id, media_type, &look, &works).map_err(text))
+}
+
+#[tauri::command]
+pub async fn put_in_folder(state: State<'_, AppState>, id: i64, work_id: i64, on: bool) -> Result<(), String> {
+    with(&state, |c| folders::put(c, id, work_id, on).map_err(text))
+}
+
+#[tauri::command]
+pub async fn delete_folder(state: State<'_, AppState>, id: i64) -> Result<(), String> {
+    with(&state, |c| folders::delete(c, &state.data_dir, id).map_err(text))
+}
+
+/// The bytes come as they are, with the number of the Folder in a header.
+#[tauri::command]
+pub async fn set_folder_cover(state: State<'_, AppState>, request: tauri::ipc::Request<'_>) -> Result<(), String> {
+    let id = request.headers().get("folder").and_then(|h| h.to_str().ok()).and_then(|h| h.parse::<i64>().ok());
+    let (tauri::ipc::InvokeBody::Raw(bytes), Some(id)) = (request.body(), id) else { return Err("The picture could not be read.".into()) };
+    with(&state, |c| folders::set_cover(c, &state.data_dir, id, Some(bytes), now()).map_err(text))
+}
+
+/// It is drawn from what is in it again.
+#[tauri::command]
+pub async fn remove_folder_cover(state: State<'_, AppState>, id: i64) -> Result<(), String> {
+    with(&state, |c| folders::set_cover(c, &state.data_dir, id, None, now()).map_err(text))
 }
 
 /// Every change of the cinemas that the person writes answers with all of them as they are now.

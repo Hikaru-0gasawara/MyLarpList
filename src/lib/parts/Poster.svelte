@@ -14,7 +14,7 @@
   import StateMark from "./StateMark.svelte";
 
   // `wall`: only the cover, with the text on top of it on hover and focus. In a row, `tab` is its tabindex and `i` its place (see lib/roving.ts).
-  // `badge`: the ribbon of the status on the cover, wherever works of several statuses, or of none, stand together.
+  // `badge`: the ribbon of the status on the cover, which changes it (see StateByHand).
   // `progress`: how far it is under the cover, in place of its type and year. `rated`: what most people think, for a work without a score of yours. `next`: how long until something of it comes out, on the cover.
   let { work, wall = false, tab, i, badge = false, progress = false, rated = false, next }: { work: WorkCard; wall?: boolean; tab?: 0 | -1; i?: number; badge?: boolean; progress?: boolean; rated?: boolean; next?: Ahead } = $props();
   const status = $derived(statusName(work.status, work.media_type));
@@ -55,6 +55,10 @@
   /* The cover itself, its focus, its lift and its text are in app.css, shared with FoundPoster. */
   .poster.wall:focus-visible{outline-offset:1px}
   .art :global(.plate){position:absolute;right:8px;bottom:8px;height:28px;min-width:40px;font-size:16px;box-shadow:0 2px 8px #0009}
+  /* Over the text of a wall, and easier to hit than it looks. It comes down a little under the pointer. */
+  .art :global(.ribbon){z-index:1;transform-origin:50% 0;transition:scale .3s var(--spring)}
+  .art :global(.ribbon)::before{content:"";position:absolute;inset:0 -8px -8px}
+  .art :global(.ribbon:hover){scale:1.16}
   /* A drawn cover's title starts under the ribbon, so that the ribbon does not cover it. */
   .badged :global(.drawn > span){top:29cqi}
   .bar{position:absolute;inset:auto 0 0;height:4px;background:#0009}

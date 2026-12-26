@@ -14,13 +14,13 @@
 
 <style>
   .state{display:inline-block;flex:none;vertical-align:-.3em}
-  i{display:grid;place-items:center;width:1.45em;height:1.45em;border-radius:calc(var(--r)*.35);background:var(--b);color:var(--f);transition:background-color .3s,color .3s}
+  i{display:grid;place-items:center;width:1.45em;height:1.45em;border-radius:calc(var(--r)*.35);background:var(--b);color:var(--sign);transition:background-color .3s,color .3s}
   i :global(svg.ic){width:1.05em;height:1.05em;stroke-width:2.4}
-  .planned{--b:var(--st-planned);--f:#fff}
-  .in_progress{--b:var(--st-in-progress);--f:#1d1300}
+  .planned{--b:var(--st-planned);--sign:#fff}
+  .in_progress{--b:var(--st-in-progress);--sign:#1d1300}
   .in_progress i :global(svg.ic){stroke-width:2}
-  .finished{--b:var(--st-finished);--f:#fff}
-  .dropped{--b:var(--st-dropped);--f:#fff}
+  .finished{--b:var(--st-finished);--sign:#fff}
+  .dropped{--b:var(--st-dropped);--sign:#fff}
   /* The shadow is of the shape that is left, which a shadow of the cut one would not be. */
   .ribbon{position:absolute;top:0;right:max(9px,calc(var(--r)*.8));filter:drop-shadow(0 1px 2px #000a)}
   .ribbon i{width:clamp(25px,calc(var(--cover)*.18),34px);height:auto;aspect-ratio:25/35;padding-bottom:18%;border-radius:0;clip-path:polygon(0 0,100% 0,100% 100%,50% 82%,0 100%)}

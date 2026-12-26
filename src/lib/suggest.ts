@@ -1,4 +1,5 @@
 import { mixed } from "./home";
+import { ofType } from "./library";
 import type { Candidate, MediaType, WorkCard } from "./types";
 
 // What Discover suggests, from the scores of the person alone. Rust brings the candidates once a day; the order, the reasons and the warnings are made here, so that a new score changes them at once.
@@ -49,7 +50,7 @@ export function tastes(works: WorkCard[], today: string): Map<string, Taste> {
 export const likedTopics = (taste: Map<string, Taste>) => [...taste].filter(([, x]) => x.likes > 0).sort(([, a], [, b]) => b.likes - a.likes).map(([topic]) => topic);
 
 /** The liked works of a type, the most first: the candidates start from them. */
-export const likedWorks = (works: WorkCard[], type: MediaType) => scoredOf(works.filter((w) => w.media_type === type)).filter((w) => w.score >= LIKED);
+export const likedWorks = (works: WorkCard[], type: MediaType) => scoredOf(ofType(works, type)).filter((w) => w.score >= LIKED);
 
 /** The topics that tell a candidate best: the narrow ones first, with room for a broad one. */
 export function highlights(topics: string[]): string[] {

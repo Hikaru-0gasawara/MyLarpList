@@ -49,6 +49,11 @@
     trash: "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13M10.5 11v5M13.5 11v5",
     sync: "M20 11a8 8 0 00-14.3-4L4 9M4 4v5h5M4 13a8 8 0 0014.3 4L20 15M20 20v-5h-5",
     funnel: "M4 5h16l-6.2 7.4V19l-3.6-2v-4.6z",
+    folder: "M3 6h6.5l2 2.5H21V19H3z",
+    folder_new: "M3 6h6.5l2 2.5H21V19H3zM12 11v5M9.5 13.5h5",
+    heart: "M12 20C5 15 3 12 3 8.8A4.5 4.5 0 0112 7a4.5 4.5 0 019 1.8C21 12 19 15 12 20z",
+    moon: "M20 14.5A8.5 8.5 0 119.5 4 7 7 0 0020 14.5z",
+    bolt: "M13 3L5 13.5h6L10 21l9-11h-6.5z",
     // Two of the ways to see the library; the third is `all`.
     wall: "M4 4h16v16H4zM9.3 4v16M14.7 4v16M4 12h16",
     table: "M4 6h16M4 12h16M4 18h16",

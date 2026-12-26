@@ -360,7 +360,7 @@ fn each_once(mut ids: Vec<i64>) -> Vec<i64> {
     ids
 }
 
-/// A live Source's answer. `before`: what the search asked until then (the Catalog, when it was searched). Japanese animation is left out while the anime type is on. A failure is said in `problem`, which names the Source.
+/// A live Source's answer. `before`: what the search asked until then (the Catalog, when it was searched). The series that are Japanese animation are left out while the anime type is on. A failure is said in `problem`, which names the Source.
 pub fn finish_search(conn: &Connection, mut before: Vec<String>, asked: &Asked, result: Result<(Vec<Found>, bool), NetError>, anime_on: bool, now: NaiveDateTime) -> Result<SearchReply, SourceError> {
     before.push(asked.source().to_owned());
     let (found, more) = match result.map_err(|e| named_failure(conn, asked.def, e, now)) {
@@ -377,7 +377,7 @@ pub fn finish_search(conn: &Connection, mut before: Vec<String>, asked: &Asked, 
         .filter(|f| {
             let work = have.get(&(f.source.clone(), f.code.clone()));
             in_list.extend(work);
-            work.is_none() && !(anime_on && f.anime_like)
+            work.is_none() && !(anime_on && f.only_anime())
         })
         .collect();
     Ok(SearchReply { source: Some(asked.source()), catalog: false, found, in_list: each_once(in_list), more, asked: before, problem: None })
@@ -550,7 +550,7 @@ pub fn run_popular(f: &dyn Fetch, catalogs: &Catalogs, settings: &Settings, aske
     (reply, None)
 }
 
-/// The list as the screen gets it. A failed call is said in `problem`, and its refused key is marked. Japanese animation is left out while the anime type is on.
+/// The list as the screen gets it. A failed call is said in `problem`, and its refused key is marked. The series that are Japanese animation are left out while the anime type is on.
 pub fn finish_popular(conn: &Connection, mut reply: DiscoverReply, failed: Option<(Asked, NetError)>, anime_on: bool, now: NaiveDateTime) -> Result<DiscoverReply, SourceError> {
     if let Some((asked, e)) = failed {
         match named_failure(conn, asked.def, e, now) {
@@ -559,7 +559,7 @@ pub fn finish_popular(conn: &Connection, mut reply: DiscoverReply, failed: Optio
             e => reply.problem = Some(e.to_string()),
         }
     }
-    reply.found.retain(|f| !(anime_on && f.anime_like));
+    reply.found.retain(|f| !(anime_on && f.only_anime()));
     topics::known(conn, reply.found.iter_mut())?;
     Ok(reply)
 }
@@ -1445,13 +1445,12 @@ mod tests {
     }
 
     #[test]
-    fn japanese_animation_leaves_the_popular_movies_only_while_anime_has_its_own_list() {
+    fn an_anime_film_stays_among_the_popular_movies_while_anime_has_its_own_list() {
         let (_d, conn, vault) = setup();
         vault.set("tmdb", TMDB_KEY).unwrap();
         let rec = Recorded::new(&[(TMDB_POPULAR, 200, Some("tmdb-search-movie.json"))]);
         let titles = || popular(&conn, &vault, &no_catalogs(), &rec, Movie, None, 1).unwrap().found.into_iter().map(|f| f.title).collect::<Vec<_>>();
-        assert_eq!(titles(), ["The Matrix"]);
-        change(&conn, |s| s.menu_types.iter_mut().filter(|x| x.key == "anime").for_each(|x| x.shown = false));
+        assert!(hides_anime(&conn, &vault, &settings(&conn)).unwrap());
         assert_eq!(titles(), ["The Matrix", "Spirited Away"]);
     }
 

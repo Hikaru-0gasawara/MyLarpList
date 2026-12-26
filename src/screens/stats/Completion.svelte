@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import { STATUSES, statusName, TYPES, workMeta } from "../../lib/library";
+  import { ofType, STATUSES, statusName, TYPES, workMeta } from "../../lib/library";
   import Cover from "../../lib/parts/Cover.svelte";
   import Icon from "../../lib/parts/Icon.svelte";
   import StateMark from "../../lib/parts/StateMark.svelte";
@@ -11,7 +11,7 @@
   import type { MediaType, Stats, Status, WorkCard } from "../../lib/types";
 
   // How much of the list is over, and title by title what is left. It is how things are now: only the line about what was finished is of the time range.
-  let { works, numbers, when, against }: { works: WorkCard[]; numbers: Stats["numbers"]; when: string; against: string } = $props();
+  let { works, type, numbers, when, against }: { works: WorkCard[]; type: MediaType | "all"; numbers: Stats["numbers"]; when: string; against: string } = $props();
   const x = t.stats.completion;
   const n = t.stats.numbers;
   const of = (list: WorkCard[], s: Status) => list.filter((w) => w.status === s).length;
@@ -19,7 +19,7 @@
   const finished = $derived(of(works, "finished"));
   const gap = $derived(numbers.finished_before === null ? null : numbers.finished - numbers.finished_before);
   const types = $derived(
-    TYPES.map((type) => ({ type, list: works.filter((w) => w.media_type === type) }))
+    (type === "all" ? TYPES : [type]).map((type) => ({ type, list: ofType(works, type) }))
       .filter((r) => r.list.length)
       .map((r) => ({ ...r, done: of(r.list, "finished") }))
       .sort((a, b) => b.list.length - a.list.length),

@@ -83,7 +83,7 @@ fn time(s: Option<String>) -> rusqlite::Result<Option<String>> {
 fn infos(conn: &Connection, types: &[MediaType]) -> Result<HashMap<i64, Info>, Error> {
     let mut stmt = conn.prepare(
         "SELECT id, media_type, title, cover, total, score, review,
-                (SELECT max(on_date) FROM event WHERE work_id = work.id AND kind = 'reviewed')
+                (SELECT max(on_date) FROM event WHERE work_id = work.id AND kind = 'reviewed'), anime_film
          FROM work",
     )?;
     let rows = stmt.query_map([], |r| {
@@ -96,12 +96,12 @@ fn infos(conn: &Connection, types: &[MediaType]) -> Result<HashMap<i64, Info>, E
             review: r.get(6)?,
             last_review: r.get::<_, Option<String>>(7)?.map(day).transpose()?,
         };
-        Ok((r.get(0)?, info))
+        Ok((r.get(0)?, info, r.get(8)?))
     })?;
     let mut out = HashMap::new();
     for row in rows {
-        let (id, info) = row?;
-        if types.contains(&info.media_type) {
+        let (id, info, anime_film) = row?;
+        if types.iter().any(|t| info.media_type.is_in(anime_film, *t)) {
             out.insert(id, info);
         }
     }
@@ -414,6 +414,11 @@ mod tests {
         let next = page(&c, &[MediaType::Movie], Some(d(2)), 2).unwrap();
         assert_eq!(days(&next), [d(1)]);
         assert_eq!(days(&page(&c, &[MediaType::Movie], Some(d(3)), 5).unwrap()), [d(3), d(1)]); // `until` is included
+        // An anime film is in both, and once in all.
+        c.execute("UPDATE work SET anime_film = 1 WHERE id = ?1", [m]).unwrap();
+        let anime = page(&c, &[MediaType::Anime], None, 5).unwrap();
+        assert_eq!((days(&anime), &anime), (vec![d(5), d(3), d(1)], &page(&c, &[MediaType::Movie], None, 5).unwrap()));
+        assert_eq!(page(&c, &[MediaType::Movie, MediaType::Anime], None, 5).unwrap(), anime);
     }
 
     #[test]

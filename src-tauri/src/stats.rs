@@ -241,7 +241,9 @@ fn groups(rows: &BTreeMap<String, Vec<u8>>, least: usize) -> Vec<Group> {
 }
 
 pub fn compute(conn: &Connection, types: &[MediaType], period: Period, today: NaiveDate) -> Result<Stats, Error> {
-    let cards: Vec<WorkCard> = works::list(conn)?.into_iter().filter(|c| types.contains(&c.media_type)).collect();
+    let cards: Vec<WorkCard> = works::list(conn)?.into_iter().filter(|c| types.iter().any(|t| c.media_type.is_in(c.anime_film, *t))).collect();
+    // The type each one counts under where they are told apart: its own, or the one it is here for, so that an anime film counts once.
+    let under = |c: &WorkCard| if types.contains(&c.media_type) { c.media_type } else { types.iter().copied().find(|t| c.media_type.is_in(c.anime_film, *t)).unwrap_or(c.media_type) };
     let index: HashMap<i64, usize> = cards.iter().enumerate().map(|(i, c)| (c.id, i)).collect();
     let now = span(period, today);
 
@@ -339,8 +341,8 @@ pub fn compute(conn: &Connection, types: &[MediaType], period: Period, today: Na
             active.entry(on).or_default().push(f.w);
         }
     }
-    let streak_of = |of: Option<MediaType>| streak(active.iter().filter(|(_, ws)| of.is_none_or(|m| ws.iter().any(|w| cards[*w].media_type == m))).map(|(d, _)| *d), now, today);
-    let mut streaks: Vec<(MediaType, Streak)> = MediaType::ALL.iter().map(|m| (*m, streak_of(Some(*m)))).filter(|(_, s)| *s != Streak::default()).collect();
+    let streak_of = |of: Option<MediaType>| streak(active.iter().filter(|(_, ws)| of.is_none_or(|m| ws.iter().any(|w| cards[*w].media_type.is_in(cards[*w].anime_film, m)))).map(|(d, _)| *d), now, today);
+    let mut streaks: Vec<(MediaType, Streak)> = MediaType::ALL.iter().filter(|m| types.contains(m)).map(|m| (*m, streak_of(Some(*m)))).filter(|(_, s)| *s != Streak::default()).collect();
     streaks.sort_by_key(|(_, s)| Reverse((s.current.map(length), s.best.map(length))));
     let began = now.from.or_else(|| active.keys().next().copied());
     let went_by = began.map_or(0, |from| length((from, now.to.map_or(today, |to| to.min(today)))).max(0) as u32);
@@ -366,7 +368,7 @@ pub fn compute(conn: &Connection, types: &[MediaType], period: Period, today: Na
     let finished = fins.iter().filter(|f| now.has_or_undated(f.on)).count() as u32;
     let mut by_type: Vec<(MediaType, u32)> = MediaType::ALL
         .iter()
-        .map(|m| (*m, fins.iter().filter(|f| cards[f.w].media_type == *m && now.has_or_undated(f.on)).count() as u32))
+        .map(|m| (*m, fins.iter().filter(|f| under(&cards[f.w]) == *m && now.has_or_undated(f.on)).count() as u32))
         .filter(|(_, n)| *n > 0)
         .collect();
     by_type.sort_by_key(|(_, n)| Reverse(*n));
@@ -416,7 +418,7 @@ pub fn compute(conn: &Connection, types: &[MediaType], period: Period, today: Na
         if !c.creator.trim().is_empty() {
             creators.entry(c.creator.trim().to_owned()).or_insert_with(Vec::new).push(score);
         }
-        kinds.entry(to_text(&c.media_type)).or_insert_with(Vec::new).push(score);
+        kinds.entry(to_text(&under(c))).or_insert_with(Vec::new).push(score);
         if let Some(y) = c.year {
             decades.entry(y.div_euclid(10) * 10).or_insert_with(Vec::new).push(score);
         }
@@ -874,6 +876,23 @@ mod tests {
         assert_eq!((s.years.clone(), s.numbers.finished, s.numbers.average, s.numbers.active_days), (vec![2026, 2025], 1, Some(80.0), 2));
         assert_eq!((s.scores[80], s.scores[60], s.when.iter().flatten().sum::<u32>(), s.months.iter().map(|b| b.works.len() as u32).sum::<u32>()), (1, 0, 1, 1));
         assert_eq!((s.pile.finished, s.highlights.first.unwrap().work.id, s.groups.types.len(), s.days.len()), (1, m, 1, 1));
+    }
+
+    #[test]
+    fn an_anime_film_counts_among_the_movies_and_among_the_anime_and_once_in_all() {
+        use MediaType::{Anime, Movie};
+        let (_d, mut c) = setup();
+        let film = finished(&mut c, Anime, "Your Name.", Some("2026-03-01"), Some(95));
+        finished(&mut c, Anime, "Haikyu!!", Some("2026-03-02"), Some(90));
+        finished(&mut c, Movie, "Heat", Some("2026-03-03"), Some(80));
+        c.execute("UPDATE work SET anime_film = 1 WHERE id = ?1", [film]).unwrap();
+        let of = |types: &[MediaType]| {
+            let s = compute(&c, types, Period::ThisYear, d("2026-12-05")).unwrap();
+            (s.numbers.finished, s.finished_by_type, s.groups.types.into_iter().map(|g| (g.name, g.scores.len())).collect::<Vec<_>>(), s.streaks.iter().map(|x| (x.0, x.1.best.map(|(a, b)| (b - a).num_days() + 1))).collect::<Vec<_>>())
+        };
+        assert_eq!(of(&[Movie]), (2, vec![(Movie, 2)], vec![("movie".into(), 2)], vec![(Movie, Some(1))]));
+        assert_eq!(of(&[Anime]), (2, vec![(Anime, 2)], vec![("anime".into(), 2)], vec![(Anime, Some(2))]));
+        assert_eq!(of(&[Movie, Anime]), (3, vec![(Anime, 2), (Movie, 1)], vec![("anime".into(), 2), ("movie".into(), 1)], vec![(Anime, Some(2)), (Movie, Some(1))]));
     }
 
     #[test]

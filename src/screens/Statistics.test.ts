@@ -60,6 +60,7 @@ beforeEach(async () => {
   vi.mocked(api.boot).mockResolvedValue({ problem: null, backup_problem: null, covers_dir: "C:\covers", version: "0.1.0" });
   vi.mocked(api.getSettings).mockResolvedValue(LIBRARY); // the Journal is hidden in the menu
   vi.mocked(api.listTags).mockResolvedValue([]);
+  vi.mocked(api.listFolders).mockResolvedValue([]);
   vi.mocked(api.listWorks).mockResolvedValue([card("Heat", { score: 92 })]);
   vi.mocked(api.getStats).mockResolvedValue(structuredClone(STATS));
   await start();
@@ -565,4 +566,13 @@ test("a time range that cannot be read does not show the numbers of the one befo
   await showIt();
   expect(await screen.findByText(t.stats.failed)).toBeTruthy();
   expect(screen.queryByRole("region", { name: t.stats.content.title })).toBeNull();
+});
+
+test("the completion of the movies has the anime films, and in all each type has its own row with them", async () => {
+  app.works = [card("Heat", { id: 1, status: "finished" }), card("Your Name.", { id: 2, media_type: "anime", anime_film: true, status: "finished" }), card("Haikyu!!", { id: 3, media_type: "anime", status: "planned" })];
+  render(Statistics);
+  const box = await openNumber(t.stats.numbers.completion);
+  const row = (name: string) => within(box).getByRole("button", { name: new RegExp(`^${name}`) }).textContent!.replace(/\s+/g, " ");
+  expect(row(t.types.movie.many)).toContain("2 of 2");
+  expect(row(t.types.anime.many)).toContain("1 of 2");
 });
