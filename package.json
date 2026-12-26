@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "demo": "vite demo -c demo/vite.config.ts",
+    "demo:build": "vite build demo -c demo/vite.config.ts",
     "check": "svelte-check --fail-on-warnings",
     "test": "vitest run",
     "tauri": "tauri"
