@@ -1,6 +1,6 @@
 import type { Settings, Slot } from "./types";
 
-// Test data only: the program always gets its settings from Rust.
+// For the tests and the demo only: the program always gets its settings from Rust.
 const slots = (keys: string[], off: string[] = []): Slot[] => keys.map((key) => ({ key, shown: !off.includes(key) }));
 
 export const DEFAULTS: Settings = {
