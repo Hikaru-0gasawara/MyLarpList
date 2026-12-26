@@ -1,12 +1,17 @@
+import "./clock";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import { beforeEach, expect, test, vi } from "vitest";
 import App from "../src/App.svelte";
 import api from "../src/lib/api.ts?raw";
 import * as calls from "../src/lib/api";
+import { today } from "../src/lib/dates";
 import { app, go } from "../src/lib/state.svelte";
 import { modals } from "../src/lib/test-dialog";
 import type { Work } from "../src/lib/types";
 import { backend, DESKTOP_ONLY, install, picture } from "./backend";
+import page from "./index.html?raw";
+import said from "./public.json";
+import { MADE } from "./works";
 
 /** What the app asked for and did not get. */
 let refused: string[];
@@ -38,7 +43,7 @@ test("the demo answers every command of the app, except those of the desktop", (
   expect(Object.keys(answers).filter((name) => !asked.includes(name))).toEqual([]);
 });
 
-test("every page and a work of every type open with the made-up list", async () => {
+test("every page and a work of every type open with the list of the demo", async () => {
   const wrong = vi.spyOn(console, "error");
   await calls.saveSettings({ ...(await calls.getSettings()), motion: "off" }); // jsdom animates nothing
   render(App);
@@ -58,9 +63,37 @@ test("every page and a work of every type open with the made-up list", async () 
   expect(wrong).not.toHaveBeenCalled();
 }, 30_000);
 
-test("every work has a cover, and every face too", () => {
-  for (const w of backend().list_works()) expect(picture(w.cover!), w.title).toMatch(/^data:image\/svg/);
-  expect(picture("face/Somebody")).toMatch(/^data:image\/svg/);
+test("every work has a cover, and nobody real gets an invented face", () => {
+  const answers = backend();
+  for (const { id, title, cover } of answers.list_works()) {
+    expect(picture(cover!), title).toMatch(/^data:image\/svg/);
+    const { cast, crew } = answers.get_work({ id });
+    expect([...(cast?.data ?? []), ...(crew?.data ?? [])].filter((p) => p.photo !== null), title).toEqual([]);
+  }
+});
+
+test("the demo stands still on the day of its public data, and that data is of its works", () => {
+  expect([today(), new Date().toDateString(), new Date(0).getTime()]).toEqual([said.on, "Sat Dec 26 2026", 0]);
+  const works = new Map(MADE.map((m) => [`${m.type}/${m.title}`, m]));
+  expect(works.size).toBe(MADE.length);
+  for (const [name, { on }] of Object.entries(said.works as Record<string, { on?: string }>)) {
+    const m = works.get(name);
+    expect(m, name).toBeDefined();
+    if (on) expect(Number(on.slice(0, 4)), name).toBe(m!.year);
+    if (m!.out) expect(m!.release === "upcoming" || m!.kind === "season", name).toBe(m!.out > said.on);
+  }
+});
+
+test("nothing leaves the page: no network, no form, and only secure links", () => {
+  const rule = page.match(/Content-Security-Policy" content="([^"]+)"/)![1].split("; ");
+  for (const one of ["default-src 'none'", "script-src 'self'", "connect-src 'none'", "form-action 'none'", "base-uri 'none'"]) expect(rule).toContain(one);
+
+  const open = vi.spyOn(window, "open").mockReturnValue(null);
+  for (const url of ["javascript:alert(1)", "data:text/html,x", "http://example.com", "https://", "https://a.com\n.b", " https://a.com"]) expect(() => backend().open_link({ url }), url).toThrow("https");
+  expect(open).not.toHaveBeenCalled();
+  backend().open_link({ url: "https://www.tvmaze.com/shows/618" });
+  expect(open).toHaveBeenCalledWith("https://www.tvmaze.com/shows/618", "_blank", "noopener,noreferrer");
+  open.mockRestore();
 });
 
 test("what the visitor changes stays until the page is closed, and reaches the statistics", async () => {

@@ -12,7 +12,7 @@ Movies, series, anime, manga, books, comics, music, games, podcasts, audiobooks,
 
 [![A list with the covers of movies, series, manga, podcasts and more, each with its status and its score](docs/images/everything.webp)](https://hikaru-0gasawara.github.io/MyLarpList/)
 
-It is the real interface, filled with more than 100 works of all 12 types. Every title, person and number in it is made up. Score things, move them around, change the theme: nothing is saved, and a reload starts over.
+It is the real interface, filled with more than 100 works of all 12 types. The titles are real. The scores, reviews and dates are those of an example person, and the covers are drawn for the demo. Score things, move them around, change the theme: each visitor has a copy of their own, in the memory of the browser tab, and a reload starts over. What you type is sent to nobody, and nobody else sees it.
 
 ## Why it exists
 
@@ -26,8 +26,8 @@ MyLarpList puts all of it in one place. A film and the book it came from sit in 
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/work.webp" alt="The page of a series, with its status, its progress and a big score of 9.1"><br><b>Score anything.</b> A status, a score and a short review for every work.</td>
-    <td width="50%"><img src="docs/images/episodes.webp" alt="A grid with a colored score for each episode of four seasons"><br><b>Go into the parts.</b> Score each episode, volume, chapter, issue or track.</td>
+    <td width="50%"><img src="docs/images/work.webp" alt="The page of a series, with its status, its progress and a big score of 9.3"><br><b>Score anything.</b> A status, a score and a short review for every work.</td>
+    <td width="50%"><img src="docs/images/episodes.webp" alt="A grid with a colored score for each episode of a series"><br><b>Go into the parts.</b> Score each episode, volume, chapter, issue or track.</td>
   </tr>
   <tr>
     <td><img src="docs/images/statistics.webp" alt="The statistics of a year: hours spent, averages, streaks and a square for each day"><br><b>See your year.</b> Hours, streaks, favorites and habits, of one type or of all.</td>
@@ -109,6 +109,18 @@ node scripts/smoke.mjs --big                             # the measurements in t
 The smoke test opens the real window with a temporary data folder and the WebView2 debug port 9333, so close MyLarpList before running it.
 
 The demo is the same Svelte code as the app. Only the Rust side is replaced, by a small backend in memory in [`demo/`](demo/). A command that is added to the app also needs an answer there, and `npm test` says when one is missing.
+
+The demo has no server, no account and no key. The rule at the top of [`demo/index.html`](demo/index.html) makes the browser refuse every request that is not for the files of the page, so keep it when you add something there.
+
+### Where the data of the demo comes from
+
+The demo asks no site for anything. What it shows was looked up once, on December 26, 2026, and is kept in [`demo/public.json`](demo/public.json), so it is always that day in the demo.
+
+- Names, days and ratings of the episodes of series: [TVmaze](https://www.tvmaze.com), under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). That part of the file has the same license.
+- Anime and manga: [Kitsu](https://kitsu.app), [AniList](https://anilist.co) and [MangaUpdates](https://www.mangaupdates.com). Books: [Open Library](https://openlibrary.org). Albums: [MusicBrainz](https://musicbrainz.org).
+- The rest of the days, and the ratings of IMDb, Rotten Tomatoes, Metacritic and OpenCritic: [Wikidata](https://www.wikidata.org) and [Wikipedia](https://en.wikipedia.org). Some of these are older, and the demo says from when.
+
+The titles and the names belong to their owners, who have nothing to do with this project.
 
 ## License
 
